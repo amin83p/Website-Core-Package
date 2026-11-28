@@ -178,6 +178,26 @@
 
   async function handleWorkflowAction(entryId, action, hasDisplayHistory) {
     const workflow = wf();
+    if (action === 'clear-display-suggestion') {
+      if (!workflow?.postClearDisplaySuggestion) return;
+      const proceed = await workflow.showConfirm(
+        'Clear display suggestion?',
+        'Remove the author’s suggested display dates from this entry?',
+        { confirmText: 'Clear', confirmClass: 'btn-warning', icon: 'warning' }
+      );
+      if (!proceed) return;
+      const result = await workflow.postClearDisplaySuggestion(entryId);
+      if (!result.ok) {
+        await showAlert('Action failed', result.message || 'Unable to clear suggestion.', 'error');
+        return;
+      }
+      await showAlert('Cleared', result.message || 'Display suggestion cleared.', 'success');
+      await refreshEntryInModal(entryId);
+      if (global.WordOfDayReviewModal?.syncEntry) {
+        await global.WordOfDayReviewModal.syncEntry(entryId);
+      }
+      return;
+    }
     if (!workflow?.postWorkflowAction) return;
     const ok = await workflow.confirmRiskyAction(action, hasDisplayHistory);
     if (!ok) return;

@@ -1201,6 +1201,7 @@
   let hubStudentsTimelineLoadModalBound = false;
   let hubStudentsTimelineRawPayload = null;
   let hubStudentsTimelineHiddenSources = new Set();
+  let hubStudentsTimelineMonthMarkersVisible = true;
   let hubStudentsTimelineLoadFullRange = { minDate: '', maxDate: '' };
   let hubStudentsTimelineLastLoadPrefs = { startDate: '', endDate: '', sources: [] };
 
@@ -1280,10 +1281,34 @@
       btn.classList.toggle('is-off', !on);
       btn.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
+    const monthBtn = legend.querySelector('[data-timeline-layer="month-markers"]');
+    if (monthBtn) {
+      const on = hubStudentsTimelineMonthMarkersVisible;
+      monthBtn.classList.toggle('is-off', !on);
+      monthBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+  }
+
+  function hubStudentsSetTimelineMonthMarkersVisible(visible) {
+    hubStudentsTimelineMonthMarkersVisible = visible !== false;
+    hubStudentsSyncTimelineLegendUi();
+    const track = document.getElementById('hubStudentsTimelineTrack');
+    if (!track) return;
+    const layerEl = track.querySelector('.hub-students-timeline-month-layer');
+    if (hubStudentsTimelineMonthMarkersVisible) {
+      if (layerEl) {
+        layerEl.classList.remove('d-none');
+      } else if (hubStudentsTimelineRawPayload) {
+        void hubStudentsRenderTimeline(hubStudentsTimelineRawPayload, { visibilityOnly: true });
+      }
+    } else if (layerEl) {
+      layerEl.classList.add('d-none');
+    }
   }
 
   function hubStudentsResetTimelineLegendVisibility() {
     hubStudentsTimelineHiddenSources = new Set();
+    hubStudentsTimelineMonthMarkersVisible = true;
     hubStudentsSyncTimelineLegendUi();
   }
 
@@ -1330,6 +1355,82 @@
     const offset = date.getTime() - min.getTime();
     const pct = (offset / span) * 100;
     return Math.min(100, Math.max(0, pct));
+  }
+
+  function hubStudentsTimelineMonthStartIso(year, monthIndex) {
+    const y = Number(year);
+    const m = Number(monthIndex);
+    if (!Number.isFinite(y) || !Number.isFinite(m)) return '';
+    const month = Math.min(11, Math.max(0, m));
+    return String(y) + '-' + String(month + 1).padStart(2, '0') + '-01';
+  }
+
+  function hubStudentsTimelineMonthStartsInRange(minDate, maxDate) {
+    const min = hubStudentsTimelineParseDate(minDate);
+    const max = hubStudentsTimelineParseDate(maxDate);
+    if (!min || !max || min.getTime() > max.getTime()) return [];
+    const out = [];
+    let y = min.getFullYear();
+    let m = min.getMonth();
+    let cursor = new Date(y, m, 1);
+    while (cursor.getTime() < min.getTime()) {
+      m += 1;
+      if (m > 11) {
+        m = 0;
+        y += 1;
+      }
+      cursor = new Date(y, m, 1);
+    }
+    while (cursor.getTime() <= max.getTime()) {
+      out.push(hubStudentsTimelineMonthStartIso(cursor.getFullYear(), cursor.getMonth()));
+      m += 1;
+      if (m > 11) {
+        m = 0;
+        y += 1;
+      }
+      cursor = new Date(y, m, 1);
+    }
+    return out;
+  }
+
+  function hubStudentsTimelineMonthYearLabel(iso) {
+    return formatHubDateKey(iso, { year: 'numeric', month: 'long' });
+  }
+
+  function hubStudentsTimelineMonthAnchorPercent(iso, minDate, maxDate) {
+    const raw = hubStudentsTimelinePositionPercent(iso, minDate, maxDate);
+    return hubStudentsTimelineDisplayPercent(raw, 0);
+  }
+
+  function hubStudentsRenderTimelineMonthMarkers(axisMinDate, axisMaxDate) {
+    if (!hubStudentsTimelineMonthMarkersVisible) return '';
+    const months = hubStudentsTimelineMonthStartsInRange(axisMinDate, axisMaxDate);
+    if (!months.length) return '';
+    return [
+      '<div class="hub-students-timeline-month-layer" aria-hidden="false">',
+      months.map(function (iso) {
+        const pct = hubStudentsTimelineMonthAnchorPercent(iso, axisMinDate, axisMaxDate);
+        const tip = escapeHtml(hubStudentsTimelineMonthYearLabel(iso));
+        return [
+          '<button type="button" class="hub-students-timeline-month-marker"',
+          ' style="left:' + String(pct) + '%;"',
+          ' data-hub-timeline-month="1"',
+          ' data-tip="' + tip + '"',
+          ' data-tip-bg="#14532d" data-tip-fg="#f0fdf4" data-tip-border="#22c55e"',
+          ' aria-label="' + tip + '"',
+          ' tabindex="-1"></button>'
+        ].join('');
+      }).join(''),
+      '</div>'
+    ].join('');
+  }
+
+  function hubStudentsTimelineTipTargetFromEvent(event, track) {
+    const btn = event.target && event.target.closest('[data-tip]');
+    if (!btn || !track.contains(btn)) return null;
+    if (btn.hasAttribute('data-hub-timeline-action')) return btn;
+    if (btn.hasAttribute('data-hub-timeline-month')) return btn;
+    return null;
   }
 
   function hubStudentsEncodeTimelineAction(action) {
@@ -2415,7 +2516,8 @@
         }).join('') +
         '</div>'
       : '';
-    track.innerHTML = spanLayerHtml + layouts.map(hubStudentsRenderTimelineMarker).join('');
+    const monthLayerHtml = hubStudentsRenderTimelineMonthMarkers(axisMinDate, axisMaxDate);
+    track.innerHTML = monthLayerHtml + spanLayerHtml + layouts.map(hubStudentsRenderTimelineMarker).join('');
     track.setAttribute('role', 'list');
     hubStudentsApplyTimelineTrackWidth(track, visibilityOnly ? undefined : { captureBase: true });
 
@@ -2994,12 +3096,12 @@
       hubStudentsHandleTimelineEventAction(action);
     });
     track.addEventListener('pointerover', function (event) {
-      const btn = event.target && event.target.closest('[data-hub-timeline-action][data-tip]');
-      if (!btn || !track.contains(btn)) return;
+      const btn = hubStudentsTimelineTipTargetFromEvent(event, track);
+      if (!btn) return;
       hubStudentsShowTimelineTip(btn);
     });
     track.addEventListener('pointerout', function (event) {
-      const btn = event.target && event.target.closest('[data-hub-timeline-action][data-tip]');
+      const btn = hubStudentsTimelineTipTargetFromEvent(event, track);
       const related = event.relatedTarget;
       if (!btn) return;
       if (related && btn.contains(related)) return;
@@ -3059,6 +3161,14 @@
     const legend = document.getElementById('hubStudentsTimelineLegend');
     if (legend) {
       legend.addEventListener('click', function (event) {
+        const layerBtn = event.target && event.target.closest('[data-timeline-layer]');
+        if (layerBtn) {
+          const layer = String(layerBtn.getAttribute('data-timeline-layer') || '').trim();
+          if (layer === 'month-markers') {
+            hubStudentsSetTimelineMonthMarkersVisible(!hubStudentsTimelineMonthMarkersVisible);
+          }
+          return;
+        }
         const btn = event.target && event.target.closest('[data-timeline-source]');
         if (!btn) return;
         const key = String(btn.getAttribute('data-timeline-source') || '').trim();

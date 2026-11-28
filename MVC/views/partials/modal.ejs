@@ -17,7 +17,30 @@
 // ======================================================
 //  ROBUST MESSAGE MODAL (SINGLETON PATTERN)
 // ======================================================
-window.showMessageModal = function({ title = "", icon = null, message = "", size = "md", buttons = [], redirecting = null } = {}) {
+function resolveMessageModalBodyForDisplay(message, htmlOption) {
+  const opts = htmlOption === undefined ? {} : { html: htmlOption };
+  if (window.SchoolMessageUi && typeof window.SchoolMessageUi.resolveMessageBody === 'function') {
+    return window.SchoolMessageUi.resolveMessageBody(message, opts);
+  }
+  const text = String(message ?? '');
+  if (htmlOption === false) {
+    return text
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+  if (htmlOption === true || /<[a-z][\s\S]*?>/i.test(text) || /&lt;(br|b|strong|i|em|ul|ol|li|p|a)\b/i.test(text)) {
+    return text;
+  }
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+window.showMessageModal = function({ title = "", icon = null, message = "", html = undefined, size = "md", buttons = [], redirecting = null } = {}) {
   return new Promise((resolve) => {
 
     const modalEl = document.getElementById("messageModal");
@@ -78,7 +101,7 @@ window.showMessageModal = function({ title = "", icon = null, message = "", size
 
     // Reset Content
     titleEl.textContent = title || "Task";
-    bodyEl.innerHTML = message;
+    bodyEl.innerHTML = resolveMessageModalBodyForDisplay(message, html);
     footerEl.innerHTML = "";
     
     // Reset Classes

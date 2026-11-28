@@ -1,0 +1,95 @@
+<link rel="stylesheet" href="/styles/attendance-hover-tip.css">
+<style>
+  #wodOccasionYearCalendarModal .wod-occasion-day {
+    width: 28px;
+    height: 28px;
+    cursor: pointer;
+  }
+  #wodOccasionYearCalendarModal .wod-occasion-day.is-range {
+    background: rgba(13, 110, 253, 0.22);
+    color: #0d6efd;
+    font-weight: 600;
+  }
+  #wodOccasionYearCalendarModal .wod-occasion-day.is-range-edge {
+    background: #0d6efd;
+    color: #fff;
+    font-weight: 700;
+  }
+  #wodOccasionYearCalendarModal .wod-occasion-day.is-holiday-off {
+    box-shadow: inset 0 0 0 2px rgba(220, 53, 69, 0.55);
+  }
+  #wodOccasionYearCalendarModal .wod-occasion-day.is-holiday-observance {
+    box-shadow: inset 0 0 0 2px rgba(13, 110, 253, 0.45);
+  }
+  #wodOccasionYearCalendarModal .wod-occasion-day-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    isolation: isolate;
+    overflow: visible;
+    vertical-align: middle;
+    width: 28px;
+    height: 28px;
+  }
+  #wodOccasionYearCalendarModal .wod-occasion-day-wrap--suggestion .wod-occasion-day.is-suggestion-highlight {
+    position: relative;
+    z-index: 2;
+    color: #fff;
+    font-weight: 700;
+    background: linear-gradient(145deg, #7c3aed 0%, #6d28d9 100%);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+  }
+  #wodOccasionYearCalendarModal .wod-occasion-day-wrap--suggestion .wod-occasion-day.is-suggestion-highlight.is-range {
+    background: linear-gradient(145deg, #5b21b6 0%, #4c1d95 100%);
+    color: #fff;
+  }
+  #wodOccasionYearCalendarModal .wod-occasion-day-wrap--suggestion .wod-occasion-day.is-suggestion-highlight.is-range-edge {
+    background: #4c1d95;
+    color: #fff;
+    box-shadow: 0 0 0 2px #fff, 0 0 0 4px rgba(124, 58, 237, 0.55);
+  }
+  #wodOccasionYearCalendarModal .wod-occasion-suggestion-rings {
+    position: absolute;
+    inset: -5px;
+    pointer-events: none;
+    z-index: 1;
+    display: block;
+  }
+  #wodOccasionYearCalendarModal .wod-occasion-suggestion-rings span {
+    position: absolute;
+    inset: 0;
+    border: 2px solid rgba(124, 58, 237, 0.65);
+    border-radius: 50%;
+    opacity: 0;
+    animation: school-autosave-broadcast 2.4s ease-out infinite;
+  }
+  #wodOccasionYearCalendarModal .wod-occasion-suggestion-rings span:nth-child(2) {
+    animation-delay: 0.8s;
+  }
+  #wodOccasionYearCalendarModal .wod-occasion-suggestion-rings span:nth-child(3) {
+    animation-delay: 1.6s;
+  }
+</style>
+<div class="modal fade" id="wodOccasionYearCalendarModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-xl modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title fw-bold"><i class="bi bi-calendar3-week me-2"></i>Pick display date range</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+          <span class="badge bg-light text-dark border fw-semibold" id="wodOccasionCalendarYear" aria-live="polite"></span>
+          <span class="small text-muted" id="wodOccasionCalendarHint">School holiday calendar for this year only. Click a start date, then an end date (same day allowed).</span>
+        </div>
+        <div id="wodOccasionYearCalendarGrid" class="row g-3"></div>
+        <div class="small text-muted mt-2" id="wodOccasionCalendarSelection">No range selected.</div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary" id="wodOccasionCalendarConfirm" disabled>Use selected range</button>
+      </div>
+    </div>
+  </div>
+</div>

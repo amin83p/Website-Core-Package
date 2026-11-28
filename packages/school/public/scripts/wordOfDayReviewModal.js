@@ -146,6 +146,7 @@
     const status = String(entry.status || '').toLowerCase();
     const rowHtml = `
       <td class="ps-3"><button type="button" class="btn btn-link p-0 fw-bold text-decoration-none wod-review-open" data-entry-id="${escapeHtml(id)}">${escapeHtml(entry.word || '—')}</button>
+        ${entry?.capabilities?.hasDisplaySuggestion ? '<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-1">Dates suggested</span>' : ''}
         <div class="small text-muted">${escapeHtml(entry.meaning || '').slice(0, 80)}</div></td>
       <td class="small">${escapeHtml(entry.authorName || entry.authorUserId || '—')}</td>
       <td>${global.WordOfDayEntryDetailUi?.renderStatusBadgeHtml
@@ -216,7 +217,29 @@
 
   async function handleWorkflowAction(entryId, action, entry) {
     const wf = global.WordOfDayWorkflow;
-    if (!wf?.postWorkflowAction) return;
+    if (!wf) return;
+    if (action === 'clear-display-suggestion') {
+      if (!wf.postClearDisplaySuggestion) return;
+      const proceed = await wf.showConfirm(
+        'Clear display suggestion?',
+        'Remove the author’s suggested display dates from this entry? The occasion text can remain.',
+        { confirmText: 'Clear', confirmClass: 'btn-warning', icon: 'warning' }
+      );
+      if (!proceed) return;
+      const loadingToken = beginWorkflowLoading(action);
+      try {
+        const result = await wf.postClearDisplaySuggestion(entryId);
+        if (!result.ok) {
+          if (result.message && wf.showAlert) await wf.showAlert('Action failed', result.message, 'error');
+          return;
+        }
+        await refreshEntryAfterAction(entryId, result.entry);
+      } finally {
+        endWorkflowLoading(loadingToken);
+      }
+      return;
+    }
+    if (!wf.postWorkflowAction) return;
     const hasDisplay = Number(entry?.display?.displayCount || 0) > 0 || entry?.capabilities?.hasDisplayHistory;
     if (!await wf.confirmRiskyAction(action, hasDisplay)) return;
     const noteModal = global.WordOfDayRejectionReasonModal;

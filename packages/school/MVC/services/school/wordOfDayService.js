@@ -616,6 +616,13 @@ async function searchForReview(reqUser, filters = {}, access = null) {
   });
 }
 
+function hasActiveDisplaySuggestion(entry) {
+  const ds = entry?.displaySuggestion;
+  if (!ds || typeof ds !== 'object') return false;
+  if (ds.reviewerCleared === true) return false;
+  return Boolean(String(ds.startDate || '').trim() && String(ds.endDate || '').trim());
+}
+
 function buildEntryCapabilities(entry, access, reqUser) {
   const actorId = getActorId(reqUser);
   const year = currentCalendarYear();
@@ -631,8 +638,57 @@ function buildEntryCapabilities(entry, access, reqUser) {
     canDelete: wordOfDayAccessService.canDeleteEntry(entry, access, actorId, year),
     hasDisplayHistory: wordOfDayAccessService.hasDisplayHistory(entry),
     canClearWorkflowNote: Boolean(access?.canClearWorkflowNote),
-    hasWorkflowNote: Boolean(String(entry?.workflow?.reviewerNote || '').trim())
+    hasWorkflowNote: Boolean(String(entry?.workflow?.reviewerNote || '').trim()),
+    canClearDisplaySuggestion: Boolean(access?.canResolveWords) && hasActiveDisplaySuggestion(entry),
+    hasDisplaySuggestion: hasActiveDisplaySuggestion(entry)
   };
+}
+
+async function clearDisplaySuggestion(reqUser, id, access) {
+  if (!access?.canResolveWords) {
+    const error = new Error('You do not have permission to clear display suggestions.');
+    error.statusCode = 403;
+    throw error;
+  }
+  const orgId = getActiveOrgId(reqUser);
+  const existing = await schoolRepositories.wordOfDay.getById(id, { orgId });
+  if (!existing) {
+    const error = new Error('Word of Day entry was not found.');
+    error.statusCode = 404;
+    throw error;
+  }
+  if (!hasActiveDisplaySuggestion(existing)) {
+    const error = new Error('This entry has no active display date suggestion to clear.');
+    error.statusCode = 409;
+    throw error;
+  }
+  const now = new Date().toISOString();
+  const reviewerName = await getActorName(reqUser);
+  const prev = existing.displaySuggestion && typeof existing.displaySuggestion === 'object'
+    ? existing.displaySuggestion
+    : {};
+  const displaySuggestion = wordOfDayModel.sanitizeDisplaySuggestion({
+    occasionInput: prev.occasionInput || '',
+    matchedTitle: prev.matchedTitle || '',
+    matchExact: prev.matchExact === true,
+    matchScore: prev.matchScore,
+    startDate: '',
+    endDate: '',
+    source: '',
+    linkedHolidayIds: [],
+    reviewerCleared: true,
+    reviewerClearedAt: now,
+    reviewerClearedBy: getActorId(reqUser),
+    reviewerClearedByName: reviewerName
+  }, {});
+  const updated = await schoolRepositories.wordOfDay.update(id, {
+    displaySuggestion,
+    audit: {
+      ...(existing.audit || {}),
+      updatedBy: getActorId(reqUser)
+    }
+  }, { orgId });
+  return enrichEntryMedia(updated);
 }
 
 function validateUploadedFile(file, kind, maxBytes) {
@@ -693,6 +749,8 @@ module.exports = {
   countAuthorContributionsForYear,
   isContributionQuotaExempt,
   buildEntryCapabilities,
+  hasActiveDisplaySuggestion,
+  clearDisplaySuggestion,
   validateUploadedFile,
   getActiveOrgId,
   getActorId,

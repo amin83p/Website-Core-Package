@@ -6,7 +6,11 @@ const assert = require('node:assert/strict');
 const { validatePolicyInput, normalizePolicyFromStored } = require('../MVC/services/school/wordOfDayPolicyService');
 const { applyDisplayPolicy, pickDailyEntry } = require('../MVC/services/school/wordOfDayDisplayService');
 const wordOfDayDisplayScheduleModel = require('../MVC/models/school/wordOfDayDisplayScheduleModel');
-const { enumerateDateKeys } = require('../MVC/services/school/wordOfDayDisplayScheduleService');
+const {
+  enumerateDateKeys,
+  dateInDisplaySuggestionRange,
+  hasActiveDisplaySuggestion
+} = require('../MVC/services/school/wordOfDayDisplayScheduleService');
 const { isContributionQuotaExempt } = require('../MVC/services/school/wordOfDayService');
 
 test('policy stores display toggles and yearly contribution limit', () => {
@@ -60,6 +64,34 @@ test('parseSlotMode distinguishes automatic, scheduled, and excluded', () => {
   assert.equal(wordOfDayDisplayScheduleModel.parseSlotMode({ entryId: 'E1' }), 'scheduled');
   assert.equal(wordOfDayDisplayScheduleModel.parseSlotMode({ mode: 'excluded' }), 'excluded');
   assert.equal(wordOfDayDisplayScheduleModel.parseSlotMode({ mode: 'EXCLUDED', entryId: 'E1' }), 'excluded');
+});
+
+test('dateInDisplaySuggestionRange matches inclusive suggestion span', () => {
+  const ds = {
+    startDate: '2026-03-10',
+    endDate: '2026-03-15',
+    reviewerCleared: false
+  };
+  assert.equal(hasActiveDisplaySuggestion(ds), true);
+  assert.equal(dateInDisplaySuggestionRange('2026-03-09', ds), false);
+  assert.equal(dateInDisplaySuggestionRange('2026-03-10', ds), true);
+  assert.equal(dateInDisplaySuggestionRange('2026-03-15', ds), true);
+  assert.equal(dateInDisplaySuggestionRange('2026-03-16', ds), false);
+  assert.equal(dateInDisplaySuggestionRange('2026-03-12', { ...ds, reviewerCleared: true }), false);
+});
+
+test('display schedule suggested API and UI hooks exist', () => {
+  const routes = require('fs').readFileSync(
+    require('path').join(__dirname, '..', 'MVC', 'routes', 'wordOfDayRoutes.js'),
+    'utf8'
+  );
+  const scheduleModalJs = require('fs').readFileSync(
+    require('path').join(__dirname, '..', 'public', 'scripts', 'wordOfDayDisplayScheduleModal.js'),
+    'utf8'
+  );
+  assert.match(routes, /display-schedule\/suggested/);
+  assert.match(scheduleModalJs, /data-wod-schedule-suggested/);
+  assert.match(scheduleModalJs, /hasSuggestions/);
 });
 
 test('display schedule PUT supports exclude and include modes', () => {

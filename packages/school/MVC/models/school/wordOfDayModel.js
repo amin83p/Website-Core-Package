@@ -190,6 +190,58 @@ function sanitizeDisplayStats(raw = {}, existing = {}) {
   };
 }
 
+function parseIsoCalendarDate(value) {
+  const text = cleanString(value, { max: 20, allowEmpty: true });
+  if (!text) return '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return '';
+  return text;
+}
+
+const DISPLAY_SUGGESTION_SOURCES = new Set(['occasion_suggestion', 'manual_calendar']);
+
+function sanitizeDisplaySuggestion(raw, existing = {}) {
+  const prev = existing && typeof existing === 'object' ? existing : {};
+  if (raw === null) return {};
+  if (raw === undefined) return { ...prev };
+  const merged = { ...prev, ...(raw && typeof raw === 'object' ? raw : {}) };
+  const startDate = parseIsoCalendarDate(merged.startDate);
+  const endDate = parseIsoCalendarDate(merged.endDate);
+  if (startDate && endDate && startDate > endDate) {
+    throw new Error('Display suggestion end date must be on or after the start date.');
+  }
+  const sourceToken = cleanString(merged.source, { max: 40, allowEmpty: true }).toLowerCase();
+  const source = DISPLAY_SUGGESTION_SOURCES.has(sourceToken) ? sourceToken : '';
+  const linkedHolidayIds = Array.isArray(merged.linkedHolidayIds)
+    ? merged.linkedHolidayIds.map((row) => cleanId(row, { allowEmpty: false })).filter(Boolean).slice(0, 200)
+    : [];
+  const matchScoreRaw = Number(merged.matchScore);
+  const matchScore = Number.isFinite(matchScoreRaw)
+    ? Math.min(1, Math.max(0, Math.round(matchScoreRaw * 1000) / 1000))
+    : 0;
+  const authorSetRange = Boolean(startDate && endDate);
+  const reviewerCleared = authorSetRange ? false : merged.reviewerCleared === true;
+  return {
+    occasionInput: cleanString(merged.occasionInput, { max: 200, allowEmpty: true }),
+    matchedTitle: cleanString(merged.matchedTitle, { max: 200, allowEmpty: true }),
+    matchExact: merged.matchExact === true,
+    matchScore,
+    startDate: reviewerCleared ? '' : startDate,
+    endDate: reviewerCleared ? '' : endDate,
+    source: reviewerCleared ? '' : source,
+    linkedHolidayIds: reviewerCleared ? [] : linkedHolidayIds,
+    reviewerCleared,
+    reviewerClearedAt: reviewerCleared
+      ? cleanString(merged.reviewerClearedAt, { max: 60, allowEmpty: true })
+      : '',
+    reviewerClearedBy: reviewerCleared
+      ? cleanId(merged.reviewerClearedBy, { allowEmpty: true })
+      : '',
+    reviewerClearedByName: reviewerCleared
+      ? cleanString(merged.reviewerClearedByName, { max: 160, allowEmpty: true })
+      : ''
+  };
+}
+
 function sanitizeWordOfDayInput(input, { isUpdate = false } = {}) {
   if (!isPlainObject(input)) throw new Error('Invalid Word of Day payload.');
 
@@ -214,7 +266,11 @@ function sanitizeWordOfDayInput(input, { isUpdate = false } = {}) {
     authorUserId: cleanId(input.authorUserId, { allowEmpty: true }),
     authorName: cleanString(input.authorName, { max: 160, allowEmpty: true }),
     workflow: sanitizeWorkflow(input.workflow),
-    display: sanitizeDisplayStats(input.display)
+    display: sanitizeDisplayStats(input.display),
+    displaySuggestion: sanitizeDisplaySuggestion(
+      input.displaySuggestion !== undefined ? input.displaySuggestion : {},
+      {}
+    )
   };
 
   if (!isUpdate) {
@@ -307,6 +363,9 @@ async function updateWordOfDayEntry(id, input) {
     examples: input?.examples !== undefined ? sanitized.examples : existing.examples,
     workflow: input?.workflow !== undefined ? sanitized.workflow : existing.workflow,
     display: input?.display !== undefined ? sanitized.display : existing.display,
+    displaySuggestion: input?.displaySuggestion !== undefined
+      ? sanitized.displaySuggestion
+      : existing.displaySuggestion,
     publicFeedback: input?.publicFeedback !== undefined ? input.publicFeedback : existing.publicFeedback,
     audit: {
       ...(existing.audit || {}),
@@ -343,6 +402,7 @@ module.exports = {
   primaryWordTypeLabel,
   normalizeWordKey,
   sanitizeExamples,
+  sanitizeDisplaySuggestion,
   getAllWordOfDayEntries,
   getWordOfDayById,
   getWordOfDayEntriesByOrg,

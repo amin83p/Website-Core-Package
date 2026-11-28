@@ -17,6 +17,7 @@ const settingService = requireCoreModule('MVC/services/settingService');
 const { getTodayDateKeyInTimezone, resolveOrganizationTimezoneFromRow } = requireCoreModule('MVC/utils/timezoneUtils');
 const schoolDataService = require('../../services/school/schoolDataService');
 const wordOfDayAiAutofillService = require('../../services/school/wordOfDayAiAutofillService');
+const wordOfDayOccasionSuggestionService = require('../../services/school/wordOfDayOccasionSuggestionService');
 const schoolAiUsageLimitService = require('../../services/school/schoolAiUsageLimitService');
 const { getFormBindingProfile } = require('../../config/schoolAiFormBindingProfiles');
 
@@ -64,6 +65,17 @@ function parseMediaRef(raw) {
   }
 }
 
+function parseDisplaySuggestion(raw) {
+  if (raw === undefined || raw === null || raw === '') return undefined;
+  if (typeof raw === 'object' && !Array.isArray(raw)) return raw;
+  try {
+    const parsed = JSON.parse(String(raw || ''));
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : undefined;
+  } catch (_) {
+    return undefined;
+  }
+}
+
 function parseWordTypes(body = {}) {
   if (Array.isArray(body.wordTypes)) {
     return wordOfDayModel.sanitizeWordTypes(body.wordTypes);
@@ -90,7 +102,8 @@ function buildFormPayload(body = {}) {
     audio: parseMediaRef(body.audio),
     videoUrl: body.videoUrl,
     authorUserId: body.authorUserId,
-    authorName: body.authorName
+    authorName: body.authorName,
+    displaySuggestion: parseDisplaySuggestion(body.displaySuggestion)
   };
   const out = {};
   Object.entries(payload).forEach(([key, value]) => {
@@ -692,6 +705,69 @@ async function putDisplaySchedule(req, res) {
   }
 }
 
+async function postOccasionSuggestions(req, res) {
+  try {
+    const access = await getAccess(req);
+    if (!access.canCreateWords && !access.canUpdateWords) {
+      return sendError(req, res, { message: 'You do not have permission to search occasion suggestions.', statusCode: 403 }, 403);
+    }
+    const orgId = wordOfDayService.getActiveOrgId(req.user);
+    const payload = await wordOfDayOccasionSuggestionService.searchOccasionSuggestions(req.user, {
+      query: req.body?.query,
+      year: req.body?.year,
+      orgId
+    });
+    return res.json({ status: 'success', ...payload });
+  } catch (error) {
+    return sendError(req, res, error, statusCode(error, 400));
+  }
+}
+
+async function getHolidayYearForPicker(req, res) {
+  try {
+    const access = await getAccess(req);
+    if (!access.canCreateWords && !access.canUpdateWords) {
+      return sendError(req, res, { message: 'You do not have permission to load the holiday calendar.', statusCode: 403 }, 403);
+    }
+    const orgId = wordOfDayService.getActiveOrgId(req.user);
+    const payload = await wordOfDayOccasionSuggestionService.listHolidayYearRows(
+      req.user,
+      orgId,
+      req.params?.year
+    );
+    return res.json({ status: 'success', ...payload });
+  } catch (error) {
+    return sendError(req, res, error, statusCode(error, 400));
+  }
+}
+
+async function clearDisplaySuggestionAction(req, res) {
+  try {
+    const access = await getAccess(req);
+    const row = await wordOfDayService.clearDisplaySuggestion(req.user, req.params.id, access);
+    return res.json({
+      status: 'success',
+      message: 'Display date suggestion cleared.',
+      entry: row,
+      capabilities: wordOfDayService.buildEntryCapabilities(row, access, req.user)
+    });
+  } catch (error) {
+    return sendError(req, res, error, statusCode(error, 400));
+  }
+}
+
+async function getDisplayScheduleSuggested(req, res) {
+  try {
+    await assertConfigureDisplay(req);
+    const orgId = wordOfDayService.getActiveOrgId(req.user);
+    const dateKey = String(req.query?.dateKey || '').trim();
+    const payload = await wordOfDayDisplayScheduleService.listSuggestedWordsForDate({ orgId, dateKey });
+    return res.json({ status: 'success', ...payload });
+  } catch (error) {
+    return sendError(req, res, error, statusCode(error, 400));
+  }
+}
+
 async function getDisplaySchedulePicker(req, res) {
   try {
     await assertConfigureDisplay(req);
@@ -750,6 +826,10 @@ module.exports = {
   getPublicDailyPayload,
   getDisplaySchedule,
   putDisplaySchedule,
+  getDisplayScheduleSuggested,
   getDisplaySchedulePicker,
+  postOccasionSuggestions,
+  getHolidayYearForPicker,
+  clearDisplaySuggestionAction,
   resolveOrgDateKey
 };

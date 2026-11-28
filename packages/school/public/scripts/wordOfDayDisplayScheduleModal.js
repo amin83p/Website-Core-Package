@@ -1,8 +1,9 @@
 (function initWordOfDayDisplayScheduleModal(global) {
   'use strict';
 
-  const state = { shortcutsBound: false };
+  const state = { shortcutsBound: false, suggestedBound: false, activeSuggestedDateKey: '' };
   let scheduleModal;
+  let suggestedModal;
 
   function qs(id) {
     return document.getElementById(id);
@@ -120,6 +121,9 @@
       const assignBtn = assignDisabled
         ? `<button type="button" class="btn btn-outline-primary btn-sm" disabled aria-disabled="true">Assign</button>`
         : `<button type="button" class="btn btn-outline-primary btn-sm" data-wod-schedule-assign data-date-key="${escapeHtml(day.dateKey)}" data-entry-id="${escapeHtml(day.entryId || '')}">${assignLabel}</button>`;
+      const suggestedBtn = day.hasSuggestions && !assignDisabled
+        ? `<button type="button" class="btn btn-outline-info btn-sm" data-wod-schedule-suggested data-date-key="${escapeHtml(day.dateKey)}">Suggested</button>`
+        : '';
       const excludeBtn = day.mode === 'excluded'
         ? `<button type="button" class="btn btn-outline-secondary btn-sm" data-wod-schedule-include data-date-key="${escapeHtml(day.dateKey)}">Include day</button>`
         : `<button type="button" class="btn btn-outline-warning btn-sm" data-wod-schedule-exclude data-date-key="${escapeHtml(day.dateKey)}">Exclude</button>`;
@@ -128,7 +132,7 @@
         <td class="small">${assign}</td>
         <td class="fw-semibold">${word}</td>
         <td class="small text-muted">${author}</td>
-        <td class="text-end pe-3"><div class="d-inline-flex flex-wrap gap-1 justify-content-end">${assignBtn}${excludeBtn}</div></td>
+        <td class="text-end pe-3"><div class="d-inline-flex flex-wrap gap-1 justify-content-end">${assignBtn}${suggestedBtn}${excludeBtn}</div></td>
       </tr>`;
     }).join('');
   }
@@ -182,6 +186,81 @@
     return putSchedule({ dateKey, mode: 'automatic' });
   }
 
+  function renderSuggestedList(dateKey, suggestions) {
+    const list = qs('wodScheduleSuggestedList');
+    const hint = qs('wodScheduleSuggestedHint');
+    const title = qs('wodScheduleSuggestedModalLabel');
+    if (title) title.textContent = `Suggested words for ${dateKey}`;
+    if (hint) {
+      hint.textContent = 'Approved words whose display date suggestion includes this day. Words already on the schedule cannot be selected again.';
+    }
+    if (!list) return;
+    if (!Array.isArray(suggestions) || !suggestions.length) {
+      list.innerHTML = '<div class="list-group-item small text-muted">No suggested words for this date.</div>';
+      return;
+    }
+    list.innerHTML = suggestions.map((row) => {
+      const range = row.suggestionStart === row.suggestionEnd
+        ? row.suggestionStart
+        : `${row.suggestionStart} → ${row.suggestionEnd}`;
+      const meta = [
+        row.authorName ? `By ${escapeHtml(row.authorName)}` : '',
+        row.matchedTitle ? `Occasion: ${escapeHtml(row.matchedTitle)}` : '',
+        range ? `Suggested: ${escapeHtml(range)}` : ''
+      ].filter(Boolean).join(' · ');
+      const disabled = row.alreadySelected === true;
+      if (disabled) {
+        return `<button type="button" class="list-group-item list-group-item-action text-start" disabled aria-disabled="true">
+          <div class="fw-semibold text-muted">${escapeHtml(row.word || '')} <span class="badge bg-secondary-subtle text-secondary border">Already scheduled</span></div>
+          <div class="small text-muted">${meta || '—'}</div>
+        </button>`;
+      }
+      return `<button type="button" class="list-group-item list-group-item-action text-start" data-wod-schedule-suggested-pick data-entry-id="${escapeHtml(row.entryId)}">
+        <div class="fw-semibold text-primary">${escapeHtml(row.word || '')}</div>
+        <div class="small text-muted">${meta || '—'}</div>
+      </button>`;
+    }).join('');
+  }
+
+  async function openSuggestedPicker(dateKey) {
+    if (!dateKey) return;
+    state.activeSuggestedDateKey = dateKey;
+    const list = qs('wodScheduleSuggestedList');
+    if (list) list.innerHTML = '<div class="list-group-item small text-muted">Loading suggestions…</div>';
+    if (suggestedModal) suggestedModal.show();
+    const url = `/school/word-of-day/api/display-schedule/suggested?dateKey=${encodeURIComponent(dateKey)}`;
+    const resp = await fetch(url, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      if (list) list.innerHTML = `<div class="list-group-item small text-danger">${escapeHtml(data.message || 'Could not load suggestions.')}</div>`;
+      return;
+    }
+    renderSuggestedList(dateKey, data.suggestions || []);
+  }
+
+  function bindSuggestedModal() {
+    if (state.suggestedBound) return;
+    const list = qs('wodScheduleSuggestedList');
+    const modalEl = qs('wodScheduleSuggestedModal');
+    if (!list || !modalEl || !global.bootstrap?.Modal) return;
+    suggestedModal = global.bootstrap.Modal.getOrCreateInstance(modalEl);
+    state.suggestedBound = true;
+    list.addEventListener('click', async (event) => {
+      const pick = event.target.closest('[data-wod-schedule-suggested-pick]');
+      if (!pick) return;
+      const entryId = pick.getAttribute('data-entry-id') || '';
+      const dateKey = state.activeSuggestedDateKey;
+      if (!entryId || !dateKey) return;
+      try {
+        await assignWord(dateKey, entryId);
+        suggestedModal?.hide();
+        await fetchSchedule();
+      } catch (err) {
+        await showAlert('Assign failed', err.message || 'Could not assign suggested word.', 'error');
+      }
+    });
+  }
+
   function openAssignPicker(dateKey) {
     if (!global.GenericPicker?.open) {
       return showAlert('Assign word', 'Word picker is not available on this page. Refresh and try again.', 'error');
@@ -218,6 +297,7 @@
     body.dataset.wodScheduleBound = '1';
     body.addEventListener('click', async (event) => {
       const assignBtn = event.target.closest('[data-wod-schedule-assign]');
+      const suggestedBtn = event.target.closest('[data-wod-schedule-suggested]');
       const excludeBtn = event.target.closest('[data-wod-schedule-exclude]');
       const includeBtn = event.target.closest('[data-wod-schedule-include]');
       try {
@@ -225,6 +305,10 @@
           const dateKey = assignBtn.getAttribute('data-date-key') || '';
           if (!dateKey) return;
           await openAssignPicker(dateKey);
+        } else if (suggestedBtn) {
+          const dateKey = suggestedBtn.getAttribute('data-date-key') || '';
+          if (!dateKey) return;
+          await openSuggestedPicker(dateKey);
         } else if (excludeBtn) {
           const dateKey = excludeBtn.getAttribute('data-date-key') || '';
           if (!dateKey) return;
@@ -262,6 +346,7 @@
     if (qs('wodScheduleDateTo')) qs('wodScheduleDateTo').value = range.to;
     bindDateShortcuts();
     bindTableActions();
+    bindSuggestedModal();
     scheduleModal.show();
     fetchSchedule().catch((err) => setStatus(err.message || 'Load failed.', true));
   }
@@ -274,6 +359,7 @@
     qs('wodScheduleLoadBtn')?.addEventListener('click', () => {
       fetchSchedule().catch((err) => setStatus(err.message || 'Load failed.', true));
     });
+    bindSuggestedModal();
     openBtn.addEventListener('click', () => openModal());
   }
 

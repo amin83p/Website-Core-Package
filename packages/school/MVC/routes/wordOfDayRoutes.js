@@ -83,6 +83,11 @@ router.get('/api/display-schedule/picker',
   trackActionState(SECTION, OPERATIONS.CONFIGURE, { requireToken: false, keepActive: true }),
   ctrl.getDisplaySchedulePicker);
 
+router.get('/api/display-schedule/suggested',
+  requireAccess(SECTION, OPERATIONS.CONFIGURE),
+  trackActionState(SECTION, OPERATIONS.CONFIGURE, { requireToken: false, keepActive: true }),
+  ctrl.getDisplayScheduleSuggested);
+
 router.get('/api/:id/detail',
   requireAccess(SECTION, OPERATIONS.READ),
   trackActionState(SECTION, OPERATIONS.READ, { requireToken: false, keepActive: true }),
@@ -143,6 +148,21 @@ router.get('/api/daily',
   requireAccess(SECTION, OPERATIONS.READ),
   trackActionState(SECTION, OPERATIONS.READ, { keepActive: true }),
   ctrl.getDailyWidgetPayload);
+
+router.post('/api/occasion-suggestions',
+  requireAccess(SECTION, OPERATIONS.READ),
+  trackActionState(SECTION, OPERATIONS.READ, { requireToken: false, keepActive: true }),
+  ctrl.postOccasionSuggestions);
+
+router.get('/api/holiday-year/:year',
+  requireAccess(SECTION, OPERATIONS.READ),
+  trackActionState(SECTION, OPERATIONS.READ, { requireToken: false, keepActive: true }),
+  ctrl.getHolidayYearForPicker);
+
+router.post('/api/:id/clear-display-suggestion',
+  requireAccess(SECTION, OPERATIONS.RESOLVE),
+  trackActionState(SECTION, OPERATIONS.RESOLVE, { requireToken: false, keepActive: true }),
+  ctrl.clearDisplaySuggestionAction);
 
 router.post('/api/check-duplicate',
   requireAccess(SECTION, OPERATIONS.CREATE),

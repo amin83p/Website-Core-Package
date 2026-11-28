@@ -8,6 +8,21 @@ const { toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 
 const MAX_RANGE_DAYS = 366;
 
+function hasActiveDisplaySuggestion(ds) {
+  if (!ds || typeof ds !== 'object') return false;
+  if (ds.reviewerCleared === true) return false;
+  return Boolean(String(ds.startDate || '').trim() && String(ds.endDate || '').trim());
+}
+
+function dateInDisplaySuggestionRange(dateKey, ds) {
+  if (!hasActiveDisplaySuggestion(ds)) return false;
+  const dk = String(dateKey || '').trim();
+  const start = String(ds.startDate || '').trim();
+  const end = String(ds.endDate || '').trim();
+  if (!dk || !start || !end) return false;
+  return dk >= start && dk <= end;
+}
+
 function parseDateKey(value) {
   const dk = String(value || '').trim();
   if (!wordOfDayDisplayScheduleModel.isDateKey(dk)) return null;
@@ -93,9 +108,21 @@ async function includeScheduledDate({ orgId, dateKey, auditUserId }) {
   return wordOfDayDisplayScheduleModel.includeDate(orgId, dateKey, auditUserId);
 }
 
+function collectScheduledEntryIds(byDate) {
+  const scheduled = new Set();
+  const map = byDate && typeof byDate === 'object' ? byDate : {};
+  Object.values(map).forEach((slot) => {
+    if (wordOfDayDisplayScheduleModel.parseSlotMode(slot) === 'excluded') return;
+    const entryId = String(slot?.entryId || '').trim();
+    if (entryId) scheduled.add(entryId);
+  });
+  return scheduled;
+}
+
 async function listScheduleRange({ orgId, from, to }) {
   const dateKeys = enumerateDateKeys(from, to);
   const { byDate } = await wordOfDayDisplayScheduleModel.getScheduleForOrg(orgId);
+  const approved = await listApprovedWords(orgId);
   const entryCache = new Map();
 
   async function resolveSlot(dateKey) {
@@ -166,9 +193,41 @@ async function listScheduleRange({ orgId, from, to }) {
 
   const days = [];
   for (const dateKey of dateKeys) {
-    days.push(await resolveSlot(dateKey));
+    const day = await resolveSlot(dateKey);
+    day.hasSuggestions = approved.some((row) => dateInDisplaySuggestionRange(dateKey, row.displaySuggestion));
+    days.push(day);
   }
   return { from: dateKeys[0], to: dateKeys[dateKeys.length - 1], days };
+}
+
+async function listSuggestedWordsForDate({ orgId, dateKey }) {
+  const dk = parseDateKey(dateKey);
+  if (!dk) {
+    const error = new Error('dateKey must be a valid date (YYYY-MM-DD).');
+    error.statusCode = 400;
+    throw error;
+  }
+  const { byDate } = await wordOfDayDisplayScheduleModel.getScheduleForOrg(orgId);
+  const scheduledEntryIds = collectScheduledEntryIds(byDate);
+  const approved = await listApprovedWords(orgId);
+  const suggestions = approved
+    .filter((row) => dateInDisplaySuggestionRange(dk, row.displaySuggestion))
+    .map((row) => {
+      const ds = row.displaySuggestion || {};
+      const summary = summarizeRow(row);
+      if (!summary) return null;
+      return {
+        ...summary,
+        matchedTitle: String(ds.matchedTitle || '').trim(),
+        suggestionStart: String(ds.startDate || '').trim(),
+        suggestionEnd: String(ds.endDate || '').trim(),
+        source: String(ds.source || '').trim(),
+        alreadySelected: scheduledEntryIds.has(summary.entryId)
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => String(a.word || '').localeCompare(String(b.word || '')));
+  return { dateKey: dk, suggestions };
 }
 
 async function listApprovedWords(orgId) {
@@ -217,7 +276,10 @@ module.exports = {
   excludeScheduledDate,
   includeScheduledDate,
   listScheduleRange,
+  listSuggestedWordsForDate,
   searchApprovedForPicker,
   resolveScheduledEntryId,
-  enumerateDateKeys
+  enumerateDateKeys,
+  dateInDisplaySuggestionRange,
+  hasActiveDisplaySuggestion
 };

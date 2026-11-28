@@ -193,7 +193,8 @@ module.exports = {
     updateHoliday,
     deleteHoliday,
     sanitizeHolidayInput,
-    resolveCountsAsSchoolOff
+    resolveCountsAsSchoolOff,
+    normalizeHolidayTitle
 };
 
 

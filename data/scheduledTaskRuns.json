@@ -90,5 +90,97 @@
     "organizedByDisplayName": "System",
     "createdAt": "2026-11-28T05:35:50.781Z",
     "updatedAt": "2026-11-28T05:35:50.785Z"
+  },
+  {
+    "id": "STRUN2026112815798",
+    "definitionId": "STDEF2026111600537",
+    "orgId": "",
+    "packageName": "CORE",
+    "taskKey": "core.emailOutbox.dispatch",
+    "scheduledFor": "2026-11-28T05:40:45.549Z",
+    "startedAt": "2026-11-28T16:03:25.560Z",
+    "finishedAt": "2026-11-28T16:03:25.605Z",
+    "status": "succeeded",
+    "resultSummary": "Dispatched 0 email(s); 0 failed; 0 skipped.",
+    "errorMessage": "",
+    "metrics": {
+      "sent": 0,
+      "failed": 0,
+      "skipped": 0
+    },
+    "logs": [],
+    "organizedByUserId": "SYSTEM",
+    "organizedByDisplayName": "System",
+    "createdAt": "2026-11-28T16:03:25.564Z",
+    "updatedAt": "2026-11-28T16:03:25.637Z"
+  },
+  {
+    "id": "STRUN2026112828316",
+    "definitionId": "STDEF2026111626231",
+    "orgId": "",
+    "packageName": "CORE",
+    "taskKey": "core.emailOutbox.dispatch",
+    "scheduledFor": "2026-11-28T05:40:45.549Z",
+    "startedAt": "2026-11-28T16:03:25.754Z",
+    "finishedAt": "2026-11-28T16:03:25.791Z",
+    "status": "succeeded",
+    "resultSummary": "Dispatched 0 email(s); 0 failed; 0 skipped.",
+    "errorMessage": "",
+    "metrics": {
+      "sent": 0,
+      "failed": 0,
+      "skipped": 0
+    },
+    "logs": [],
+    "organizedByUserId": "SYSTEM",
+    "organizedByDisplayName": "System",
+    "createdAt": "2026-11-28T16:03:25.761Z",
+    "updatedAt": "2026-11-28T16:03:25.855Z"
+  },
+  {
+    "id": "STRUN2026112824762",
+    "definitionId": "STDEF2026111680698",
+    "orgId": "",
+    "packageName": "CORE",
+    "taskKey": "core.smsOutbox.dispatch",
+    "scheduledFor": "2026-11-28T05:40:45.549Z",
+    "startedAt": "2026-11-28T16:03:26.143Z",
+    "finishedAt": "2026-11-28T16:03:26.435Z",
+    "status": "succeeded",
+    "resultSummary": "Dispatched 0 SMS message(s); 0 failed; 0 skipped.",
+    "errorMessage": "",
+    "metrics": {
+      "sent": 0,
+      "failed": 0,
+      "skipped": 0
+    },
+    "logs": [],
+    "organizedByUserId": "SYSTEM",
+    "organizedByDisplayName": "System",
+    "createdAt": "2026-11-28T16:03:26.355Z",
+    "updatedAt": "2026-11-28T16:03:30.097Z"
+  },
+  {
+    "id": "STRUN2026112807460",
+    "definitionId": "STDEF2026111641363",
+    "orgId": "",
+    "packageName": "CORE",
+    "taskKey": "core.smsOutbox.dispatch",
+    "scheduledFor": "2026-11-28T05:40:45.549Z",
+    "startedAt": "2026-11-28T16:03:30.421Z",
+    "finishedAt": "2026-11-28T16:03:30.429Z",
+    "status": "succeeded",
+    "resultSummary": "Dispatched 0 SMS message(s); 0 failed; 0 skipped.",
+    "errorMessage": "",
+    "metrics": {
+      "sent": 0,
+      "failed": 0,
+      "skipped": 0
+    },
+    "logs": [],
+    "organizedByUserId": "SYSTEM",
+    "organizedByDisplayName": "System",
+    "createdAt": "2026-11-28T16:03:30.425Z",
+    "updatedAt": "2026-11-28T16:03:30.432Z"
   }
 ]

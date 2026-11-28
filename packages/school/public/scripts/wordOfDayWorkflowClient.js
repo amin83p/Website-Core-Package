@@ -45,6 +45,30 @@
     return false;
   }
 
+  async function postClearDisplaySuggestion(entryId) {
+    const id = String(entryId || '').trim();
+    if (!id) return { ok: false, message: 'Missing entry.' };
+    const res = await fetch(`/school/word-of-day/api/${encodeURIComponent(id)}/clear-display-suggestion`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'CSRF-Token': csrfToken()
+      },
+      body: JSON.stringify({})
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { ok: false, message: data.message || 'Unable to clear display suggestion.', status: res.status, data };
+    }
+    return {
+      ok: true,
+      message: data.message || 'Display suggestion cleared.',
+      entry: data.entry || null,
+      data
+    };
+  }
+
   async function postWorkflowAction(entryId, action, options = {}) {
     const id = String(entryId || '').trim();
     const act = String(action || '').trim();
@@ -122,6 +146,7 @@
 
   global.WordOfDayWorkflow = {
     postWorkflowAction,
+    postClearDisplaySuggestion,
     confirmRiskyAction,
     showAlert,
     showConfirm,

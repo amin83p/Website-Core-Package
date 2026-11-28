@@ -44,7 +44,44 @@
     if (caps?.canHold) add('hold', 'On hold', 'btn-info text-dark', 'bi-pause-circle-fill');
     if (caps?.canArchive) add('archive', 'Archive', 'btn-dark', 'bi-archive-fill');
     if (caps?.canDelete) add('delete', 'Delete', 'btn-outline-danger', 'bi-trash');
+    if (caps?.canClearDisplaySuggestion) {
+      add('clear-display-suggestion', 'Clear display suggestion', 'btn-outline-secondary', 'bi-calendar-x');
+    }
     return btns.join(' ');
+  }
+
+  function renderDisplaySuggestionSection(entry) {
+    const ds = entry?.displaySuggestion;
+    if (!ds || typeof ds !== 'object') return '';
+    const occasion = String(ds.occasionInput || '').trim();
+    const cleared = ds.reviewerCleared === true;
+    const start = String(ds.startDate || '').trim();
+    const end = String(ds.endDate || '').trim();
+    if (!occasion && !start && !end && !cleared) return '';
+
+    if (cleared) {
+      return `<section class="wod-entry-display-suggestion border rounded bg-light px-3 py-2 mb-3">
+        <div class="fw-semibold small text-primary mb-1">Suggested display dates</div>
+        <div class="small text-muted">Cleared by reviewer${ds.reviewerClearedByName ? ` (${escapeHtml(ds.reviewerClearedByName)})` : ''}.</div>
+        ${occasion ? `<div class="small mt-1">Occasion text: ${escapeHtml(occasion)}</div>` : ''}
+      </section>`;
+    }
+
+    const matchBadge = ds.matchExact
+      ? '<span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">Exact match</span>'
+      : (ds.matchedTitle ? '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">Similar title</span>' : '');
+    const range = start && end
+      ? (start === end ? escapeHtml(start) : `${escapeHtml(start)} → ${escapeHtml(end)}`)
+      : '—';
+    const matched = ds.matchedTitle
+      ? `<div class="small text-muted">Calendar title: <strong>${escapeHtml(ds.matchedTitle)}</strong></div>`
+      : '';
+    return `<section class="wod-entry-display-suggestion border rounded bg-light px-3 py-2 mb-3">
+      <div class="fw-semibold small text-primary mb-1">Suggested display dates</div>
+      <div class="d-flex flex-wrap align-items-center gap-2 mb-1">${matchBadge}<span class="small">${range}</span></div>
+      ${matched}
+      ${occasion ? `<div class="small text-muted mt-1">Author occasion: ${escapeHtml(occasion)}</div>` : ''}
+    </section>`;
   }
 
   function renderEditLink(entry, caps) {
@@ -405,6 +442,7 @@
 
     if (layout === 'compact') {
       return `
+      ${renderDisplaySuggestionSection(entry)}
       <div class="mb-2"><span class="badge ${statusBadgeClass(status)}">${escapeHtml(status.replace(/_/g, ' ').toUpperCase())}</span></div>
       ${caps.hasDisplayHistory ? `<div class="alert alert-warning py-2 small">Displayed ${displayCount} time(s). Some status changes may need confirmation.</div>` : ''}
       <dl class="row small mb-0">
@@ -428,6 +466,7 @@
 
     return `
       ${displayWarning}
+      ${renderDisplaySuggestionSection(entry)}
       ${renderWorkflowNoteCallout(entry)}
       <div class="wod-entry-chip-row d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
         <div class="d-flex flex-wrap align-items-center gap-2">

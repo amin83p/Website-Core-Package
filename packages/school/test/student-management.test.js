@@ -85,6 +85,8 @@ test('student management view and client expose workspace', () => {
   assert.match(studentManagementScript, /hubStudentsTimelineLayoutPrefsKey/);
   assert.match(studentManagementScript, /HUB_TIMELINE_ZOOM/);
   assert.match(studentManagementScript, /hubStudentsTimelinePanState/);
+  assert.match(studentManagementScript, /hubStudentsRenderTimelineMonthMarkers/);
+  assert.match(studentManagementScript, /data-hub-timeline-month/);
   assert.match(studentManagementScript, /track-scroll--zoomed/);
   assert.match(studentManagementScript, /ctrlKey/);
   assert.match(managementModals, /hubStudentsTimelineHelpBtn/);
@@ -102,6 +104,7 @@ test('student management view and client expose workspace', () => {
     path.join(ROOT, 'MVC', 'views', 'school', 'partials', 'studentManagementStyles.ejs'),
     'utf8'
   );
+  assert.match(managementStyles, /hub-students-timeline-month-marker/);
   assert.match(managementStyles, /hub-students-timeline-elbow-corner/);
   assert.match(managementStyles, /--elbow-w/);
   assert.match(managementStyles, /hub-students-timeline-event-date/);
@@ -116,6 +119,8 @@ test('student management view and client expose workspace', () => {
   assert.match(managementModals, /id="hubStudentsTimelineSourceList"/);
   assert.match(managementModals, /id="hubStudentsTimelineLegend"/);
   assert.match(managementModals, /data-timeline-source="clb"/);
+  assert.match(managementModals, /data-timeline-layer="month-markers"/);
+  assert.match(studentManagementScript, /hubStudentsSetTimelineMonthMarkersVisible/);
   assert.match(managementModals, /hubStudentsTimelineChangeFilters/);
   assert.match(managementStyles, /hub-students-timeline-filters-btn/);
   assert.match(managementModals, /id="hubStudentsTimelineLoadStatus"/);

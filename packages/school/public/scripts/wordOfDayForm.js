@@ -7,6 +7,8 @@
   let csrf = '';
   let entryId = '';
   let saving = false;
+  let displaySuggestion = {};
+  let lastOccasionGroups = [];
 
   function qs(id) {
     return document.getElementById(id);
@@ -78,7 +80,243 @@
     return headers;
   }
 
+  function escapeHtml(value) {
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function renderDisplaySuggestionSummary() {
+    const el = qs('wodDisplaySuggestionSummary');
+    if (!el) return;
+    const ds = displaySuggestion && typeof displaySuggestion === 'object' ? displaySuggestion : {};
+    if (ds.reviewerCleared) {
+      el.innerHTML = '<span class="text-muted">Display dates were cleared by a reviewer.</span>';
+      return;
+    }
+    const start = String(ds.startDate || '').trim();
+    const end = String(ds.endDate || '').trim();
+    if (!start || !end) {
+      el.textContent = 'No display dates selected.';
+      return;
+    }
+    const matchBadge = ds.matchExact
+      ? '<span class="badge bg-success-subtle text-success-emphasis border border-success-subtle me-1">Exact match</span>'
+      : (ds.matchedTitle
+        ? '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle me-1">Similar title</span>'
+        : '');
+    const title = ds.matchedTitle ? `Matched: <strong>${escapeHtml(ds.matchedTitle)}</strong>. ` : '';
+  const range = start === end ? start : `${start} → ${end}`;
+    el.innerHTML = `${matchBadge}${title}<span>Display suggestion: <strong>${escapeHtml(range)}</strong></span>`;
+  }
+
+  function syncDisplaySuggestionInput() {
+    const hidden = qs('wodDisplaySuggestionInput');
+    const occasionEl = qs('wodOccasionInput');
+    if (occasionEl) {
+      displaySuggestion.occasionInput = String(occasionEl.value || '').trim();
+    }
+    if (hidden) hidden.value = JSON.stringify(displaySuggestion || {});
+    renderDisplaySuggestionSummary();
+  }
+
+  function renderOccasionSuggestionsList(groups) {
+    const list = qs('wodOccasionSuggestionsList');
+    if (!list) return;
+    if (!Array.isArray(groups) || !groups.length) {
+      list.innerHTML = '<div class="small text-muted">No close matches on the school holiday calendar for that text.</div>';
+      return;
+    }
+    list.innerHTML = groups.map((group, index) => {
+      const exact = group.matchExact === true;
+      const badge = exact
+        ? '<span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">Exact match</span>'
+        : '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">Similar title</span>';
+      const range = group.suggestedStart === group.suggestedEnd
+        ? group.suggestedStart
+        : `${group.suggestedStart} → ${group.suggestedEnd}`;
+      return `<div class="border rounded p-2 mb-2 bg-white">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+          <strong>${escapeHtml(group.title || '')}</strong>
+          ${badge}
+        </div>
+        <div class="small text-muted mb-2">${escapeHtml(range || '')} · ${group.dates?.length || 0} day(s)</div>
+        <button type="button" class="btn btn-sm btn-outline-primary" data-wod-pick-suggestion="${index}">Pick on calendar</button>
+      </div>`;
+    }).join('');
+    list.querySelectorAll('[data-wod-pick-suggestion]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.getAttribute('data-wod-pick-suggestion'));
+        const group = lastOccasionGroups[idx];
+        if (!group) return;
+        void openOccasionCalendar({ suggestionGroup: group });
+      });
+    });
+  }
+
+  function groupHighlightDates(group) {
+    return (Array.isArray(group?.dates) ? group.dates : [])
+      .map((row) => String(row?.date || '').slice(0, 10))
+      .filter(Boolean);
+  }
+
+  function allGroupHighlightDates(groups) {
+    const keys = new Set();
+    (Array.isArray(groups) ? groups : []).forEach((group) => {
+      groupHighlightDates(group).forEach((key) => keys.add(key));
+    });
+    return [...keys];
+  }
+
+  function primarySuggestionGroup(groups) {
+    const list = Array.isArray(groups) ? groups : [];
+    if (!list.length) return null;
+    return list.find((group) => group?.matchExact === true) || list[0];
+  }
+
+  function applyCalendarPickerResult(result, context = {}) {
+    if (!result?.startDate) return;
+    const metaGroup = context.suggestionGroup || primarySuggestionGroup(lastOccasionGroups);
+    const exactRange = metaGroup
+      && String(result.startDate) === String(metaGroup.suggestedStart || '').trim()
+      && String(result.endDate) === String(metaGroup.suggestedEnd || '').trim();
+    const linkedIds = exactRange && metaGroup
+      ? (Array.isArray(metaGroup.dates) ? metaGroup.dates : [])
+        .map((row) => String(row.holidayId || '').trim())
+        .filter(Boolean)
+      : [];
+    displaySuggestion = {
+      ...displaySuggestion,
+      matchedTitle: metaGroup ? String(metaGroup.title || '').trim() : '',
+      matchExact: metaGroup ? metaGroup.matchExact === true : false,
+      matchScore: metaGroup ? Number(metaGroup.score) || 0 : 0,
+      startDate: String(result.startDate || '').trim(),
+      endDate: String(result.endDate || '').trim(),
+      source: exactRange ? 'occasion_suggestion' : 'manual_calendar',
+      linkedHolidayIds: linkedIds,
+      reviewerCleared: false,
+      reviewerClearedAt: '',
+      reviewerClearedBy: '',
+      reviewerClearedByName: ''
+    };
+    syncDisplaySuggestionInput();
+  }
+
+  function clearDisplaySuggestionDates() {
+    displaySuggestion = {
+      ...displaySuggestion,
+      matchedTitle: '',
+      matchExact: false,
+      matchScore: 0,
+      startDate: '',
+      endDate: '',
+      source: '',
+      linkedHolidayIds: [],
+      reviewerCleared: false,
+      reviewerClearedAt: '',
+      reviewerClearedBy: '',
+      reviewerClearedByName: ''
+    };
+    syncDisplaySuggestionInput();
+    const list = qs('wodOccasionSuggestionsList');
+    if (list) list.innerHTML = '';
+  }
+
+  async function fetchOccasionSuggestions() {
+    const query = String(qs('wodOccasionInput')?.value || '').trim();
+    if (!query) {
+      await showAlert('Occasion required', 'Enter an occasion or event name first.', 'warning');
+      return;
+    }
+    const year = new Date().getFullYear();
+    const loading = typeof global.showLoading === 'function'
+      ? global.showLoading({ title: 'Word of the Day', operation: 'Calendar', note: 'Searching holiday occasions…' })
+      : null;
+    let openCalendarAfterLoad = false;
+    try {
+      const res = await fetch('/school/word-of-day/api/occasion-suggestions', {
+        method: 'POST',
+        headers: apiHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ query, year }),
+        credentials: 'same-origin'
+      });
+      const data = await readResponsePayload(res);
+      if (!res.ok) {
+        await showAlert('Search failed', data.message || 'Unable to search occasions.', 'error');
+        return;
+      }
+      lastOccasionGroups = Array.isArray(data.groups) ? data.groups : [];
+      if (!lastOccasionGroups.length) {
+        renderOccasionSuggestionsList([]);
+        await showAlert(
+          'No suggestions',
+          `No close matches on the school holiday calendar for "${query}" in ${year}. Try a different spelling, or use Pick dates on calendar to choose a range manually.`,
+          'info'
+        );
+        return;
+      }
+      renderOccasionSuggestionsList(lastOccasionGroups);
+      openCalendarAfterLoad = true;
+    } finally {
+      if (loading && typeof global.hideLoading === 'function') global.hideLoading(loading);
+    }
+    if (openCalendarAfterLoad) {
+      await openOccasionCalendar({ fromSuggestions: true });
+    }
+  }
+
+  async function openOccasionCalendar(options = {}) {
+    const fromSuggestions = options.fromSuggestions === true;
+    const suggestionGroup = options.suggestionGroup || null;
+    const picker = global.HolidayYearCalendarPicker;
+    if (!picker?.open) {
+      await showAlert('Unavailable', 'Calendar picker is not loaded.', 'warning');
+      return;
+    }
+    const calendarYear = new Date().getFullYear();
+    const highlightDates = suggestionGroup
+      ? groupHighlightDates(suggestionGroup)
+      : allGroupHighlightDates(lastOccasionGroups);
+    const clearSelection = fromSuggestions || Boolean(suggestionGroup);
+    const result = await picker.open({
+      year: calendarYear,
+      startDate: clearSelection ? '' : displaySuggestion.startDate,
+      endDate: clearSelection ? '' : displaySuggestion.endDate,
+      highlightDates,
+      suggestionMode: fromSuggestions || Boolean(suggestionGroup),
+      fetchHeaders: { 'CSRF-Token': csrf, 'X-Ajax-Request': 'true' }
+    });
+    if (!result) return;
+    applyCalendarPickerResult(result, { suggestionGroup: suggestionGroup || primarySuggestionGroup(lastOccasionGroups) });
+  }
+
+  function bindDisplaySuggestionUi(form) {
+    const tryInitPicker = () => {
+      global.HolidayYearCalendarPicker?.init?.({
+        fetchHeaders: { 'CSRF-Token': csrf, 'X-Ajax-Request': 'true' }
+      });
+    };
+    tryInitPicker();
+    if (!global.bootstrap?.Modal) {
+      global.addEventListener('load', tryInitPicker, { once: true });
+    }
+    qs('wodPickOccasionSuggestionsBtn')?.addEventListener('click', () => {
+      void fetchOccasionSuggestions();
+    });
+    qs('wodOpenOccasionCalendarBtn')?.addEventListener('click', () => {
+      void openOccasionCalendar();
+    });
+    qs('wodClearDisplaySuggestionBtn')?.addEventListener('click', () => {
+      clearDisplaySuggestionDates();
+    });
+    qs('wodOccasionInput')?.addEventListener('input', () => syncDisplaySuggestionInput());
+    form.addEventListener('submit', () => syncDisplaySuggestionInput());
+  }
+
   function buildSaveRequestBody(form, saveAction) {
+    syncDisplaySuggestionInput();
     const fd = new FormData(form);
     const params = new URLSearchParams();
     fd.forEach((value, key) => {
@@ -599,6 +837,7 @@
     examples = parseJsonInput(qs('wodExamplesInput'), []);
     photo = parseJsonInput(qs('wodPhotoInput'), {});
     audio = parseJsonInput(qs('wodAudioInput'), {});
+    displaySuggestion = parseJsonInput(qs('wodDisplaySuggestionInput'), {});
     setMediaPreview('photo', photo);
     setMediaPreview('audio', audio);
 
@@ -626,6 +865,8 @@
     bindSaveButtons(form);
     bindAuthorPicker();
     bindAiAutofill();
+    bindDisplaySuggestionUi(form);
+    syncDisplaySuggestionInput();
     syncWordTypesInput(form);
   }
 

@@ -7664,49 +7664,19 @@
       .replaceAll("'", '&#39;');
   }
 
-  function messageUsesRenderableHtml(value = '') {
-    const text = String(value || '');
-    if (!text) return false;
-    if (/<[a-z][\s\S]*?>/i.test(text)) return true;
-    return /&lt;(br|b|strong|i|em|ul|ol|li|p|a)\b/i.test(text);
+  function formatRichServerMessageHtml(value) {
+    if (window.SchoolMessageUi && typeof window.SchoolMessageUi.formatRichServerMessageHtml === 'function') {
+      return window.SchoolMessageUi.formatRichServerMessageHtml(value);
+    }
+    return String(value ?? '');
   }
 
-  function formatRichServerMessageHtml(value = '') {
-    const raw = String(value ?? '');
-    if (!raw) return '';
-    if (/<[a-z][\s\S]*?>/i.test(raw)) return raw;
-    return raw
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/&lt;b&gt;/gi, '<b>')
-      .replace(/&lt;\/b&gt;/gi, '</b>')
-      .replace(/&lt;strong&gt;/gi, '<strong>')
-      .replace(/&lt;\/strong&gt;/gi, '</strong>')
-      .replace(/&lt;i&gt;/gi, '<i>')
-      .replace(/&lt;\/i&gt;/gi, '</i>')
-      .replace(/&lt;em&gt;/gi, '<em>')
-      .replace(/&lt;\/em&gt;/gi, '</em>')
-      .replace(/&lt;ul&gt;/gi, '<ul>')
-      .replace(/&lt;\/ul&gt;/gi, '</ul>')
-      .replace(/&lt;ol&gt;/gi, '<ol>')
-      .replace(/&lt;\/ol&gt;/gi, '</ol>')
-      .replace(/&lt;li&gt;/gi, '<li>')
-      .replace(/&lt;\/li&gt;/gi, '</li>')
-      .replace(/&lt;p&gt;/gi, '<p>')
-      .replace(/&lt;\/p&gt;/gi, '</p>')
-      .replace(/&lt;br\s*\/?&gt;/gi, '<br>');
+  function resolveMessageBodyHtml(message, options) {
+    if (window.SchoolMessageUi && typeof window.SchoolMessageUi.resolveMessageBody === 'function') {
+      return window.SchoolMessageUi.resolveMessageBody(message, options || {});
+    }
+    return htmlEscape(String(message || ''));
   }
-
-  function resolveMessageBodyHtml(message, options = {}) {
-    if (options.html === false) return htmlEscape(String(message || ''));
-    const useHtml = options.html === true || messageUsesRenderableHtml(message);
-    return useHtml ? formatRichServerMessageHtml(message) : htmlEscape(String(message || ''));
-  }
-
-  window.SchoolMessageUi?.configure({
-    formatMessageBody: (message, options) => resolveMessageBodyHtml(message, options)
-  });
 
   let rollingBusyDepth = 0;
   let rollingBusyToken = null;
@@ -7816,11 +7786,11 @@
       await window.SchoolMessageUi.showAlert(title, icon, message, options);
       return;
     }
-    const body = resolveMessageBodyHtml(message, options);
     if (typeof window.showMessageModal === 'function') {
-      const modalOptions = { title, icon, message: body };
+      const modalOptions = { title, icon, message: String(message || '') };
       if (Array.isArray(options.buttons) && options.buttons.length) modalOptions.buttons = options.buttons;
       if (options.size) modalOptions.size = options.size;
+      if (options.html !== undefined) modalOptions.html = options.html;
       await window.showMessageModal(modalOptions);
       return;
     }
@@ -7836,18 +7806,19 @@
     const cancelText = String(options.cancelText || 'Cancel').trim() || 'Cancel';
     const confirmText = String(options.confirmText || 'Confirm').trim() || 'Confirm';
     const icon = String(options.icon || 'warning').trim() || 'warning';
-    const body = resolveMessageBodyHtml(message, options);
     if (typeof window.showMessageModal === 'function') {
-      const result = await window.showMessageModal({
+      const confirmModal = {
         title,
         icon,
-        message: body,
+        message: String(message || ''),
         size: options.size || 'md',
         buttons: [
           { text: cancelText, class: String(options.cancelClass || 'btn-secondary').trim() || 'btn-secondary' },
           { text: confirmText, class: String(options.confirmClass || (icon === 'warning' ? 'btn-warning' : 'btn-primary')).trim() || 'btn-primary' }
         ]
-      });
+      };
+      if (options.html !== undefined) confirmModal.html = options.html;
+      const result = await window.showMessageModal(confirmModal);
       return result === confirmText || result === true;
     }
     const plain = options.html ? plainTextFromHtml(message) : String(message || '');
@@ -10072,7 +10043,7 @@
       const period = result.period || result.data?.results?.find((row) => row?.ok)?.period || result.data?.period;
       await finalizeEnrollmentWorkflowDismissal();
       const ledgerNote = academicLedgerHtmlNote(result.academicLedger);
-      await showMsg('Success', 'success', (result.message || 'Enrollment period created.') + ledgerNote);
+      await showMsg('Success', 'success', (result.message || 'Enrollment period created.') + ledgerNote, { html: true });
       cleanupRollingModalLayer();
       await loadRows();
       clearEntryDraft();
@@ -10576,7 +10547,7 @@
       const approveIcon = (result.academicLedger && ['skipped_no_program', 'skipped_program_not_found', 'error'].includes(result.academicLedger.status))
         ? 'warning'
         : 'success';
-      await showMsg('Approved', approveIcon, (result.message || 'Draft approved and posted.') + academicLedgerHtmlNote(result.academicLedger));
+      await showMsg('Approved', approveIcon, (result.message || 'Draft approved and posted.') + academicLedgerHtmlNote(result.academicLedger), { html: true });
       await loadRows();
       resetChargeModalState();
       clearEntryDraft();
@@ -13265,7 +13236,7 @@
       const result = await requestJson(`/school/classes/api/enrollment-periods/${encodeURIComponent(id)}/sync-academic-ledger`, 'POST', {});
       if (!result) return;
       const ledgerNote = academicLedgerHtmlNote(result.academicLedger);
-      await showMsg('Academic ledger', 'success', (result.message || 'Academic ledger is up to date.') + ledgerNote);
+      await showMsg('Academic ledger', 'success', (result.message || 'Academic ledger is up to date.') + ledgerNote, { html: true });
       await loadRows();
     } catch (error) {
       await showMsg('Academic ledger sync', 'error', error.message || 'Sync failed.');

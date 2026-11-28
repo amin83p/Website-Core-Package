@@ -29,6 +29,10 @@ const wodIsPreSubmitStatus = !isEdit || wodEntryStatusLower === 'saved' || wodEn
 const showSaveAndSubmit = wodIsPreSubmitStatus && (isEdit ? Boolean(editCaps.canSubmit) : Boolean(wodFormAccess.canCreateWords));
 const wodSaveButtonLabel = wodIsPreSubmitStatus ? 'Save draft' : 'Save';
 const wodAiAssistAccess = typeof wordOfDayAiAssistAccess !== 'undefined' && wordOfDayAiAssistAccess ? wordOfDayAiAssistAccess : {};
+const wodDisplaySuggestion = (isEdit && entry && entry.displaySuggestion && typeof entry.displaySuggestion === 'object')
+  ? entry.displaySuggestion
+  : {};
+const wodOccasionInput = String(wodDisplaySuggestion.occasionInput || '');
 const wodAiAssignmentOk = wodAiAssistAccess.serviceAssignmentConfigured !== false;
 const wodAiAssignmentMsg = String(wodAiAssistAccess.serviceAssignmentMessage || '').trim();
 const canShowWodAiAutofill = Boolean(canEdit && (wodAiAssistAccess.allowed || wodAiAssistAccess.hasAssignedLimit || wodAiAssistAccess.superAdminBypass));
@@ -330,6 +334,7 @@ const wodStatusStatTone = Object.freeze({
       <input type="hidden" name="photo" id="wodPhotoInput" value='<%- JSON.stringify(isEdit ? (entry.photo || {}) : {}) %>'>
       <input type="hidden" name="audio" id="wodAudioInput" value='<%- JSON.stringify(isEdit ? (entry.audio || {}) : {}) %>'>
       <input type="hidden" name="examples" id="wodExamplesInput" value='<%- JSON.stringify(examples) %>'>
+      <input type="hidden" name="displaySuggestion" id="wodDisplaySuggestionInput" value='<%- JSON.stringify(wodDisplaySuggestion) %>'>
       <input type="hidden" name="saveAction" id="wodSaveAction" value="saved">
 
       <div class="card border-0 shadow-sm mb-4">
@@ -434,6 +439,32 @@ const wodStatusStatTone = Object.freeze({
         </div>
       </div>
 
+      <div class="card border-0 shadow-sm mb-4">
+        <div class="card-header bg-white border-bottom">
+          <h6 class="fw-bold m-0 text-primary"><i class="bi bi-calendar-event me-2"></i>Calendar link (optional)</h6>
+        </div>
+        <div class="card-body p-4">
+          <p class="small text-muted">Link this word to a school-calendar occasion and suggest when it could be shown. Reviewers can clear the dates if they disagree.</p>
+          <div class="mb-3">
+            <label class="form-label fw-bold" for="wodOccasionInput">Occasion / event</label>
+            <input type="text" class="form-control size-md" id="wodOccasionInput" maxlength="200" placeholder="e.g. Ramadan, Lunar New Year" value="<%= wodOccasionInput %>" <%= canEdit ? '' : 'readonly' %>>
+          </div>
+          <% if (canEdit) { %>
+            <div class="d-flex flex-wrap gap-2 mb-3">
+              <button type="button" class="btn btn-outline-primary btn-sm" id="wodPickOccasionSuggestionsBtn">
+                <i class="bi bi-search me-1"></i>Pick date range suggestion
+              </button>
+              <button type="button" class="btn btn-outline-secondary btn-sm" id="wodOpenOccasionCalendarBtn">
+                <i class="bi bi-calendar3 me-1"></i>Pick dates on calendar
+              </button>
+              <button type="button" class="btn btn-outline-secondary btn-sm" id="wodClearDisplaySuggestionBtn">Clear dates</button>
+            </div>
+          <% } %>
+          <div id="wodOccasionSuggestionsList" class="mb-2"></div>
+          <div class="small border rounded bg-light px-3 py-2" id="wodDisplaySuggestionSummary">No display dates selected.</div>
+        </div>
+      </div>
+
       <% if (isEdit && wodReviewerNote) { %>
       <div class="card border-0 shadow-sm mb-4">
         <div class="card-header bg-white border-bottom d-flex flex-wrap align-items-center justify-content-between gap-2">
@@ -497,8 +528,10 @@ const wodStatusStatTone = Object.freeze({
 </div>
 
 <%- include('partials/modal_GenericPicker') %>
+<%- include('school/wordOfDay/partials/wodOccasionCalendarModal') %>
 <script src="/scripts/schoolMessageUi.js"></script>
 <script src="/scripts/schoolAiFormAutofill.js"></script>
+<script src="/scripts/holidayYearCalendarPicker.js"></script>
 <script src="/scripts/wordOfDayForm.js"></script>
 <script>
   if (window.WordOfDayForm) {
