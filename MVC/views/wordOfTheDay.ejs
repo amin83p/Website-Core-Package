@@ -7,9 +7,6 @@
     const effectiveDateKey = detail && detail.effectiveDateKey
       ? String(detail.effectiveDateKey)
       : dateKey;
-    const wodCarryForwardNote = (typeof carryForwardNote !== 'undefined' && carryForwardNote)
-      ? String(carryForwardNote)
-      : '';
     const orgId = detail && detail.orgId ? String(detail.orgId) : '';
     const summary = (typeof reactionSummary !== 'undefined' && reactionSummary) ? reactionSummary : { likes: 0, dislikes: 0, myVote: null };
     const pageErr = typeof pageError !== 'undefined' ? pageError : null;
@@ -65,7 +62,7 @@
     <section class="wod-public-empty-card reveal" aria-live="polite">
       <p class="wod-public-kicker">Word of the Day</p>
       <% if (wodFormattedDateLabel) { %><p class="wod-public-date-label mb-2"><%= wodFormattedDateLabel %></p><% } %>
-      <h1 class="h4 mb-2">Unavailable</h1>
+      <h1 class="h4 mb-2"><%= (typeof scheduleExcluded !== 'undefined' && scheduleExcluded) ? 'No word today' : 'Unavailable' %></h1>
       <p class="text-muted mb-0"><%= pageErr %></p>
     </section>
   <% } else if (entry) { %>
@@ -74,9 +71,6 @@
         <p class="wod-public-kicker">Word of the Day</p>
         <% if (wodFormattedDateLabel) { %>
           <p class="wod-public-date-label"><%= wodFormattedDateLabel %></p>
-        <% } %>
-        <% if (wodCarryForwardNote) { %>
-          <p class="wod-public-carry-forward-note text-muted small mb-0"><%= wodCarryForwardNote %></p>
         <% } %>
       </header>
 

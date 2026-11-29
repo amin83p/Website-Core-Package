@@ -89,7 +89,7 @@ test('sanitizeBatch keeps importedRows snapshot', () => {
 });
 
 test('preset file exists for school.holiday_cultural_observances', () => {
-  const { getDefinitionPreset } = require(path.join(PKG_ROOT, 'MVC/config/schoolAiServiceDefinitionPresets'));
-  const preset = getDefinitionPreset('school.holiday_cultural_observances');
+  const { getDefinitionSeed } = require(path.join(PKG_ROOT, 'MVC/config/schoolAiServiceDefinitionSeeds'));
+  const preset = getDefinitionSeed('school.holiday_cultural_observances');
   assert.ok(preset?.output?.jsonSchema?.properties?.occasions);
 });

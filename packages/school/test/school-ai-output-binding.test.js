@@ -5,7 +5,7 @@ const path = require('path');
 
 const ROOT = path.resolve(__dirname, '../../..');
 
-const { getDefinitionPreset } = require(path.join(ROOT, 'packages/school/MVC/config/schoolAiServiceDefinitionPresets'));
+const { getDefinitionSeed } = require(path.join(ROOT, 'packages/school/MVC/config/schoolAiServiceDefinitionSeeds'));
 const { getFormBindingProfile } = require(path.join(ROOT, 'packages/school/MVC/config/schoolAiFormBindingProfiles'));
 const schoolAiOutputCatalogService = require(path.join(ROOT, 'packages/school/MVC/services/school/schoolAiOutputCatalogService'));
 const schoolAiOutputBindingService = require(path.join(ROOT, 'packages/school/MVC/services/school/schoolAiOutputBindingService'));
@@ -15,8 +15,14 @@ const wordOfDayAiAutofillService = require(path.join(ROOT, 'packages/school/MVC/
 const SERVICE_KEY = 'school.word_of_day_autofill';
 const CONSUMER_KEY = 'word_of_day.form';
 
+function wodMongoDefinition() {
+  const def = getDefinitionSeed(SERVICE_KEY);
+  assert.ok(def, 'maintenance seed definition');
+  return def;
+}
+
 function testWoDPresetHasFormUi() {
-  const preset = getDefinitionPreset(SERVICE_KEY);
+  const preset = wodMongoDefinition();
   const formUi = preset.output.jsonSchema['x-formUi'];
   assert.ok(formUi && Array.isArray(formUi.fields));
   assert.strictEqual(formUi.fields.length, 5);
@@ -26,7 +32,7 @@ function testWoDPresetHasFormUi() {
 }
 
 function testBuildOutputCatalog() {
-  const preset = getDefinitionPreset(SERVICE_KEY);
+  const preset = wodMongoDefinition();
   const catalog = schoolAiOutputCatalogService.buildOutputCatalog(preset);
   assert.strictEqual(catalog.outputMode, 'json');
   assert.strictEqual(catalog.fields.length, 5);
@@ -36,7 +42,7 @@ function testBuildOutputCatalog() {
 }
 
 function testResolveBindingsValidatesKeys() {
-  const preset = getDefinitionPreset(SERVICE_KEY);
+  const preset = wodMongoDefinition();
   const catalog = schoolAiOutputCatalogService.buildOutputCatalog(preset);
   const profile = getFormBindingProfile(CONSUMER_KEY, SERVICE_KEY);
   const check = schoolAiOutputBindingService.resolveBindings(profile, catalog);
@@ -51,7 +57,7 @@ function testMapWoDSampleJson() {
     examples: ['We run a test.', 'The test passed.', 'Tests help us learn.'],
     difficulty: 'hard',
     wordTypes: ['verb', 'noun', 'invalid']
-  }, { serviceKey: SERVICE_KEY, consumerKey: CONSUMER_KEY });
+  }, { serviceKey: SERVICE_KEY, consumerKey: CONSUMER_KEY, definition: wodMongoDefinition() });
   assert.strictEqual(fields.difficulty, 'hard');
   assert.strictEqual(fields.examples.length, 3);
   assert.ok(fields.wordTypes.includes('verb'));
@@ -59,7 +65,7 @@ function testMapWoDSampleJson() {
 }
 
 function testMapRejectsUnknownBindingKey() {
-  const catalog = schoolAiOutputCatalogService.buildOutputCatalog(getDefinitionPreset(SERVICE_KEY));
+  const catalog = schoolAiOutputCatalogService.buildOutputCatalog(wodMongoDefinition());
   const badProfile = {
     outputBindings: [{ resultKey: 'notInSchema', target: 'dom', selector: '#x' }]
   };
@@ -69,7 +75,7 @@ function testMapRejectsUnknownBindingKey() {
 }
 
 function testPromptStripsFormUi() {
-  const preset = getDefinitionPreset(SERVICE_KEY);
+  const preset = wodMongoDefinition();
   const built = schoolAiServiceExecutionService.buildPrompt(preset, {});
   assert.ok(!built.userPrompt.includes('x-formUi'));
   assert.ok(built.userPrompt.includes('pronunciation'));
@@ -96,7 +102,7 @@ function testMapAutofillPayloadUsesBindingService() {
     examples: ['a', 'b', 'c'],
     difficulty: 'easy',
     wordTypes: ['noun']
-  });
+  }, wodMongoDefinition());
   assert.strictEqual(fields.meaning, 'y');
   assert.strictEqual(fields.examples.length, 3);
 }

@@ -165,9 +165,9 @@ function testCoerceInputsRequired() {
 }
 
 function testBimprPresetLoadsFromJsonFile() {
-  const { getDefinitionPreset, PRESET_DIR } = require(path.join(ROOT, 'packages/school/MVC/config/schoolAiServiceDefinitionPresets'));
-  assert.ok(fs.existsSync(path.join(PRESET_DIR, 'school.bimpr_goals_checker.json')));
-  const preset = getDefinitionPreset('school.bimpr_goals_checker');
+  const { getDefinitionSeed, SEED_DIR } = require(path.join(ROOT, 'packages/school/MVC/config/schoolAiServiceDefinitionSeeds'));
+  assert.ok(fs.existsSync(path.join(SEED_DIR, 'school.bimpr_goals_checker.json')));
+  const preset = getDefinitionSeed('school.bimpr_goals_checker');
   assert.ok(preset);
   assert.strictEqual(preset.output.mode, 'json');
   assert.strictEqual(preset.output.jsonSchema['x-reportUi'].layout, 'sections');
@@ -177,11 +177,11 @@ function testBimprPresetLoadsFromJsonFile() {
 }
 
 function testNimprPresetAndRegistry() {
-  const { getDefinitionPreset, PRESET_DIR } = require(path.join(ROOT, 'packages/school/MVC/config/schoolAiServiceDefinitionPresets'));
+  const { getDefinitionSeed, SEED_DIR } = require(path.join(ROOT, 'packages/school/MVC/config/schoolAiServiceDefinitionSeeds'));
   const { listAiServices } = require(path.join(ROOT, 'packages/school/MVC/config/schoolAiServiceRegistry'));
   const sync = require(path.join(ROOT, 'packages/school/MVC/services/school/schoolAiOutputFieldSyncService'));
-  assert.ok(fs.existsSync(path.join(PRESET_DIR, 'school.nimpr_goals_suggestions.json')));
-  const preset = getDefinitionPreset('school.nimpr_goals_suggestions');
+  assert.ok(fs.existsSync(path.join(SEED_DIR, 'school.nimpr_goals_suggestions.json')));
+  const preset = getDefinitionSeed('school.nimpr_goals_suggestions');
   assert.ok(preset);
   assert.strictEqual(preset.output.mode, 'json');
   assert.strictEqual(preset.inputs.length, 10);
@@ -248,6 +248,31 @@ function testReportAiAssistHistoryWiring() {
   assert.match(invokeSource, /usageRecordId/);
 }
 
+function testImplementedServicesHaveSeedsAndStubPresets() {
+  const { listAiServices } = require(path.join(ROOT, 'packages/school/MVC/config/schoolAiServiceRegistry'));
+  const { getDefinitionSeed, SEED_DIR } = require(path.join(ROOT, 'packages/school/MVC/config/schoolAiServiceDefinitionSeeds'));
+  const {
+    getDefinitionPreset,
+    loadPresetFile,
+    PRESET_DIR
+  } = require(path.join(ROOT, 'packages/school/MVC/config/schoolAiServiceDefinitionPresets'));
+
+  const implemented = listAiServices({ includePlanned: false });
+  assert.ok(implemented.length >= 4, 'expected at least four implemented AI services');
+  implemented.forEach((svc) => {
+    const key = svc.serviceKey;
+    const seedPath = path.join(SEED_DIR, `${key}.json`);
+    assert.ok(fs.existsSync(seedPath), `missing maintenance seed for ${key}`);
+    const seed = getDefinitionSeed(key);
+    assert.ok(String(seed?.prompt?.userPromptTemplate || '').trim(), `seed userPromptTemplate empty for ${key}`);
+    const presetPath = path.join(PRESET_DIR, `${key}.json`);
+    assert.ok(fs.existsSync(presetPath), `missing preset stub for ${key}`);
+    assert.strictEqual(getDefinitionPreset(key), null, `preset must be stub-only for ${key}`);
+    const stub = loadPresetFile(key);
+    assert.strictEqual(String(stub?.storage || '').toLowerCase(), 'mongodb', `preset stub storage for ${key}`);
+  });
+}
+
 function testAiAssistPagesUseMessageModalPartial() {
   const controllerPath = path.join(ROOT, 'packages/school/MVC/controllers/school/schoolAiAssistController.js');
   const controllerSource = fs.readFileSync(controllerPath, 'utf8');
@@ -268,6 +293,8 @@ function testAiAssistPagesUseMessageModalPartial() {
   const providerList = fs.readFileSync(path.join(viewsDir, 'providerList.ejs'), 'utf8');
   const usageLimitList = fs.readFileSync(path.join(viewsDir, 'usageLimitList.ejs'), 'utf8');
   const providerForm = fs.readFileSync(path.join(viewsDir, 'providerForm.ejs'), 'utf8');
+  const definitionForm = fs.readFileSync(path.join(viewsDir, 'serviceDefinitionForm.ejs'), 'utf8');
+  assert.match(definitionForm, /sync-all-school-ai-service-definitions/);
   const runnerPartial = fs.readFileSync(path.join(viewsDir, 'partials/schoolAiServiceRunner.ejs'), 'utf8');
   assert.doesNotMatch(providerForm, /include\('partials\/modal'\)/, 'Provider form should rely on layout message modal');
   assert.match(providerList, /aiAssistGuardedDeleteScript/);
@@ -296,6 +323,7 @@ async function run() {
   testCoerceInputsRequired();
   testBimprPresetLoadsFromJsonFile();
   testNimprPresetAndRegistry();
+  testImplementedServicesHaveSeedsAndStubPresets();
   testListPagesIncludeTableModals();
   testReportAiAssistHistoryWiring();
   testAiAssistPagesUseMessageModalPartial();

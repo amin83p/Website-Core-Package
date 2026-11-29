@@ -12,6 +12,7 @@ const { normalizeMongoDocument } = requireCoreModule('MVC/repositories/backend/m
 const dataPath = path.join(resolveCoreRoot(), 'data/school/wordOfDayDisplaySchedule.json');
 const MONGO_COLLECTION = 'schoolWordOfDayDisplaySchedule';
 const MONGO_DOC_ID = 'word-of-day-display-schedule';
+const AUTO_ASSIGN_AUDIT_USER = 'WORD_OF_DAY_AUTO';
 
 fsSync.mkdirSync(path.dirname(dataPath), { recursive: true });
 if (!fsSync.existsSync(dataPath)) {
@@ -212,6 +213,51 @@ async function includeDate(activeOrgId, dateKey, auditUserId) {
   return { dateKey: dk, mode: 'automatic' };
 }
 
+async function assignDateIfEmpty(activeOrgId, dateKey, entryId, auditUserId) {
+  const dk = String(dateKey || '').trim();
+  if (!isDateKey(dk)) {
+    const error = new Error('A valid date (YYYY-MM-DD) is required.');
+    error.statusCode = 400;
+    throw error;
+  }
+  if (await isDateExcluded(activeOrgId, dk)) {
+    const error = new Error('This date is excluded from display.');
+    error.statusCode = 409;
+    throw error;
+  }
+  const eid = String(entryId || '').trim();
+  if (!eid) {
+    const error = new Error('Entry id is required.');
+    error.statusCode = 400;
+    throw error;
+  }
+  const now = new Date().toISOString();
+  let locked = false;
+  await saveScheduleMutation(activeOrgId, (byDate) => {
+    const slot = byDate[dk];
+    if (slot && parseSlotMode(slot) === 'excluded') {
+      const error = new Error('This date is excluded from display.');
+      error.statusCode = 409;
+      throw error;
+    }
+    const existing = String(slot?.entryId || '').trim();
+    if (existing) {
+      return byDate;
+    }
+    byDate[dk] = {
+      entryId: eid,
+      audit: {
+        assignedBy: String(auditUserId || AUTO_ASSIGN_AUDIT_USER),
+        assignedAt: now
+      }
+    };
+    locked = true;
+    return byDate;
+  }, auditUserId);
+  const finalId = await getScheduledEntryId(activeOrgId, dk);
+  return { dateKey: dk, entryId: finalId || eid, locked };
+}
+
 async function clearDate(activeOrgId, dateKey, auditUserId) {
   const dk = String(dateKey || '').trim();
   if (!isDateKey(dk)) {
@@ -226,7 +272,13 @@ async function clearDate(activeOrgId, dateKey, auditUserId) {
   return { dateKey: dk, cleared: true };
 }
 
+function isAutoLockedSlot(slot) {
+  if (!slot || typeof slot !== 'object') return false;
+  return String(slot.audit?.assignedBy || '').trim() === AUTO_ASSIGN_AUDIT_USER;
+}
+
 module.exports = {
+  AUTO_ASSIGN_AUDIT_USER,
   isDateKey,
   parseSlotMode,
   getScheduleForOrg,
@@ -234,6 +286,8 @@ module.exports = {
   isDateExcluded,
   getScheduledEntryId,
   assignDate,
+  assignDateIfEmpty,
+  isAutoLockedSlot,
   excludeDate,
   includeDate,
   clearDate

@@ -8,6 +8,8 @@ const {
   buildDateNavigation,
   shiftDateKey,
   FUTURE_DATE_MESSAGE,
+  EXCLUDED_DATE_MESSAGE,
+  NO_WORD_FOR_DATE_MESSAGE,
   isTodayDateAlias,
   WORD_OF_DAY_TODAY_PATH
 } = require('../MVC/controllers/school/wordOfDayPublicController');
@@ -54,6 +56,11 @@ test('buildDateNavigation preserves org query suffix when past today', () => {
 
 test('future date message is set for blocked dates', () => {
   assert.match(FUTURE_DATE_MESSAGE, /Future words/i);
+});
+
+test('empty-day messages distinguish excluded from no assignment', () => {
+  assert.match(EXCLUDED_DATE_MESSAGE, /excluded/i);
+  assert.match(NO_WORD_FOR_DATE_MESSAGE, /no Word of the Day/i);
 });
 
 test('buildDateNavigation blocks next day on today', () => {

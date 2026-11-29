@@ -25,7 +25,7 @@ const SCHOOL_AI_SERVICES = Object.freeze([
   Object.freeze({
     serviceKey: 'school.word_of_day_autofill',
     label: 'Word of the Day Autofill',
-    description: 'Generate pronunciation, definition, three examples, difficulty, and word types from a vocabulary word.',
+    description: 'Generate pronunciation, a short CLB-7-and-below definition, three simple examples, difficulty, and word types from a vocabulary word.',
     status: 'implemented',
     category: 'word_of_day'
   }),

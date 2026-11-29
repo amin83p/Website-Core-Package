@@ -39,8 +39,8 @@ function testStringListTypeSurvivesNormalize() {
 }
 
 function testWoDSyncInSyncAfterApply() {
-  const { getDefinitionPreset } = require(path.join(ROOT, 'packages/school/MVC/config/schoolAiServiceDefinitionPresets'));
-  const schema = getDefinitionPreset('school.word_of_day_autofill').output.jsonSchema;
+  const { getDefinitionSeed } = require(path.join(ROOT, 'packages/school/MVC/config/schoolAiServiceDefinitionSeeds'));
+  const schema = getDefinitionSeed('school.word_of_day_autofill').output.jsonSchema;
   let outputs = sync.outputsFromFormUiAndReportUi(schema);
   const first = sync.compareOutputsToSchema(outputs, schema);
   const updateKeys = [...first.typeChanges, ...first.requiredChanges].map((r) => r.resultKey);
@@ -63,8 +63,8 @@ function testApplyDoesNotDeleteOrphan() {
 }
 
 function testBimprFlattenNoObjectType() {
-  const { getDefinitionPreset } = require(path.join(ROOT, 'packages/school/MVC/config/schoolAiServiceDefinitionPresets'));
-  const schema = getDefinitionPreset('school.bimpr_goals_checker').output.jsonSchema;
+  const { getDefinitionSeed } = require(path.join(ROOT, 'packages/school/MVC/config/schoolAiServiceDefinitionSeeds'));
+  const schema = getDefinitionSeed('school.bimpr_goals_checker').output.jsonSchema;
   const { fields } = sync.flattenJsonSchemaToOutputFields(schema);
   assert.ok(fields.some((row) => row.resultKey === 'goal_1.revised'));
   assert.ok(fields.some((row) => row.resultKey === 'goal_1.changeType'));
@@ -79,8 +79,8 @@ function testCleanResultKeyAllowsDots() {
 }
 
 function testLegacyObjectRowStaleOnSync() {
-  const { getDefinitionPreset } = require(path.join(ROOT, 'packages/school/MVC/config/schoolAiServiceDefinitionPresets'));
-  const schema = getDefinitionPreset('school.bimpr_goals_checker').output.jsonSchema;
+  const { getDefinitionSeed } = require(path.join(ROOT, 'packages/school/MVC/config/schoolAiServiceDefinitionSeeds'));
+  const schema = getDefinitionSeed('school.bimpr_goals_checker').output.jsonSchema;
   const comparison = sync.compareOutputsToSchema([
     { resultKey: 'goal_1', label: 'Goal 1', type: 'object', status: 'active', valueField: 'revised' }
   ], schema);
@@ -100,8 +100,8 @@ function testBuildReportUiGroupsFlatGoals() {
 }
 
 function testBuildReportUiFromLegacyCatalog() {
-  const { getDefinitionPreset } = require(path.join(ROOT, 'packages/school/MVC/config/schoolAiServiceDefinitionPresets'));
-  const schema = getDefinitionPreset('school.bimpr_goals_checker').output.jsonSchema;
+  const { getDefinitionSeed } = require(path.join(ROOT, 'packages/school/MVC/config/schoolAiServiceDefinitionSeeds'));
+  const schema = getDefinitionSeed('school.bimpr_goals_checker').output.jsonSchema;
   const reportUi = sync.buildReportUiFromOutputs([], schema);
   assert.ok(reportUi?.sections?.length);
   assert.strictEqual(reportUi.sections[0].resultKey, 'goal_1');

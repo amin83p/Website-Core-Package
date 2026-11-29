@@ -1,11 +1,8 @@
 'use strict';
 
 /**
- * Default service definitions when no org-specific row exists yet.
- * Each registered preset is a JSON file:
- *   packages/school/MVC/config/schoolAiServiceDefinitionPresets/<serviceKey>.json
- * Admins can copy output.jsonSchema (including x-reportUi) into
- * School AI Assist → Service Definitions → Edit → JSON schema.
+ * Placeholder preset files (storage: mongodb) — runtime definitions come from MongoDB.
+ * Sync scripts and tests use schoolAiServiceDefinitionSeeds.js instead.
  */
 
 const fs = require('fs');
@@ -13,6 +10,13 @@ const path = require('path');
 
 const PRESET_DIR = path.join(__dirname, 'schoolAiServiceDefinitionPresets');
 const presetCache = new Map();
+
+function isStubPreset(preset) {
+  if (!preset || typeof preset !== 'object') return true;
+  if (String(preset.storage || '').toLowerCase() === 'mongodb') return true;
+  return !String(preset.prompt?.userPromptTemplate || '').trim()
+    && !String(preset.prompt?.systemPrompt || '').trim();
+}
 
 function listPresetServiceKeys() {
   if (!fs.existsSync(PRESET_DIR)) return [];
@@ -42,7 +46,7 @@ function loadPresetFile(serviceKey = '') {
 
 function getDefinitionPreset(serviceKey = '') {
   const preset = loadPresetFile(serviceKey);
-  if (!preset || typeof preset !== 'object') return null;
+  if (isStubPreset(preset)) return null;
   const output = preset.output && typeof preset.output === 'object'
     ? JSON.parse(JSON.stringify(preset.output))
     : {};
@@ -65,6 +69,7 @@ function getDefinitionPreset(serviceKey = '') {
 
 function getPresetJsonSchema(serviceKey = '') {
   const preset = loadPresetFile(serviceKey);
+  if (isStubPreset(preset)) return null;
   const schema = preset?.output?.jsonSchema;
   return schema && typeof schema === 'object' ? schema : null;
 }
@@ -74,5 +79,6 @@ module.exports = {
   listPresetServiceKeys,
   loadPresetFile,
   getDefinitionPreset,
-  getPresetJsonSchema
+  getPresetJsonSchema,
+  isStubPreset
 };

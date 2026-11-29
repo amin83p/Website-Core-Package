@@ -14,6 +14,7 @@
   const headerBtns = (typeof headerManageBtns !== 'undefined' && Array.isArray(headerManageBtns)) ? headerManageBtns : [];
   const toolbarBtns = (typeof manageBtns !== 'undefined' && Array.isArray(manageBtns)) ? manageBtns : [];
   const serviceKey = reg.serviceKey || def.serviceKey || '';
+  const definitionConfigured = Boolean(prompt.userPromptTemplate && String(prompt.userPromptTemplate).trim());
   const runnerForTest = {
     serviceKey,
     label: 'Test this definition',
@@ -22,7 +23,7 @@
     inputDefaults: {},
     submitLabel: 'Run test',
     formId: 'aiServiceDefinitionTest',
-    configured: Boolean(prompt.userPromptTemplate && String(prompt.userPromptTemplate).trim()),
+    configured: definitionConfigured,
     active: def.isActive !== false,
     runUrl: '/school/ai-assist/services/' + encodeURIComponent(serviceKey) + '/run',
     startCollapsed: false,
@@ -49,6 +50,16 @@
   <% if (toolbarBtns.length) { %>
     <div class="d-flex align-items-center gap-2 flex-wrap justify-content-end mb-4">
       <% toolbarBtns.forEach((btn) => { %><%- btn %><% }) %>
+    </div>
+  <% } %>
+
+  <% if (!definitionConfigured) { %>
+    <div class="alert alert-warning border-warning-subtle mb-4" role="status">
+      <strong>No saved definition for this org.</strong>
+      Prompts and schema are not stored in MongoDB yet (preset JSON in the repo is only a stub).
+      From the project root with <code>DATA_BACKEND=mongo</code>, run
+      <code class="user-select-all">node packages/school/scripts/maintenance/sync-all-school-ai-service-definitions.js</code>
+      or the service-specific sync under <code>packages/school/scripts/maintenance/</code>, then reload this page.
     </div>
   <% } %>
 

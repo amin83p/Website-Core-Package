@@ -182,9 +182,26 @@ function sanitizeDisplayStats(raw = {}, existing = {}) {
   const dates = Array.isArray(merged.displayDates)
     ? merged.displayDates.map((row) => cleanString(row, { max: 40 })).filter(Boolean)
     : [];
+  const displayedOnDateKeys = Array.isArray(merged.displayedOnDateKeys)
+    ? merged.displayedOnDateKeys
+      .map((row) => parseIsoCalendarDate(row))
+      .filter(Boolean)
+    : [];
+  const legacyLast = parseIsoCalendarDate(merged.lastDisplayedOnDate);
+  const keys = displayedOnDateKeys.length
+    ? displayedOnDateKeys
+    : (legacyLast ? [legacyLast] : []);
+  const uniqueKeys = [...new Set(keys)].slice(-500);
+  const explicitCount = Number.isFinite(Number(merged.displayCount))
+    ? Math.max(0, Math.floor(Number(merged.displayCount)))
+    : 0;
+  const displayCount = uniqueKeys.length
+    ? Math.max(uniqueKeys.length, explicitCount)
+    : explicitCount;
   return {
-    displayCount: Number.isFinite(Number(merged.displayCount)) ? Math.max(0, Math.floor(Number(merged.displayCount))) : 0,
+    displayCount,
     displayDates: dates.slice(-500),
+    displayedOnDateKeys: uniqueKeys,
     lastDisplayedAt: cleanString(merged.lastDisplayedAt, { max: 60, allowEmpty: true }),
     lastDisplayedOnDate: cleanString(merged.lastDisplayedOnDate, { max: 20, allowEmpty: true })
   };

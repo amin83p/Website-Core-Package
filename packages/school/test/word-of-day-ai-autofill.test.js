@@ -7,7 +7,8 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '../../..');
 
 const { getAiServiceByKey } = require(path.join(ROOT, 'packages/school/MVC/config/schoolAiServiceRegistry'));
-const { getDefinitionPreset, PRESET_DIR } = require(path.join(ROOT, 'packages/school/MVC/config/schoolAiServiceDefinitionPresets'));
+const { getDefinitionPreset, PRESET_DIR, loadPresetFile } = require(path.join(ROOT, 'packages/school/MVC/config/schoolAiServiceDefinitionPresets'));
+const { getDefinitionSeed, SEED_DIR } = require(path.join(ROOT, 'packages/school/MVC/config/schoolAiServiceDefinitionSeeds'));
 const wordOfDayModel = require(path.join(ROOT, 'packages/school/MVC/models/school/wordOfDayModel'));
 const wordOfDayAiAutofillService = require(path.join(ROOT, 'packages/school/MVC/services/school/wordOfDayAiAutofillService'));
 const schoolAiUsageLimitService = require(path.join(ROOT, 'packages/school/MVC/services/school/schoolAiUsageLimitService'));
@@ -21,11 +22,20 @@ function testRegistryEntry() {
   assert.strictEqual(row.category, 'word_of_day');
 }
 
-function testPresetFileAndSchemaEnums() {
+function wodMongoDefinition() {
+  const seed = getDefinitionSeed(SERVICE_KEY);
+  assert.ok(seed, 'maintenance seed definition');
+  return seed;
+}
+
+function testStubPresetAndSeedSchemaEnums() {
   const filePath = path.join(PRESET_DIR, `${SERVICE_KEY}.json`);
   assert.ok(fs.existsSync(filePath));
-  const preset = getDefinitionPreset(SERVICE_KEY);
-  assert.ok(preset);
+  assert.strictEqual(getDefinitionPreset(SERVICE_KEY), null);
+  assert.strictEqual(String(loadPresetFile(SERVICE_KEY)?.storage || ''), 'mongodb');
+  const seedPath = path.join(SEED_DIR, `${SERVICE_KEY}.json`);
+  assert.ok(fs.existsSync(seedPath));
+  const preset = wodMongoDefinition();
   assert.strictEqual(preset.output.mode, 'json');
   const difficultyEnum = preset.output.jsonSchema.properties.difficulty.enum;
   assert.deepStrictEqual([...difficultyEnum].sort(), [...wordOfDayModel.DIFFICULTY_LEVELS].sort());
@@ -33,6 +43,10 @@ function testPresetFileAndSchemaEnums() {
   assert.deepStrictEqual([...typeEnum].sort(), [...wordOfDayModel.WORD_TYPES].sort());
   const formUi = preset.output.jsonSchema['x-formUi'];
   assert.ok(formUi && formUi.fields.length >= 5);
+  assert.match(preset.prompt.systemPrompt, /CLB.*7 or below/i);
+  assert.match(preset.prompt.systemPrompt, /1 or 2 short sentences/i);
+  assert.match(preset.output.jsonInstructions, /20–55 words/i);
+  assert.strictEqual(preset.output.jsonSchema.properties.meaning.maxLength, 400);
 }
 
 function testMapAutofillPayload() {
@@ -42,7 +56,7 @@ function testMapAutofillPayload() {
     examples: ['We run a test.', 'The test passed.', 'Tests help us learn.'],
     difficulty: 'hard',
     wordTypes: ['verb', 'noun', 'invalid']
-  });
+  }, wodMongoDefinition());
   assert.strictEqual(fields.difficulty, 'hard');
   assert.strictEqual(fields.examples.length, 3);
   assert.ok(fields.wordTypes.includes('verb'));
@@ -57,7 +71,7 @@ function testMapAutofillRejectsShortExamples() {
       examples: ['only one'],
       difficulty: 'easy',
       wordTypes: ['noun']
-    });
+    }, wodMongoDefinition());
   }, /3 example sentence/);
 }
 
@@ -79,7 +93,11 @@ async function testAutofillUsesExecutionService() {
       usageRecordId: 'usage-1'
     };
   };
-  wordOfDayAiAutofillService.__setDependenciesForTest({ schoolAiServiceExecutionService: { run } });
+  const getDefinitionForRun = async () => wodMongoDefinition();
+  wordOfDayAiAutofillService.__setDependenciesForTest({
+    schoolAiServiceExecutionService: { run },
+    schoolAiServiceDefinitionDataService: { getDefinitionForRun }
+  });
   try {
     const out = await wordOfDayAiAutofillService.autofill({ word: '  persevere  ', requestingUser: { id: 'U1' } });
     assert.strictEqual(out.ok, true);
@@ -186,7 +204,7 @@ function testSyncScriptRequiresMongo() {
 
 const tests = [
   ['registry', testRegistryEntry],
-  ['preset schema', testPresetFileAndSchemaEnums],
+  ['stub preset + seed schema', testStubPresetAndSeedSchemaEnums],
   ['map payload', testMapAutofillPayload],
   ['map rejects examples', testMapAutofillRejectsShortExamples],
   ['autofill run', testAutofillUsesExecutionService],

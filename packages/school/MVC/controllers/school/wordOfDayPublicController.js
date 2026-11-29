@@ -16,6 +16,8 @@ const uploadStorageService = requireCoreModule('MVC/services/uploadStorageServic
 
 const WORD_OF_DAY_PUBLIC_PAGE_CSS = 'wordOfDayPublicPage.css';
 const FUTURE_DATE_MESSAGE = 'Future words are not published yet. You can browse today and previous days.';
+const EXCLUDED_DATE_MESSAGE = 'This day is excluded from the Word of the Day display. There is no word for this date.';
+const NO_WORD_FOR_DATE_MESSAGE = 'There is no Word of the Day for this date.';
 const WORD_OF_DAY_TODAY_PATH = '/word-of-the-day/today';
 
 function isTodayDateAlias(value) {
@@ -249,10 +251,12 @@ async function showByDate(req, res) {
       todayKey
     });
 
-    const carriedForward = Boolean(detail?.carriedForward);
-    const carryForwardNote = carriedForward && detail?.effectiveDateKey
-      ? `No new word is scheduled for this date. Showing the word assigned for ${formatDateLabel(detail.effectiveDateKey)}.`
-      : '';
+    let pageError = null;
+    if (!detail?.entry) {
+      pageError = detail?.scheduleExcluded === true
+        ? EXCLUDED_DATE_MESSAGE
+        : NO_WORD_FOR_DATE_MESSAGE;
+    }
 
     return res.render('wordOfTheDay', baseHtmlRenderLocals(req, {
       title: detail?.entry?.word
@@ -261,10 +265,9 @@ async function showByDate(req, res) {
       wordOfDayDetail: detail,
       reactionSummary,
       orgQuerySuffix: detailOrgQuerySuffix,
-      carryForwardNote,
-      carriedForward,
+      scheduleExcluded: detail?.scheduleExcluded === true,
       includeModal: Boolean(detail?.entry?.photo?.url),
-      pageError: null,
+      pageError,
       canExportWordOfDaySocialImage,
       wordOfDayBrandName: appBrandingService.getBrand().appName || '',
       wordOfDaySocialExportPhotoSrc: (canExportWordOfDaySocialImage && detail?.entry?.photo?.url)
@@ -384,5 +387,7 @@ module.exports = {
   resolveRequestedDateKey,
   isTodayDateAlias,
   WORD_OF_DAY_TODAY_PATH,
-  FUTURE_DATE_MESSAGE
+  FUTURE_DATE_MESSAGE,
+  EXCLUDED_DATE_MESSAGE,
+  NO_WORD_FOR_DATE_MESSAGE
 };

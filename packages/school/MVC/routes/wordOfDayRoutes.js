@@ -88,6 +88,16 @@ router.get('/api/display-schedule/suggested',
   trackActionState(SECTION, OPERATIONS.CONFIGURE, { requireToken: false, keepActive: true }),
   ctrl.getDisplayScheduleSuggested);
 
+router.get('/api/display-schedule/assignment-proposal',
+  requireAccess(SECTION, OPERATIONS.CONFIGURE),
+  trackActionState(SECTION, OPERATIONS.CONFIGURE, { requireToken: false, keepActive: true }),
+  ctrl.getDisplayScheduleAssignmentProposal);
+
+router.post('/api/display-schedule/assignment-proposal/apply',
+  requireAccess(SECTION, OPERATIONS.CONFIGURE),
+  trackActionState(SECTION, OPERATIONS.CONFIGURE, { requireToken: true, keepActive: true }),
+  ctrl.postDisplayScheduleAssignmentApply);
+
 router.get('/api/:id/detail',
   requireAccess(SECTION, OPERATIONS.READ),
   trackActionState(SECTION, OPERATIONS.READ, { requireToken: false, keepActive: true }),

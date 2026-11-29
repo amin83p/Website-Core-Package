@@ -14,10 +14,16 @@ const paginate = requireCoreModule('MVC/utils/paginationHelper');
 const { isAjax, buildDataServiceQuery } = requireCoreModule('MVC/utils/generalTools');
 const { applyGenericFilter } = requireCoreModule('MVC/utils/queryEngine');
 const settingService = requireCoreModule('MVC/services/settingService');
-const { getTodayDateKeyInTimezone, resolveOrganizationTimezoneFromRow } = requireCoreModule('MVC/utils/timezoneUtils');
+const {
+  getTodayDateKeyInTimezone,
+  resolveOrganizationTimezoneFromRow,
+  resolveOrgYearFromRequest,
+  resolveOrgTodayFromRequest
+} = requireCoreModule('MVC/utils/timezoneUtils');
 const schoolDataService = require('../../services/school/schoolDataService');
 const wordOfDayAiAutofillService = require('../../services/school/wordOfDayAiAutofillService');
 const wordOfDayOccasionSuggestionService = require('../../services/school/wordOfDayOccasionSuggestionService');
+const holidayCopyYearService = require('../../services/school/holidayCopyYearService');
 const schoolAiUsageLimitService = require('../../services/school/schoolAiUsageLimitService');
 const { getFormBindingProfile } = require('../../config/schoolAiFormBindingProfiles');
 
@@ -148,6 +154,20 @@ async function baseViewModel(req, res, extra = {}) {
     ? await wordOfDayService.countAuthorContributionsForYear(orgId, authorUserId, contributionYear)
     : 0;
   const contributionQuotaExempt = wordOfDayService.isContributionQuotaExempt(access);
+  const orgToday = resolveOrgTodayFromRequest(req);
+  const orgYear = resolveOrgYearFromRequest(req);
+  const scheduleYearAnchor = Number(orgYear)
+    || Number(String(orgToday || '').slice(0, 4))
+    || new Date().getFullYear();
+  let displayScheduleYearOptions = [];
+  if (access.canConfigureDisplay) {
+    try {
+      const allHolidays = await schoolDataService.fetchAllData('holidays', {}, req.user);
+      displayScheduleYearOptions = holidayCopyYearService.listDistinctHolidayYears(allHolidays);
+    } catch (_) {
+      displayScheduleYearOptions = [];
+    }
+  }
   return {
     user: req.user,
     schoolSectionDashboardHref: res.locals.schoolSectionDashboardHref || '/dashboard/section-nav/SCHOOL',
@@ -165,6 +185,9 @@ async function baseViewModel(req, res, extra = {}) {
     wordOfDayContributionYear: contributionYear,
     wordOfDayCurrentYearContributionCount: currentYearContributionCount,
     wordOfDayContributionQuotaExempt: contributionQuotaExempt,
+    orgToday,
+    orgYear,
+    displayScheduleYearOptions,
     wodAiFormOutputBindings: (() => {
       const profile = getFormBindingProfile(
         wordOfDayAiAutofillService.FORM_CONSUMER_KEY,
@@ -768,6 +791,40 @@ async function getDisplayScheduleSuggested(req, res) {
   }
 }
 
+async function getDisplayScheduleAssignmentProposal(req, res) {
+  try {
+    await assertConfigureDisplay(req);
+    const orgId = wordOfDayService.getActiveOrgId(req.user);
+    const from = String(req.query?.from || '').trim();
+    const to = String(req.query?.to || '').trim();
+    const payload = await wordOfDayDisplayScheduleService.proposeAssignmentsForRange({ orgId, from, to });
+    return res.json({ status: 'success', ...payload });
+  } catch (error) {
+    return sendError(req, res, error, statusCode(error, 400));
+  }
+}
+
+async function postDisplayScheduleAssignmentApply(req, res) {
+  try {
+    await assertConfigureDisplay(req);
+    const orgId = wordOfDayService.getActiveOrgId(req.user);
+    const auditUserId = req.user?.id;
+    const assignments = Array.isArray(req.body?.assignments) ? req.body.assignments : [];
+    const payload = await wordOfDayDisplayScheduleService.applyAssignmentProposals({
+      orgId,
+      assignments,
+      auditUserId
+    });
+    return res.json({
+      status: 'success',
+      message: `Scheduled ${payload.stats.applied} day(s).${payload.stats.failed ? ` ${payload.stats.failed} failed.` : ''}`,
+      ...payload
+    });
+  } catch (error) {
+    return sendError(req, res, error, statusCode(error, 400));
+  }
+}
+
 async function getDisplaySchedulePicker(req, res) {
   try {
     await assertConfigureDisplay(req);
@@ -827,6 +884,8 @@ module.exports = {
   getDisplaySchedule,
   putDisplaySchedule,
   getDisplayScheduleSuggested,
+  getDisplayScheduleAssignmentProposal,
+  postDisplayScheduleAssignmentApply,
   getDisplaySchedulePicker,
   postOccasionSuggestions,
   getHolidayYearForPicker,

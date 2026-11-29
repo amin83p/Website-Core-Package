@@ -2,7 +2,6 @@
 
 const schoolDataService = require('./schoolDataService');
 const { listAiServices, getAiServiceByKey } = require('../../config/schoolAiServiceRegistry');
-const { getDefinitionPreset } = require('../../config/schoolAiServiceDefinitionPresets');
 const {
   defaultDefinitionShape,
   normalizeDefinitionRecord,
@@ -167,21 +166,12 @@ const schoolAiServiceDefinitionDataService = {
   },
 
   /**
-   * Saved active org row, or built-in preset when no row exists yet (id empty).
-   * Does not run against an inactive saved row without using the preset.
+   * Saved active org row from MongoDB only (no JSON preset fallback).
    */
   async getDefinitionForRun(serviceKey, requestingUser, accessContext = {}) {
     const orgId = getActiveOrgIdOrThrow(requestingUser);
     const key = cleanString(serviceKey, { max: 120, allowEmpty: false });
-    const active = await this.getActiveDefinition(orgId, key, requestingUser, accessContext);
-    if (active) return active;
-    const candidate = await this.getByServiceKey(key, requestingUser, accessContext);
-    if (!candidate) return null;
-    const hasSavedId = Boolean(String(candidate.id || '').trim());
-    if (hasSavedId) return null;
-    if (candidate.isActive === false) return null;
-    if (!candidate.prompt?.userPromptTemplate?.trim()) return null;
-    return candidate;
+    return this.getActiveDefinition(orgId, key, requestingUser, accessContext);
   },
 
   async getByServiceKey(serviceKey, requestingUser, accessContext = {}) {
@@ -199,26 +189,8 @@ const schoolAiServiceDefinitionDataService = {
       assertOrgRow(saved, orgId);
       return saved;
     }
-    const preset = getDefinitionPreset(key);
     const base = defaultDefinitionShape(key);
-    if (!preset) {
-      return { ...base, orgId, serviceKey: key, id: '' };
-    }
-    const mergedOutput = { ...(base.output || {}), ...(preset.output || {}) };
-    let outputs = Array.isArray(preset.outputs) ? preset.outputs : [];
-    if (!outputs.length && mergedOutput.jsonSchema) {
-      outputs = outputsFromFormUiAndReportUi(mergedOutput.jsonSchema);
-    }
-    return {
-      ...base,
-      ...preset,
-      prompt: { ...(base.prompt || {}), ...(preset.prompt || {}) },
-      output: mergedOutput,
-      outputs,
-      orgId,
-      serviceKey: key,
-      id: ''
-    };
+    return { ...base, orgId, serviceKey: key, id: '' };
   },
 
   async upsertDefinition(serviceKey, payload, requestingUser, accessContext = {}) {

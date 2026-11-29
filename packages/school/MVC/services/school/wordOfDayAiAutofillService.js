@@ -1,6 +1,7 @@
 'use strict';
 
 const schoolAiServiceExecutionService = require('./schoolAiServiceExecutionService');
+const schoolAiServiceDefinitionDataService = require('./schoolAiServiceDefinitionDataService');
 const schoolAiOutputBindingService = require('./schoolAiOutputBindingService');
 const { getAiServiceByKey } = require('../../config/schoolAiServiceRegistry');
 
@@ -10,14 +11,16 @@ const FORM_CONSUMER_KEY = 'word_of_day.form';
 
 let dependencies = {
   schoolAiServiceExecutionService,
+  schoolAiServiceDefinitionDataService,
   schoolAiOutputBindingService,
   getAiServiceByKey
 };
 
-function mapAutofillPayload(data) {
+function mapAutofillPayload(data, definition) {
   return dependencies.schoolAiOutputBindingService.mapAiResultToFormValues(data, {
     serviceKey: SERVICE_KEY,
-    consumerKey: FORM_CONSUMER_KEY
+    consumerKey: FORM_CONSUMER_KEY,
+    definition
   });
 }
 
@@ -35,6 +38,24 @@ async function autofill({ word, requestingUser, accessContext = {} } = {}) {
   if (token.length > 200) throw new Error('Word must be 200 characters or fewer.');
   if (!dependencies.getAiServiceByKey(SERVICE_KEY)) {
     throw new Error('Word of the Day autofill service is not registered.');
+  }
+
+  let definition;
+  try {
+    definition = await dependencies.schoolAiServiceDefinitionDataService.getDefinitionForRun(
+      SERVICE_KEY,
+      requestingUser,
+      accessContext
+    );
+  } catch (error) {
+    const wrapped = new Error(assignmentHintMessage(error));
+    wrapped.statusCode = error?.statusCode || 400;
+    throw wrapped;
+  }
+  if (!definition) {
+    const err = new Error('No active Word of the Day AI definition in MongoDB. Sync or configure it under School AI Assist → Service definitions.');
+    err.statusCode = 400;
+    throw err;
   }
 
   let result;
@@ -60,7 +81,7 @@ async function autofill({ word, requestingUser, accessContext = {} } = {}) {
     throw err;
   }
 
-  const fields = mapAutofillPayload(result.data);
+  const fields = mapAutofillPayload(result.data, definition);
   return {
     ok: true,
     fields,
@@ -77,6 +98,7 @@ function __setDependenciesForTest(next = {}) {
 function __resetDependenciesForTest() {
   dependencies = {
     schoolAiServiceExecutionService,
+    schoolAiServiceDefinitionDataService,
     schoolAiOutputBindingService,
     getAiServiceByKey
   };

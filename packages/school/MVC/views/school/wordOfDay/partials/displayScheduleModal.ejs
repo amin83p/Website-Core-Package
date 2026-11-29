@@ -1,90 +1,159 @@
 <% const wodCanConfigure = typeof wordOfDayAccess !== 'undefined' && wordOfDayAccess.canConfigureDisplay; %>
 <% if (wodCanConfigure) { %>
-<style>
-  #wordOfDayDisplayScheduleModal .schedule-date-range-menu {
-    position: fixed;
-    z-index: 2060;
-    min-width: 12rem;
-    max-height: 18rem;
-    overflow: auto;
-    background: var(--bs-body-bg, #fff);
-    border: 1px solid var(--bs-border-color, #dee2e6);
-    border-radius: 0.375rem;
-    box-shadow: 0 0.5rem 1rem rgba(0,0,0,.15);
-    padding: 0.35rem 0;
-  }
-  #wordOfDayDisplayScheduleModal .wod-schedule-invalid td {
-    background: rgba(255, 193, 7, 0.12);
-  }
-  #wordOfDayDisplayScheduleModal .wod-schedule-modal-dialog {
-    width: calc(100% - 1.5rem);
-    max-width: min(1200px, 96vw);
-  }
-</style>
-<%- include('../../schedule/partials/personScheduleDateRangeShortcuts', {
-  dateRangeMenuId: 'wodDisplayScheduleDateRangeMenu',
-  includeMatrixAllDates: true
-}) %>
+<% const wodSchedOrgToday = typeof orgToday !== 'undefined' ? String(orgToday || '') : ''; %>
+<% const wodSchedOrgYear = typeof orgYear !== 'undefined' ? String(orgYear || '') : ''; %>
+<% const wodSchedYearOptions = Array.isArray(displayScheduleYearOptions) ? displayScheduleYearOptions : []; %>
+<link rel="stylesheet" href="/styles/wordOfDayDisplayScheduleCalendar.css">
+<script type="application/json" id="wodDisplayScheduleCalendarBootstrap"><%- JSON.stringify({
+  orgToday: wodSchedOrgToday,
+  orgYear: wodSchedOrgYear,
+  yearOptions: wodSchedYearOptions
+}).replace(/</g, '\\u003c') %></script>
 <div class="modal fade" id="wordOfDayDisplayScheduleModal" tabindex="-1" aria-labelledby="wordOfDayDisplayScheduleModalLabel" aria-hidden="true">
   <div class="modal-dialog modal-xl modal-dialog-scrollable wod-schedule-modal-dialog">
-    <div class="modal-content">
-      <div class="modal-header">
+    <div class="modal-content wod-schedule-modal-content-wrap">
+      <div class="modal-header border-0 pb-0">
         <h5 class="modal-title fw-bold" id="wordOfDayDisplayScheduleModalLabel"><i class="bi bi-calendar-week me-2"></i>Configure display schedule</h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
-      <div class="modal-body">
-        <p class="small text-muted">Assign an <strong>approved</strong> word to each day, leave a day on <strong>Automatic</strong> for the rotation algorithm, or <strong>Exclude</strong> a day so visitors see the most recent prior word. Display toggles and yearly limits are in <a href="/school/settings#word-of-day">School settings → Word of Day</a>.</p>
-        <div class="card border-0 bg-light mb-3">
-          <div class="card-body py-3">
-            <div class="row g-3 align-items-end">
-              <div class="col-md-3">
-                <label class="form-label fw-semibold small" for="wodScheduleDateFrom">Date from</label>
-                <div class="d-flex gap-1">
-                  <input type="date" class="form-control form-control-sm" id="wodScheduleDateFrom" autocomplete="off">
-                  <button type="button" class="btn btn-outline-secondary btn-sm" id="wodScheduleDateShortcutsBtn" title="Quick date ranges" aria-expanded="false" aria-controls="wodDisplayScheduleDateRangeMenu"><i class="bi bi-calendar-range"></i></button>
-                </div>
+      <div class="modal-body pt-2 pb-2">
+        <div class="school-calendar-shell wod-schedule-calendar-shell">
+          <div class="school-calendar-toolbar">
+            <div class="school-calendar-nav">
+              <button type="button" class="btn btn-outline-primary btn-sm" id="wodSchedulePrevBtn" title="Previous"><i class="bi bi-chevron-left"></i></button>
+              <button type="button" class="btn btn-outline-primary btn-sm" id="wodScheduleTodayBtn">Today</button>
+              <button type="button" class="btn btn-outline-primary btn-sm" id="wodScheduleNextBtn" title="Next"><i class="bi bi-chevron-right"></i></button>
+              <strong id="wodScheduleRangeLabel" class="ms-2 text-primary"></strong>
+            </div>
+            <div class="school-calendar-controls">
+              <label class="visually-hidden" for="wodScheduleYearSelect">Year</label>
+              <select class="form-select form-select-sm" id="wodScheduleYearSelect" style="width:6.5rem" aria-label="Year"></select>
+              <label class="visually-hidden" for="wodScheduleMonthSelect">Month</label>
+              <select class="form-select form-select-sm wod-schedule-month-select" id="wodScheduleMonthSelect" style="width:8.5rem" aria-label="Month"></select>
+              <div class="btn-group btn-group-sm school-calendar-view-switcher" role="group" aria-label="Calendar view">
+                <button type="button" class="btn btn-outline-primary" id="wodScheduleViewYearBtn" data-wod-schedule-view="year">Year</button>
+                <button type="button" class="btn btn-primary" id="wodScheduleViewMonthBtn" data-wod-schedule-view="month">Month</button>
               </div>
-              <div class="col-md-3">
-                <label class="form-label fw-semibold small" for="wodScheduleDateTo">Date to</label>
-                <input type="date" class="form-control form-control-sm" id="wodScheduleDateTo" autocomplete="off">
-              </div>
-              <div class="col-md-6 d-flex flex-wrap gap-2">
-                <button type="button" class="btn btn-primary btn-sm" id="wodScheduleLoadBtn"><i class="bi bi-arrow-repeat me-1"></i>Load range</button>
-              </div>
+              <button type="button" class="btn btn-outline-success btn-sm" id="wodScheduleBulkAssignBtn" title="Suggest assignments for visible automatic days">
+                <i class="bi bi-magic me-1"></i>Suggest assignments
+              </button>
             </div>
           </div>
+          <div id="wodScheduleStatus" class="small text-muted px-3 pt-2 d-none"></div>
+          <div class="wod-sched-legend" aria-hidden="false">
+            <span><i class="wod-legend-automatic" style="background:#f8f9fa"></i>Automatic</span>
+            <span><i class="wod-legend-scheduled" style="background:#dbeafe"></i>Scheduled</span>
+            <span><i class="wod-legend-auto-selected" style="background:#cff4fc"></i>Auto-selected</span>
+            <span><i class="wod-legend-excluded" style="background:#e9ecef"></i>Excluded</span>
+          </div>
+          <div class="school-calendar-grid">
+            <div id="wodScheduleCalendarCanvas" class="wod-schedule-calendar-canvas"></div>
+            <div id="wodScheduleCalendarMonthHost" class="d-none" aria-hidden="true"></div>
+            <div id="wodScheduleCalendarYearHost" class="d-none" aria-hidden="true"></div>
+          </div>
         </div>
-        <div id="wodScheduleStatus" class="small text-muted mb-2 d-none"></div>
-        <div class="table-responsive border rounded">
-          <table class="table table-sm table-hover align-middle mb-0" id="wodScheduleTable">
-            <thead class="table-light">
-              <tr>
-                <th class="ps-3">Date</th>
-                <th>Assignment</th>
-                <th>Word</th>
-                <th>Author</th>
-                <th class="text-end pe-3" style="min-width:14rem;">Actions</th>
-              </tr>
-            </thead>
-            <tbody id="wodScheduleTableBody">
-              <tr><td colspan="5" class="text-center text-muted py-4">Choose a date range and click Load range.</td></tr>
-            </tbody>
-          </table>
+      </div>
+      <div id="wodScheduleDayDetailOverlay" class="wod-sched-day-detail-overlay d-none" role="dialog" aria-modal="true" aria-labelledby="wodScheduleDayDetailModalLabel">
+        <div class="wod-sched-day-detail-card card border-0 shadow-lg">
+          <div class="card-header bg-white border-0 d-flex justify-content-between align-items-start gap-2">
+            <h5 class="modal-title fw-bold mb-0" id="wodScheduleDayDetailModalLabel">Day schedule</h5>
+            <button type="button" class="btn-close" id="wodScheduleDayDetailClose" aria-label="Close"></button>
+          </div>
+          <div class="card-body pt-0">
+            <p class="small text-muted mb-3" id="wodScheduleDayDetailHint">Choose an action for this display date.</p>
+            <dl class="row small mb-3" id="wodScheduleDayDetailSummary">
+              <dt class="col-sm-4 text-muted">Date</dt>
+              <dd class="col-sm-8 fw-semibold" id="wodScheduleDayDetailDate">—</dd>
+              <dt class="col-sm-4 text-muted">Assignment</dt>
+              <dd class="col-sm-8" id="wodScheduleDayDetailAssignment"><span class="badge wod-sched-kind-badge">—</span></dd>
+              <dt class="col-sm-4 text-muted">Word</dt>
+              <dd class="col-sm-8" id="wodScheduleDayDetailWord">—</dd>
+              <dt class="col-sm-4 text-muted">Author</dt>
+              <dd class="col-sm-8 text-muted" id="wodScheduleDayDetailAuthor">—</dd>
+            </dl>
+            <div id="wodScheduleDayOccasionSection" class="wod-sched-day-occasion d-none mb-3" aria-live="polite">
+              <h6 class="small fw-bold text-info mb-2"><i class="bi bi-lightbulb me-1" aria-hidden="true"></i>Occasion suggestions</h6>
+              <p class="small text-muted mb-2" id="wodScheduleDayOccasionHint">Approved words whose display date suggestion includes this day. Select one to assign it.</p>
+              <div id="wodScheduleDayOccasionList" class="list-group list-group-flush border rounded small wod-sched-day-occasion-list"></div>
+            </div>
+            <div class="wod-sched-day-actions" id="wodScheduleDayActions" role="toolbar" aria-label="Day schedule actions">
+              <button type="button" class="btn btn-outline-primary btn-sm wod-sched-day-action-btn" id="wodScheduleDayAssign" data-wod-schedule-assign type="button">
+                <i class="bi bi-journal-plus" aria-hidden="true"></i><span class="wod-sched-day-btn-label">Assign</span>
+              </button>
+              <button type="button" class="btn btn-outline-success btn-sm wod-sched-day-action-btn" id="wodScheduleDayAutoSuggest" data-wod-schedule-auto-suggest type="button">
+                <i class="bi bi-magic" aria-hidden="true"></i><span class="wod-sched-day-btn-label">Suggest</span>
+              </button>
+              <button type="button" class="btn btn-outline-warning btn-sm wod-sched-day-action-btn" id="wodScheduleDayExclude" data-wod-schedule-exclude type="button">
+                <i class="bi bi-calendar-x" aria-hidden="true"></i><span class="wod-sched-day-btn-label">Exclude</span>
+              </button>
+              <button type="button" class="btn btn-outline-success btn-sm wod-sched-day-action-btn wod-sched-include-btn d-none" id="wodScheduleDayInclude" data-wod-schedule-include type="button">
+                <i class="bi bi-calendar-plus" aria-hidden="true"></i><span class="wod-sched-day-btn-label">Include</span>
+              </button>
+              <button type="button" class="btn btn-outline-dark btn-sm wod-sched-day-action-btn d-none" id="wodScheduleDayViewDetail" type="button">
+                <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i><span class="wod-sched-day-btn-label">Detail</span>
+              </button>
+            </div>
+          </div>
+          <div class="card-footer bg-light border-0">
+            <button type="button" class="btn btn-secondary btn-sm wod-sched-day-action-btn" id="wodScheduleDayDetailCloseBtn" type="button">
+              <i class="bi bi-arrow-left" aria-hidden="true"></i><span class="wod-sched-day-btn-label">Back to calendar</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>
   </div>
 </div>
-<div class="modal fade" id="wodScheduleSuggestedModal" tabindex="-1" aria-labelledby="wodScheduleSuggestedModalLabel" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-scrollable">
+<div class="modal fade" id="wodScheduleBulkAssignModal" tabindex="-1" aria-labelledby="wodScheduleBulkAssignModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
     <div class="modal-content">
       <div class="modal-header">
-        <h5 class="modal-title fw-bold" id="wodScheduleSuggestedModalLabel"><i class="bi bi-lightbulb me-2"></i>Suggested words</h5>
+        <h5 class="modal-title fw-bold" id="wodScheduleBulkAssignModalLabel"><i class="bi bi-magic me-2"></i>Suggest assignments</h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
-        <p class="small text-muted mb-2" id="wodScheduleSuggestedHint">Approved words whose display date suggestion includes this day.</p>
-        <div id="wodScheduleSuggestedList" class="list-group list-group-flush border rounded"></div>
+        <p class="small text-muted mb-2" id="wodScheduleBulkAssignHint">Each approved word is used at most once per calendar year in the schedule. Approved proposals become <strong>Scheduled</strong>; other days stay <strong>Automatic</strong> until a visitor locks a word or you assign manually.</p>
+        <p class="small fw-semibold mb-1" id="wodScheduleBulkAssignRangeLegend">Suggestion date range</p>
+        <div class="row g-2 align-items-end mb-3" id="wodScheduleBulkAssignRangeRow" aria-labelledby="wodScheduleBulkAssignRangeLegend">
+          <div class="col-sm-auto">
+            <label class="form-label small text-muted mb-0" for="wodScheduleBulkAssignFrom">From</label>
+            <input type="date" class="form-control form-control-sm" id="wodScheduleBulkAssignFrom" aria-describedby="wodScheduleBulkAssignRangeHelp">
+          </div>
+          <div class="col-sm-auto">
+            <label class="form-label small text-muted mb-0" for="wodScheduleBulkAssignTo">To</label>
+            <input type="date" class="form-control form-control-sm" id="wodScheduleBulkAssignTo">
+          </div>
+          <div class="col-sm-auto">
+            <button type="button" class="btn btn-primary btn-sm" id="wodScheduleBulkAssignGenerateBtn"><i class="bi bi-arrow-repeat me-1" aria-hidden="true"></i>Generate</button>
+          </div>
+        </div>
+        <p class="small text-muted mb-2" id="wodScheduleBulkAssignRangeHelp">Defaults to the month or year shown in the calendar. You can choose any range up to one year.</p>
+        <div id="wodScheduleBulkAssignWarn" class="alert alert-warning py-2 small mb-2 d-none" role="status"></div>
+        <p class="small mb-2" id="wodScheduleBulkAssignSummary" aria-live="polite">—</p>
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+          <div class="form-check m-0">
+            <input class="form-check-input" type="checkbox" id="wodScheduleBulkAssignSelectAll" checked>
+            <label class="form-check-label small" for="wodScheduleBulkAssignSelectAll">Select all</label>
+          </div>
+        </div>
+        <div class="table-responsive border rounded wod-sched-bulk-assign-table-wrap">
+          <table class="table table-sm table-hover mb-0 align-middle" id="wodScheduleBulkAssignTable">
+            <thead class="table-light wod-sched-bulk-assign-thead">
+              <tr>
+                <th style="width:40px" scope="col"></th>
+                <th scope="col">Date</th>
+                <th scope="col">Word</th>
+                <th scope="col">Author</th>
+                <th scope="col">Source</th>
+              </tr>
+            </thead>
+            <tbody id="wodScheduleBulkAssignBody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer bg-light flex-wrap gap-2">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary fw-bold" id="wodScheduleBulkAssignApplyBtn" type="button">Apply selected</button>
       </div>
     </div>
   </div>

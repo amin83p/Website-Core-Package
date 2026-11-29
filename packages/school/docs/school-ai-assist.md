@@ -31,10 +31,21 @@ Registered keys live in `packages/school/MVC/config/schoolAiServiceRegistry.js`.
 | Data | Role of `DATA_BACKEND` |
 |------|-------------------------|
 | **Which services appear** in Assignments / Definitions list | **Registry in code only** — deploy the updated `school` package on every server |
-| **Prompts, inputs, JSON schema** per org | Mongo collection `schoolAiServiceDefinitions` when `DATA_BACKEND=mongo`; JSON file when `DATA_BACKEND=json` |
+| **Prompts, inputs, JSON schema** per org | Mongo collection `schoolAiServiceDefinitions` when `DATA_BACKEND=mongo`; JSON file when `DATA_BACKEND=json` (keep `data/school/schoolAiServiceDefinitions.json` as `[]` when using Mongo so misconfiguration does not silently serve stale file data) |
 | **Provider + model per service** | Mongo / JSON entity `schoolAiServiceAssignments` (saved from the Assignments UI) |
 
 If the service shows locally but not on a server, the server is almost always running an **older build** (missing the registry entry). Pull or install the current school package, restart Node, then run the Mongo sync script for definitions. Syncing Mongo alone does **not** make a new service appear under Assignments.
+
+### Runtime definition loading (no preset JSON fallback)
+
+| API | Used for |
+|-----|----------|
+| `schoolAiServiceDefinitionDataService.getDefinitionForRun` | AI execution (`schoolAiServiceExecutionService.run`, Word of the Day autofill) — requires an **active** saved row |
+| `schoolAiServiceDefinitionDataService.getByServiceKey` | Service definition **edit** UI and report AI Assist prep — returns saved row or an empty shell until you save or sync |
+
+All reads go through `schoolDataService` and honor `DATA_BACKEND` (Mongo collection `schoolAiServiceDefinitions` or `data/school/schoolAiServiceDefinitions.json`). Repo preset stubs and maintenance seeds are **not** loaded during HTTP requests.
+
+**Adding a new implemented service:** registry entry + stub preset + maintenance seed + sync script entry (via `sync-all-school-ai-service-definitions.js`) + tests asserting seed/stub exist.
 
 ## Report template bindings
 
@@ -90,28 +101,33 @@ WoD flow: `schoolAiOutputBindingService.mapAiResultToFormValues` normalizes the 
 
 To add a new output field: extend the schema property, add a `x-formUi.fields` row, add a binding row (and sanitizer if needed), then re-sync the preset to Mongo when using the sync script.
 
-### Preset JSON files (defaults + copy source)
+### MongoDB definitions + maintenance seeds
 
-When no org row exists in `schoolAiServiceDefinitions`, the app loads defaults from disk:
+**Runtime:** With `DATA_BACKEND=mongo`, AI runs and output mapping use only **active** rows in MongoDB **`schoolAiServiceDefinitions`**. The stub files under `schoolAiServiceDefinitionPresets/` (`storage: mongodb`) are not loaded at runtime.
 
-| Service key | Preset file |
+**Maintenance seeds** (for sync scripts and tests — not used when serving requests):
+
+| Service key | Seed file |
 |-------------|-------------|
-| `school.bimpr_goals_checker` | `packages/school/MVC/config/schoolAiServiceDefinitionPresets/school.bimpr_goals_checker.json` |
-| `school.nimpr_goals_suggestions` | `packages/school/MVC/config/schoolAiServiceDefinitionPresets/school.nimpr_goals_suggestions.json` |
-| `school.word_of_day_autofill` | `packages/school/MVC/config/schoolAiServiceDefinitionPresets/school.word_of_day_autofill.json` |
-| `school.holiday_cultural_observances` | `packages/school/MVC/config/schoolAiServiceDefinitionPresets/school.holiday_cultural_observances.json` |
+| `school.bimpr_goals_checker` | `packages/school/scripts/maintenance/ai-service-definition-seeds/school.bimpr_goals_checker.json` |
+| `school.nimpr_goals_suggestions` | `packages/school/scripts/maintenance/ai-service-definition-seeds/school.nimpr_goals_suggestions.json` |
+| `school.word_of_day_autofill` | `packages/school/scripts/maintenance/ai-service-definition-seeds/school.word_of_day_autofill.json` |
+| `school.holiday_cultural_observances` | `packages/school/scripts/maintenance/ai-service-definition-seeds/school.holiday_cultural_observances.json` |
 
-To configure the live service in the UI (no hardcoded JS):
+To configure the live service in the UI:
 
-1. Open **AI Assist → Service definitions → Edit** for the service key.
-2. Set **Output mode** to **JSON**.
-3. Copy **`output.jsonInstructions`** from the preset JSON into **JSON instructions**.
-4. Copy the entire **`output.jsonSchema`** object (including **`x-reportUi`**) into **JSON schema**.
-5. Copy **`inputs`** and **`prompt`** fields from the same file into the form (inputs table + prompt textareas), or align your org row with the file and **Save**.
+1. Open **AI Assist → Service definitions → Edit** for the service key (or sync from a seed below).
+2. Set **Output mode** to **JSON** and paste fields from the maintenance seed file if needed.
 
-At runtime, report AI Assist reads **`output.jsonSchema`** (and `x-reportUi`) from the **saved org definition** (`schoolAiServiceDefinitions` entity). With **`DATA_BACKEND=mongo`**, that is the MongoDB collection **`schoolAiServiceDefinitions`**; with JSON backend, the file is `data/school/schoolAiServiceDefinitions.json`. The preset file is only used until an org-specific row exists.
+To push seeds into Mongo after editing seed JSON files:
 
-To push a preset into Mongo after editing the JSON file:
+`node packages/school/scripts/maintenance/sync-all-school-ai-service-definitions.js`
+
+Verify every implemented service has an active prompt (CI / pre-deploy):
+
+`node packages/school/scripts/maintenance/verify-school-ai-service-definitions.js`
+
+Optional single-service sync:
 
 `node packages/school/scripts/maintenance/sync-bimpr-ai-service-definition.js`
 
@@ -129,11 +145,11 @@ Holiday cultural observances (Mongo):
 
 Invoke from **School → Holidays** via **AI cultural observances**. Requires usage limit for **Holiday Cultural Observances** (or All services) and a provider assignment under **Service assignments**.
 
-The **`school.bimpr_goals_checker`** preset uses JSON with goals `goal_1`–`goal_4` and optional `notes`. Prompts require each revised goal to cover the **full two-week** Bi-MPR period (not one–two sessions) with **4–5 sentences** (still ≤490 characters). Orgs with an older **markdown** saved definition should re-save using JSON mode and the schema from the preset file.
+The **`school.bimpr_goals_checker`** seed uses JSON with goals `goal_1`–`goal_4` and optional `notes`. Prompts require each revised goal to cover the **full two-week** Bi-MPR period (not one–two sessions) with **4–5 sentences** (still ≤490 characters). Orgs with an older **markdown** saved definition should re-save using JSON mode and the schema from the seed file.
 
 The **`school.nimpr_goals_suggestions`** service (**Bi-MPR Goals Suggestion**) generates suggested future goals from **`upcoming_coverage`** (teacher textarea) plus template-driven **`include_*`** skill toggles and **`clb_*`** fields. Fixed skill slots: **Listening → `goal_1`**, **Speaking → `goal_2`**, **Reading → `goal_3`**, **Writing → `goal_4`** (disabled skills are omitted from JSON). Each included goal returns **`suggested`** (goal text, same 4–5 sentence / two-week scope rules) and **`rationale`** (short CLB/coverage note for the AI Assist card only). Wording rules match Bi-MPR. **Template setup:** bind `include_listening` … `include_writing` as **boolean** inputs (usually **static** `true` or `false` per skill on the template), bind `clb_listening` … `clb_writing` to report **Current CLB** fields, leave `upcoming_coverage` **empty** on the template so teachers fill it at run time. **Outputs:** add only needed rows (e.g. `goal_1.suggested` → listening goal field) with **Source: field**. Assign provider/model under **Service assignments** and sync to Mongo with the sync script above.
 
-The **`school.word_of_day_autofill`** preset returns `pronunciation`, a multi-sentence practical `meaning`, three everyday `examples` (full sentences, not one-liners), `difficulty` (`easy` \| `medium` \| `hard`), and `wordTypes` aligned with the Word of the Day form. Teachers invoke it from **Word of the Day → New/Edit → Generate with AI** (`POST /school/word-of-day/api/ai-autofill`) only when they have an **active usage limit** row for **Word of the Day Autofill** or **All services** with remaining quota (**AI Assist → Usage Limits**). Assign **Gemini 2.5 Flash** (or Pro) under **Service assignments**. After editing the preset JSON, re-run the WoD sync script so Mongo matches disk (or paste prompts in **Service definitions → Edit**).
+The **`school.word_of_day_autofill`** seed returns `pronunciation`, a **short** practical `meaning` (1–2 sentences, CLB 7 or below), three everyday `examples` (short full sentences at CLB 7 or below), `difficulty` (`easy` \| `medium` \| `hard`), and `wordTypes` aligned with the Word of the Day form. Teachers invoke it from **Word of the Day → New/Edit → Generate with AI** (`POST /school/word-of-day/api/ai-autofill`) only when they have an **active usage limit** row for **Word of the Day Autofill** or **All services** with remaining quota (**AI Assist → Usage Limits**). Assign **Gemini 2.5 Flash** (or Pro) under **Service assignments**. After editing the seed JSON, re-run the WoD sync script so Mongo is updated (or paste prompts in **Service definitions → Edit**).
 
 ```http
 POST /school/reports/ai-assist/prepare

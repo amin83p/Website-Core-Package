@@ -12,8 +12,6 @@ const { SCOPE_MODES } = require('./schoolDataScopeBuilder');
 const { requireCoreModule } = require('./schoolCoreModuleResolver');
 const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 
-const MAX_CARRY_FORWARD_DAYS = 366;
-
 function hashSeed(value) {
   return crypto.createHash('sha256').update(String(value || '')).digest('hex');
 }
@@ -42,6 +40,15 @@ function seededIndex(seed, length) {
   const intSeed = Number.parseInt(slice, 16) || 1;
   const rand = mulberry32(intSeed);
   return Math.floor(rand() * length);
+}
+
+function pickDailyEntryForDate(approvedRows, orgId, dateKey) {
+  const rows = Array.isArray(approvedRows) ? approvedRows : [];
+  if (!rows.length) return null;
+  const dk = String(dateKey || '').trim();
+  const suggested = rows.filter((row) => wordOfDayDisplayScheduleService.dateInDisplaySuggestionRange(dk, row.displaySuggestion));
+  const pool = suggested.length ? suggested : rows;
+  return pickDailyEntry(pool, orgId, dateKey);
 }
 
 function pickDailyEntry(approvedRows, orgId, dateKey) {
@@ -137,27 +144,49 @@ async function listApprovedForOrg(orgId) {
   return list.filter((row) => String(row?.status || '').toLowerCase() === 'approved');
 }
 
+function resolveDisplayedDateKeys(display, dateKey) {
+  const dk = String(dateKey || '').trim();
+  const fromStored = Array.isArray(display?.displayedOnDateKeys)
+    ? display.displayedOnDateKeys.map((row) => String(row || '').trim()).filter((row) => /^\d{4}-\d{2}-\d{2}$/.test(row))
+    : [];
+  const legacy = String(display?.lastDisplayedOnDate || '').trim();
+  const seed = fromStored.length ? fromStored : (legacy && /^\d{4}-\d{2}-\d{2}$/.test(legacy) ? [legacy] : []);
+  return [...new Set(seed)];
+}
+
 async function recordDisplayForDate(row, orgId, dateKey) {
   if (!row?.id) return row;
   const display = row.display && typeof row.display === 'object' ? { ...row.display } : {};
-  if (display.lastDisplayedOnDate === dateKey) return row;
+  const dk = String(dateKey || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dk)) return row;
+  const displayedOnDateKeys = resolveDisplayedDateKeys(display, dk);
+  if (displayedOnDateKeys.includes(dk)) return row;
   const now = new Date().toISOString();
+  const nextKeys = [...displayedOnDateKeys, dk].slice(-500);
   const nextDisplay = {
-    displayCount: Number(display.displayCount || 0) + 1,
+    displayCount: nextKeys.length,
+    displayedOnDateKeys: nextKeys,
     displayDates: [...(Array.isArray(display.displayDates) ? display.displayDates : []), now],
     lastDisplayedAt: now,
-    lastDisplayedOnDate: dateKey
+    lastDisplayedOnDate: dk
   };
   return schoolRepositories.wordOfDay.update(row.id, { display: nextDisplay }, { orgId: String(orgId || '').trim() });
 }
 
 async function pickEntryForCalendarDate(orgId, dateKey) {
-  const mode = await wordOfDayDisplayScheduleModel.getDateSlotMode(orgId, dateKey);
+  const targetOrgId = String(orgId || '').trim();
+  const dk = String(dateKey || '').trim();
+  const mode = await wordOfDayDisplayScheduleModel.getDateSlotMode(targetOrgId, dk);
   if (mode === 'excluded') return null;
-  const scheduled = await wordOfDayDisplayScheduleService.resolveScheduledEntryId(orgId, dateKey);
+  const scheduled = await wordOfDayDisplayScheduleService.resolveScheduledEntryId(targetOrgId, dk);
   if (scheduled) return scheduled;
-  const approved = await listApprovedForOrg(orgId);
-  return pickDailyEntry(approved, orgId, dateKey);
+  const approved = await listApprovedForOrg(targetOrgId);
+  const picked = pickDailyEntryForDate(approved, targetOrgId, dk);
+  if (!picked?.id) return null;
+  await wordOfDayDisplayScheduleService.lockAutomaticPickIfEmpty(targetOrgId, dk, picked.id);
+  const locked = await wordOfDayDisplayScheduleService.resolveScheduledEntryId(targetOrgId, dk);
+  if (locked) return locked;
+  return getApprovedEntryRowById(picked.id);
 }
 
 async function resolveEffectiveDisplay(orgId, requestedDateKey) {
@@ -169,40 +198,31 @@ async function resolveEffectiveDisplay(orgId, requestedDateKey) {
       requestedDateKey: requested,
       effectiveDateKey: requested,
       carriedForward: false,
+      scheduleExcluded: false,
       entry: null
     };
   }
 
-  let cursor = requested;
-  for (let hops = 0; hops < MAX_CARRY_FORWARD_DAYS; hops += 1) {
-    const mode = await wordOfDayDisplayScheduleModel.getDateSlotMode(targetOrgId, cursor);
-    if (mode === 'excluded') {
-      const prev = shiftDateKey(cursor, -1);
-      if (!prev || prev >= cursor) break;
-      cursor = prev;
-      continue;
-    }
-    const picked = await pickEntryForCalendarDate(targetOrgId, cursor);
-    if (picked) {
-      return {
-        orgId: targetOrgId,
-        requestedDateKey: requested,
-        effectiveDateKey: cursor,
-        carriedForward: cursor !== requested,
-        entry: picked
-      };
-    }
-    const prev = shiftDateKey(cursor, -1);
-    if (!prev || prev >= cursor) break;
-    cursor = prev;
+  const mode = await wordOfDayDisplayScheduleModel.getDateSlotMode(targetOrgId, requested);
+  if (mode === 'excluded') {
+    return {
+      orgId: targetOrgId,
+      requestedDateKey: requested,
+      effectiveDateKey: requested,
+      carriedForward: false,
+      scheduleExcluded: true,
+      entry: null
+    };
   }
 
+  const entry = await pickEntryForCalendarDate(targetOrgId, requested);
   return {
     orgId: targetOrgId,
     requestedDateKey: requested,
     effectiveDateKey: requested,
     carriedForward: false,
-    entry: null
+    scheduleExcluded: false,
+    entry
   };
 }
 
@@ -240,7 +260,8 @@ async function resolveDailyDisplay({ orgId, dateKey, recordAnalytics = true, pol
       dateKey: targetDate,
       requestedDateKey: resolved.requestedDateKey,
       effectiveDateKey: resolved.effectiveDateKey,
-      carriedForward: resolved.carriedForward,
+      carriedForward: false,
+      scheduleExcluded: resolved.scheduleExcluded === true,
       entry: null
     };
   }
@@ -252,7 +273,8 @@ async function resolveDailyDisplay({ orgId, dateKey, recordAnalytics = true, pol
     dateKey: targetDate,
     requestedDateKey: resolved.requestedDateKey,
     effectiveDateKey: resolved.effectiveDateKey,
-    carriedForward: resolved.carriedForward,
+    carriedForward: false,
+    scheduleExcluded: false,
     entry: redactForDisplay(picked, displayPolicy)
   };
 }
@@ -279,7 +301,8 @@ async function resolveDailyPublicDetail({ orgId, dateKey, recordAnalytics = true
       dateKey: targetDate,
       requestedDateKey: resolved.requestedDateKey,
       effectiveDateKey: resolved.effectiveDateKey,
-      carriedForward: resolved.carriedForward,
+      carriedForward: false,
+      scheduleExcluded: resolved.scheduleExcluded === true,
       entry: null
     };
   }
@@ -291,7 +314,8 @@ async function resolveDailyPublicDetail({ orgId, dateKey, recordAnalytics = true
     dateKey: targetDate,
     requestedDateKey: resolved.requestedDateKey,
     effectiveDateKey: resolved.effectiveDateKey,
-    carriedForward: resolved.carriedForward,
+    carriedForward: false,
+    scheduleExcluded: false,
     entry: redactForPublicDetail(picked, displayPolicy)
   };
 }
@@ -312,6 +336,7 @@ module.exports = {
   hashSeed,
   shiftDateKey,
   pickDailyEntry,
+  pickDailyEntryForDate,
   pickEntryForCalendarDate,
   pickEntryForDate,
   resolveEffectiveDisplay,

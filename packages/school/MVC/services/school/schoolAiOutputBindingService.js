@@ -1,6 +1,5 @@
 'use strict';
 
-const { getDefinitionPreset } = require('../../config/schoolAiServiceDefinitionPresets');
 const { getFormBindingProfile } = require('../../config/schoolAiFormBindingProfiles');
 const schoolAiOutputCatalogService = require('./schoolAiOutputCatalogService');
 const wordOfDayModel = require('../../models/school/wordOfDayModel');
@@ -19,11 +18,11 @@ const ENUM_SANITIZERS = Object.freeze({
   }
 });
 
-function resolveDefinition(definition, serviceKey) {
-  if (definition?.output) return definition;
-  const key = String(serviceKey || '').trim();
-  if (!key) return null;
-  return getDefinitionPreset(key);
+function resolveDefinition(definition) {
+  if (definition && (definition.output || (Array.isArray(definition.outputs) && definition.outputs.length))) {
+    return definition;
+  }
+  return null;
 }
 
 function resolveBindings(profile, catalog) {
@@ -73,7 +72,7 @@ function mapAiResultToFormValues(data, options = {}) {
   const source = data && typeof data === 'object' ? data : {};
   const serviceKey = String(options.serviceKey || '').trim();
   const consumerKey = String(options.consumerKey || '').trim();
-  const definition = resolveDefinition(options.definition, serviceKey);
+  const definition = resolveDefinition(options.definition);
   if (!definition) throw new Error('Service definition is required for output mapping.');
   let catalog = schoolAiOutputCatalogService.buildOutputCatalog(definition);
   if (!catalog.fields?.length && Array.isArray(definition?.outputs) && definition.outputs.length) {

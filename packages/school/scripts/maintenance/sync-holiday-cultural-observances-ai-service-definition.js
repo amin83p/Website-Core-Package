@@ -37,7 +37,7 @@ async function main() {
     ROOT,
     'packages/school/MVC/services/school/schoolAiServiceDefinitionDataService'
   ));
-  const { loadPresetFile } = require(path.join(ROOT, 'packages/school/MVC/config/schoolAiServiceDefinitionPresets'));
+  const { loadDefinitionSeedFile } = require(path.join(ROOT, 'packages/school/MVC/config/schoolAiServiceDefinitionSeeds'));
   const { outputsFromFormUiAndReportUi } = require(path.join(
     ROOT,
     'packages/school/MVC/services/school/schoolAiOutputFieldSyncService'
@@ -54,26 +54,13 @@ async function main() {
     process.exit(1);
   }
 
-  const preset = loadPresetFile(SERVICE_KEY);
+  const preset = loadDefinitionSeedFile(SERVICE_KEY);
   if (!preset) throw new Error(`Preset file missing for ${SERVICE_KEY}`);
 
-  let orgId = '900000';
   const col = getMongoCollection('schoolAiServiceDefinitions');
+  const { resolveTargetOrgId } = require('./schoolAiServiceDefinitionSyncLib');
+  const orgId = await resolveTargetOrgId(col, SERVICE_KEY);
   const existing = await col.find({ serviceKey: SERVICE_KEY }).toArray();
-  if (existing.length && existing[0].orgId) {
-    orgId = String(existing[0].orgId);
-  } else {
-    const peer = await col.findOne({
-      serviceKey: {
-        $in: [
-          'school.bimpr_goals_checker',
-          'school.nimpr_goals_suggestions',
-          'school.word_of_day_autofill'
-        ]
-      }
-    });
-    if (peer?.orgId) orgId = String(peer.orgId);
-  }
   console.log(`existing mongo rows: ${existing.length}; target orgId=${orgId}`);
 
   const outputs = Array.isArray(preset.outputs) && preset.outputs.length

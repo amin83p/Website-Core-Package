@@ -1,5 +1,7 @@
 'use strict';
 
+const crypto = require('crypto');
+
 const wordOfDayDisplayScheduleModel = require('../../models/school/wordOfDayDisplayScheduleModel');
 const schoolRepositories = require('../../repositories/school');
 const { SCOPE_MODES } = require('./schoolDataScopeBuilder');
@@ -169,9 +171,11 @@ async function listScheduleRange({ orgId, from, to }) {
       entryCache.set(entryId, row || null);
     }
     if (!row || String(row.status || '').toLowerCase() !== 'approved') {
+      const autoLocked = wordOfDayDisplayScheduleModel.isAutoLockedSlot(slot);
       return {
         dateKey,
-        mode: 'scheduled',
+        mode: autoLocked ? 'automatic' : 'scheduled',
+        autoLocked,
         entryId,
         word: row?.word || null,
         authorName: row?.authorName || null,
@@ -180,9 +184,11 @@ async function listScheduleRange({ orgId, from, to }) {
         assignDisabled: false
       };
     }
+    const autoLocked = wordOfDayDisplayScheduleModel.isAutoLockedSlot(slot);
     return {
       dateKey,
-      mode: 'scheduled',
+      mode: autoLocked ? 'automatic' : 'scheduled',
+      autoLocked,
       entryId,
       word: row.word,
       authorName: String(row.authorName || '').trim() || null,
@@ -270,15 +276,277 @@ async function resolveScheduledEntryId(orgId, dateKey) {
   return row || null;
 }
 
+async function lockAutomaticPickIfEmpty(orgId, dateKey, entryId) {
+  return wordOfDayDisplayScheduleModel.assignDateIfEmpty(
+    orgId,
+    dateKey,
+    entryId,
+    wordOfDayDisplayScheduleModel.AUTO_ASSIGN_AUDIT_USER
+  );
+}
+
+const MAX_BULK_ASSIGNMENTS = 366;
+
+async function resolveSlotForProposal({ orgId, dateKey, byDate, entryCache }) {
+  const slot = byDate[dateKey];
+  if (!slot || typeof slot !== 'object') {
+    return { eligible: true, skipReason: null };
+  }
+  const slotMode = wordOfDayDisplayScheduleModel.parseSlotMode(slot);
+  if (slotMode === 'excluded') {
+    return { eligible: false, skipReason: 'excluded' };
+  }
+  if (wordOfDayDisplayScheduleModel.isAutoLockedSlot(slot)) {
+    return { eligible: false, skipReason: 'auto_locked' };
+  }
+  const entryId = String(slot.entryId || '').trim();
+  if (!entryId) {
+    return { eligible: true, skipReason: null };
+  }
+  let row = entryCache.get(entryId);
+  if (row === undefined) {
+    row = await schoolRepositories.wordOfDay.getById(entryId, { orgId: String(orgId || '').trim() });
+    entryCache.set(entryId, row || null);
+  }
+  const approved = row && String(row.status || '').toLowerCase() === 'approved';
+  if (approved) {
+    return { eligible: false, skipReason: 'already_scheduled' };
+  }
+  return { eligible: true, skipReason: null };
+}
+
+function displayCountOf(row) {
+  return Number(row?.display?.displayCount || 0);
+}
+
+function sortApprovedByDisplayCount(rows) {
+  return [...(rows || [])].sort((a, b) => {
+    const ac = displayCountOf(a);
+    const bc = displayCountOf(b);
+    if (ac !== bc) return ac - bc;
+    return String(a?.audit?.createDateTime || '').localeCompare(String(b?.audit?.createDateTime || ''));
+  });
+}
+
+function buildScheduleEntryUseByYear(byDate) {
+  const map = new Map();
+  const dates = byDate && typeof byDate === 'object' ? byDate : {};
+  Object.entries(dates).forEach(([dateKey, slot]) => {
+    if (!wordOfDayDisplayScheduleModel.isDateKey(dateKey)) return;
+    if (wordOfDayDisplayScheduleModel.parseSlotMode(slot) === 'excluded') return;
+    const entryId = String(slot?.entryId || '').trim();
+    if (!entryId) return;
+    const year = dateKey.slice(0, 4);
+    if (!map.has(year)) map.set(year, new Set());
+    map.get(year).add(entryId);
+  });
+  return map;
+}
+
+function randomPickFromRows(rows) {
+  if (!rows.length) return null;
+  const idx = crypto.randomInt(0, rows.length);
+  return rows[idx];
+}
+
+function pickMinDisplayRandom(rows) {
+  if (!rows.length) return null;
+  const sorted = sortApprovedByDisplayCount(rows);
+  const min = displayCountOf(sorted[0]);
+  const ties = sorted.filter((row) => displayCountOf(row) === min);
+  return randomPickFromRows(ties);
+}
+
+function filterPoolForYear(remainingPool, dateKey, scheduleUseByYear, batchYearUsed) {
+  const year = String(dateKey || '').slice(0, 4);
+  const scheduledThisYear = scheduleUseByYear.get(year) || new Set();
+  const batchThisYear = batchYearUsed.get(year) || new Set();
+  return remainingPool.filter((row) => {
+    const id = String(row?.id || '').trim();
+    if (!id) return false;
+    if (scheduledThisYear.has(id)) return false;
+    if (batchThisYear.has(id)) return false;
+    return true;
+  });
+}
+
+function pickFromPoolForDate({ remainingPool, dateKey, scheduleUseByYear, batchYearUsed }) {
+  const available = filterPoolForYear(remainingPool, dateKey, scheduleUseByYear, batchYearUsed);
+  if (!available.length) return null;
+  const dk = String(dateKey || '').trim();
+  const occasionRows = available.filter((row) => dateInDisplaySuggestionRange(dk, row.displaySuggestion));
+  let picked = null;
+  let source = 'balanced';
+  if (occasionRows.length) {
+    picked = pickMinDisplayRandom(occasionRows);
+    source = 'occasion';
+  } else {
+    picked = pickMinDisplayRandom(available);
+  }
+  if (!picked?.id) return null;
+  return { picked, source };
+}
+
+function removeFromPool(remainingPool, entryId) {
+  const id = String(entryId || '').trim();
+  const idx = remainingPool.findIndex((row) => String(row?.id || '').trim() === id);
+  if (idx >= 0) remainingPool.splice(idx, 1);
+}
+
+function markBatchYearUsed(batchYearUsed, dateKey, entryId) {
+  const year = String(dateKey || '').slice(0, 4);
+  const id = String(entryId || '').trim();
+  if (!year || !id) return;
+  if (!batchYearUsed.has(year)) batchYearUsed.set(year, new Set());
+  batchYearUsed.get(year).add(id);
+}
+
+function buildProposalResponse({ from, to, proposals, skipped }) {
+  const poolExhausted = skipped.filter((row) => row.reason === 'pool_exhausted').length;
+  const uniqueEntryIds = new Set(proposals.map((row) => row.entryId));
+  const incompleteCoverage = poolExhausted > 0;
+  return {
+    from,
+    to,
+    proposals,
+    skipped,
+    message: incompleteCoverage
+      ? 'Not enough unique approved words for all automatic days in this range. Assign remaining days manually.'
+      : '',
+    stats: {
+      proposed: proposals.length,
+      skipped: skipped.length,
+      poolExhausted,
+      uniqueWords: uniqueEntryIds.size,
+      incompleteCoverage
+    }
+  };
+}
+
+async function proposeAssignmentsForRange({ orgId, from, to }) {
+  const dateKeys = enumerateDateKeys(from, to);
+  const activeOrgId = String(orgId || '').trim();
+  const { byDate } = await wordOfDayDisplayScheduleModel.getScheduleForOrg(activeOrgId);
+  const approved = sortApprovedByDisplayCount(await listApprovedWords(activeOrgId));
+  const scheduleUseByYear = buildScheduleEntryUseByYear(byDate);
+  const remainingPool = approved.map((row) => ({ ...row }));
+  const batchYearUsed = new Map();
+  const entryCache = new Map();
+  const proposals = [];
+  const skipped = [];
+
+  if (!approved.length) {
+    dateKeys.forEach((dateKey) => skipped.push({ dateKey, reason: 'no_pool' }));
+    return buildProposalResponse({
+      from: dateKeys[0],
+      to: dateKeys[dateKeys.length - 1],
+      proposals,
+      skipped
+    });
+  }
+
+  for (const dateKey of dateKeys) {
+    const { eligible, skipReason } = await resolveSlotForProposal({
+      orgId: activeOrgId,
+      dateKey,
+      byDate,
+      entryCache
+    });
+    if (!eligible) {
+      skipped.push({ dateKey, reason: skipReason || 'ineligible' });
+      continue;
+    }
+    const pick = pickFromPoolForDate({
+      remainingPool,
+      dateKey,
+      scheduleUseByYear,
+      batchYearUsed
+    });
+    if (!pick?.picked?.id) {
+      skipped.push({ dateKey, reason: 'pool_exhausted' });
+      continue;
+    }
+    const summary = summarizeRow(pick.picked);
+    if (!summary) {
+      skipped.push({ dateKey, reason: 'pool_exhausted' });
+      continue;
+    }
+    proposals.push({
+      dateKey,
+      entryId: summary.entryId,
+      word: summary.word,
+      authorName: summary.authorName,
+      source: pick.source
+    });
+    removeFromPool(remainingPool, summary.entryId);
+    markBatchYearUsed(batchYearUsed, dateKey, summary.entryId);
+  }
+
+  return buildProposalResponse({
+    from: dateKeys[0],
+    to: dateKeys[dateKeys.length - 1],
+    proposals,
+    skipped
+  });
+}
+
+async function applyAssignmentProposals({ orgId, assignments, auditUserId }) {
+  const list = Array.isArray(assignments) ? assignments : [];
+  if (list.length > MAX_BULK_ASSIGNMENTS) {
+    const error = new Error(`At most ${MAX_BULK_ASSIGNMENTS} assignments may be applied at once.`);
+    error.statusCode = 400;
+    throw error;
+  }
+  const activeOrgId = String(orgId || '').trim();
+  const seen = new Set();
+  const applied = [];
+  const failed = [];
+
+  for (const row of list) {
+    const dateKey = String(row?.dateKey || '').trim();
+    const entryId = String(row?.entryId || '').trim();
+    if (!dateKey || !entryId) {
+      failed.push({ dateKey: dateKey || null, entryId: entryId || null, message: 'dateKey and entryId are required.' });
+      continue;
+    }
+    if (!parseDateKey(dateKey)) {
+      failed.push({ dateKey, entryId, message: 'Invalid dateKey.' });
+      continue;
+    }
+    if (seen.has(dateKey)) continue;
+    seen.add(dateKey);
+    try {
+      await assignScheduledDate({ orgId: activeOrgId, dateKey, entryId, auditUserId });
+      applied.push({ dateKey, entryId });
+    } catch (err) {
+      failed.push({
+        dateKey,
+        entryId,
+        message: err?.message || String(err)
+      });
+    }
+  }
+
+  return { applied, failed, stats: { applied: applied.length, failed: failed.length } };
+}
+
 module.exports = {
   assignScheduledDate,
   clearScheduledDate,
   excludeScheduledDate,
   includeScheduledDate,
+  lockAutomaticPickIfEmpty,
   listScheduleRange,
   listSuggestedWordsForDate,
   searchApprovedForPicker,
   resolveScheduledEntryId,
+  proposeAssignmentsForRange,
+  applyAssignmentProposals,
+  sortApprovedByDisplayCount,
+  buildScheduleEntryUseByYear,
+  pickFromPoolForDate,
+  filterPoolForYear,
+  removeFromPool,
   enumerateDateKeys,
   dateInDisplaySuggestionRange,
   hasActiveDisplaySuggestion

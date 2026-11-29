@@ -987,38 +987,22 @@
     return this.modal;
   };
 
-  ReportAiAssistPanel.prototype.getServiceSelectionStorageKey = function () {
-    const parts = ['reportAiAssist', this.context];
-    if (this.context === 'matrix') {
-      parts.push(String(this.identity.assignmentId || ''));
-      parts.push(String(this.identity.assignmentRowId || ''));
-      parts.push(String(this.identity.teacherId || ''));
-    } else {
-      parts.push(String(this.identity.instanceId || ''));
-    }
-    return parts.filter(Boolean).join(':');
-  };
-
   ReportAiAssistPanel.prototype.persistServiceSelection = function (bindingRowId) {
     const id = String(bindingRowId || '').trim();
     if (!id) return;
     this._preferredBindingRowId = id;
-    try {
-      sessionStorage.setItem(this.getServiceSelectionStorageKey(), id);
-    } catch (_) { /* ignore */ }
   };
 
   ReportAiAssistPanel.prototype.resolveInitialBindingRowId = function () {
     const catalog = this.catalog || [];
     if (!catalog.length) return '';
     const isValid = (id) => catalog.some((row) => String(row.bindingRowId) === String(id));
-    let stored = '';
-    try {
-      stored = String(sessionStorage.getItem(this.getServiceSelectionStorageKey()) || '').trim();
-    } catch (_) { /* ignore */ }
-    if (stored && isValid(stored)) return stored;
     const preferred = String(this._preferredBindingRowId || '').trim();
     if (preferred && isValid(preferred)) return preferred;
+    if (Array.isArray(this.runHistory) && this.runHistory.length) {
+      const latestFromMongo = String(this.runHistory[0].bindingRowId || '').trim();
+      if (latestFromMongo && isValid(latestFromMongo)) return latestFromMongo;
+    }
     if (this._lastRunEntry?.bindingRowId && isValid(this._lastRunEntry.bindingRowId)) {
       return String(this._lastRunEntry.bindingRowId);
     }
@@ -1031,6 +1015,7 @@
   ReportAiAssistPanel.prototype.openModal = async function () {
     const modal = this.ensureModalInstance();
     if (!this.catalog.length || !modal) return;
+    await this.loadHistoryFromServer();
     const pickerHidden = this.catalog.length <= 1;
     this.servicePickerWrap?.classList.toggle('d-none', pickerHidden);
     const selectedId = this.resolveInitialBindingRowId();

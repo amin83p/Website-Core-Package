@@ -1,0 +1,409 @@
+#wordOfDayDisplayScheduleModal .wod-schedule-modal-dialog {
+  width: calc(100% - 1.5rem);
+  max-width: min(1200px, 96vw);
+}
+
+#wordOfDayDisplayScheduleModal .wod-schedule-calendar-shell {
+  min-height: 22rem;
+  background:
+    radial-gradient(circle at 10% 0%, rgba(13, 110, 253, 0.10), transparent 28rem),
+    linear-gradient(135deg, #f8fbff 0%, #eef7f2 100%);
+  border: 1px solid rgba(20, 45, 75, 0.08);
+  border-radius: 1rem;
+  box-shadow: 0 12px 36px rgba(15, 35, 65, 0.08);
+  overflow: hidden;
+}
+
+#wordOfDayDisplayScheduleModal .school-calendar-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.85rem 1rem;
+  background: rgba(255, 255, 255, 0.88);
+  border-bottom: 1px solid rgba(20, 45, 75, 0.08);
+}
+
+#wordOfDayDisplayScheduleModal .school-calendar-nav,
+#wordOfDayDisplayScheduleModal .school-calendar-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+#wordOfDayDisplayScheduleModal .school-calendar-grid {
+  padding: 1rem;
+}
+
+#wordOfDayDisplayScheduleModal .calendar-weekdays,
+#wordOfDayDisplayScheduleModal .calendar-month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+#wordOfDayDisplayScheduleModal .calendar-weekdays {
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+  color: #607489;
+  font-weight: 700;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+#wordOfDayDisplayScheduleModal .calendar-month-grid {
+  gap: 0.55rem;
+}
+
+#wordOfDayDisplayScheduleModal .calendar-day-cell.wod-sched-day-cell {
+  min-height: 118px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(20, 45, 75, 0.08);
+  border-radius: 1rem;
+  padding: 0.65rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  text-align: left;
+  width: 100%;
+}
+
+#wordOfDayDisplayScheduleModal .calendar-day-cell.is-clickable:hover,
+#wordOfDayDisplayScheduleModal .calendar-year-day.is-clickable:hover {
+  box-shadow: 0 12px 24px rgba(15, 35, 65, 0.08);
+  transform: translateY(-1px);
+}
+
+#wordOfDayDisplayScheduleModal .calendar-day-cell.is-muted {
+  opacity: 0.52;
+}
+
+#wordOfDayDisplayScheduleModal .calendar-day-cell.is-today,
+#wordOfDayDisplayScheduleModal .calendar-year-day.is-today {
+  border-color: rgba(13, 110, 253, 0.42);
+  box-shadow: inset 0 0 0 2px rgba(13, 110, 253, 0.12);
+}
+
+#wordOfDayDisplayScheduleModal .calendar-day-cell.is-selected,
+#wordOfDayDisplayScheduleModal .calendar-year-day.is-selected {
+  border-color: rgba(13, 110, 253, 0.55);
+  box-shadow: 0 0 0 2px rgba(13, 110, 253, 0.2);
+}
+
+#wordOfDayDisplayScheduleModal .calendar-day-cell.is-wod-kind-excluded,
+#wordOfDayDisplayScheduleModal .calendar-year-day.is-wod-kind-excluded {
+  background: linear-gradient(180deg, #f1f3f5 0%, #e9ecef 100%);
+  border-color: rgba(108, 117, 125, 0.45);
+  color: #6c757d;
+}
+
+#wordOfDayDisplayScheduleModal .calendar-day-cell.is-wod-kind-automatic,
+#wordOfDayDisplayScheduleModal .calendar-year-day.is-wod-kind-automatic {
+  background: linear-gradient(180deg, #ffffff 0%, #f8f9fa 100%);
+  border-color: rgba(20, 45, 75, 0.1);
+}
+
+#wordOfDayDisplayScheduleModal .calendar-day-cell.is-wod-kind-scheduled,
+#wordOfDayDisplayScheduleModal .calendar-year-day.is-wod-kind-scheduled {
+  background: linear-gradient(180deg, #e8f1ff 0%, #dbeafe 100%);
+  border-color: rgba(13, 110, 253, 0.35);
+}
+
+#wordOfDayDisplayScheduleModal .calendar-day-cell.is-wod-kind-auto-selected,
+#wordOfDayDisplayScheduleModal .calendar-year-day.is-wod-kind-auto-selected {
+  background: linear-gradient(180deg, #e7f8ff 0%, #cff4fc 100%);
+  border-color: rgba(13, 202, 240, 0.45);
+}
+
+#wordOfDayDisplayScheduleModal .calendar-day-cell.is-wod-kind-invalid,
+#wordOfDayDisplayScheduleModal .calendar-year-day.is-wod-kind-invalid {
+  background: rgba(255, 193, 7, 0.15);
+  border-color: rgba(255, 193, 7, 0.55);
+}
+
+#wordOfDayDisplayScheduleModal .calendar-event-pill.wod-sched-word-pill.is-wod-kind-excluded {
+  border-left-color: #6c757d;
+  background: #f1f3f5;
+}
+
+#wordOfDayDisplayScheduleModal .calendar-event-pill.wod-sched-word-pill.is-wod-kind-automatic {
+  border-left-color: #adb5bd;
+  background: #f8f9fa;
+}
+
+#wordOfDayDisplayScheduleModal .calendar-event-pill.wod-sched-word-pill.is-wod-kind-scheduled {
+  border-left-color: #0d6efd;
+  background: #e8f1ff;
+}
+
+#wordOfDayDisplayScheduleModal .calendar-event-pill.wod-sched-word-pill.is-wod-kind-auto-selected {
+  border-left-color: #0dcaf0;
+  background: #e7f8ff;
+}
+
+#wordOfDayDisplayScheduleModal .calendar-event-pill.wod-sched-word-pill.is-wod-kind-invalid {
+  border-left-color: #ffc107;
+  background: #fff8e1;
+}
+
+#wordOfDayDisplayScheduleModal .wod-sched-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  font-size: 0.72rem;
+  color: #607489;
+  padding: 0 1rem 0.5rem;
+}
+
+#wordOfDayDisplayScheduleModal .wod-sched-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+#wordOfDayDisplayScheduleModal .wod-sched-legend i {
+  display: inline-block;
+  width: 0.65rem;
+  height: 0.65rem;
+  border-radius: 0.2rem;
+  border: 1px solid rgba(20, 45, 75, 0.15);
+}
+
+#wordOfDayDisplayScheduleModal .calendar-day-cell.is-wod-suggest {
+  box-shadow: inset 0 0 0 1px rgba(13, 202, 240, 0.35);
+}
+
+#wordOfDayDisplayScheduleModal .calendar-day-number {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 800;
+  color: #123047;
+}
+
+#wordOfDayDisplayScheduleModal .wod-sched-suggestion-dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  border: 1px solid rgba(13, 202, 240, 0.65);
+  box-shadow: 0 0 0 2px rgba(13, 202, 240, 0.15);
+}
+
+#wordOfDayDisplayScheduleModal .calendar-event-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  overflow: hidden;
+}
+
+#wordOfDayDisplayScheduleModal .calendar-event-pill.wod-sched-word-pill {
+  border-left: 4px solid #0d6efd;
+  background: #eef5ff;
+  color: #123047;
+  border-radius: 0.55rem;
+  padding: 0.35rem 0.45rem;
+  font-size: 0.78rem;
+  line-height: 1.2;
+}
+
+#wordOfDayDisplayScheduleModal .calendar-event-time {
+  display: block;
+  color: #607489;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+#wordOfDayDisplayScheduleModal .calendar-year-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+#wordOfDayDisplayScheduleModal .calendar-year-month {
+  background: #fff;
+  border: 1px solid rgba(20, 45, 75, 0.08);
+  border-radius: 1rem;
+  box-shadow: 0 8px 24px rgba(15, 35, 65, 0.05);
+  overflow: hidden;
+}
+
+#wordOfDayDisplayScheduleModal .calendar-year-month-title {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  align-items: center;
+  color: #0d6efd;
+  background: #eaf3ff;
+  font-weight: 800;
+  padding: 0.55rem 0.7rem;
+  border: 0;
+  width: 100%;
+}
+
+#wordOfDayDisplayScheduleModal .calendar-year-table {
+  width: 100%;
+  table-layout: fixed;
+}
+
+#wordOfDayDisplayScheduleModal .calendar-year-table th {
+  font-size: 0.72rem;
+  color: #607489;
+  text-align: center;
+  padding: 0.2rem;
+}
+
+#wordOfDayDisplayScheduleModal .calendar-year-table td {
+  text-align: center;
+  padding: 0.15rem;
+}
+
+#wordOfDayDisplayScheduleModal .calendar-year-day {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.7rem;
+  height: 1.7rem;
+  border-radius: 0.35rem;
+  border: 1px solid transparent;
+  background: transparent;
+  font-size: 0.75rem;
+  color: #123047;
+  padding: 0;
+}
+
+#wordOfDayDisplayScheduleModal .calendar-year-day.is-weekend {
+  color: #5d6f7f;
+}
+
+#wordOfDayDisplayScheduleModal .calendar-year-day.has-events {
+  font-weight: 800;
+  background: rgba(13, 110, 253, 0.08);
+}
+
+#wordOfDayDisplayScheduleModal .calendar-year-day.is-wod-excluded {
+  text-decoration: line-through;
+  opacity: 0.55;
+}
+
+#wordOfDayDisplayScheduleModal .calendar-year-day.is-wod-suggest {
+  box-shadow: 0 0 0 1px rgba(13, 202, 240, 0.45);
+}
+
+@media (max-width: 900px) {
+  #wordOfDayDisplayScheduleModal .calendar-weekdays {
+    display: none;
+  }
+  #wordOfDayDisplayScheduleModal .calendar-month-grid {
+    grid-template-columns: 1fr;
+  }
+  #wordOfDayDisplayScheduleModal .calendar-year-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+#wordOfDayDisplayScheduleModal .wod-schedule-modal-content-wrap {
+  position: relative;
+}
+
+#wordOfDayDisplayScheduleModal .wod-sched-day-detail-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 1.25rem;
+  overflow: auto;
+  background: rgba(248, 251, 255, 0.92);
+  backdrop-filter: blur(6px);
+}
+
+#wordOfDayDisplayScheduleModal .wod-sched-day-detail-overlay.d-none {
+  display: none !important;
+}
+
+#wordOfDayDisplayScheduleModal .wod-sched-day-detail-card {
+  width: min(100%, 54rem);
+  border-radius: 1rem;
+  border: 1px solid rgba(20, 45, 75, 0.1) !important;
+}
+
+#wordOfDayDisplayScheduleModal .wod-sched-day-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  overflow-x: auto;
+  padding: 0.15rem 0 0.35rem;
+  -webkit-overflow-scrolling: touch;
+}
+
+#wordOfDayDisplayScheduleModal .wod-sched-day-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-weight: 600;
+  border-width: 1.5px;
+  border-radius: 999px;
+  padding: 0.35rem 0.75rem;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+#wordOfDayDisplayScheduleModal .wod-sched-day-action-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 3px 8px rgba(15, 23, 42, 0.12);
+}
+
+#wordOfDayDisplayScheduleModal .wod-sched-day-action-btn:disabled {
+  opacity: 0.55;
+}
+
+#wordOfDayDisplayScheduleModal .wod-sched-include-btn,
+#wodScheduleBulkAssignModal .wod-sched-include-btn {
+  border-color: var(--bs-success);
+  color: var(--bs-success);
+}
+
+#wordOfDayDisplayScheduleModal .wod-sched-include-btn:hover:not(:disabled),
+#wodScheduleBulkAssignModal .wod-sched-include-btn:hover:not(:disabled) {
+  background-color: var(--bs-success);
+  border-color: var(--bs-success);
+  color: #fff;
+}
+
+#wordOfDayDisplayScheduleModal .wod-sched-day-action-btn .bi {
+  font-size: 0.95rem;
+  line-height: 1;
+}
+
+#wordOfDayDisplayScheduleModal .wod-sched-day-occasion-list {
+  max-height: 220px;
+  overflow: auto;
+}
+
+#wordOfDayDisplayScheduleModal .wod-sched-day-occasion-list .list-group-item-action:not(:disabled):hover {
+  background-color: rgba(13, 110, 253, 0.06);
+}
+
+.wod-sched-bulk-assign-table-wrap {
+  max-height: 360px;
+  overflow: auto;
+}
+
+.wod-sched-bulk-assign-thead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+#wodScheduleBulkAssignModal .school-calendar-toolbar,
+#wordOfDayDisplayScheduleModal .school-calendar-controls #wodScheduleBulkAssignBtn {
+  flex-shrink: 0;
+}

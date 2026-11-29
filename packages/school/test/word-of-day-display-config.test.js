@@ -4,7 +4,11 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 
 const { validatePolicyInput, normalizePolicyFromStored } = require('../MVC/services/school/wordOfDayPolicyService');
-const { applyDisplayPolicy, pickDailyEntry } = require('../MVC/services/school/wordOfDayDisplayService');
+const {
+  applyDisplayPolicy,
+  pickDailyEntry,
+  pickDailyEntryForDate
+} = require('../MVC/services/school/wordOfDayDisplayService');
 const wordOfDayDisplayScheduleModel = require('../MVC/models/school/wordOfDayDisplayScheduleModel');
 const {
   enumerateDateKeys,
@@ -90,8 +94,58 @@ test('display schedule suggested API and UI hooks exist', () => {
     'utf8'
   );
   assert.match(routes, /display-schedule\/suggested/);
-  assert.match(scheduleModalJs, /data-wod-schedule-suggested/);
+  assert.match(routes, /assignment-proposal/);
+  assert.match(scheduleModalJs, /data-wod-schedule-suggested-pick/);
+  assert.match(scheduleModalJs, /wodScheduleDayOccasionSection/);
+  assert.match(scheduleModalJs, /wodScheduleBulkAssignBtn/);
+  assert.match(scheduleModalJs, /wodScheduleBulkAssignGenerateBtn/);
+  assert.match(scheduleModalJs, /assignment-proposal/);
   assert.match(scheduleModalJs, /hasSuggestions/);
+});
+
+test('configure display modal uses calendar UI hosts and day actions', () => {
+  const modalEjs = require('fs').readFileSync(
+    require('path').join(__dirname, '..', 'MVC', 'views', 'school', 'wordOfDay', 'partials', 'displayScheduleModal.ejs'),
+    'utf8'
+  );
+  const scheduleModalJs = require('fs').readFileSync(
+    require('path').join(__dirname, '..', 'public', 'scripts', 'wordOfDayDisplayScheduleModal.js'),
+    'utf8'
+  );
+  assert.match(modalEjs, /wodScheduleCalendarCanvas/);
+  assert.match(modalEjs, /school-calendar-shell/);
+  assert.match(modalEjs, /wodScheduleDayDetailOverlay/);
+  assert.match(modalEjs, /wodScheduleBulkAssignModal/);
+  assert.match(modalEjs, /wodScheduleBulkAssignBtn/);
+  assert.match(modalEjs, /wodScheduleBulkAssignWarn/);
+  assert.match(scheduleModalJs, /wodScheduleBulkAssignWarn/);
+  assert.match(modalEjs, /wodScheduleDayActions/);
+  assert.match(modalEjs, /wodScheduleDayOccasionSection/);
+  assert.match(modalEjs, /wodScheduleBulkAssignFrom/);
+  assert.match(modalEjs, /wod-sched-day-action-btn/);
+  assert.doesNotMatch(modalEjs, /wodScheduleDaySuggested/);
+  assert.doesNotMatch(modalEjs, /wodScheduleSuggestedModal/);
+  const ctrl = require('fs').readFileSync(
+    require('path').join(__dirname, '..', 'MVC', 'controllers', 'school', 'wordOfDayController.js'),
+    'utf8'
+  );
+  assert.match(ctrl, /listDistinctHolidayYears/);
+  assert.match(modalEjs, /wodScheduleViewMonthBtn/);
+  assert.match(modalEjs, /wodDisplayScheduleCalendarBootstrap/);
+  assert.match(scheduleModalJs, /wodScheduleCalendarCanvas/);
+  assert.match(scheduleModalJs, /wodDisplayScheduleCalendarBootstrap/);
+  assert.match(scheduleModalJs, /resolveYearOptions/);
+  assert.match(scheduleModalJs, /wodScheduleDayDetailOverlay/);
+  assert.match(scheduleModalJs, /bindGlobalDayCapture/);
+  assert.match(scheduleModalJs, /dayDisplayKind/);
+  assert.match(scheduleModalJs, /renderYear/);
+  assert.match(scheduleModalJs, /WordOfDayList\.openEntry/);
+  assert.match(scheduleModalJs, /refreshVisibleRange/);
+  assert.doesNotMatch(modalEjs, /wodScheduleTableBody/);
+  const pkgCss = require('path').join(__dirname, '..', 'public', 'styles', 'wordOfDayDisplayScheduleCalendar.css');
+  const servedCss = require('path').join(__dirname, '..', '..', '..', 'public', 'styles', 'wordOfDayDisplayScheduleCalendar.css');
+  assert.ok(require('fs').existsSync(pkgCss));
+  assert.ok(require('fs').existsSync(servedCss));
 });
 
 test('display schedule PUT supports exclude and include modes', () => {
@@ -105,9 +159,36 @@ test('display schedule PUT supports exclude and include modes', () => {
   assert.match(ctrl, /includeScheduledDate/);
 });
 
-test('resolveEffectiveDisplay is exported for carry-forward resolution', () => {
+test('resolveEffectiveDisplay is exported for per-date resolution', () => {
   const { resolveEffectiveDisplay } = require('../MVC/services/school/wordOfDayDisplayService');
   assert.equal(typeof resolveEffectiveDisplay, 'function');
+});
+
+test('pickDailyEntryForDate prefers display-suggestion pool for dateKey', () => {
+  const dateKey = '2026-03-12';
+  const suggestion = {
+    id: 'suggest-1',
+    display: { displayCount: 5 },
+    displaySuggestion: { startDate: '2026-03-10', endDate: '2026-03-15', reviewerCleared: false }
+  };
+  const otherLow = {
+    id: 'other-low',
+    display: { displayCount: 0 },
+    displaySuggestion: { startDate: '2026-04-01', endDate: '2026-04-02', reviewerCleared: false }
+  };
+  const picked = pickDailyEntryForDate([otherLow, suggestion], '900000', dateKey);
+  assert.equal(picked?.id, 'suggest-1');
+});
+
+test('isAutoLockedSlot detects WORD_OF_DAY_AUTO assignments', () => {
+  assert.equal(wordOfDayDisplayScheduleModel.isAutoLockedSlot({
+    entryId: 'E1',
+    audit: { assignedBy: wordOfDayDisplayScheduleModel.AUTO_ASSIGN_AUDIT_USER }
+  }), true);
+  assert.equal(wordOfDayDisplayScheduleModel.isAutoLockedSlot({
+    entryId: 'E1',
+    audit: { assignedBy: 'TEACHER_1' }
+  }), false);
 });
 
 test('scheduled entry overrides automatic picker when injected', () => {
