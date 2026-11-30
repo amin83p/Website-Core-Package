@@ -444,22 +444,63 @@ function getDashboardEntries(user = null) {
     .map((row) => ({ ...row }));
 }
 
+function isPackageMainDashboardEntry(row = {}) {
+  const href = cleanMenuHref(row?.href);
+  if (!href) return false;
+  const id = String(row.id || '').toLowerCase();
+  const packageId = String(row.sourcePackageId || '').toLowerCase();
+  return Boolean(packageId && id === `${packageId}-dashboard`);
+}
+
+function getRegisteredEnabledPackageIds() {
+  const ids = new Set();
+  (Array.isArray(cache.packages) ? cache.packages : []).forEach((pkg) => {
+    if (pkg?.enabled !== true) return;
+    const manifestPath = String(pkg.manifestPath || '').trim();
+    if (!manifestPath) return;
+    const id = normalizePackageId(pkg.id);
+    if (id) ids.add(id);
+  });
+  return ids;
+}
+
 function getPrimaryDashboardHref(user = null, options = {}) {
   const fallback = cleanMenuHref(options.fallback || '') || '/dashboard';
   const entries = getDashboardEntries(user);
   if (!entries.length) return fallback;
 
-  const flaggedPrimary = entries.find((row) => row && row.primary === true && cleanMenuHref(row.href));
-  if (flaggedPrimary) return cleanMenuHref(flaggedPrimary.href);
-
-  const packageMain = entries.find((row) => {
-    const href = cleanMenuHref(row?.href);
-    if (!href) return false;
-    const id = String(row.id || '').toLowerCase();
+  const registeredPackages = getRegisteredEnabledPackageIds();
+  const packageMains = entries.filter((row) => {
+    if (!isPackageMainDashboardEntry(row)) return false;
     const packageId = String(row.sourcePackageId || '').toLowerCase();
-    return Boolean(packageId && id === `${packageId}-dashboard`);
+    return registeredPackages.has(packageId);
   });
-  if (packageMain) return cleanMenuHref(packageMain.href);
+  const packageIds = new Set(
+    packageMains
+      .map((row) => String(row.sourcePackageId || '').toLowerCase())
+      .filter(Boolean)
+  );
+
+  if (packageIds.size > 1) return fallback;
+
+  if (packageIds.size === 1) {
+    const soleMain = packageMains.find((row) => cleanMenuHref(row?.href));
+    if (soleMain) return cleanMenuHref(soleMain.href);
+  }
+
+  const flaggedPrimary = entries.find((row) => row && row.primary === true && cleanMenuHref(row.href));
+  if (flaggedPrimary && packageIds.size <= 1) {
+    return cleanMenuHref(flaggedPrimary.href);
+  }
+
+  const registeredEntries = entries.filter((row) => {
+    const packageId = String(row.sourcePackageId || '').toLowerCase();
+    return !packageId || registeredPackages.has(packageId);
+  });
+  if (!packageMains.length && registeredEntries.length === 1) {
+    const sole = cleanMenuHref(registeredEntries[0]?.href);
+    if (sole) return sole;
+  }
 
   return fallback;
 }

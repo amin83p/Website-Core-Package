@@ -87,6 +87,8 @@ test('public page assets and reaction hooks exist', () => {
   const css = fs.readFileSync(servedCss, 'utf8');
   assert.match(css, /Fraunces/);
   assert.match(css, /wod-public-word/);
+  assert.match(css, /wod-public-word--single/);
+  assert.match(view, /wod-public-word--phrase/);
   assert.match(css, /min\(64rem,\s*94vw\)/);
   assert.match(css, /wod-speak-btn/);
   const clientJs = fs.readFileSync(

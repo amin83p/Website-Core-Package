@@ -196,6 +196,9 @@
   flex-direction: column;
   gap: 0.35rem;
   overflow: hidden;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
 }
 
 #wordOfDayDisplayScheduleModal .calendar-event-pill.wod-sched-word-pill {
@@ -206,6 +209,38 @@
   padding: 0.35rem 0.45rem;
   font-size: 0.78rem;
   line-height: 1.2;
+  min-width: 0;
+}
+
+#wordOfDayDisplayScheduleModal .calendar-event-pill.wod-sched-word-pill .wod-sched-cal-word-wrap {
+  display: block;
+  min-width: 0;
+}
+
+#wordOfDayDisplayScheduleModal .wod-sched-cal-word--phrase {
+  display: block;
+  white-space: normal;
+  overflow-wrap: break-word;
+  word-break: normal;
+  line-height: 1.15;
+  hyphens: auto;
+}
+
+#wordOfDayDisplayScheduleModal .wod-sched-cal-word--single {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  line-height: 1.15;
+}
+
+#wordOfDayDisplayScheduleModal .calendar-event-pill.wod-sched-word-pill--phrase {
+  overflow: visible;
+}
+
+#wordOfDayDisplayScheduleModal .calendar-event-pill.wod-sched-word-pill--single {
+  overflow: hidden;
 }
 
 #wordOfDayDisplayScheduleModal .calendar-event-time {

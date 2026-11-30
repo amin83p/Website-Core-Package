@@ -130,11 +130,17 @@
 
 .wod-public-layout-visual {
   border-bottom: 1px solid var(--home-border, #dbe3ee);
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   padding: 1.35rem 1.5rem;
 }
 
 .wod-public-hero-main {
+  container-type: inline-size;
   margin-top: 1.15rem;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .wod-public-layout--with-photo .wod-public-hero-main {
@@ -170,12 +176,18 @@
 }
 
 .wod-public-word-row {
-  align-items: center;
+  align-items: flex-start;
 }
 
 .wod-public-word-row .wod-public-word {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
+  max-width: calc(100% - 2.85rem);
+}
+
+.wod-public-word-row .wod-speak-btn {
+  flex-shrink: 0;
+  margin-top: 0.2rem;
 }
 
 .wod-public-section-heading-row {
@@ -226,12 +238,26 @@
 .wod-public-word {
   color: var(--home-ink, #17223b);
   font-family: 'Fraunces', Georgia, 'Times New Roman', serif;
-  font-size: clamp(2.75rem, 7vw, 4.25rem);
   font-optical-sizing: auto;
   font-weight: 500;
   letter-spacing: -0.03em;
-  line-height: 1.02;
   margin: 0 0 0.5rem;
+  max-width: 100%;
+}
+
+.wod-public-word--single {
+  font-size: clamp(1.85rem, 11cqw, 4.25rem);
+  hyphens: auto;
+  line-height: 1.05;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.wod-public-word--phrase {
+  font-size: clamp(1.65rem, 9.5cqw, 3.35rem);
+  line-height: 1.08;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 
 .wod-public-phonetics {

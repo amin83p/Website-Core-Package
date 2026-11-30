@@ -33,6 +33,8 @@
     const wodSocialExportPhotoSrc = (typeof wordOfDaySocialExportPhotoSrc !== 'undefined' && wordOfDaySocialExportPhotoSrc)
       ? String(wordOfDaySocialExportPhotoSrc)
       : '';
+    const wodWordText = entry ? String(entry.word || '').trim() : '';
+    const wodWordIsPhrase = /\s/.test(wodWordText);
   %>
 
   <div class="wod-public-topbar reveal wod-public-topbar--split">
@@ -86,7 +88,7 @@
 
           <div class="wod-public-hero-main">
             <div class="wod-public-word-row">
-              <h1 id="wodPublicTitle" class="wod-public-word"><%= entry.word %></h1>
+              <h1 id="wodPublicTitle" class="wod-public-word<%= wodWordIsPhrase ? ' wod-public-word--phrase' : ' wod-public-word--single' %>" lang="en"><%= entry.word %></h1>
               <button type="button" class="wod-speak-btn" data-wod-speak data-speak-text="<%= entry.word %>" aria-label="Read word aloud">
                 <i class="bi bi-volume-up-fill wod-speak-icon-idle" aria-hidden="true"></i>
                 <i class="bi bi-stop-fill wod-speak-icon-active d-none" aria-hidden="true"></i>

@@ -198,6 +198,90 @@ test('primary dashboard href resolves from enabled package dashboard entries', a
   });
 });
 
+test('primary dashboard href uses main dashboard when user has one package only', async () => {
+  await withTempPackageWorkspace(async ({ packageRootDir }) => {
+    await writeManifest(packageRootDir, 'only-one', {
+      id: 'only-one',
+      name: 'Only One',
+      version: '1.0.0',
+      mountPath: '/only-one',
+      dashboardEntries: [
+        {
+          id: 'only-one-dashboard',
+          label: 'Only One Dashboard',
+          href: '/only-one/home',
+          icon: 'bi-box',
+          visibility: 'authenticated'
+        }
+      ]
+    });
+    await packageRegistryService.upsertPackageRegistry({
+      packageId: 'only-one',
+      enabled: true,
+      installStatus: 'enabled'
+    }, { backendMode: 'json' });
+    await packageNavigationService.refreshNavigationRegistry({
+      backendMode: 'json',
+      packageRootDir
+    });
+    assert.equal(
+      packageNavigationService.getPrimaryDashboardHref({ id: 'U1' }, { fallback: '/dashboard' }),
+      '/only-one/home'
+    );
+  });
+});
+
+test('primary dashboard href returns fallback when multiple package mains are visible', async () => {
+  await withTempPackageWorkspace(async ({ packageRootDir }) => {
+    await Promise.all([
+      writeManifest(packageRootDir, 'alpha-multi', {
+        id: 'alpha-multi',
+        name: 'Alpha',
+        version: '1.0.0',
+        mountPath: '/alpha-multi',
+        dashboardEntries: [{
+          id: 'alpha-multi-dashboard',
+          label: 'Alpha',
+          href: '/alpha-multi',
+          visibility: 'authenticated'
+        }]
+      }),
+      writeManifest(packageRootDir, 'beta-multi', {
+        id: 'beta-multi',
+        name: 'Beta',
+        version: '1.0.0',
+        mountPath: '/beta-multi',
+        dashboardEntries: [{
+          id: 'beta-multi-dashboard',
+          label: 'Beta',
+          href: '/beta-multi',
+          visibility: 'authenticated'
+        }]
+      })
+    ]);
+    await Promise.all([
+      packageRegistryService.upsertPackageRegistry({
+        packageId: 'alpha-multi',
+        enabled: true,
+        installStatus: 'enabled'
+      }, { backendMode: 'json' }),
+      packageRegistryService.upsertPackageRegistry({
+        packageId: 'beta-multi',
+        enabled: true,
+        installStatus: 'enabled'
+      }, { backendMode: 'json' })
+    ]);
+    await packageNavigationService.refreshNavigationRegistry({
+      backendMode: 'json',
+      packageRootDir
+    });
+    assert.equal(
+      packageNavigationService.getPrimaryDashboardHref({ id: 'super-1' }, { fallback: '/dashboard' }),
+      '/dashboard'
+    );
+  });
+});
+
 test('primary dashboard href prefers explicit package main entry over extra tiles', async () => {
   await withTempPackageWorkspace(async ({ packageRootDir }) => {
     await writeManifest(packageRootDir, 'school', {

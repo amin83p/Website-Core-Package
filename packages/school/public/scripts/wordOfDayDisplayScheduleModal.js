@@ -169,13 +169,6 @@
     return Number(best);
   }
 
-  function truncateWord(word, max) {
-    const text = String(word || '').trim();
-    if (!text) return '';
-    if (text.length <= max) return text;
-    return `${text.slice(0, max - 1)}…`;
-  }
-
   function assignmentLabel(day) {
     if (!day || typeof day !== 'object') return 'Automatic';
     if (day.invalid) return 'Invalid';
@@ -211,8 +204,28 @@
     if (!day) return '—';
     if (day.mode === 'excluded') return 'Excluded';
     if (day.invalid) return 'Invalid assignment';
-    if (day.word) return truncateWord(day.word, 24);
+    if (day.word) return String(day.word).trim();
     return '—';
+  }
+
+  function isMultiPartWord(text) {
+    return /\s/.test(String(text || '').trim());
+  }
+
+  function wordPillLayoutClass(day) {
+    const text = String(day?.word || '').trim();
+    if (!text) return '';
+    return isMultiPartWord(text) ? 'wod-sched-word-pill--phrase' : 'wod-sched-word-pill--single';
+  }
+
+  function calendarWordHtml(day) {
+    if (!day) return escapeHtml('—');
+    if (day.mode === 'excluded') return escapeHtml('Excluded');
+    if (day.invalid) return escapeHtml('Invalid assignment');
+    const text = String(day.word || '').trim();
+    if (!text) return escapeHtml('—');
+    const kind = isMultiPartWord(text) ? 'phrase' : 'single';
+    return `<span class="wod-sched-cal-word wod-sched-cal-word--${kind}">${escapeHtml(text)}</span>`;
   }
 
   function tileExtraClasses(day) {
@@ -410,17 +423,18 @@
       const dateKey = dateKeyFromLocalDate(day);
       const muted = day.getMonth() !== monthIndex;
       const dayData = getDay(dateKey);
-      const wordLine = escapeHtml(tileWordLine(dayData));
+      const wordLine = calendarWordHtml(dayData);
       const statusLine = escapeHtml(assignmentLabel(dayData));
+      const pillLayout = wordPillLayoutClass(dayData);
       html += `<button type="button" class="${dayCellClasses(dayData, dateKey, muted, todayKey)}" data-date-key="${escapeHtml(dateKey)}" data-wod-schedule-day="1">
         <div class="calendar-day-number">
           <span>${day.getDate()}</span>
           ${dayData?.hasSuggestions ? '<span class="wod-sched-suggestion-dot" aria-hidden="true"></span>' : ''}
         </div>
         <div class="calendar-event-list">
-          <span class="calendar-event-pill wod-sched-word-pill ${dayKindClass(dayData)}">
+          <span class="calendar-event-pill wod-sched-word-pill ${pillLayout} ${dayKindClass(dayData)}">
             <span class="calendar-event-time">${statusLine}</span>
-            <span>${wordLine}</span>
+            <span class="wod-sched-cal-word-wrap">${wordLine}</span>
           </span>
         </div>
       </button>`;

@@ -680,6 +680,68 @@ const DISPLAY_ACRONYMS = new Set([
   'XML'
 ]);
 
+function resolveSectionPackageKey(section = {}) {
+  const pkg = String(section?.packageId || section?.package?.packageId || '').trim().toUpperCase();
+  if (pkg) return pkg;
+  const pkgName = String(section?.packageName || section?.category || '').trim().toUpperCase();
+  if (pkgName) return pkgName;
+  const name = String(section?.name || '').trim().toUpperCase();
+  if (!name) return '';
+  const underscore = name.indexOf('_');
+  if (underscore > 0) return name.slice(0, underscore);
+  return name;
+}
+
+function findPackageRootSection(parentSection, allSections = []) {
+  const list = Array.isArray(allSections) ? allSections : [];
+  const packageKey = resolveSectionPackageKey(parentSection);
+  if (!packageKey) return null;
+  const roots = list.filter((s) => s?.active === true && s?.mainDashboardDisplay === true);
+  const match = roots.find((s) => resolveSectionPackageKey(s) === packageKey);
+  if (match) return match;
+  return roots.find((s) => String(s.name || '').trim().toUpperCase() === packageKey) || null;
+}
+
+function resolvePackageMainDashboardHref(packageRootSection, user) {
+  const packageId = String(
+    packageRootSection?.packageId
+    || packageRootSection?.package?.packageId
+    || resolveSectionPackageKey(packageRootSection)
+    || ''
+  ).trim().toLowerCase();
+  if (packageId) {
+    const entries = packageNavigationService.getDashboardEntries(user);
+    const main = entries.find((row) => {
+      const href = String(row?.href || '').trim();
+      const id = String(row.id || '').toLowerCase();
+      const src = String(row.sourcePackageId || '').toLowerCase();
+      return href && src === packageId && id === `${packageId}-dashboard`;
+    });
+    if (main?.href) {
+      const normalized = normalizeSectionHomeRedirect(main.href);
+      if (normalized) return normalized;
+    }
+  }
+  const home = normalizeSectionHomeRedirect(packageRootSection?.homeURL);
+  if (home) return home;
+  const hasSubs = Array.isArray(packageRootSection?.subsections) && packageRootSection.subsections.length > 0;
+  return buildSectionOpenUrl(packageRootSection, hasSubs);
+}
+
+function resolveDashboardBackHref(parentSection, allSections, user) {
+  const packageRoot = findPackageRootSection(parentSection, allSections);
+  if (!packageRoot) return '/dashboard';
+
+  const parentId = String(parentSection?.id || '').trim();
+  const rootId = String(packageRoot?.id || '').trim();
+  if (parentId && rootId && parentId === rootId) {
+    return resolvePackageMainDashboardHref(packageRoot, user);
+  }
+
+  const hasSubs = Array.isArray(packageRoot?.subsections) && packageRoot.subsections.length > 0;
+  return buildSectionOpenUrl(packageRoot, hasSubs);
+}
+
 function buildSectionDashboardModule(s, index = 0) {
   const home = String(s.homeURL || '').trim();
   const hasSubs = Array.isArray(s.subsections) && s.subsections.length > 0;
@@ -774,6 +836,7 @@ async function renderSubDashboardForParent(req, res, parentSection, allSections,
   const title = `${displayName} - Subsections`;
 
   const dashboardHeroFeeds = await dashboardHeroFeedService.resolveDashboardHeroFeedsForSection(req, parentSection);
+  const dashboardBackHref = resolveDashboardBackHref(parentSection, allSections, req.user);
 
   return res.render('dashboard/sectionSubDashboard', {
     title,
@@ -784,7 +847,7 @@ async function renderSubDashboardForParent(req, res, parentSection, allSections,
     dashboardSubtitle: parentSection.description || `Browse ${dashboardSections.length} subsection(s)`,
     dashboardSections,
     dashboardSection: parentWithIcon,
-    dashboardBackHref: '/dashboard',
+    dashboardBackHref,
     dashboardBackLabel: 'Back to Dashboard',
     dashboardHeroFeeds
   });
@@ -1170,6 +1233,10 @@ module.exports = {
   filterMainDashboardSections,
   buildSectionOpenUrl,
   buildSectionDashboardModule,
+  resolveSectionPackageKey,
+  findPackageRootSection,
+  resolvePackageMainDashboardHref,
+  resolveDashboardBackHref,
   resolveSingleMainDashboardRedirect,
   applyModuleOrder,
   applyHiddenModules,
