@@ -268,7 +268,12 @@ function isRecordAccessibleByAssignment(record = {}, scope = {}, options = {}) {
         .filter(Boolean)
     );
     const assignmentTeachers = Array.isArray(record?.teacherIds) ? record.teacherIds : [];
-    return assignmentTeachers.some((id) => aliasIds.has(toPublicId(id)));
+    if (assignmentTeachers.some((id) => aliasIds.has(toPublicId(id)))) return true;
+    const targetRows = Array.isArray(record?.targetRows) ? record.targetRows : [];
+    return targetRows.some((row) => {
+      const rowTeacherId = toPublicId(row?.teacherId);
+      return rowTeacherId && aliasIds.has(rowTeacherId);
+    });
   }
 
   if (kind === 'personId') {
@@ -290,7 +295,12 @@ function isRecordSubjectPersonMatch(record = {}, scope = {}, options = {}) {
         .filter(Boolean)
     );
     const assignmentTeachers = Array.isArray(record?.teacherIds) ? record.teacherIds : [];
-    return assignmentTeachers.some((id) => aliasIds.has(toPublicId(id)));
+    if (assignmentTeachers.some((id) => aliasIds.has(toPublicId(id)))) return true;
+    const targetRows = Array.isArray(record?.targetRows) ? record.targetRows : [];
+    return targetRows.some((row) => {
+      const rowTeacherId = toPublicId(row?.teacherId);
+      return rowTeacherId && aliasIds.has(rowTeacherId);
+    });
   }
   if (kind === 'personId') return idsEqual(record?.personId, personId);
   return false;
@@ -394,9 +404,13 @@ function buildAssignmentScopeFilter(scope = {}, options = {}) {
         .filter(Boolean)
     )];
     if (!aliasIds.length) return { id: '__NO_MATCH__' };
-    return aliasIds.length === 1
+    const topLevelTeacherFilter = aliasIds.length === 1
       ? { teacherIds: aliasIds[0] }
       : { teacherIds: { $in: aliasIds } };
+    const targetRowTeacherFilter = aliasIds.length === 1
+      ? { 'targetRows.teacherId': aliasIds[0] }
+      : { 'targetRows.teacherId': { $in: aliasIds } };
+    return { $or: [topLevelTeacherFilter, targetRowTeacherFilter] };
   }
 
   return { id: '__NO_MATCH__' };

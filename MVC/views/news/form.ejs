@@ -478,10 +478,17 @@ document.addEventListener('DOMContentLoaded', () => {
     const figureEditor = window.NewsFigureEditor || null;
     const floatLayout = window.NewsFigureFloatLayout || null;
     if (floatLayout?.debounceSync) {
-        quill.on('text-change', () => {
+        quill.on('text-change', (delta, oldDelta, source) => {
             floatLayout.debounceSync(quill.root);
+            if (source !== 'silent' && floatLayout.debouncePruneInQuill) {
+                floatLayout.debouncePruneInQuill(quill);
+            }
         });
         floatLayout.syncNewsFigureFloatLayout(quill.root);
+        if (floatLayout.pruneEmptyParagraphsBeforeFiguresInQuill) {
+            const removedOnBoot = floatLayout.pruneEmptyParagraphsBeforeFiguresInQuill(quill);
+            if (removedOnBoot > 0) floatLayout.syncNewsFigureFloatLayout(quill.root);
+        }
     }
     const toolbarModule = quill.getModule('toolbar');
     if (toolbarModule) {
@@ -593,6 +600,12 @@ document.addEventListener('DOMContentLoaded', () => {
         };
         if (expected.figureTags > 0 && inEditor.figureTags < expected.figureTags) {
             applyHtmlToQuillEditor(INITIAL_NEWS_BODY, { replaceAll: true });
+        }
+        if (floatLayout?.pruneEmptyParagraphsBeforeFiguresInQuill) {
+            const removedAfterHydrate = floatLayout.pruneEmptyParagraphsBeforeFiguresInQuill(quill);
+            if (removedAfterHydrate > 0 && floatLayout.syncNewsFigureFloatLayout) {
+                floatLayout.syncNewsFigureFloatLayout(quill.root);
+            }
         }
     })();
 
@@ -946,6 +959,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const cloneRoot = quill.root.cloneNode(true);
         if (floatLayout?.syncNewsFigureFloatLayout) {
             floatLayout.syncNewsFigureFloatLayout(cloneRoot);
+        }
+        if (floatLayout?.stripEmptyParagraphsBeforeFiguresFromRoot) {
+            floatLayout.stripEmptyParagraphsBeforeFiguresFromRoot(cloneRoot);
         }
         cloneRoot.querySelectorAll('figure.news-figure').forEach((node) => {
             if (figureEditor?.NewsFigureDom?.applyToNode && figureEditor?.NewsFigureDom?.readFromNode) {

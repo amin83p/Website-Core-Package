@@ -12,14 +12,22 @@ function read(relativePath) {
 test('report instance V2 route and controller wiring are present and access-gated', () => {
   const routeSource = read('packages/school/MVC/routes/reportRoutes.js');
   const controllerSource = read('packages/school/MVC/controllers/school/reportController.js');
+  const viewServiceSource = read('packages/school/MVC/services/school/reportViewService.js');
 
   assert.match(routeSource, /router\.get\('\/instances\/edit-v2\/:id'/);
   assert.match(routeSource, /router\.get\('\/instances\/edit-v2\/:id',[\s\S]*requireReportInstanceEditorAccess,[\s\S]*trackActionState\(REPORT_INSTANCE_SECTION,\s*OPERATIONS\.UPDATE\),[\s\S]*ctrl\.showInstanceEditorV2\);/);
+  assert.match(routeSource, /router\.post\('\/instances\/edit-v2\/:id\/delete'/);
+  assert.match(routeSource, /ctrl\.deleteInstanceFromV2Editor/);
 
   assert.match(controllerSource, /async function buildInstanceEditorRenderContext\(req\)/);
   assert.match(controllerSource, /async function showInstanceEditorV2\(req,\s*res\)/);
   assert.match(controllerSource, /res\.render\('school\/report\/instanceEditorV2',\s*renderContext\);/);
+  assert.match(controllerSource, /linkedSessionHref/);
+  assert.match(controllerSource, /canRemoveReportInstance/);
+  assert.match(controllerSource, /async function deleteInstanceFromV2Editor/);
   assert.match(controllerSource, /showInstanceEditorV2,/);
+  assert.match(controllerSource, /deleteInstanceFromV2Editor,/);
+  assert.match(viewServiceSource, /removeAssignmentTargetRowIfNoInstances/);
 });
 
 test('instance editor V2 view delegates to shared editor template', () => {
@@ -66,6 +74,10 @@ test('shared editor template has V2 previous report navigator button, modal, and
   assert.match(viewSource, /id="reportInstanceContextModal"/);
   assert.match(viewSource, /data-bs-target="#reportInstanceContextModal"/);
   assert.match(viewSource, /<% \} else \{ %>[\s\S]*id="btnReviewPreviousReports"[\s\S]*title="Review previous reports"/);
+  assert.match(viewSource, /canOpenLinkedSessionSafe[\s\S]*title="Open session"/);
+  assert.match(viewSource, /href="<%= linkedSessionHrefSafe %>"/);
+  assert.match(viewSource, /id="btnDeleteReportInstanceV2"/);
+  assert.match(viewSource, /deleteReportInstanceFromV2Editor/);
   assert.match(viewSource, /id="btnReviewPrefillUpdates"[\s\S]*title="Preview prefill updates"/);
   assert.match(viewSource, /report-toolbar-icon-btn/);
   assert.match(viewSource, /id="reportReviewNavigatorModal"/);

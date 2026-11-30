@@ -312,6 +312,7 @@
         }
         return eventsByDate;
     }
+
     function buildEmbeddedReportBadgesHtml(reports) {
         const list = Array.isArray(reports) ? reports : [];
         if (!list.length) return '';

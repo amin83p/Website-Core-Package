@@ -955,6 +955,15 @@ router.get('/instances/edit-v2/:id',
   trackActionState(REPORT_INSTANCE_SECTION, OPERATIONS.UPDATE),
   ctrl.showInstanceEditorV2);
 
+router.post('/instances/edit-v2/:id/delete',
+  requireReportInstanceEditorAccess,
+  trackActionState(REPORT_INSTANCE_SECTION, OPERATIONS.UPDATE, {
+    requireToken: true,
+    allowOperationTokenFallback: true,
+    allowInactiveTokenFallback: true
+  }),
+  ctrl.deleteInstanceFromV2Editor);
+
 router.post('/instances/edit/:id',
   requireReportInstanceEditorAccess,
   trackActionState(REPORT_INSTANCE_SECTION, OPERATIONS.UPDATE, {

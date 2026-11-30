@@ -27,8 +27,13 @@ function ensureRootRelativeWebPath(value = '') {
  * (e.g. /news/article/slug).
  */
 function normalizeNewsHtmlAssetUrls(html = '') {
-  const { stripEmbeddedImagesFromHtml, normalizeFiguresInHtml } = require('./newsFigureHtml');
+  const {
+    stripEmbeddedImagesFromHtml,
+    normalizeFiguresInHtml,
+    stripEmptyParagraphsBeforeNewsFigures
+  } = require('./newsFigureHtml');
   let source = stripEmbeddedImagesFromHtml(String(html || ''));
+  source = stripEmptyParagraphsBeforeNewsFigures(source);
   source = normalizeFiguresInHtml(source);
   if (!source) return source;
 

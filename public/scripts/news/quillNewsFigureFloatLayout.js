@@ -100,6 +100,47 @@
     return blocks;
   }
 
+  function stripEmptyParagraphsBeforeFiguresFromRoot(root) {
+    if (!root || !root.children) return 0;
+    let removed = 0;
+    for (let index = root.children.length - 1; index >= 1; index -= 1) {
+      const fig = root.children[index];
+      const prev = root.children[index - 1];
+      if (!fig.matches || !fig.matches('figure.news-figure')) continue;
+      if (!isEmptyQuillParagraph(prev)) continue;
+      if (prev.classList && prev.classList.contains('news-p-float-gap')) continue;
+      prev.remove();
+      removed += 1;
+    }
+    return removed;
+  }
+
+  function pruneEmptyParagraphsBeforeFiguresInQuill(quill) {
+    const QuillRef = typeof Quill !== 'undefined' ? Quill : null;
+    if (!quill || !quill.root || !QuillRef) return 0;
+    let removed = 0;
+    for (let pass = 0; pass < 32; pass += 1) {
+      const children = Array.from(quill.root.children);
+      let didRemove = false;
+      for (let index = children.length - 1; index >= 1; index -= 1) {
+        const fig = children[index];
+        const prev = children[index - 1];
+        if (!fig.matches || !fig.matches('figure.news-figure')) continue;
+        if (!isEmptyQuillParagraph(prev)) continue;
+        if (prev.classList && prev.classList.contains('news-p-float-gap')) continue;
+        const blot = QuillRef.find(prev);
+        if (!blot) continue;
+        const at = quill.getIndex(blot);
+        quill.deleteText(at, 1, 'silent');
+        removed += 1;
+        didRemove = true;
+        break;
+      }
+      if (!didRemove) break;
+    }
+    return removed;
+  }
+
   function syncNewsFigureFloatLayout(editorRoot) {
     const root = editorRoot && editorRoot.querySelector
       ? editorRoot
@@ -139,9 +180,16 @@
 
   const api = {
     isEmptyQuillParagraph,
+    stripEmptyParagraphsBeforeFiguresFromRoot,
+    pruneEmptyParagraphsBeforeFiguresInQuill,
     planFloatParagraphClasses,
     syncNewsFigureFloatLayout,
-    debounceSync: debounce(syncNewsFigureFloatLayout, 80)
+    debounceSync: debounce(syncNewsFigureFloatLayout, 80),
+    debouncePruneInQuill: debounce((quill) => {
+      if (!quill) return;
+      const removed = pruneEmptyParagraphsBeforeFiguresInQuill(quill);
+      if (removed > 0) syncNewsFigureFloatLayout(quill.root);
+    }, 120)
   };
 
   if (typeof module === 'object' && module.exports) {

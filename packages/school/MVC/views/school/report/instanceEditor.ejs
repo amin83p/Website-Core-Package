@@ -38,6 +38,10 @@
     typeof renderCacheStaleVersusTemplate !== 'undefined' && renderCacheStaleVersusTemplate
   );
   const showTemplateAheadOfCacheBanner = isV2 && !isLocked && renderCacheStaleVersusTemplateSafe;
+  const linkedSessionHrefSafe = String(typeof linkedSessionHref !== 'undefined' ? linkedSessionHref : '').trim();
+  const canOpenLinkedSessionSafe = Boolean(typeof canOpenLinkedSession !== 'undefined' && canOpenLinkedSession && linkedSessionHrefSafe);
+  const canRemoveReportInstanceSafe = Boolean(typeof canRemoveReportInstance !== 'undefined' && canRemoveReportInstance);
+  const canDeleteReportInstanceV2 = isV2 && canRemoveReportInstanceSafe && !isLocked;
   const fieldIsDisabled = (field) => {
     if (isReadOnly) return true;
     if (hasSharedFields && field?.sharedAcrossStudents === true && !sharedFieldsEditableSafe) return true;
@@ -431,6 +435,19 @@
             <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-secondary" style="font-size:0.6rem;"><%= reviewOlderCount %></span>
             <% } %>
           </button>
+          <% if (canOpenLinkedSessionSafe) { %>
+          <a
+            href="<%= linkedSessionHrefSafe %>"
+            class="btn btn-outline-secondary btn-sm report-toolbar-icon-btn"
+            data-bs-toggle="tooltip"
+            data-bs-placement="bottom"
+            title="Open session"
+            aria-label="Open session"
+            target="_blank"
+            rel="noopener noreferrer">
+            <i class="bi bi-calendar-event" aria-hidden="true"></i>
+          </a>
+          <% } %>
         <% } %>
         <% if (template?.docxTemplate?.path || (Array.isArray(template?.docxTemplatesByFunder) && template.docxTemplatesByFunder.some((row) => row?.docxTemplate?.path))) { %>
           <% if (isV2) { %>
@@ -1093,13 +1110,39 @@
               <% } %>
             </div>
           </div>
-          <% if (!isReadOnly && !isLocked) { %>
+          <%
+            const showResetFromLiveBtn = !isReadOnly && !isLocked;
+            const showDeleteInstanceV2Btn = isV2 && (canDeleteReportInstanceV2 || isLocked);
+          %>
+          <% if (showResetFromLiveBtn || showDeleteInstanceV2Btn) { %>
+          <div class="d-flex flex-wrap align-items-center gap-2 ms-md-auto">
+            <% if (showResetFromLiveBtn) { %>
             <button
               type="button"
-              class="btn btn-outline-danger btn-sm ms-md-auto"
+              class="btn btn-outline-danger btn-sm"
               id="btnInstanceResetFromLive"
               title="Reload prefill-linked fields from current session and attendance data"
             ><i class="bi bi-arrow-clockwise me-1"></i>Reset from live data</button>
+            <% } %>
+            <% if (canDeleteReportInstanceV2) { %>
+            <button
+              type="button"
+              class="btn btn-outline-danger btn-sm"
+              id="btnDeleteReportInstanceV2"
+              data-instance-id="<%= instance.id %>"
+              data-assignment-id="<%= instance.assignmentId || '' %>"
+              data-student-id="<%= instance.studentId || '' %>"
+              data-student-name="<%= dtl.studentName || 'this student' %>"
+              data-session-id="<%= instance.sessionId || '' %>"
+              data-report-title="<%= template?.title || 'this report' %>">
+              <i class="bi bi-trash me-1"></i>Delete
+            </button>
+            <% } else if (isV2 && isLocked) { %>
+            <button type="button" class="btn btn-outline-secondary btn-sm" disabled title="Locked report instances cannot be deleted.">
+              <i class="bi bi-trash me-1"></i>Delete
+            </button>
+            <% } %>
+          </div>
           <% } %>
         </div>
       </div>
@@ -2780,6 +2823,42 @@
 
     bindReportReviewNavigatorLinks();
     bindPrefillRefreshControls();
+
+    const btnDeleteReportInstanceV2 = document.getElementById('btnDeleteReportInstanceV2');
+    if (btnDeleteReportInstanceV2) {
+      btnDeleteReportInstanceV2.addEventListener('click', async () => {
+        const api = window.ReportAssignmentDelete;
+        if (!api || typeof api.deleteReportInstanceFromV2Editor !== 'function') {
+          await showReportInstanceMessage({
+            title: 'Delete Unavailable',
+            icon: 'error',
+            message: 'Delete helpers are unavailable. Hard-refresh the page (Ctrl+F5) and try again.'
+          });
+          return;
+        }
+        const instanceId = String(btnDeleteReportInstanceV2.getAttribute('data-instance-id') || '').trim();
+        const sessionId = String(btnDeleteReportInstanceV2.getAttribute('data-session-id') || '').trim();
+        const studentName = String(btnDeleteReportInstanceV2.getAttribute('data-student-name') || 'this student').trim() || 'this student';
+        const reportTitle = String(btnDeleteReportInstanceV2.getAttribute('data-report-title') || 'this report').trim() || 'this report';
+        if (!instanceId) return;
+        const confirmed = sessionId
+          ? await api.confirmMatrixRemoveReport(reportTitle, studentName)
+          : await api.confirmDelete(`Delete report for ${studentName}? This cannot be undone.`, 'Delete Report Instance');
+        if (!confirmed) return;
+        const actionStateId = String(document.getElementById('reportInstanceActionStateId')?.value || '').trim();
+        try {
+          await api.withLoading('Deleting report instance...', () => api.deleteReportInstanceFromV2Editor(instanceId, { actionStateId }));
+          const target = resolveReturnHref();
+          window.location.href = target || '/school/reports/instances';
+        } catch (error) {
+          await showReportInstanceMessage({
+            title: 'Delete Failed',
+            icon: 'error',
+            message: error?.message || 'Could not delete this report instance.'
+          });
+        }
+      });
+    }
 
     async function postReportLifecycleAction(kind, instanceId) {
       const id = String(instanceId || '').trim();

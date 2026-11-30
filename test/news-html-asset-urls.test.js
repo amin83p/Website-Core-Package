@@ -34,6 +34,16 @@ test('normalizeNewsHtmlAssetUrls strips data:image img tags', () => {
   assert.deepEqual(extractImgSrcList(output), []);
 });
 
+test('normalizeNewsHtmlAssetUrls strips empty paragraphs before news figures', () => {
+  const input =
+    '<p class="ql-align-center"><br></p>' +
+    '<figure class="news-figure news-figure--layout-center" data-news-figure="1" data-src="/uploads/x.jpg" data-layout="center" data-width-pct="72">' +
+    '<img src="/uploads/x.jpg" alt=""></figure>';
+  const output = normalizeNewsHtmlAssetUrls(input);
+  assert.doesNotMatch(output, /<p\b[^>]*>\s*<br/i);
+  assert.match(output, /^<figure\b/);
+});
+
 test('normalizeNewsHtmlAssetUrls normalizes figure markup and preserves layout attrs', () => {
   const input =
     '<figure class="news-figure" data-news-figure="1" data-src="images/news/pic.jpg" data-width-pct="50" data-layout="float-right">' +

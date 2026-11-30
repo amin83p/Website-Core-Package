@@ -95,6 +95,68 @@ async function assertCanRemoveReportInstancesFromMatrix(reqUser, matrixContext =
   return true;
 }
 
+async function canOpenClassSessionManager(reqUser, ipAddress = '') {
+  if (schoolAdminAccessService.isSuperAdmin(reqUser)) return true;
+  const operations = [OPERATIONS.READ_ALL, OPERATIONS.READ, OPERATIONS.UPDATE];
+  for (const operationId of operations) {
+    // eslint-disable-next-line no-await-in-loop
+    const evaluation = await accessService.evaluateAccess({
+      user: reqUser,
+      sectionId: SECTIONS.SCHOOL_SESSIONS,
+      operationId,
+      ipAddress
+    }).catch(() => null);
+    if (evaluation?.allowed) return true;
+  }
+  return false;
+}
+
+/**
+ * Removes a report assignment target row when no instances remain for that rowId.
+ */
+async function removeAssignmentTargetRowIfNoInstances(assignmentId, assignmentRowId, reqUser) {
+  const normalizedAssignmentId = toPublicId(assignmentId);
+  const normalizedRowId = String(assignmentRowId || '').trim();
+  if (!normalizedAssignmentId || !normalizedRowId) {
+    return { removed: false };
+  }
+
+  const instances = await schoolDataService.fetchData(
+    'reportInstances',
+    { page: 1, limit: 10000, assignmentId__eq: normalizedAssignmentId },
+    reqUser
+  );
+  const stillOnRow = (Array.isArray(instances) ? instances : []).some((row) => {
+    const rowId = String(row?.assignmentRowId || row?.rowId || '').trim();
+    if (!rowId) return false;
+    return rowId === normalizedRowId || idsEqual(rowId, normalizedRowId);
+  });
+  if (stillOnRow) return { removed: false };
+
+  const assignment = await schoolDataService.getDataById('reportAssignments', normalizedAssignmentId, reqUser);
+  if (!assignment) return { removed: false };
+
+  const effectiveRows = reportAssignmentModel.getEffectiveTargetRows(assignment);
+  const nextTargetRows = effectiveRows.filter((row) => {
+    const rowId = String(row?.rowId || '').trim();
+    if (!rowId) return true;
+    return !(rowId === normalizedRowId || idsEqual(rowId, normalizedRowId));
+  });
+  if (nextTargetRows.length === effectiveRows.length) return { removed: false };
+
+  const now = new Date().toISOString();
+  await schoolDataService.updateData('reportAssignments', normalizedAssignmentId, {
+    targetRows: nextTargetRows,
+    audit: {
+      ...(assignment.audit && typeof assignment.audit === 'object' ? assignment.audit : {}),
+      lastUpdateUser: reqUser?.id || '',
+      lastUpdateDateTime: now
+    }
+  }, reqUser);
+
+  return { removed: true };
+}
+
 function isVisualOnlyReportField(field = {}) {
   const type = String(field?.type || '').trim().toLowerCase();
   return type === 'section' || type === 'subheader' || type === 'row_break';
@@ -2455,6 +2517,8 @@ module.exports = {
   canReopenReportInstanceToDraft,
   canRemoveReportInstancesFromMatrix,
   assertCanRemoveReportInstancesFromMatrix,
+  canOpenClassSessionManager,
+  removeAssignmentTargetRowIfNoInstances,
   canExportReportInstance,
   isTeacherModifiableInstanceStatus,
   templateHasSharedStudentFields,

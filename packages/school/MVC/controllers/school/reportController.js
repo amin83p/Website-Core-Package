@@ -2350,6 +2350,26 @@ async function buildInstanceEditorRenderContext(req) {
       latestInstance?.prefillSnapshot,
       'instance'
     );
+    const classIdForSession = toPublicId(latestInstance?.classId);
+    const sessionIdForLink = toPublicId(latestInstance?.sessionId);
+    const sessionDateForLink = String(latestInstance?.sessionDate || '').trim();
+    let linkedSessionHref = '';
+    if (classIdForSession && sessionIdForLink) {
+      linkedSessionHref = `/school/classes/${encodeURIComponent(classIdForSession)}/sessions/${encodeURIComponent(sessionIdForLink)}`;
+      if (sessionDateForLink) {
+        linkedSessionHref += `?sessionDate=${encodeURIComponent(sessionDateForLink)}`;
+      }
+    }
+    const [canOpenLinkedSession, canRemoveReportInstance] = await Promise.all([
+      linkedSessionHref ? reportViewService.canOpenClassSessionManager(req.user, req.ip) : Promise.resolve(false),
+      reportViewService.canRemoveReportInstancesFromMatrix(req.user, {
+        classId: classIdForSession,
+        sessionId: sessionIdForLink
+      })
+    ]);
+    renderContext.linkedSessionHref = linkedSessionHref;
+    renderContext.canOpenLinkedSession = Boolean(canOpenLinkedSession && linkedSessionHref);
+    renderContext.canRemoveReportInstance = Boolean(canRemoveReportInstance);
   } else {
     await attachReportAiServicesContext(renderContext, req, template, mergedDataForValidation || mergedData);
   }
@@ -3079,6 +3099,47 @@ async function showReportMatrix(req, res) {
       message: error.message,
       user: req.user
     });
+  }
+}
+
+async function deleteInstanceFromV2Editor(req, res) {
+  try {
+    const instance = await reportIntegrityService.assertInstanceDeletable(req.params.id, req.user);
+    await reportViewService.assertCanRemoveReportInstancesFromMatrix(req.user, {
+      classId: instance.classId,
+      sessionId: instance.sessionId
+    });
+
+    if (toPublicId(instance.assignmentId)) {
+      await reportMatrixService.deleteMatrixReportInstance({
+        assignmentId: instance.assignmentId,
+        instanceId: instance.id,
+        assignmentRowId: instance.assignmentRowId || '',
+        studentId: instance.studentId || '',
+        sessionDate: instance.sessionDate || '',
+        reqUser: req.user,
+        req
+      });
+    } else {
+      await schoolDataService.deleteData('reportInstances', instance.id, req.user);
+      await classReferenceSyncService.notifyAfterReportDelete({ record: instance, reqUser: req.user });
+    }
+
+    const prune = await reportViewService.removeAssignmentTargetRowIfNoInstances(
+      instance.assignmentId,
+      instance.assignmentRowId,
+      req.user
+    );
+
+    return res.json({
+      status: 'success',
+      removedAssignmentRow: Boolean(prune?.removed),
+      message: prune?.removed
+        ? 'Report instance deleted. The assignment row was removed because no instances remain on it.'
+        : 'Report instance deleted.'
+    });
+  } catch (error) {
+    return schoolDeletionGuardService.handleDeleteError(req, res, error);
   }
 }
 
@@ -4248,6 +4309,7 @@ module.exports = {
   startInstance,
   showInstanceEditor,
   showInstanceEditorV2,
+  deleteInstanceFromV2Editor,
   showReportMatrix,
   getReportMatrixData,
   deleteReportMatrixInstance,

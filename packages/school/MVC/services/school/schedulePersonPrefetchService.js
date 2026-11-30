@@ -2,6 +2,8 @@
 
 const schoolRepositories = require('../../repositories/school');
 const { SCOPE_MODES } = require('./schoolDataScopeBuilder');
+const { requireCoreModule } = require('./schoolCoreContracts');
+const reportAssignmentSessionUtils = requireCoreModule('MVC/utils/reportAssignmentSessionUtils');
 
 function normalizeId(value) {
   return String(value || '').trim();
@@ -13,16 +15,29 @@ function normalizeDateOnly(value) {
   return raw.length >= 10 ? raw.slice(0, 10) : raw;
 }
 
-function assignmentOverlapsScheduleRange(assignment, startDate, endDate) {
-  const rangeStart = normalizeDateOnly(startDate);
-  const rangeEnd = normalizeDateOnly(endDate);
-  if (!rangeStart || !rangeEnd) return true;
-  const candidates = [
+function collectAssignmentScheduleDates(assignment) {
+  const dates = [
     assignment?.sessionDate,
     assignment?.dueDate,
     assignment?.targetDate,
     assignment?.scheduledDate
-  ].map(normalizeDateOnly).filter(Boolean);
+  ]
+    .map(normalizeDateOnly)
+    .filter(Boolean);
+  reportAssignmentSessionUtils.getEffectiveTargetRows(assignment).forEach((row) => {
+    [row?.sessionDate, row?.dueDate, row?.reportStartDate, row?.reportDueDate]
+      .map(normalizeDateOnly)
+      .filter(Boolean)
+      .forEach((date) => dates.push(date));
+  });
+  return [...new Set(dates)];
+}
+
+function assignmentOverlapsScheduleRange(assignment, startDate, endDate) {
+  const rangeStart = normalizeDateOnly(startDate);
+  const rangeEnd = normalizeDateOnly(endDate);
+  if (!rangeStart || !rangeEnd) return true;
+  const candidates = collectAssignmentScheduleDates(assignment);
   if (!candidates.length) return true;
   return candidates.some((date) => date >= rangeStart && date <= rangeEnd);
 }
@@ -114,5 +129,6 @@ module.exports = {
   listReportAssignmentsForPersonSchedule,
   listInstructorClassesForSchedulePerson,
   assignmentOverlapsScheduleRange,
+  collectAssignmentScheduleDates,
   buildTemplateTitleMapSeed
 };

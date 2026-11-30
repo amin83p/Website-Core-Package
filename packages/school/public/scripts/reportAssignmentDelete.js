@@ -61,6 +61,17 @@
     });
   }
 
+  async function deleteReportInstanceFromV2Editor(instanceId, options = {}) {
+    const id = String(instanceId || '').trim();
+    if (!id) throw new Error('Report instance is required.');
+    return fetchJson(`/school/reports/instances/edit-v2/${encodeURIComponent(id)}/delete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      actionStateId: options.actionStateId,
+      body: JSON.stringify({})
+    });
+  }
+
   async function deleteReportMatrixInstance(assignmentId, instanceId, options = {}) {
     const assignment = String(assignmentId || '').trim();
     const id = String(instanceId || '').trim();
@@ -274,6 +285,7 @@
     withLoading,
     fetchJson,
     deleteReportInstance,
+    deleteReportInstanceFromV2Editor,
     deleteReportMatrixInstance,
     confirmMatrixRemoveReport,
     unlockReportInstance,

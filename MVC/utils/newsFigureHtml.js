@@ -67,6 +67,19 @@ function normalizeSingleFigureOpenTag(attrs = '', innerHtml = '') {
   return `<figure class="news-figure news-figure--layout-${layoutToken}" data-news-figure="1" data-src="${safeUrl}" data-width-pct="${pct}" data-layout="${layoutToken}" style="max-width:${pct}%"><img src="${safeUrl}" alt="" loading="lazy"></figure>`;
 }
 
+const EMPTY_PARAGRAPH_BEFORE_NEWS_FIGURE_RE = /<p\b[^>]*>\s*(?:<br\s*\/?>\s*)?<\/p>\s*(?=<figure\b[^>]*\bnews-figure\b)/gi;
+
+function stripEmptyParagraphsBeforeNewsFigures(html = '') {
+  let out = String(html || '');
+  if (!/\bnews-figure\b/i.test(out)) return out;
+  let prev = '';
+  while (prev !== out) {
+    prev = out;
+    out = out.replace(EMPTY_PARAGRAPH_BEFORE_NEWS_FIGURE_RE, '');
+  }
+  return out;
+}
+
 function normalizeFiguresInHtml(html = '') {
   const source = String(html || '');
   if (!source.includes('news-figure') && !source.includes('data-news-figure')) {
@@ -108,6 +121,7 @@ module.exports = {
   isEmbeddedImageUrl,
   normalizeFigureAssetUrl,
   buildFigureHtml,
+  stripEmptyParagraphsBeforeNewsFigures,
   normalizeFiguresInHtml,
   stripEmbeddedImagesFromHtml,
   isAllowedNewsAssetUrl
