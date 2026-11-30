@@ -1,0 +1,33 @@
+<div class="schedule-personal-date-toolbar" role="group" aria-label="Schedule date range">
+  <div class="schedule-personal-date-toolbar__item schedule-personal-date-toolbar__shortcuts">
+    <span class="schedule-personal-date-toolbar__label" id="sch_dateShortcutsLabel">Ranges</span>
+    <button
+      type="button"
+      id="btn_scheduleDateShortcuts"
+      class="btn btn-outline-secondary schedule-date-shortcuts-btn"
+      title="Quick date ranges"
+      aria-label="Quick date ranges"
+      aria-haspopup="menu"
+      aria-expanded="false"
+      aria-controls="scheduleDateRangeMenu"
+      aria-labelledby="sch_dateShortcutsLabel"
+    >
+      <i class="bi bi-calendar-range" aria-hidden="true"></i>
+    </button>
+  </div>
+  <div class="schedule-personal-date-toolbar__item schedule-personal-date-toolbar__start">
+    <label class="schedule-personal-date-toolbar__label" for="sch_startDate">Start date</label>
+    <input type="date" id="sch_startDate" class="form-control schedule-date-input schedule-personal-date-input">
+  </div>
+  <div class="schedule-personal-date-toolbar__item schedule-personal-date-toolbar__end">
+    <label class="schedule-personal-date-toolbar__label" for="sch_endDate">End date</label>
+    <input type="date" id="sch_endDate" class="form-control schedule-date-input schedule-personal-date-input">
+  </div>
+  <%- include('school/schedule/partials/personScheduleDateRangeSaveButton') %>
+  <div class="schedule-personal-date-toolbar__item schedule-personal-date-toolbar__load">
+    <span class="schedule-personal-date-toolbar__label schedule-personal-date-toolbar__label--action" aria-hidden="true">&nbsp;</span>
+    <button type="button" id="btn_loadSchedule" class="btn btn-primary schedule-show-btn">
+      <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i> Show schedule
+    </button>
+  </div>
+</div>

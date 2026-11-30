@@ -1,7 +1,10 @@
 'use strict';
 
 const schoolDataService = require('./schoolDataService');
+const schoolRepositories = require('../../repositories/school');
+const { SCOPE_MODES } = require('./schoolDataScopeBuilder');
 const { requireCoreModule } = require('./schoolCoreContracts');
+const { toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 const { applyGenericFilter } = requireCoreModule('MVC/utils/queryEngine');
 const schoolAiTokenUsageModel = require('../../models/school/schoolAiTokenUsageModel');
 const {
@@ -51,10 +54,37 @@ function resolveReportInputPayload(payload) {
   return payload;
 }
 
+function buildReportAssistOrgReadScope(orgToken, requestingUser) {
+  return {
+    denyAll: false,
+    canViewAll: false,
+    activeOrgId: orgToken,
+    allowSystemFallback: false,
+    scopeName: 'ORGANIZATION',
+    scopeMode: SCOPE_MODES.ORG_WIDE,
+    userId: toPublicId(requestingUser?.id) || null,
+    personId: toPublicId(requestingUser?.personId) || null,
+    ownerScoped: false
+  };
+}
+
+async function getUsageRowForOrgById(id, requestingUser, accessContext = {}) {
+  const orgId = getActiveOrgIdOrThrow(requestingUser);
+  const orgToken = toPublicId(orgId);
+  const rowId = cleanId(id, { max: 120, allowEmpty: false });
+  if (!orgToken || !rowId) return null;
+  const row = await schoolRepositories.schoolAiTokenUsage.getById(rowId, {
+    skipTransform: true,
+    accessContext
+  });
+  if (!row || !idsEqual(row?.orgId, orgToken)) return null;
+  return row;
+}
+
 function buildOutputPayloadSnapshot(result = {}) {
   if (!isPlainObject(result)) return null;
   return schoolAiTokenUsageModel.sanitizeJsonPayload({
-    ok: result.ok !== false,
+    ok: result.ok === true,
     mode: result.mode,
     data: result.data,
     displayText: result.displayText,
@@ -129,7 +159,7 @@ const schoolAiTokenUsageDataService = {
   async enrichUsageRecord(id, patch = {}, requestingUser, accessContext = {}) {
     const rowId = cleanId(id, { max: 120, allowEmpty: false });
     if (!rowId) return null;
-    const existing = await schoolAiTokenUsageDataService.getUsageById(rowId, requestingUser, accessContext);
+    const existing = await getUsageRowForOrgById(rowId, requestingUser, accessContext);
     if (!existing) return null;
     const source = isPlainObject(patch) ? patch : {};
     const next = {
@@ -195,8 +225,14 @@ const schoolAiTokenUsageDataService = {
       Math.max(Number.parseInt(String(filters.limit || DEFAULT_REPORT_HISTORY_LIMIT), 10) || DEFAULT_REPORT_HISTORY_LIMIT, 1),
       100
     );
-    let rows = await schoolDataService.fetchAllData(ENTITY, { orgId__eq: orgId }, requestingUser, accessContext);
-    rows = (Array.isArray(rows) ? rows : []).filter((row) => String(row?.usageSource || '') === REPORT_AI_SOURCE);
+    const orgToken = toPublicId(orgId);
+    let rows = await schoolRepositories.schoolAiTokenUsage.list({
+      query: { orgId__eq: orgToken, page: 1, limit: 500 },
+      scope: buildReportAssistOrgReadScope(orgToken, requestingUser)
+    });
+    rows = (Array.isArray(rows) ? rows : []).filter((row) => (
+      idsEqual(row?.orgId, orgToken) && String(row?.usageSource || '') === REPORT_AI_SOURCE
+    ));
     if (context === 'matrix') {
       const assignmentId = cleanId(filters.reportAssignmentId, { max: 120, allowEmpty: false });
       const assignmentRowId = cleanId(filters.reportAssignmentRowId, { max: 120, allowEmpty: true }) || '';

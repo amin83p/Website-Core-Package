@@ -231,6 +231,90 @@
         );
     }
 
+    function hasSavedDateRangePreference() {
+        const prefs = initialScheduleViewerPrefs && typeof initialScheduleViewerPrefs === 'object'
+            ? initialScheduleViewerPrefs
+            : {};
+        return Boolean(String(prefs.startDate || '').trim() && String(prefs.endDate || '').trim());
+    }
+
+    function updateScheduleDateRangeSaveButtonState() {
+        const btn = document.getElementById('btn_saveScheduleDateRange');
+        if (!btn) return;
+        const saved = hasSavedDateRangePreference();
+        btn.classList.toggle('is-saved', saved);
+        btn.classList.toggle('is-unsaved', !saved);
+        btn.setAttribute('aria-pressed', saved ? 'true' : 'false');
+        btn.title = saved
+            ? 'Saved date range — click to update or delete'
+            : 'Save this date range for future visits';
+    }
+
+    function buildLockedPersonDateRangePayload(range) {
+        const payload = {
+            startDate: range.startDate,
+            endDate: range.endDate
+        };
+        if (!canSelectAnyPerson && initialLockedPersonId) {
+            const active = scheduleState.persons.find((person) => person.id === initialLockedPersonId)
+                || scheduleState.persons[0]
+                || null;
+            payload.activePersonId = initialLockedPersonId;
+            payload.persons = [{
+                id: initialLockedPersonId,
+                name: active?.name || initialLockedPersonName || initialLockedPersonId,
+                selectedRole: String(active?.selectedRole || initialDefaultRole || '').trim()
+            }];
+        }
+        return payload;
+    }
+
+    async function saveScheduleDateRangePreference() {
+        const range = getScheduleRange();
+        if (!range.startDate || !range.endDate) {
+            await uiAlert('Select a start and end date first.', 'Date range', { icon: 'info' });
+            return false;
+        }
+        const payload = buildLockedPersonDateRangePayload(range);
+        const saved = await putScheduleWorkspacePreferences(payload, { silent: true });
+        if (!saved) return false;
+        updateScheduleDateRangeSaveButtonState();
+        await uiAlert('Date range saved for future visits.', 'Date range', { icon: 'success' });
+        return true;
+    }
+
+    async function deleteSavedDateRangePreference() {
+        const payload = { startDate: '', endDate: '' };
+        const saved = await putScheduleWorkspacePreferences(payload, { silent: true });
+        if (!saved) return false;
+        if (initialScheduleViewerPrefs && typeof initialScheduleViewerPrefs === 'object') {
+            initialScheduleViewerPrefs.startDate = '';
+            initialScheduleViewerPrefs.endDate = '';
+        }
+        if (!prefsHaveSavedWorkspace(initialScheduleViewerPrefs)) {
+            markServerWorkspaceSaved(false);
+        }
+        updateScheduleDateRangeSaveButtonState();
+        await uiAlert('Saved date range removed. Future visits will use the current week until you save again.', 'Date range', { icon: 'success' });
+        return true;
+    }
+
+    async function handleScheduleDateRangeSaveButtonClick() {
+        if (hasSavedDateRangePreference()) {
+            const choice = await uiDateRangeSaveOrDeleteChoice();
+            if (!choice || choice === 'Cancel') return;
+            if (choice === 'Delete') {
+                await deleteSavedDateRangePreference();
+                return;
+            }
+            if (choice === 'Save') {
+                await saveScheduleDateRangePreference();
+            }
+            return;
+        }
+        await saveScheduleDateRangePreference();
+    }
+
     function clampStagedViewPaddingWeeks(value, fallback) {
         const parsed = Number(value);
         if (!Number.isFinite(parsed)) return fallback;
@@ -814,6 +898,24 @@
         console.error('showMessageModal is not available on Master Schedule.');
         return false;
     };
+
+    async function uiDateRangeSaveOrDeleteChoice() {
+        const message = 'Do you want to save the current Date Range, or Delete the Saved Date Range?';
+        if (typeof window.showMessageModal === 'function') {
+            return window.showMessageModal({
+                title: 'Date range',
+                message,
+                icon: 'info',
+                size: 'md',
+                buttons: [
+                    { text: 'Delete', class: 'btn-danger btn-md' },
+                    { text: 'Save', class: 'btn-primary btn-md' },
+                    { text: 'Cancel', class: 'btn-secondary btn-md' }
+                ]
+            });
+        }
+        return 'Cancel';
+    }
 
     async function confirmDiscardPendingDraftsIfNeeded(actionLabel = 'Reload the schedule') {
         if (countAllPendingDraftSessions() <= 0) return true;
@@ -5316,6 +5418,7 @@
             if (initialScheduleViewerPrefs && typeof initialScheduleViewerPrefs === 'object') {
                 Object.assign(initialScheduleViewerPrefs, payload);
             }
+            updateScheduleDateRangeSaveButtonState();
             if (silent) renderSchedulePersonTabs();
             return true;
         } catch (error) {
@@ -5390,6 +5493,7 @@
             }
             markServerWorkspaceSaved(false);
             renderSchedulePersonTabs();
+            updateScheduleDateRangeSaveButtonState();
             await uiAlert('Saved workspace cleared.', 'Clear workspace', { icon: 'success' });
         } catch (error) {
             await uiAlert(error.message || 'Unable to clear saved workspace.', 'Clear workspace', { icon: 'error' });
@@ -7739,6 +7843,11 @@ if (canLoadAllSchedules) {
         refreshScheduleViewWithHolidays();
     });
 
+    document.getElementById('btn_saveScheduleDateRange')?.addEventListener('click', () => {
+        void handleScheduleDateRangeSaveButtonClick();
+    });
+    updateScheduleDateRangeSaveButtonState();
+
     document.getElementById('schedulePersonTabs')?.addEventListener('click', (event) => {
         const saveWorkspaceButton = event.target.closest('[data-schedule-save-workspace]');
         if (saveWorkspaceButton) {
@@ -8686,7 +8795,7 @@ if (canLoadAllSchedules) {
             initialRoleEl.value = prefillRole;
         }
 
-        const hasUrlPerson = Boolean(String(prefillId || '').trim());
+        const hasUrlPerson = canSelectAnyPerson && Boolean(String(urlParams.get('personId') || '').trim());
         const hasUrlDateRange = Boolean((prefillStartDate && prefillEndDate) || prefillDate);
 
         if (hasUrlPerson) {
@@ -8711,6 +8820,32 @@ if (canLoadAllSchedules) {
                 setDateRange(start, end);
             } else {
                 applyDefaultWeekRange();
+            }
+            refreshScheduleViewWithHolidays();
+            await loadActiveSchedulePerson();
+            return;
+        }
+
+        if (!canSelectAnyPerson && hasUrlDateRange && initialLockedPersonId) {
+            addSchedulePerson({
+                id: initialLockedPersonId,
+                personId: initialLockedPersonId,
+                displayName: initialLockedPersonName || initialLockedPersonId,
+                availableRoles: initialScheduleRoles
+            }, { activate: true, selectedRole: selectedScheduleRole() || initialDefaultRole });
+
+            if (prefillStartDate && prefillEndDate) {
+                document.getElementById('sch_startDate').value = prefillStartDate;
+                document.getElementById('sch_endDate').value = prefillEndDate;
+            } else if (prefillDate) {
+                const targetDate = new Date(`${prefillDate}T00:00:00`);
+                const day = targetDate.getDay() || 7;
+                const start = new Date(targetDate);
+                start.setHours(-24 * (day - 1));
+                const end = new Date(start);
+                end.setDate(start.getDate() + 6);
+
+                setDateRange(start, end);
             }
             refreshScheduleViewWithHolidays();
             await loadActiveSchedulePerson();

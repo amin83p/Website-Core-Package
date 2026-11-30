@@ -47,7 +47,9 @@ function readPersonScheduleAdminBundle() {
 function readPersonScheduleSelfBundle() {
   return [
     readPersonScheduleSelfView(),
-    readPersonScheduleFilterPartials(),
+    readPackageFile('MVC/views/school/schedule/partials/personSchedulePersonalDateToolbar.ejs'),
+    readPackageFile('MVC/views/school/schedule/partials/personScheduleDateRangeSaveButton.ejs'),
+    readPackageFile('MVC/views/school/schedule/partials/personScheduleDateRangeShortcuts.ejs'),
     readPackageFile('MVC/views/school/schedule/partials/personScheduleSharedModals.ejs'),
     readPackageFile('MVC/views/school/schedule/partials/personScheduleSessionContextMenuSelf.ejs'),
     readPackageFile('MVC/views/school/schedule/partials/personScheduleScriptsCore.ejs')

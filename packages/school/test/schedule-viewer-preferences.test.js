@@ -314,6 +314,23 @@ test('personSchedule loads person chip color admin assets only for canSelectAnyP
   assert.match(core, /handlePersonTabClick/);
 });
 
+test('personSchedule self view wires date range save button to user settings', () => {
+  const selfView = readPersonScheduleSelfBundle();
+  const source = readMasterScheduleViewerJs();
+  assert.match(selfView, /schedule-filter-summary-row--personal/);
+  assert.match(selfView, /personSchedulePersonalDateToolbar/);
+  assert.match(selfView, /schedule-personal-date-toolbar/);
+  assert.match(selfView, /personScheduleDateRangeSaveButton/);
+  const savePartial = read('MVC/views/school/schedule/partials/personScheduleDateRangeSaveButton.ejs');
+  assert.match(savePartial, /btn_saveScheduleDateRange/);
+  assert.match(savePartial, /schedule-date-range-save-btn/);
+  assert.match(source, /handleScheduleDateRangeSaveButtonClick/);
+  assert.match(source, /hasUrlPerson = canSelectAnyPerson/);
+  assert.match(source, /hasSavedDateRangePreference/);
+  assert.match(source, /uiDateRangeSaveOrDeleteChoice/);
+  assert.match(source, /deleteSavedDateRangePreference/);
+});
+
 test('personSchedule wires workspace save and user-settings restore', () => {
   const view = readPersonScheduleAdminBundle();
   const source = readMasterScheduleViewerJs();

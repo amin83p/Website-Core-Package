@@ -27,6 +27,7 @@ async function sendTextPrompt({
   const started = Date.now();
   const traceId = `school-ai-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
   const usageExtras = usageMeta && typeof usageMeta === 'object' ? { ...usageMeta } : {};
+  const effectiveTimeout = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 60000;
   try {
     const response = await aiProviderService.sendTextPrompt({
       prompt,
@@ -35,7 +36,7 @@ async function sendTextPrompt({
       modelId: binding.modelId,
       credentials: binding.credentials,
       requestLabel: requestLabel || binding.serviceKey,
-      timeoutMs
+      timeoutMs: effectiveTimeout
     });
     const usage = tokenSummary(response);
     const usageRecord = await schoolAiTokenUsageDataService.recordCall({

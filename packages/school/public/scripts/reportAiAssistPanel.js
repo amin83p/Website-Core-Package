@@ -605,6 +605,27 @@
     };
   };
 
+  ReportAiAssistPanel.prototype.prependTrayRowFromRun = function (entry, payload, summary) {
+    const usageRecordId = String(payload?.usageRecordId || '').trim();
+    if (!entry || !summary) return;
+    const mapped = this.mapHistoryRunToTrayRow({
+      usageRecordId,
+      id: usageRecordId,
+      bindingRowId: entry.bindingRowId,
+      label: entry.label || entry.serviceKey,
+      status: payload?.result?.ok === false ? 'failed' : 'success',
+      outputPayload: payload?.result && typeof payload.result === 'object' ? payload.result : {},
+      at: new Date().toISOString(),
+      traceId: summary.traceId || payload?.result?.traceId || ''
+    });
+  const token = String(mapped.usageRecordId || '');
+  const rest = token
+      ? this.runHistory.filter((row) => String(row.usageRecordId || '') !== token)
+      : this.runHistory;
+    this.runHistory = [mapped, ...rest];
+    this.renderTray();
+  };
+
   ReportAiAssistPanel.prototype.loadHistoryFromServer = async function () {
   const historyBody = this.buildHistoryBody();
     try {
@@ -1151,6 +1172,9 @@
       };
       this.trayHiddenLocally = false;
       await this.loadHistoryFromServer();
+      if (!summary.isError) {
+        this.prependTrayRowFromRun(entry, payload, summary);
+      }
       if (summary.isError) {
         this.paintModalResult(summary, entry.label || entry.serviceKey, entry);
       } else {

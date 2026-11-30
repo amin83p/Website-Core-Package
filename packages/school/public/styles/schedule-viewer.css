@@ -499,6 +499,42 @@
     flex: 1 1 auto;
     min-width: 0;
 }
+.schedule-date-range-save-field {
+    flex: 0 0 auto;
+}
+.schedule-date-range-save-btn {
+    width: 2.75rem;
+    min-width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.5rem;
+    line-height: 1;
+}
+.schedule-date-range-save-btn.is-unsaved {
+    color: #64748b;
+    border-color: #cbd5e1;
+    background: #f8fafc;
+}
+.schedule-date-range-save-btn.is-unsaved:hover,
+.schedule-date-range-save-btn.is-unsaved:focus-visible {
+    color: #334155;
+    background: #f1f5f9;
+    border-color: #94a3b8;
+}
+.schedule-date-range-save-btn.is-saved {
+    color: #fff;
+    background: #16a34a;
+    border-color: #15803d;
+}
+.schedule-date-range-save-btn.is-saved:hover,
+.schedule-date-range-save-btn.is-saved:focus-visible {
+    color: #fff;
+    background: #15803d;
+    border-color: #166534;
+}
 .schedule-date-range-menu {
     position: fixed;
     z-index: 1080;
@@ -634,9 +670,67 @@
 }
 .schedule-filter-summary-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto;
     gap: 1rem;
     align-items: end;
+}
+.schedule-filter-summary-row--personal {
+    display: block;
+    min-width: 0;
+}
+.schedule-filter-summary:has(.schedule-personal-date-toolbar) {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+.schedule-personal-date-toolbar {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: flex-end;
+    justify-content: flex-start;
+    gap: 0.5rem;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+.schedule-personal-date-toolbar__item {
+    flex: 0 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+}
+.schedule-personal-date-toolbar__start,
+.schedule-personal-date-toolbar__end {
+    flex: 1 1 0;
+    max-width: none;
+    min-width: 7.25rem;
+}
+.schedule-personal-date-toolbar__shortcuts,
+.schedule-date-range-save-field {
+    flex: 0 0 auto;
+}
+.schedule-personal-date-toolbar__load {
+    flex: 0 0 auto;
+    margin-left: auto;
+}
+.schedule-personal-date-toolbar__label {
+    display: block;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: #475569;
+    margin-bottom: 0.4rem;
+    white-space: nowrap;
+}
+.schedule-personal-date-toolbar__label--action {
+    visibility: hidden;
+    height: 0;
+    margin: 0;
+    overflow: hidden;
+}
+.schedule-personal-date-input {
+    min-width: 0;
+    width: 100%;
 }
 .schedule-filter-summary-admin {
     display: grid;
@@ -804,11 +898,44 @@
 }
 @media (max-width: 767.98px) {
     .schedule-date-panel-row,
-    .schedule-filter-summary-row {
+    .schedule-filter-summary-row:not(.schedule-filter-summary-row--personal) {
         grid-template-columns: 1fr;
     }
-    .schedule-show-btn,
-    .schedule-filter-summary-action .btn {
+    .schedule-personal-date-toolbar {
+        gap: 0.35rem;
+        min-width: 36rem;
+    }
+    .schedule-personal-date-toolbar__start,
+    .schedule-personal-date-toolbar__end {
+        flex: 1 1 0;
+        min-width: 6rem;
+        max-width: none;
+    }
+    .schedule-personal-date-toolbar__label {
+        font-size: 0.75rem;
+        margin-bottom: 0.3rem;
+    }
+    .schedule-personal-date-toolbar .schedule-personal-date-input {
+        font-size: 0.875rem;
+        min-height: 2.5rem;
+        padding: 0.4rem 0.4rem;
+    }
+    .schedule-personal-date-toolbar .schedule-date-shortcuts-btn {
+        min-width: 2.5rem;
+        min-height: 2.5rem;
+    }
+    .schedule-personal-date-toolbar .schedule-date-range-save-btn {
+        width: 2.5rem;
+        min-width: 2.5rem;
+        height: 2.5rem;
+    }
+    .schedule-personal-date-toolbar .schedule-show-btn {
+        min-height: 2.5rem;
+        padding: 0 0.6rem;
+        font-size: 0.8125rem;
+    }
+    .schedule-filter-summary-row:not(.schedule-filter-summary-row--personal) .schedule-show-btn,
+    .schedule-filter-summary-row:not(.schedule-filter-summary-row--personal) .schedule-filter-summary-action .btn {
         width: 100%;
     }
     .schedule-range-group {

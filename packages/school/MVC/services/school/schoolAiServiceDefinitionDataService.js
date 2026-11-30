@@ -157,14 +157,30 @@ const schoolAiServiceDefinitionDataService = {
   },
 
   async getActiveDefinition(orgId, serviceKey, requestingUser, accessContext = {}) {
-    const rows = await schoolDataService.fetchAllData(
-      ENTITY,
-      { orgId__eq: orgId, serviceKey__eq: serviceKey, isActive__eq: true },
-      requestingUser,
-      accessContext
-    );
+    const orgToken = toPublicId(orgId);
+    const key = cleanString(serviceKey, { max: 120, allowEmpty: false });
+    if (!orgToken || !key) return null;
+
+    // Org-wide fetch so teachers can run AI without School AI admin data scope.
+    const orgScope = {
+      denyAll: false,
+      canViewAll: false,
+      activeOrgId: orgToken,
+      allowSystemFallback: false,
+      scopeName: 'ORGANIZATION',
+      scopeMode: SCOPE_MODES.ORG_WIDE,
+      userId: toPublicId(requestingUser?.id) || null,
+      personId: toPublicId(requestingUser?.personId) || null,
+      ownerScoped: false
+    };
+    const rows = await schoolRepositories.schoolAiServiceDefinitions.list({
+      query: { orgId__eq: orgToken, serviceKey__eq: key, isActive__eq: true, page: 1, limit: 5 },
+      scope: orgScope
+    });
     const row = (Array.isArray(rows) ? rows : []).find((item) => (
-      String(item?.serviceKey) === String(serviceKey)
+      idsEqual(item?.orgId, orgToken)
+      && String(item?.serviceKey) === key
+      && item?.isActive !== false
     )) || null;
     return row || null;
   },

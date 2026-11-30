@@ -7,6 +7,16 @@ const schoolAiTokenUsageDataService = require('./schoolAiTokenUsageDataService')
 const { getActiveOrgIdOrThrow } = require('./schoolAiAssistCommon');
 
 const TEMPLATE_TOKEN = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
+const DEFAULT_RUN_TIMEOUT_MS = 60000;
+const JSON_RUN_TIMEOUT_MS = 180000;
+
+function resolveInvokeTimeoutMs(definition = {}) {
+  const output = definition?.output && typeof definition.output === 'object' ? definition.output : {};
+  if (String(output.mode || '').toLowerCase() === 'json') return JSON_RUN_TIMEOUT_MS;
+  const env = Number.parseInt(String(process.env.SCHOOL_AI_RUN_TIMEOUT_MS || ''), 10);
+  if (Number.isFinite(env) && env > 0) return env;
+  return DEFAULT_RUN_TIMEOUT_MS;
+}
 
 function stringifyInputValue(value) {
   if (value === undefined || value === null) return '';
@@ -239,6 +249,7 @@ async function run({
     { serviceKey, requestingUser },
     accessContext
   );
+  const timeoutMs = resolveInvokeTimeoutMs(definition);
   const llm = await schoolAiProviderInvokeService.sendTextPrompt({
     binding,
     prompt: userPrompt,
@@ -246,7 +257,9 @@ async function run({
     requestingUser,
     usageMeta,
     inputPayload: inputPayloadForRecord,
-    accessContext
+    accessContext,
+    timeoutMs,
+    requestLabel: serviceKey
   });
   const formatted = formatOutput(definition.output, llm.text, llm.traceId);
   return {
@@ -265,5 +278,6 @@ module.exports = {
   buildPrompt,
   formatOutput,
   extractJsonFromModelText,
+  resolveInvokeTimeoutMs,
   run
 };
