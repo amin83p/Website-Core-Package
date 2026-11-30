@@ -24,7 +24,7 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
-        <p class="small text-muted">Register each student in an allowed program before continuing. Registration date cannot be after the first selected session.</p>
+        <p class="small text-muted">Register each student in an allowed program before continuing. The registration date is prefilled with the first selected session; you may edit it, but it cannot be after that session.</p>
         <div class="table-responsive border rounded">
           <table class="table table-sm align-middle mb-0">
             <thead class="table-light">
@@ -64,6 +64,7 @@
             <div class="col-md-3 col-lg-2"><span class="text-muted d-block">Session capacity</span><strong id="scheduleEnrollQueueCapacity">—</strong></div>
           </div>
         </div>
+        <p class="small text-muted mb-2">Enrollment start date is prefilled with the first selected session; you may edit it per student.</p>
         <div class="table-responsive border rounded">
           <table class="table table-sm align-middle mb-0">
             <thead class="table-light">
@@ -71,6 +72,7 @@
                 <th>Student</th>
                 <th>Funder</th>
                 <th>Claim number</th>
+                <th>Start date</th>
                 <th>Target hours</th>
                 <th>Reason start (note)</th>
                 <th>Status</th>
@@ -80,7 +82,7 @@
             <tbody id="scheduleEnrollQueueTbody"></tbody>
             <tfoot>
               <tr>
-                <td colspan="6" class="border-0"></td>
+                <td colspan="7" class="border-0"></td>
                 <td class="text-end border-0">
                   <button type="button" class="btn btn-sm btn-success text-nowrap" id="btn_scheduleEnrollAll">
                     <i class="bi bi-play-fill"></i> Enroll all
@@ -117,6 +119,7 @@
             <div class="col-md-3 col-lg-2"><span class="text-muted d-block">Session capacity</span><strong id="scheduleEnrollPendingManageCapacity">—</strong></div>
           </div>
         </div>
+        <p class="small text-muted mb-2">Enrollment start date is prefilled with the first selected session; you may edit it per student.</p>
         <div class="table-responsive border rounded">
           <table class="table table-sm align-middle mb-0">
             <thead class="table-light">
@@ -124,6 +127,7 @@
                 <th>Student</th>
                 <th>Funder</th>
                 <th>Claim number</th>
+                <th>Start date</th>
                 <th>Target hours</th>
                 <th>Reason start (note)</th>
                 <th class="text-end">Actions</th>

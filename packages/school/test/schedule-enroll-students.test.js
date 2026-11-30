@@ -509,6 +509,9 @@ test('draft enrollment manage UI is wired in viewer, staging, and modals', () =>
   assert.match(enroll, /draft-save-calendar-host/);
   assert.match(enroll, /buildMasterScheduleEnrollmentSettings/);
   assert.match(enroll, /js-schedule-enroll-target-hours/);
+  assert.match(enroll, /js-schedule-enroll-start-date/);
+  assert.match(enroll, /resolveFirstSelectedSessionDate/);
+  assert.match(modals, /<th>Start date<\/th>/);
   assert.doesNotMatch(enroll, /form-text py-0">Min /);
   assert.match(enroll, /TargetHoursNote/);
   assert.match(modals, /scheduleEnrollQueueTargetHoursNote/);

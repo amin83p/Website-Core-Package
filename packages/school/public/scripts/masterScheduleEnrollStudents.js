@@ -24,6 +24,28 @@
       return String(value || '').trim();
     }
 
+    function resolveFirstSelectedSessionDate(prep) {
+      const p = prep && typeof prep === 'object' ? prep : {};
+      const fromPrep = clean(p.startDate);
+      if (fromPrep) return fromPrep;
+      const dates = (Array.isArray(p.sessions) ? p.sessions : [])
+        .map((row) => clean(row?.date))
+        .filter(Boolean)
+        .sort();
+      return dates[0] || '';
+    }
+
+    function resolveLastSelectedSessionDate(prep) {
+      const p = prep && typeof prep === 'object' ? prep : {};
+      const fromPrep = clean(p.endDate);
+      if (fromPrep) return fromPrep;
+      const dates = (Array.isArray(p.sessions) ? p.sessions : [])
+        .map((row) => clean(row?.date))
+        .filter(Boolean)
+        .sort();
+      return dates.length ? dates[dates.length - 1] : '';
+    }
+
     function formatHoursLabel(value) {
       const n = typeof groupClient.normalizeTargetHoursValue === 'function'
         ? groupClient.normalizeTargetHoursValue(value)
@@ -42,6 +64,13 @@
         return groupClient.sumSelectedSessionHours(p.sessions);
       }
       return 0;
+    }
+
+    function buildEnrollmentStartDateFieldHtml(row, options = {}) {
+      const suggested = clean(options.suggestedStartDate);
+      const value = clean(row?.startDate) || suggested;
+      const title = suggested ? `Suggested: first selected session (${suggested})` : 'Enrollment start date';
+      return `<input type="date" class="form-control form-control-sm js-schedule-enroll-start-date" value="${escapeHtml(value)}" title="${escapeHtml(title)}">`;
     }
 
     function buildTargetHoursFieldHtml(row) {
@@ -75,6 +104,14 @@
           ok: false,
           message: `Target hours must be at least ${formatHoursLabel(minHours)} (sum of selected sessions).`
         };
+      }
+      return { ok: true };
+    }
+
+    function validateQueueRowEnrollmentStart(row) {
+      const start = clean(row?.startDate);
+      if (!start) {
+        return { ok: false, message: 'Enrollment start date is required (defaults to the first selected session).' };
       }
       return { ok: true };
     }
@@ -270,9 +307,10 @@
       const tbody = document.getElementById('scheduleEnrollProgramRegTbody');
       const nextBtn = document.getElementById('btn_scheduleEnrollProgramRegNext');
       if (!tbody) return;
+      const suggestedFirstSession = resolveFirstSelectedSessionDate(flowState.prepare);
       tbody.innerHTML = (Array.isArray(rows) ? rows : []).map((row, index) => {
-        const dateVal = clean(row.registrationDate || row.suggestedRegistrationDate);
-        const maxDate = clean(flowState.prepare?.startDate);
+        const dateVal = clean(row.registrationDate || row.suggestedRegistrationDate) || suggestedFirstSession;
+        const maxDate = suggestedFirstSession;
         const statusBadge = clean(row.status) === 'registered'
           ? '<span class="badge bg-success-subtle text-success border">Registered</span>'
           : '<span class="badge bg-warning-subtle text-warning-emphasis border">Required</span>';
@@ -316,7 +354,7 @@
           studentId: row.studentId,
           programId: row.programId,
           registrationDate,
-          firstSessionDate: flowState.prepare?.startDate,
+          firstSessionDate: resolveFirstSelectedSessionDate(flowState.prepare),
           note: 'Master Schedule Enroll Students'
         });
         row.status = 'registered';
@@ -341,10 +379,11 @@
     }
 
     async function openProgramRegistrationStep() {
+      const firstSessionDate = resolveFirstSelectedSessionDate(flowState.prepare);
       const response = await postJson('/school/schedules/api/enroll-students/program-registrations', {
         classId: flowState.prepare?.classId,
         studentIds: flowState.students.map((s) => s.studentId),
-        firstSessionDate: flowState.prepare?.startDate
+        firstSessionDate
       });
       const rows = Array.isArray(response?.data?.rows) ? response.data.rows : [];
       flowState.students = rows.map((row) => {
@@ -354,7 +393,16 @@
         if ((!studentLabel || studentLabel === id) && prior?.studentLabel && clean(prior.studentLabel) !== id) {
           studentLabel = clean(prior.studentLabel);
         }
-        return { ...row, studentLabel: studentLabel || id };
+        const suggestedReg = clean(row.suggestedRegistrationDate) || firstSessionDate;
+        const registrationDate = clean(row.status) === 'registered'
+          ? clean(row.registrationDate)
+          : (clean(row.registrationDate) || suggestedReg);
+        return {
+          ...row,
+          studentLabel: studentLabel || id,
+          suggestedRegistrationDate: suggestedReg,
+          registrationDate
+        };
       });
       rememberScheduleEnrollActionStateId(response.actionStateId);
       flowState.programRegActionStateId = clean(response.actionStateId);
@@ -365,18 +413,20 @@
     function buildQueueFromStudents() {
       const prep = flowState.prepare || {};
       const minTargetHours = resolveMinTargetHoursFromPrepare(prep);
+      const defaultStartDate = resolveFirstSelectedSessionDate(prep);
+      const defaultEndDate = resolveLastSelectedSessionDate(prep);
       flowState.queue = flowState.students.map((student) => {
         const base = typeof groupClient.buildMasterScheduleEnrollmentSettings === 'function'
           ? groupClient.buildMasterScheduleEnrollmentSettings({
-            startDate: prep.startDate,
-            endDate: prep.endDate,
+            startDate: defaultStartDate,
+            endDate: defaultEndDate,
             sessionCapacityType: prep.sessionCapacityType,
             sessions: prep.sessions,
             minTargetHours
           })
           : {
-            startDate: prep.startDate,
-            endDate: prep.endDate,
+            startDate: defaultStartDate,
+            endDate: defaultEndDate,
             targetSessionCount: '',
             targetHours: String(minTargetHours || ''),
             minTargetHours,
@@ -489,7 +539,8 @@
             end: clean(sessionRow?.end || sessionRow?.endTime)
           })).filter((sessionRow) => sessionRow.sessionId && sessionRow.date)
           : [],
-        firstSessionDate: clean(entry?.firstSessionDate || entry?.startDate),
+        startDate: clean(entry?.startDate || entry?.firstSessionDate) || clean(manageState.meta?.startDate),
+        firstSessionDate: clean(entry?.firstSessionDate || entry?.startDate) || clean(manageState.meta?.startDate),
         enrollmentStatus: 'draft'
       };
     }
@@ -499,6 +550,9 @@
       const funderOptions = Array.isArray(options.funderOptions) ? options.funderOptions : [];
       const funderSelect = buildFunderSelectHtml(funderOptions, row.funderId);
       const reasonVal = escapeHtml(clean(row.reasonStart));
+      const suggestedStartDate = clean(options.suggestedStartDate)
+        || resolveFirstSelectedSessionDate(mode === 'manage' ? { startDate: manageState.meta?.startDate, sessions: [] } : flowState.prepare);
+      const startDateCell = buildEnrollmentStartDateFieldHtml(row, { suggestedStartDate });
       const targetHoursCell = buildTargetHoursFieldHtml(row);
       const tbodyId = clean(options.tbodyId) || 'scheduleEnrollQueueTbody';
       if (mode === 'manage') {
@@ -506,6 +560,7 @@
           <td>${formatStudentDisplay(row.label, row.studentId)}</td>
           <td><select class="form-select form-select-sm js-schedule-enroll-funder">${funderSelect}</select></td>
           <td><select class="form-select form-select-sm js-schedule-enroll-claim"><option value="">—</option></select></td>
+          <td>${startDateCell}</td>
           <td>${targetHoursCell}</td>
           <td><textarea class="form-control form-control-sm js-schedule-enroll-reason" rows="2" placeholder="Optional start note">${reasonVal}</textarea></td>
           <td class="text-end"><button type="button" class="btn btn-sm btn-outline-danger js-schedule-enroll-manage-remove" data-index="${index}"><i class="bi bi-trash"></i></button></td>
@@ -519,6 +574,7 @@
           <td>${formatStudentDisplay(row.label, row.studentId)}</td>
           <td><select class="form-select form-select-sm js-schedule-enroll-funder">${funderSelect}</select></td>
           <td><select class="form-select form-select-sm js-schedule-enroll-claim"><option value="">—</option></select></td>
+          <td>${startDateCell}</td>
           <td>${targetHoursCell}</td>
           <td><textarea class="form-control form-control-sm js-schedule-enroll-reason" rows="2" placeholder="Optional start note">${reasonVal}</textarea></td>
           <td>${statusLabel}</td>
@@ -564,6 +620,11 @@
         : clean(claimSelect?.value);
       row.claimNumber = '';
       row.reasonStart = clean(tr.querySelector('.js-schedule-enroll-reason')?.value);
+      const startInput = tr.querySelector('.js-schedule-enroll-start-date');
+      if (startInput) {
+        row.startDate = clean(startInput.value);
+        row.firstSessionDate = row.startDate;
+      }
       const hoursInput = tr.querySelector('.js-schedule-enroll-target-hours');
       if (hoursInput) {
         row.targetHours = clean(hoursInput.value);
@@ -575,10 +636,14 @@
       const tbody = document.getElementById(tbodyId);
       if (!tbody) return;
       const funderOptions = Array.isArray(meta?.funderOptions) ? meta.funderOptions : [];
+      const suggestedStartDate = mode === 'manage'
+        ? resolveFirstSelectedSessionDate({ startDate: meta?.startDate, endDate: meta?.endDate })
+        : resolveFirstSelectedSessionDate(flowState.prepare);
       tbody.innerHTML = (Array.isArray(rows) ? rows : []).map((row, index) => buildQueueRowHtml(row, index, {
         mode,
         funderOptions,
-        tbodyId
+        tbodyId,
+        suggestedStartDate: clean(row?.startDate) ? '' : suggestedStartDate
       })).join('');
       if (mode === 'flow') {
         tbody.querySelectorAll('.js-schedule-enroll-play').forEach((btn) => {
@@ -662,8 +727,8 @@
         studentLabel: clean(row?.label || row?.studentLabel),
         selectedSessionIds,
         selectedSessions,
-        startDate: clean(flowState.prepare?.startDate),
-        firstSessionDate: clean(flowState.prepare?.startDate)
+        startDate: clean(row.startDate) || resolveFirstSelectedSessionDate(flowState.prepare),
+        firstSessionDate: clean(row.firstSessionDate || row.startDate) || resolveFirstSelectedSessionDate(flowState.prepare)
       });
       if (typeof deps.setPendingEnrollMetaForClass === 'function') {
         deps.setPendingEnrollMetaForClass(classId, enrollmentMetaFromPrepare(flowState.prepare));
@@ -683,6 +748,14 @@
       if (!row || status === 'completed' || status === 'draft') return { ok: false, skipped: true };
       if (row._enrollmentInFlight === true) return { ok: false, skipped: true };
       row._enrollmentInFlight = true;
+      const startValidation = validateQueueRowEnrollmentStart(row);
+      if (!startValidation.ok) {
+        row._enrollmentInFlight = false;
+        if (!silent) {
+          await deps.uiAlert?.(startValidation.message, 'Enroll students', { icon: 'warning' });
+        }
+        return { ok: false, message: startValidation.message };
+      }
       const targetValidation = validateQueueRowTargetHours(row);
       if (!targetValidation.ok) {
         row._enrollmentInFlight = false;
@@ -939,6 +1012,11 @@
         readQueueRowFromDom(index, manageState.queue, 'scheduleEnrollPendingManageTbody');
       });
       for (let i = 0; i < manageState.queue.length; i += 1) {
+        const startValidation = validateQueueRowEnrollmentStart(manageState.queue[i]);
+        if (!startValidation.ok) {
+          void deps.uiAlert?.(startValidation.message, 'Manage drafted enrollments', { icon: 'warning' });
+          return;
+        }
         const validation = validateQueueRowTargetHours(manageState.queue[i]);
         if (!validation.ok) {
           void deps.uiAlert?.(validation.message, 'Manage drafted enrollments', { icon: 'warning' });
