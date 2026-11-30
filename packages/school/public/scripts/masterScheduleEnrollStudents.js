@@ -73,37 +73,191 @@
       return `<input type="date" class="form-control form-control-sm js-schedule-enroll-start-date" value="${escapeHtml(value)}" title="${escapeHtml(title)}">`;
     }
 
-    function buildTargetHoursFieldHtml(row) {
+    function resolveMinSessionCountFromPrepare(prep) {
+      const p = prep && typeof prep === 'object' ? prep : {};
+      const fromCount = Number.parseInt(String(p.sessionCount ?? ''), 10);
+      if (Number.isFinite(fromCount) && fromCount > 0) return fromCount;
+      if (typeof groupClient.countSelectedSessions === 'function') {
+        return groupClient.countSelectedSessions(p.sessions);
+      }
+      return Array.isArray(p.sessions) ? p.sessions.length : 0;
+    }
+
+    function normalizeCapMode(row) {
+      if (typeof groupClient.normalizeEnrollmentCapMode === 'function') {
+        return groupClient.normalizeEnrollmentCapMode(row?.enrollmentCapMode || row?.enrollmentMode);
+      }
+      return clean(row?.enrollmentCapMode) || 'hour_cap';
+    }
+
+    function capModeSelectHtml(selectedMode) {
+      const mode = normalizeCapMode({ enrollmentCapMode: selectedMode });
+      const options = [
+        { value: 'date_window', label: 'End date' },
+        { value: 'session_cap', label: 'By sessions' },
+        { value: 'hour_cap', label: 'By hours' }
+      ];
+      const opts = options.map((opt) => (
+        `<option value="${opt.value}"${mode === opt.value ? ' selected' : ''}>${escapeHtml(opt.label)}</option>`
+      )).join('');
+      return `<select class="form-select form-select-sm js-schedule-enroll-cap-mode schedule-enroll-cap-mode-select" aria-label="Enrollment cap type">${opts}</select>`;
+    }
+
+    function buildEnrollmentCapValueInputsHtml(row, meta, mode) {
+      const capMode = normalizeCapMode(row);
       const minHours = typeof groupClient.normalizeTargetHoursValue === 'function'
         ? groupClient.normalizeTargetHoursValue(row?.minTargetHours)
         : 0;
-      const value = typeof groupClient.normalizeTargetHoursValue === 'function'
+      const minSessions = typeof groupClient.normalizeTargetSessionCountValue === 'function'
+        ? groupClient.normalizeTargetSessionCountValue(row?.minSessionCount ?? meta?.minSessionCount)
+        : 0;
+      const hoursVal = typeof groupClient.normalizeTargetHoursValue === 'function'
         ? groupClient.normalizeTargetHoursValue(row?.targetHours)
-        : minHours;
-      const minAttr = minHours > 0 ? ` min="${minHours}"` : '';
-      return `<div class="js-schedule-enroll-target-hours-wrap">
-        <input type="number" class="form-control form-control-sm js-schedule-enroll-target-hours"${minAttr} step="0.25" value="${value > 0 ? value : ''}">
+        : 0;
+      const sessionVal = typeof groupClient.normalizeTargetSessionCountValue === 'function'
+        ? groupClient.normalizeTargetSessionCountValue(row?.targetSessionCount)
+        : 0;
+      const endDefault = clean(row?.endDate) || clean(meta?.endDate);
+      const minHourAttr = minHours > 0 ? ` min="${minHours}"` : '';
+      const minSessionAttr = minSessions > 0 ? ` min="${minSessions}"` : ' min="1"';
+      return `<div class="schedule-enroll-cap-value-stack">
+        <input type="date" class="form-control form-control-sm js-schedule-enroll-cap-end schedule-enroll-cap-value${capMode === 'date_window' ? '' : ' d-none'}" value="${escapeHtml(endDefault)}" title="Enrollment end date">
+        <input type="number" class="form-control form-control-sm js-schedule-enroll-cap-sessions schedule-enroll-cap-value${capMode === 'session_cap' ? '' : ' d-none'}"${minSessionAttr} step="1" value="${sessionVal > 0 ? sessionVal : (minSessions > 0 ? minSessions : '')}" title="Target session count">
+        <input type="number" class="form-control form-control-sm js-schedule-enroll-cap-hours schedule-enroll-cap-value${capMode === 'hour_cap' ? '' : ' d-none'}"${minHourAttr} step="0.25" value="${hoursVal > 0 ? hoursVal : (minHours > 0 ? minHours : '')}" title="Target hours">
       </div>`;
     }
 
-    function validateQueueRowTargetHours(row) {
-      const minHours = typeof groupClient.normalizeTargetHoursValue === 'function'
-        ? groupClient.normalizeTargetHoursValue(row?.minTargetHours)
-        : 0;
-      const targetHours = typeof groupClient.normalizeTargetHoursValue === 'function'
-        ? groupClient.normalizeTargetHoursValue(row?.targetHours)
-        : 0;
-      if (minHours <= 0) {
-        return {
-          ok: false,
-          message: 'Could not compute hours from selected sessions. Check session start and end times.'
-        };
+    function buildEnrollmentCapFieldHtml(row, meta) {
+      return `<div class="schedule-enroll-cap-cell">
+        ${capModeSelectHtml(row?.enrollmentCapMode)}
+        ${buildEnrollmentCapValueInputsHtml(row, meta)}
+      </div>`;
+    }
+
+    function buildEnrollmentNoteButtonHtml(row, index) {
+      const hasNote = Boolean(clean(row?.reasonStart));
+      const btnClass = hasNote ? 'btn-outline-warning' : 'btn-outline-secondary';
+      const icon = hasNote ? 'bi-journal-check' : 'bi-journal-text';
+      const title = hasNote
+        ? escapeHtml(clean(row.reasonStart).split('\n')[0].slice(0, 120))
+        : 'Add start note';
+      return `<button type="button" class="btn btn-sm ${btnClass} js-schedule-enroll-note-btn" data-index="${index}" title="${title}" aria-label="Edit start note">
+        <i class="bi ${icon} me-1" aria-hidden="true"></i>Note
+      </button>`;
+    }
+
+    function updateEnrollmentNoteButton(tr, row) {
+      const btn = tr?.querySelector('.js-schedule-enroll-note-btn');
+      if (!btn) return;
+      const hasNote = Boolean(clean(row?.reasonStart));
+      btn.classList.toggle('btn-outline-warning', hasNote);
+      btn.classList.toggle('btn-outline-secondary', !hasNote);
+      const icon = btn.querySelector('i.bi');
+      if (icon) {
+        icon.classList.toggle('bi-journal-check', hasNote);
+        icon.classList.toggle('bi-journal-text', !hasNote);
       }
-      if (!targetHours || targetHours < minHours) {
-        return {
-          ok: false,
-          message: `Target hours must be at least ${formatHoursLabel(minHours)} (sum of selected sessions).`
-        };
+      btn.title = hasNote
+        ? clean(row.reasonStart).split('\n')[0].slice(0, 120)
+        : 'Add start note';
+    }
+
+    function syncCapValueVisibility(tr) {
+      const mode = normalizeCapMode({ enrollmentCapMode: tr?.querySelector('.js-schedule-enroll-cap-mode')?.value });
+      tr?.querySelector('.js-schedule-enroll-cap-end')?.classList.toggle('d-none', mode !== 'date_window');
+      tr?.querySelector('.js-schedule-enroll-cap-sessions')?.classList.toggle('d-none', mode !== 'session_cap');
+      tr?.querySelector('.js-schedule-enroll-cap-hours')?.classList.toggle('d-none', mode !== 'hour_cap');
+    }
+
+    function applyCapModeDefaultsToRowDom(tr, row, meta) {
+      const mode = normalizeCapMode({ enrollmentCapMode: tr?.querySelector('.js-schedule-enroll-cap-mode')?.value });
+      row.enrollmentCapMode = mode;
+      const minHours = typeof groupClient.normalizeTargetHoursValue === 'function'
+        ? groupClient.normalizeTargetHoursValue(row?.minTargetHours ?? meta?.minTargetHours)
+        : 0;
+      const minSessions = typeof groupClient.normalizeTargetSessionCountValue === 'function'
+        ? groupClient.normalizeTargetSessionCountValue(row?.minSessionCount ?? meta?.minSessionCount)
+        : 0;
+      const endInput = tr?.querySelector('.js-schedule-enroll-cap-end');
+      const sessionInput = tr?.querySelector('.js-schedule-enroll-cap-sessions');
+      const hoursInput = tr?.querySelector('.js-schedule-enroll-cap-hours');
+      if (mode === 'date_window') {
+        const endDefault = clean(row.endDate) || clean(meta?.endDate);
+        if (endInput && !clean(endInput.value)) endInput.value = endDefault;
+      } else if (mode === 'session_cap') {
+        if (sessionInput && !clean(sessionInput.value)) {
+          sessionInput.value = minSessions > 0 ? String(minSessions) : '1';
+        }
+      } else if (hoursInput && !clean(hoursInput.value)) {
+        hoursInput.value = minHours > 0 ? String(minHours) : '';
+      }
+      syncCapValueVisibility(tr);
+    }
+
+    function rowSettingsForPayload(row) {
+      const settings = groupClient.groupEnrollmentSettingsFromEntry?.(row) || { ...row };
+      if (typeof groupClient.applyEnrollmentCapModeToSettings === 'function') {
+        return groupClient.applyEnrollmentCapModeToSettings(
+          row.enrollmentCapMode || settings.enrollmentCapMode,
+          settings,
+          {
+            minTargetHours: row.minTargetHours,
+            minSessionCount: row.minSessionCount,
+            defaultEndDate: row.endDate
+          }
+        );
+      }
+      return settings;
+    }
+
+    function validateQueueRowCap(row) {
+      const mode = normalizeCapMode(row);
+      if (mode === 'hour_cap') {
+        const minHours = typeof groupClient.normalizeTargetHoursValue === 'function'
+          ? groupClient.normalizeTargetHoursValue(row?.minTargetHours)
+          : 0;
+        const targetHours = typeof groupClient.normalizeTargetHoursValue === 'function'
+          ? groupClient.normalizeTargetHoursValue(row?.targetHours)
+          : 0;
+        if (minHours <= 0) {
+          return {
+            ok: false,
+            message: 'Could not compute hours from selected sessions. Check session start and end times or choose another cap type.'
+          };
+        }
+        if (!targetHours || targetHours < minHours) {
+          return {
+            ok: false,
+            message: `Target hours must be at least ${formatHoursLabel(minHours)} (sum of selected sessions).`
+          };
+        }
+        return { ok: true };
+      }
+      if (mode === 'session_cap') {
+        const minSessions = typeof groupClient.normalizeTargetSessionCountValue === 'function'
+          ? groupClient.normalizeTargetSessionCountValue(row?.minSessionCount)
+          : 0;
+        const targetSessions = typeof groupClient.normalizeTargetSessionCountValue === 'function'
+          ? groupClient.normalizeTargetSessionCountValue(row?.targetSessionCount)
+          : 0;
+        if (minSessions <= 0) {
+          return { ok: false, message: 'Could not determine selected session count.' };
+        }
+        if (!targetSessions || targetSessions < minSessions) {
+          return {
+            ok: false,
+            message: `Target sessions must be at least ${minSessions} (number of selected sessions).`
+          };
+        }
+        return { ok: true };
+      }
+      const endDate = clean(row?.endDate);
+      const startDate = clean(row?.startDate);
+      if (!endDate) {
+        return { ok: false, message: 'Enrollment end date is required for End date cap.' };
+      }
+      if (startDate && endDate < startDate) {
+        return { ok: false, message: 'Enrollment end date must be on or after the start date.' };
       }
       return { ok: true };
     }
@@ -413,6 +567,7 @@
     function buildQueueFromStudents() {
       const prep = flowState.prepare || {};
       const minTargetHours = resolveMinTargetHoursFromPrepare(prep);
+      const minSessionCount = resolveMinSessionCountFromPrepare(prep);
       const defaultStartDate = resolveFirstSelectedSessionDate(prep);
       const defaultEndDate = resolveLastSelectedSessionDate(prep);
       flowState.queue = flowState.students.map((student) => {
@@ -422,7 +577,8 @@
             endDate: defaultEndDate,
             sessionCapacityType: prep.sessionCapacityType,
             sessions: prep.sessions,
-            minTargetHours
+            minTargetHours,
+            enrollmentCapMode: 'hour_cap'
           })
           : {
             startDate: defaultStartDate,
@@ -430,6 +586,8 @@
             targetSessionCount: '',
             targetHours: String(minTargetHours || ''),
             minTargetHours,
+            minSessionCount,
+            enrollmentCapMode: 'hour_cap',
             sessionCapacityType: prep.sessionCapacityType || 'group',
             status: 'active'
           };
@@ -457,6 +615,12 @@
       meta: null
     };
 
+    const noteEditState = {
+      queueRef: null,
+      tbodyId: '',
+      index: -1
+    };
+
     function enrollmentMetaFromPrepare(prep) {
       const p = prep && typeof prep === 'object' ? prep : {};
       return {
@@ -464,6 +628,7 @@
         endDate: clean(p.endDate),
         sessionCount: p.sessionCount,
         minTargetHours: resolveMinTargetHoursFromPrepare(p),
+        minSessionCount: resolveMinSessionCountFromPrepare(p),
         sessionCapacityType: p.sessionCapacityType || 'group',
         funderOptions: Array.isArray(p.funderOptions) ? p.funderOptions : [],
         classId: clean(p.classId)
@@ -481,17 +646,30 @@
       setText('SessionCount', String(m.sessionCount ?? '—'));
       setText('MinTargetHours', formatHoursLabel(m.minTargetHours));
       setText('Capacity', m.sessionCapacityType === 'one_on_one' ? '1 On 1' : 'Group');
-      const note = document.getElementById(`${prefix}TargetHoursNote`);
-      if (note) {
+      const hoursNote = document.getElementById(`${prefix}TargetHoursNote`);
+      if (hoursNote) {
         const minHours = typeof groupClient.normalizeTargetHoursValue === 'function'
           ? groupClient.normalizeTargetHoursValue(m.minTargetHours)
           : 0;
         if (minHours > 0) {
-          note.textContent = `Min ${formatHoursLabel(minHours)} from selected sessions.`;
-          note.classList.remove('d-none');
+          hoursNote.textContent = `By hours: minimum ${formatHoursLabel(minHours)} from selected sessions.`;
+          hoursNote.classList.remove('d-none');
         } else {
-          note.textContent = '';
-          note.classList.add('d-none');
+          hoursNote.textContent = '';
+          hoursNote.classList.add('d-none');
+        }
+      }
+      const sessionNote = document.getElementById(`${prefix}TargetSessionsNote`);
+      if (sessionNote) {
+        const minSessions = typeof groupClient.normalizeTargetSessionCountValue === 'function'
+          ? groupClient.normalizeTargetSessionCountValue(m.minSessionCount)
+          : 0;
+        if (minSessions > 0) {
+          sessionNote.textContent = `By sessions: minimum ${minSessions} (selected session count).`;
+          sessionNote.classList.remove('d-none');
+        } else {
+          sessionNote.textContent = '';
+          sessionNote.classList.add('d-none');
         }
       }
     }
@@ -502,13 +680,23 @@
       const metaMin = typeof groupClient.normalizeTargetHoursValue === 'function'
         ? groupClient.normalizeTargetHoursValue(manageState.meta?.minTargetHours)
         : 0;
+      const metaMinSessions = typeof groupClient.normalizeTargetSessionCountValue === 'function'
+        ? groupClient.normalizeTargetSessionCountValue(manageState.meta?.minSessionCount)
+        : 0;
       let minTargetHours = typeof groupClient.normalizeTargetHoursValue === 'function'
         ? groupClient.normalizeTargetHoursValue(entry?.minTargetHours)
         : 0;
       if (!minTargetHours) minTargetHours = metaMin;
+      const enrollmentCapMode = typeof groupClient.normalizeEnrollmentCapMode === 'function'
+        ? groupClient.normalizeEnrollmentCapMode(entry?.enrollmentMode || entry?.enrollmentCapMode)
+        : 'hour_cap';
       let targetHours = entry?.targetHours != null ? String(entry.targetHours) : '';
-      if (!targetHours && entry?.targetSessionCount && minTargetHours) {
+      let targetSessionCount = entry?.targetSessionCount != null ? String(entry.targetSessionCount) : '';
+      if (enrollmentCapMode === 'hour_cap' && !targetHours && minTargetHours) {
         targetHours = String(minTargetHours);
+      }
+      if (enrollmentCapMode === 'session_cap' && !targetSessionCount && metaMinSessions) {
+        targetSessionCount = String(metaMinSessions);
       }
       const settings = groupClient.groupEnrollmentSettingsFromEntry({
         startDate: entry?.startDate,
@@ -519,15 +707,19 @@
         claimNumberId: entry?.claimNumberId,
         claimNumber: entry?.claimNumber,
         reasonStart: entry?.reasonStart,
-        targetSessionCount: '',
+        targetSessionCount,
         targetHours,
+        enrollmentCapMode,
+        enrollmentMode: entry?.enrollmentMode,
         sessionCapacityType: cap
       });
       return {
         studentId,
         label: clean(entry?.studentLabel) || studentId,
         ...settings,
+        enrollmentCapMode: settings.enrollmentCapMode || enrollmentCapMode,
         minTargetHours: minTargetHours || metaMin,
+        minSessionCount: metaMinSessions,
         selectedSessionIds: Array.isArray(entry?.selectedSessionIds)
           ? entry.selectedSessionIds.map((sid) => clean(sid)).filter(Boolean)
           : [],
@@ -549,11 +741,12 @@
       const mode = options.mode === 'manage' ? 'manage' : 'flow';
       const funderOptions = Array.isArray(options.funderOptions) ? options.funderOptions : [];
       const funderSelect = buildFunderSelectHtml(funderOptions, row.funderId);
-      const reasonVal = escapeHtml(clean(row.reasonStart));
+      const meta = options.meta || (mode === 'manage' ? manageState.meta : flowState.prepare);
       const suggestedStartDate = clean(options.suggestedStartDate)
         || resolveFirstSelectedSessionDate(mode === 'manage' ? { startDate: manageState.meta?.startDate, sessions: [] } : flowState.prepare);
       const startDateCell = buildEnrollmentStartDateFieldHtml(row, { suggestedStartDate });
-      const targetHoursCell = buildTargetHoursFieldHtml(row);
+      const capCell = buildEnrollmentCapFieldHtml(row, meta);
+      const noteCell = buildEnrollmentNoteButtonHtml(row, index);
       const tbodyId = clean(options.tbodyId) || 'scheduleEnrollQueueTbody';
       if (mode === 'manage') {
         return `<tr data-queue-row="${index}" data-queue-tbody="${escapeHtml(tbodyId)}">
@@ -561,8 +754,8 @@
           <td><select class="form-select form-select-sm js-schedule-enroll-funder">${funderSelect}</select></td>
           <td><select class="form-select form-select-sm js-schedule-enroll-claim"><option value="">—</option></select></td>
           <td>${startDateCell}</td>
-          <td>${targetHoursCell}</td>
-          <td><textarea class="form-control form-control-sm js-schedule-enroll-reason" rows="2" placeholder="Optional start note">${reasonVal}</textarea></td>
+          <td>${capCell}</td>
+          <td class="text-center">${noteCell}</td>
           <td class="text-end"><button type="button" class="btn btn-sm btn-outline-danger js-schedule-enroll-manage-remove" data-index="${index}"><i class="bi bi-trash"></i></button></td>
         </tr>`;
       }
@@ -575,8 +768,8 @@
           <td><select class="form-select form-select-sm js-schedule-enroll-funder">${funderSelect}</select></td>
           <td><select class="form-select form-select-sm js-schedule-enroll-claim"><option value="">—</option></select></td>
           <td>${startDateCell}</td>
-          <td>${targetHoursCell}</td>
-          <td><textarea class="form-control form-control-sm js-schedule-enroll-reason" rows="2" placeholder="Optional start note">${reasonVal}</textarea></td>
+          <td>${capCell}</td>
+          <td class="text-center">${noteCell}</td>
           <td>${statusLabel}</td>
           <td class="text-end"><button type="button" class="btn btn-sm btn-success js-schedule-enroll-play" data-index="${index}" ${enrollLocked ? 'disabled' : ''}><i class="bi bi-play-fill"></i></button></td>
         </tr>`;
@@ -619,17 +812,75 @@
         ? clean(mgr.readClaimNumberSelectValue(claimSelect))
         : clean(claimSelect?.value);
       row.claimNumber = '';
-      row.reasonStart = clean(tr.querySelector('.js-schedule-enroll-reason')?.value);
+      const capModeSelect = tr.querySelector('.js-schedule-enroll-cap-mode');
+      if (capModeSelect) {
+        row.enrollmentCapMode = normalizeCapMode({ enrollmentCapMode: capModeSelect.value });
+      }
       const startInput = tr.querySelector('.js-schedule-enroll-start-date');
       if (startInput) {
         row.startDate = clean(startInput.value);
         row.firstSessionDate = row.startDate;
       }
-      const hoursInput = tr.querySelector('.js-schedule-enroll-target-hours');
-      if (hoursInput) {
-        row.targetHours = clean(hoursInput.value);
-      }
+      row.endDate = clean(tr.querySelector('.js-schedule-enroll-cap-end')?.value) || row.endDate;
+      row.targetSessionCount = clean(tr.querySelector('.js-schedule-enroll-cap-sessions')?.value);
+      row.targetHours = clean(tr.querySelector('.js-schedule-enroll-cap-hours')?.value);
       return row;
+    }
+
+    function resolveQueueContextForTbody(tbodyId) {
+      if (tbodyId === 'scheduleEnrollPendingManageTbody') {
+        return { queueRef: manageState.queue, meta: manageState.meta || {} };
+      }
+      return { queueRef: flowState.queue, meta: enrollmentMetaFromPrepare(flowState.prepare) };
+    }
+
+    let queueTableDelegationBound = false;
+    function ensureQueueTableDelegation() {
+      if (queueTableDelegationBound) return;
+      queueTableDelegationBound = true;
+      document.addEventListener('change', (event) => {
+        const capSelect = event.target.closest('.js-schedule-enroll-cap-mode');
+        if (!capSelect) return;
+        const tr = capSelect.closest('tr[data-queue-row]');
+        const tbodyId = clean(tr?.getAttribute('data-queue-tbody') || tr?.closest('tbody')?.id);
+        const { queueRef, meta } = resolveQueueContextForTbody(tbodyId);
+        const index = Number(tr?.getAttribute('data-queue-row'));
+        if (!Number.isFinite(index) || !queueRef[index]) return;
+        applyCapModeDefaultsToRowDom(tr, queueRef[index], meta);
+      });
+      document.addEventListener('click', (event) => {
+        const noteBtn = event.target.closest('.js-schedule-enroll-note-btn');
+        if (!noteBtn) return;
+        const tr = noteBtn.closest('tr[data-queue-row]');
+        const tbodyId = clean(tr?.getAttribute('data-queue-tbody') || tr?.closest('tbody')?.id);
+        const { queueRef } = resolveQueueContextForTbody(tbodyId);
+        const index = Number(noteBtn.getAttribute('data-index'));
+        openStartNoteEditor(index, queueRef, tbodyId);
+      });
+    }
+
+    function openStartNoteEditor(index, queueRef, tbodyId) {
+      const row = queueRef[index];
+      if (!row) return;
+      noteEditState.queueRef = queueRef;
+      noteEditState.tbodyId = tbodyId;
+      noteEditState.index = index;
+      const labelEl = document.getElementById('scheduleEnrollStartNoteStudentLabel');
+      const textEl = document.getElementById('scheduleEnrollStartNoteText');
+      if (labelEl) labelEl.textContent = clean(row.label) || clean(row.studentId) || 'Student';
+      if (textEl) textEl.value = clean(row.reasonStart);
+      deps.showBootstrapModal?.(document.getElementById('scheduleEnrollStartNoteModal'));
+    }
+
+    function saveStartNoteFromModal() {
+      const { queueRef, tbodyId, index } = noteEditState;
+      if (!Array.isArray(queueRef) || index < 0 || !queueRef[index]) return;
+      const text = clean(document.getElementById('scheduleEnrollStartNoteText')?.value);
+      queueRef[index].reasonStart = text;
+      const tbody = document.getElementById(tbodyId);
+      const tr = tbody?.querySelector(`tr[data-queue-row="${index}"]`);
+      updateEnrollmentNoteButton(tr, queueRef[index]);
+      deps.hideBootstrapModal?.(document.getElementById('scheduleEnrollStartNoteModal'));
     }
 
     function renderEnrollmentQueueTable({ tbodyId, rows, meta, mode }) {
@@ -643,8 +894,10 @@
         mode,
         funderOptions,
         tbodyId,
+        meta,
         suggestedStartDate: clean(row?.startDate) ? '' : suggestedStartDate
       })).join('');
+      ensureQueueTableDelegation();
       if (mode === 'flow') {
         tbody.querySelectorAll('.js-schedule-enroll-play').forEach((btn) => {
           btn.addEventListener('click', () => void runEnrollmentForRow(Number(btn.getAttribute('data-index'))));
@@ -756,7 +1009,7 @@
         }
         return { ok: false, message: startValidation.message };
       }
-      const targetValidation = validateQueueRowTargetHours(row);
+      const targetValidation = validateQueueRowCap(row);
       if (!targetValidation.ok) {
         row._enrollmentInFlight = false;
         if (!silent) {
@@ -764,8 +1017,7 @@
         }
         return { ok: false, message: targetValidation.message };
       }
-      const settings = groupClient.groupEnrollmentSettingsFromEntry?.(row) || row;
-      settings.targetSessionCount = '';
+      const settings = rowSettingsForPayload(row);
       const payload = groupClient.buildGroupEnginePayload?.(flowState.prepare?.classId, row.studentId, settings) || {};
       if (flowState.prepare?.sessionMode === 'staged') {
         row.enrollmentStatus = 'draft';
@@ -851,7 +1103,7 @@
       const pending = pendingEnrollmentIndexes(flowState.queue);
       if (!pending.length) return;
       for (const { row } of pending) {
-        const validation = validateQueueRowTargetHours(row);
+        const validation = validateQueueRowCap(row);
         if (!validation.ok) {
           const label = clean(row.label) || clean(row.studentId) || 'A student';
           await deps.uiAlert?.(`${label}: ${validation.message}`, 'Enroll students', { icon: 'warning' });
@@ -1017,15 +1269,14 @@
           void deps.uiAlert?.(startValidation.message, 'Manage drafted enrollments', { icon: 'warning' });
           return;
         }
-        const validation = validateQueueRowTargetHours(manageState.queue[i]);
+        const validation = validateQueueRowCap(manageState.queue[i]);
         if (!validation.ok) {
           void deps.uiAlert?.(validation.message, 'Manage drafted enrollments', { icon: 'warning' });
           return;
         }
       }
       const entries = manageState.queue.map((row) => {
-        const settings = groupClient.groupEnrollmentSettingsFromEntry(row);
-        settings.targetSessionCount = '';
+        const settings = rowSettingsForPayload(row);
         return {
           ...groupClient.buildGroupEnginePayload(classId, row.studentId, settings),
           minTargetHours: row.minTargetHours,
@@ -1093,9 +1344,11 @@
           sessions
         });
         flowState.prepare = prepareRes.data;
-        if (resolveMinTargetHoursFromPrepare(flowState.prepare) <= 0) {
+        const minHours = resolveMinTargetHoursFromPrepare(flowState.prepare);
+        const minSessions = resolveMinSessionCountFromPrepare(flowState.prepare);
+        if (minHours <= 0 && minSessions < 1) {
           await deps.uiAlert?.(
-            'Selected sessions are missing valid start and end times, so target hours cannot be calculated.',
+            'Selected sessions are missing valid times or session list, so enrollment caps cannot be calculated.',
             'Enroll students',
             { icon: 'warning' }
           );
@@ -1123,6 +1376,10 @@
 
     document.getElementById('btn_scheduleEnrollAll')?.addEventListener('click', () => {
       void runEnrollmentForAll();
+    });
+
+    document.getElementById('btn_scheduleEnrollStartNoteSave')?.addEventListener('click', () => {
+      saveStartNoteFromModal();
     });
 
     document.getElementById('btn_scheduleEnrollProgramRegNext')?.addEventListener('click', () => {
@@ -1158,6 +1415,7 @@
       deps.hideBootstrapModal?.(document.getElementById('scheduleEnrollPendingManageModal'));
     });
 
+    ensureQueueTableDelegation();
     configureStudentClaimNumbersManager();
     deps.bindEnrollStudentsRail?.(startEnrollStudentsFlow);
     deps.bindClaimNumbersRail?.(startClaimNumbersFlow);

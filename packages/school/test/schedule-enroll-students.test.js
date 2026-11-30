@@ -485,6 +485,42 @@ test('rollingEnrollmentGroupClient builds master schedule hour_cap settings from
   assert.equal(raised.targetHours, '3');
 });
 
+test('rollingEnrollmentGroupClient applyEnrollmentCapModeToSettings enforces mutual exclusion', () => {
+  const client = require('../public/scripts/rollingEnrollmentGroupClient.js');
+  const sessionMode = client.applyEnrollmentCapModeToSettings('session_cap', {
+    startDate: '2026-04-01',
+    endDate: '2026-04-30',
+    targetHours: '5',
+    targetSessionCount: ''
+  }, { minSessionCount: 2, defaultEndDate: '2026-04-30' });
+  assert.equal(sessionMode.enrollmentCapMode, 'session_cap');
+  assert.equal(sessionMode.targetHours, '');
+  assert.equal(sessionMode.targetSessionCount, '2');
+  const dateMode = client.applyEnrollmentCapModeToSettings('date_window', {
+    targetHours: '3',
+    targetSessionCount: '4'
+  }, { defaultEndDate: '2026-05-01' });
+  assert.equal(dateMode.targetHours, '');
+  assert.equal(dateMode.targetSessionCount, '');
+  assert.equal(dateMode.endDate, '2026-05-01');
+});
+
+test('rollingEnrollmentGroupClient builds date_window payload from master schedule settings', () => {
+  const client = require('../public/scripts/rollingEnrollmentGroupClient.js');
+  const settings = client.buildMasterScheduleEnrollmentSettings({
+    startDate: '2026-04-01',
+    endDate: '2026-04-30',
+    enrollmentCapMode: 'date_window',
+    sessions: [{ start: '09:00', end: '10:00' }]
+  });
+  assert.equal(settings.enrollmentCapMode, 'date_window');
+  assert.equal(settings.targetHours, '');
+  const payload = client.buildGroupEnginePayload('CLASS/1', 'STU/1', settings);
+  assert.equal(payload.enrollmentMode, 'date_window');
+  assert.equal(payload.targetHours, undefined);
+  assert.equal(payload.targetSessionCount, undefined);
+});
+
 test('draft enrollment manage UI is wired in viewer, staging, and modals', () => {
   const viewer = read('public/scripts/masterScheduleViewer.js');
   const staging = read('public/scripts/masterScheduleViewerStaging.js');
@@ -508,19 +544,25 @@ test('draft enrollment manage UI is wired in viewer, staging, and modals', () =>
   assert.match(enroll, /buildStagedSessionsCalendarHtmlFromSessions/);
   assert.match(enroll, /draft-save-calendar-host/);
   assert.match(enroll, /buildMasterScheduleEnrollmentSettings/);
-  assert.match(enroll, /js-schedule-enroll-target-hours/);
+  assert.match(enroll, /js-schedule-enroll-cap-mode/);
+  assert.match(enroll, /js-schedule-enroll-cap-hours/);
   assert.match(enroll, /js-schedule-enroll-start-date/);
   assert.match(enroll, /resolveFirstSelectedSessionDate/);
+  assert.match(enroll, /scheduleEnrollStartNoteModal/);
+  assert.match(enroll, /js-schedule-enroll-note-btn/);
+  assert.match(enroll, /validateQueueRowCap/);
+  assert.match(enroll, /rowSettingsForPayload/);
+  assert.doesNotMatch(enroll, /settings\.targetSessionCount = ''/);
   assert.match(modals, /<th>Start date<\/th>/);
   assert.doesNotMatch(enroll, /form-text py-0">Min /);
   assert.match(enroll, /TargetHoursNote/);
   assert.match(modals, /scheduleEnrollQueueTargetHoursNote/);
+  assert.match(modals, /scheduleEnrollStartNoteModal/);
+  assert.match(modals, /Enrollment cap/);
   assert.match(modals, /btn_scheduleEnrollAll/);
   assert.match(enroll, /runEnrollmentForAll/);
-  assert.match(enroll, /validateQueueRowTargetHours/);
   assert.match(modals, /scheduleEnrollCapacityBlockBody/);
   assert.match(modals, /scheduleEnrollQueueMinTargetHours/);
-  assert.match(modals, /Target hours/);
   assert.match(enroll, /status === 'draft'/);
   assert.match(enroll, /enrollLocked/);
   assert.match(calendar, /buildScheduleDraftEnrollmentBadge/);

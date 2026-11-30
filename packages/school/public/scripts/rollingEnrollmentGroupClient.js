@@ -17,6 +17,14 @@
     return Number.isFinite(n) && n > 0 ? n : 0;
   }
 
+  function normalizeEnrollmentCapMode(value) {
+    const token = String(value || '').trim().toLowerCase();
+    if (token === 'hour_cap' || token === 'hours' || token === 'by_hours') return 'hour_cap';
+    if (token === 'session_cap' || token === 'sessions' || token === 'by_sessions') return 'session_cap';
+    if (token === 'date_window' || token === 'end_date' || token === 'by_end_date') return 'date_window';
+    return 'hour_cap';
+  }
+
   function roundEnrollmentHours(value) {
     const n = Number(value);
     if (!Number.isFinite(n) || n <= 0) return 0;
@@ -48,21 +56,62 @@
     return roundEnrollmentHours(total);
   }
 
+  function countSelectedSessions(sessions = []) {
+    return (Array.isArray(sessions) ? sessions : []).length;
+  }
+
+  function applyEnrollmentCapModeToSettings(mode, settings = {}, hints = {}) {
+    const capMode = normalizeEnrollmentCapMode(mode || settings.enrollmentCapMode || inferGroupEnrollmentMode(settings));
+    const next = { ...settings, enrollmentCapMode: capMode };
+    const minHours = roundEnrollmentHours(
+      hints.minTargetHours != null
+        ? normalizeTargetHoursValue(hints.minTargetHours)
+        : normalizeTargetHoursValue(next.minTargetHours)
+    );
+    const minSessions = normalizeTargetSessionCountValue(
+      hints.minSessionCount != null ? hints.minSessionCount : next.minSessionCount
+    ) || countSelectedSessions(hints.sessions);
+    const defaultEndDate = String(hints.defaultEndDate || next.endDate || '').trim();
+
+    if (capMode === 'hour_cap') {
+      next.targetSessionCount = '';
+      let targetHours = normalizeTargetHoursValue(next.targetHours);
+      if (!targetHours) targetHours = minHours;
+      if (minHours > 0 && targetHours < minHours) targetHours = minHours;
+      next.targetHours = targetHours > 0 ? String(targetHours) : '';
+      next.minTargetHours = minHours;
+      if (!String(next.endDate || '').trim() && defaultEndDate) next.endDate = defaultEndDate;
+    } else if (capMode === 'session_cap') {
+      next.targetHours = '';
+      let sessionCount = normalizeTargetSessionCountValue(next.targetSessionCount);
+      if (!sessionCount) sessionCount = minSessions > 0 ? minSessions : 1;
+      if (minSessions > 0 && sessionCount < minSessions) sessionCount = minSessions;
+      next.targetSessionCount = String(sessionCount);
+      next.minSessionCount = minSessions;
+      if (!String(next.endDate || '').trim() && defaultEndDate) next.endDate = defaultEndDate;
+    } else {
+      next.targetHours = '';
+      next.targetSessionCount = '';
+      if (defaultEndDate) next.endDate = defaultEndDate;
+    }
+    return next;
+  }
+
   function buildMasterScheduleEnrollmentSettings(options = {}) {
     const startDate = String(options.startDate || '').trim();
     const endDate = String(options.endDate || '').trim();
     const sessionCapacityType = normalizeSessionCapacityTypeValue(options.sessionCapacityType);
+    const sessions = Array.isArray(options.sessions) ? options.sessions : [];
     const minTargetHours = roundEnrollmentHours(
       options.minTargetHours != null && options.minTargetHours !== ''
         ? normalizeTargetHoursValue(options.minTargetHours)
-        : sumSelectedSessionHours(options.sessions)
+        : sumSelectedSessionHours(sessions)
     );
-    let targetHours = normalizeTargetHoursValue(options.targetHoursOverride);
-    if (!targetHours) targetHours = minTargetHours;
-    if (minTargetHours > 0 && targetHours < minTargetHours) {
-      targetHours = minTargetHours;
-    }
-    return {
+    const minSessionCount = countSelectedSessions(sessions)
+      || normalizeTargetSessionCountValue(options.sessionCount)
+      || 0;
+    const enrollmentCapMode = normalizeEnrollmentCapMode(options.enrollmentCapMode || 'hour_cap');
+    const base = {
       startDate,
       endDate,
       status: String(options.status || 'active').trim(),
@@ -72,14 +121,36 @@
       claimNumberId: String(options.claimNumberId || '').trim(),
       reasonStart: String(options.reasonStart || '').trim(),
       targetSessionCount: '',
-      targetHours: targetHours > 0 ? String(targetHours) : '',
+      targetHours: '',
       minTargetHours,
-      sessionCapacityType
+      minSessionCount,
+      sessionCapacityType,
+      enrollmentCapMode
     };
+    if (enrollmentCapMode === 'session_cap') {
+      const sessionDefault = minSessionCount > 0 ? minSessionCount : 1;
+      base.targetSessionCount = String(
+        normalizeTargetSessionCountValue(options.targetSessionCountOverride) || sessionDefault
+      );
+    } else if (enrollmentCapMode === 'date_window') {
+      base.targetHours = '';
+      base.targetSessionCount = '';
+    } else {
+      let targetHours = normalizeTargetHoursValue(options.targetHoursOverride);
+      if (!targetHours) targetHours = minTargetHours;
+      if (minTargetHours > 0 && targetHours < minTargetHours) targetHours = minTargetHours;
+      base.targetHours = targetHours > 0 ? String(targetHours) : '';
+    }
+    return applyEnrollmentCapModeToSettings(enrollmentCapMode, base, {
+      minTargetHours,
+      minSessionCount,
+      defaultEndDate: endDate,
+      sessions
+    });
   }
 
   function groupEnrollmentSettingsFromEntry(entry = {}) {
-    return {
+    const settings = {
       startDate: String(entry.startDate || '').trim(),
       endDate: String(entry.endDate || '').trim(),
       status: String(entry.status || 'active').trim(),
@@ -92,48 +163,63 @@
       targetHours: String(entry.targetHours || '').trim(),
       sessionCapacityType: normalizeSessionCapacityTypeValue(entry.sessionCapacityType)
     };
+    settings.enrollmentCapMode = normalizeEnrollmentCapMode(
+      entry.enrollmentCapMode || entry.enrollmentMode || inferGroupEnrollmentMode(settings)
+    );
+    return settings;
   }
 
   function inferGroupEnrollmentMode(settings = {}) {
+    const explicit = normalizeEnrollmentCapMode(settings.enrollmentCapMode);
+    if (settings.enrollmentCapMode) return explicit;
     if (normalizeTargetHoursValue(settings.targetHours) > 0) return 'hour_cap';
     if (normalizeTargetSessionCountValue(settings.targetSessionCount) > 0) return 'session_cap';
     return 'date_window';
   }
 
   function buildGroupEnginePayload(classId, studentId, settings = {}) {
+    const normalized = applyEnrollmentCapModeToSettings(
+      settings.enrollmentCapMode || inferGroupEnrollmentMode(settings),
+      settings,
+      {}
+    );
+    const enrollmentMode = normalizeEnrollmentCapMode(normalized.enrollmentCapMode || inferGroupEnrollmentMode(normalized));
     const payload = {
       classId: String(classId || '').trim(),
       students: [{
         studentId: String(studentId || '').trim(),
-        sessionCapacityType: normalizeSessionCapacityTypeValue(settings.sessionCapacityType)
+        sessionCapacityType: normalizeSessionCapacityTypeValue(normalized.sessionCapacityType)
       }],
-      enrollmentMode: inferGroupEnrollmentMode(settings),
-      startDate: settings.startDate,
-      endDate: settings.endDate,
-      status: settings.status,
-      funderType: settings.funderType,
-      funderId: settings.funderId,
-      claimNumberId: settings.claimNumberId,
-      claimNumber: settings.claimNumber,
-      reasonStart: settings.reasonStart,
+      enrollmentMode,
+      startDate: normalized.startDate,
+      endDate: normalized.endDate,
+      status: normalized.status,
+      funderType: normalized.funderType,
+      funderId: normalized.funderId,
+      claimNumberId: normalized.claimNumberId,
+      claimNumber: normalized.claimNumber,
+      reasonStart: normalized.reasonStart,
       sessionCountPolicy: 'all_non_na',
-      sessionCapacityType: normalizeSessionCapacityTypeValue(settings.sessionCapacityType)
+      sessionCapacityType: normalizeSessionCapacityTypeValue(normalized.sessionCapacityType)
     };
-    if (normalizeTargetSessionCountValue(settings.targetSessionCount) > 0) {
-      payload.targetSessionCount = normalizeTargetSessionCountValue(settings.targetSessionCount);
-    }
-    if (normalizeTargetHoursValue(settings.targetHours) > 0) {
-      payload.targetHours = normalizeTargetHoursValue(settings.targetHours);
+    if (enrollmentMode === 'session_cap') {
+      payload.targetSessionCount = normalizeTargetSessionCountValue(normalized.targetSessionCount);
+    } else if (enrollmentMode === 'hour_cap') {
+      payload.targetHours = normalizeTargetHoursValue(normalized.targetHours);
     }
     return payload;
   }
 
   const api = {
     normalizeSessionCapacityTypeValue,
+    normalizeTargetSessionCountValue,
     normalizeTargetHoursValue,
+    normalizeEnrollmentCapMode,
     computeDurationHoursFromTimes,
     resolveSessionDurationHours,
     sumSelectedSessionHours,
+    countSelectedSessions,
+    applyEnrollmentCapModeToSettings,
     buildMasterScheduleEnrollmentSettings,
     groupEnrollmentSettingsFromEntry,
     buildGroupEnginePayload,
