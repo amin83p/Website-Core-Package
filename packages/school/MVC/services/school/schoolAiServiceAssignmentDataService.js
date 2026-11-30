@@ -1,8 +1,12 @@
 'use strict';
 
 const schoolDataService = require('./schoolDataService');
+const schoolRepositories = require('../../repositories/school');
 const { listAiServices } = require('../../config/schoolAiServiceRegistry');
 const schoolAiProviderDataService = require('./schoolAiProviderDataService');
+const { requireCoreModule } = require('./schoolCoreContracts');
+const { toPublicId } = requireCoreModule('MVC/utils/idAdapter');
+const { SCOPE_MODES } = require('./schoolDataScopeBuilder');
 const {
   getActiveOrgIdOrThrow,
   idsEqual,
@@ -91,15 +95,31 @@ const schoolAiServiceAssignmentDataService = {
   },
 
   async getAssignmentForService(orgId, serviceKey, requestingUser, accessContext = {}) {
-    const rows = await schoolDataService.fetchAllData(
-      ENTITY,
-      { orgId__eq: orgId, serviceKey__eq: serviceKey, isActive__eq: true },
-      requestingUser,
-      accessContext
-    );
-    return (Array.isArray(rows) ? rows : []).find((row) => (
-      idsEqual(row?.orgId, orgId) && String(row?.serviceKey) === String(serviceKey)
+    const orgToken = toPublicId(orgId);
+    const key = cleanString(serviceKey, { max: 120, allowEmpty: false });
+    if (!orgToken || !key) return null;
+
+    // Org-wide fetch so teachers can resolve provider/model routing without School AI admin data scope.
+    const orgScope = {
+      denyAll: false,
+      canViewAll: false,
+      activeOrgId: orgToken,
+      allowSystemFallback: false,
+      scopeName: 'ORGANIZATION',
+      scopeMode: SCOPE_MODES.ORG_WIDE,
+      userId: toPublicId(requestingUser?.id) || null,
+      personId: toPublicId(requestingUser?.personId) || null,
+      ownerScoped: false
+    };
+    const rows = await schoolRepositories.schoolAiServiceAssignments.list({
+      query: { orgId__eq: orgToken, serviceKey__eq: key, isActive__eq: true, page: 1, limit: 5 },
+      scope: orgScope
+    });
+    const list = Array.isArray(rows) ? rows : [];
+    const match = list.find((row) => (
+      idsEqual(row?.orgId, orgToken) && String(row?.serviceKey) === key
     )) || null;
+    return match;
   }
 };
 
