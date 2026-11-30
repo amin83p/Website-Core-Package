@@ -42,7 +42,19 @@ function limitAppliesToService(limit, serviceKey) {
 }
 
 function pickApplicableLimits(limits, serviceKey) {
-  return (Array.isArray(limits) ? limits : []).filter((limit) => limitAppliesToService(limit, serviceKey));
+  const matched = (Array.isArray(limits) ? limits : []).filter((limit) => limitAppliesToService(limit, serviceKey));
+  const byPeriod = new Map();
+  matched.forEach((limit) => {
+    const period = String(limit.periodType || 'monthly');
+    if (!byPeriod.has(period)) byPeriod.set(period, []);
+    byPeriod.get(period).push(limit);
+  });
+  const result = [];
+  byPeriod.forEach((rows) => {
+    const allRows = rows.filter((row) => String(row.appliesTo || 'all_services') === 'all_services');
+    result.push(...(allRows.length ? allRows : rows));
+  });
+  return result;
 }
 
 function readLimitCaps(limit) {
@@ -186,8 +198,8 @@ async function assertWithinLimit({ orgId, userId, serviceKey = null, requestingU
     {}
   );
 
-  for (const limit of limits) {
-    if (!limitAppliesToService(limit, serviceKey)) continue;
+  const applicable = pickApplicableLimits(limits, serviceKey);
+  for (const limit of applicable) {
     const row = await evaluateQuotaForLimit(limit, {
       orgToken,
       userToken,
@@ -208,6 +220,7 @@ async function assertWithinLimit({ orgId, userId, serviceKey = null, requestingU
 
 module.exports = {
   limitAppliesToService,
+  pickApplicableLimits,
   limitHasRunnableQuota,
   evaluateServiceAccess,
   assertWithinLimit,

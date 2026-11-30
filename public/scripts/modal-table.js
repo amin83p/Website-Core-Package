@@ -607,11 +607,16 @@ function getDefaultSettings(tableElement) {
     return rawText || `Column ${index + 1}`;
   }
 
-  const headers = [...tableElement.querySelectorAll("thead th")];
-  const settings =  {
-    columns: headers.map((h, index) => {
-
-      // Assign stable internal key IF missing
+  const headers = [...tableElement.querySelectorAll('thead th')];
+  headers.forEach((h) => {
+    if (!h.classList.contains('draggable')) {
+      delete h.dataset.column;
+      delete h.dataset.defaultLabel;
+    }
+  });
+  const dataHeaders = headers.filter((h) => h.classList.contains('draggable'));
+  const settings = {
+    columns: dataHeaders.map((h, index) => {
       if (!h.dataset.column) {
         h.dataset.column = `col_${index}`;
       }
@@ -625,7 +630,7 @@ function getDefaultSettings(tableElement) {
         label: h.dataset.defaultLabel || `Column ${index + 1}`,
         visible: true,
         order: index + 1,
-        width: "" // <--- ADD THIS LINE (Default to empty/auto)
+        width: ''
       };
       return thisData;
     })
@@ -788,7 +793,25 @@ function applySettings(table, settings) {
     });
   });
 
+  pinActionsColumnLast(table);
   updateSearchDropdown(columns);
+}
+
+function pinActionsColumnLast(table) {
+  if (!table) return;
+  const headerRow = table.querySelector('thead tr');
+  if (headerRow) {
+    [...headerRow.children]
+      .filter((cell) => !cell.classList.contains('draggable'))
+      .forEach((cell) => headerRow.appendChild(cell));
+  }
+  [...table.querySelectorAll('tbody tr')].forEach((row) => {
+    const cells = [...row.children];
+    if (cells.length === 1 && Number(cells[0].colSpan || 1) > 1) return;
+    cells
+      .filter((cell) => cell.classList.contains('table-actions'))
+      .forEach((cell) => row.appendChild(cell));
+  });
 }
 
 function moveColumn(row, fromIndex, toIndex) {

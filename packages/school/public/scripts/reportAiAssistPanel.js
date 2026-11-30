@@ -628,6 +628,39 @@
     return this.catalog.find((row) => String(row.bindingRowId) === String(selectedId)) || this.catalog[0] || null;
   };
 
+  ReportAiAssistPanel.prototype.resolveRunBlockMessage = function (entry) {
+    if (!entry) return '';
+    const access = entry.usageAccess && typeof entry.usageAccess === 'object' ? entry.usageAccess : {};
+    if (access.serviceAssignmentConfigured === false) {
+      return String(access.serviceAssignmentMessage || 'Service assignment is not configured for this AI service.').trim();
+    }
+    if (access.hasAssignedLimit && !access.allowed) {
+      return String(access.message || 'You have reached your allocated School AI limit for this period.').trim();
+    }
+    if (!access.allowed && access.message) return String(access.message).trim();
+    return '';
+  };
+
+  ReportAiAssistPanel.prototype.syncRunAvailability = function () {
+    const entry = this.getSelectedEntry();
+    const canRun = Boolean(entry && entry.canRunService === true);
+    if (this.runBtn) {
+      this.runBtn.disabled = !canRun;
+      this.runBtn.setAttribute('aria-disabled', canRun ? 'false' : 'true');
+    }
+    const noticeEl = document.getElementById('reportAiAssistQuotaNotice');
+    if (noticeEl) {
+      const msg = canRun ? '' : this.resolveRunBlockMessage(entry);
+      if (msg) {
+        noticeEl.textContent = msg;
+        noticeEl.classList.remove('d-none');
+      } else {
+        noticeEl.textContent = '';
+        noticeEl.classList.add('d-none');
+      }
+    }
+  };
+
   ReportAiAssistPanel.prototype.renderInputs = function (entry) {
     if (!this.inputsHost) return;
     const inputs = Array.isArray(entry?.inputs) ? entry.inputs : [];
@@ -1026,6 +1059,7 @@
       this.serviceSelect.value = selectedId;
     }
     await this.refreshInputsFromServer();
+    this.syncRunAvailability();
     this.resultWrap?.classList.add('d-none');
     modal.show();
   };
@@ -1072,10 +1106,12 @@
         this.serviceDescription.textContent = refreshed.description || entry.description || '';
       }
       this.renderInputs(renderEntry);
+      this.syncRunAvailability();
     } catch (err) {
       notify('AI Assist', 'error', err.message || 'Could not prepare inputs.');
       this.renderInputs(entry);
       if (this.serviceDescription) this.serviceDescription.textContent = entry.description || '';
+      this.syncRunAvailability();
     }
   };
 
@@ -1130,8 +1166,8 @@
       notify('AI Assist failed', 'error', err.message || 'Run failed.');
     } finally {
       hideAiAssistWaiting(loadingToken);
-      this.runBtn.disabled = false;
       this.runBtn.innerHTML = runBtnLabel;
+      this.syncRunAvailability();
     }
   };
 

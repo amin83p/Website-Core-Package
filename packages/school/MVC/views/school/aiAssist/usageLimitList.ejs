@@ -1,5 +1,27 @@
 <%
-  const services = Array.isArray(serviceOptions) ? serviceOptions : [];
+  const userGroups = [];
+  const groupMap = new Map();
+  (data || []).forEach((item) => {
+    const uid = String(item.userId || '').trim();
+    if (!uid) return;
+    if (!groupMap.has(uid)) {
+      groupMap.set(uid, {
+        userId: uid,
+        userDisplayName: item.userDisplayName || uid,
+        rows: []
+      });
+    }
+    groupMap.get(uid).rows.push(item);
+  });
+  groupMap.forEach((group) => userGroups.push(group));
+  function groupStatusSummary(rows) {
+    const list = Array.isArray(rows) ? rows : [];
+    if (!list.length) return { label: '-', className: 'bg-secondary' };
+    const activeCount = list.filter((row) => row.isActive !== false).length;
+    if (activeCount === list.length) return { label: 'Active', className: 'bg-success' };
+    if (activeCount === 0) return { label: 'Inactive', className: 'bg-secondary' };
+    return { label: 'Mixed', className: 'bg-warning text-dark' };
+  }
 %>
 
 <%- include('partials/tablePages-start', {
@@ -17,61 +39,47 @@
 
 <%- include('partials/tablePages-search', {
   placeholder: 'Search limits by user, period, or service scope...',
-  fields: ['id', 'userId', 'periodType', 'appliesTo', 'notes']
+  fields: ['userId', 'userDisplayName', 'periodType', 'appliesTo', 'notes']
 }) %>
-
-<div class="alert alert-light border d-flex gap-3 align-items-start mb-3">
-  <i class="bi bi-shield-check text-primary fs-5"></i>
-  <div>
-    <div class="fw-semibold">Per-user token and request caps</div>
-    <div class="small text-muted">Limits apply to the active organization and enforce during school AI runtime calls.</div>
-  </div>
-</div>
 
 <div class="table-scroll-wrapper" data-floating-row-actions="true">
   <table class="table-responsive size-md" id="first-table">
     <thead>
       <tr>
         <th class="draggable ps-4" data-column="userDisplayName">User</th>
-        <th class="draggable" data-column="periodType">Period</th>
-        <th class="draggable" data-column="appliesTo">Applies to</th>
-        <th class="draggable" data-column="maxTotalTokens">Max tokens</th>
-        <th class="draggable" data-column="maxRequestCount">Max requests</th>
+        <th class="draggable" data-column="serviceLimitCount">Service limits</th>
         <th class="draggable" data-column="isActive">Status</th>
         <th class="text-end pe-4">Actions</th>
       </tr>
     </thead>
     <tbody>
-      <% if (!data || !data.length) { %>
-        <tr><td colspan="7" class="text-center py-5 text-muted">No usage limits configured.</td></tr>
+      <% if (!userGroups.length) { %>
+        <tr><td colspan="4" class="text-center py-5 text-muted">No usage limits configured.</td></tr>
       <% } %>
-      <% (data || []).forEach((item) => { %>
-        <% const appliesLabel = String(item.appliesTo || 'all_services') === 'all_services'
-          ? 'All services'
-          : (services.find((s) => String(s.serviceKey) === String(item.appliesTo))?.label || item.appliesTo); %>
+      <% userGroups.forEach((group) => { %>
+        <% const serviceLimitCount = group.rows.length; %>
+        <% const statusMeta = groupStatusSummary(group.rows); %>
         <tr>
-          <td class="ps-4">
-            <div class="fw-semibold text-dark"><%= item.userDisplayName || item.userId %></div>
-            <% if (item.userDisplayName && item.userDisplayName !== item.userId) { %>
-              <div class="x-small text-muted font-monospace"><%= item.userId %></div>
+          <td class="ps-4" data-column="userDisplayName" data-sort-value="<%= group.userDisplayName || group.userId %>">
+            <div class="fw-semibold text-dark"><%= group.userDisplayName %></div>
+            <% if (group.userDisplayName && group.userDisplayName !== group.userId) { %>
+              <div class="x-small text-muted font-monospace"><%= group.userId %></div>
             <% } %>
           </td>
-          <td><%= item.periodType || '-' %></td>
-          <td><%= appliesLabel %></td>
-          <td><%= item.maxTotalTokens != null ? item.maxTotalTokens : '-' %></td>
-          <td><%= item.maxRequestCount != null ? item.maxRequestCount : '-' %></td>
-          <td>
-            <span class="badge <%= item.isActive === false ? 'bg-secondary' : 'bg-success' %>">
-              <%= item.isActive === false ? 'Inactive' : 'Active' %>
+          <td data-column="serviceLimitCount" data-sort-value="<%= serviceLimitCount %>">
+            <span class="badge bg-primary-subtle text-primary border border-primary-subtle">
+              <%= serviceLimitCount %> <%= serviceLimitCount === 1 ? 'service' : 'services' %>
             </span>
+          </td>
+          <td data-column="isActive" data-sort-value="<%= statusMeta.label %>">
+            <span class="badge <%= statusMeta.className %>"><%= statusMeta.label %></span>
           </td>
           <td class="table-actions text-end pe-4">
             <%- include('school/aiAssist/partials/aiAssistRowActions', {
-              rowActionId: 'limit-' + item.id,
+              rowActionId: 'limit-user-' + group.userId,
               rowActionTitle: 'Usage limit actions',
               rowActionItems: [
-                { href: '/' + newUrl + '/edit/' + item.id, label: 'Edit', icon: 'bi-pencil-square' },
-                { type: 'delete', id: item.id, label: 'Delete' }
+                { href: '/school/ai-assist/token-usage/limits/user/' + encodeURIComponent(group.userId), label: 'Manage limits', icon: 'bi-pencil-square' }
               ]
             }) %>
           </td>
@@ -87,9 +95,3 @@
   baseUrlPath: newUrl
 }) %>
 <%- include('partials/tablePages-end') %>
-<%- include('school/aiAssist/partials/aiAssistGuardedDeleteScript', {
-  deleteBasePath: '/school/ai-assist/token-usage/limits',
-  deleteEntityLabel: 'usage limit',
-  deleteConfirmTitle: 'Delete usage limit',
-  actionStateId: typeof actionStateId !== 'undefined' ? actionStateId : ''
-}) %>

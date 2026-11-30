@@ -2338,7 +2338,7 @@ async function buildInstanceEditorRenderContext(req) {
     canOpenClassConductReport,
     canOpenRollingEnrollment: Boolean(canOpenRollingEnrollment),
     reportAiServices: [],
-    reportAiAssist: { context: 'instance', catalog: [], canRun: false, matrixAllowed: false, matrixBlockedReason: '' }
+    reportAiAssist: { context: 'instance', catalog: [], canRun: false, showPanel: false, canRunAny: false, matrixAllowed: false, matrixBlockedReason: '' }
   };
   const isV2Editor = String(req.path || '').includes('edit-v2');
   if (isV2Editor) {
@@ -2382,10 +2382,9 @@ async function buildInstanceEditorRenderContext(req) {
 async function reportAiAssistPrepare(req, res) {
   try {
     const scope = await resolveReportAiAssistScope(req, req.body || {});
-    const definition = await schoolAiServiceDefinitionDataService.getByServiceKey(
+    const definition = await schoolAiServiceDefinitionDataService.getByServiceKeyForReportAssist(
       scope.bindingRow.serviceKey,
-      req.user,
-      { scopeId: req.accessScope }
+      req.user
     );
     const inputs = reportTemplateAiBindingService.resolveInputsForService(
       scope.bindingRow,
@@ -2463,10 +2462,9 @@ async function reportAiAssistRun(req, res) {
   try {
     scope = await resolveReportAiAssistScope(req, req.body || {});
     const bodyInputs = parseReportAiAssistObject(req.body?.inputs);
-    const definition = await schoolAiServiceDefinitionDataService.getByServiceKey(
+    const definition = await schoolAiServiceDefinitionDataService.getByServiceKeyForReportAssist(
       scope.bindingRow.serviceKey,
-      req.user,
-      accessContext
+      req.user
     );
     const defaults = reportTemplateAiBindingService.resolveInputsForService(
       scope.bindingRow,
@@ -2553,10 +2551,9 @@ async function reportAiAssistHistory(req, res) {
       const registry = serviceKey ? getAiServiceByKey(serviceKey) : null;
       let reportUi = null;
       if (bindingRow && serviceKey) {
-        const definition = await schoolAiServiceDefinitionDataService.getByServiceKey(
+        const definition = await schoolAiServiceDefinitionDataService.getByServiceKeyForReportAssist(
           serviceKey,
-          req.user,
-          accessContext
+          req.user
         );
         const entry = reportTemplateAiBindingService.buildCatalogEntryFromBinding(
           bindingRow,
@@ -2843,10 +2840,13 @@ async function attachReportAiAssistPanelContext(renderContext, req, template, me
       reqUser: req.user,
       accessContext: { scopeId: req.accessScope }
     });
+    const usageVisible = Boolean(panel.showPanel);
     renderContext.reportAiAssist = {
       context,
       catalog: panel.catalog,
-      canRun: Boolean(panel.canRun && (context !== 'instance' || canEdit)),
+      showPanel: Boolean(usageVisible && (context !== 'instance' || canEdit)),
+      canRunAny: Boolean(panel.canRunAny),
+      canRun: Boolean(panel.canRunAny && (context !== 'instance' || canEdit)),
       matrixAllowed: panel.matrixAllowed,
       matrixBlockedReason: panel.matrixBlockedReason || '',
       canClearTray
@@ -2855,6 +2855,8 @@ async function attachReportAiAssistPanelContext(renderContext, req, template, me
     renderContext.reportAiAssist = {
       context,
       catalog: [],
+      showPanel: false,
+      canRunAny: false,
       canRun: false,
       matrixAllowed: false,
       matrixBlockedReason: '',
@@ -3056,6 +3058,8 @@ async function showReportMatrix(req, res) {
     const reportAiAssistRender = {
       context: 'matrix',
       catalog: [],
+      showPanel: false,
+      canRunAny: false,
       canRun: false,
       matrixAllowed: false,
       matrixBlockedReason: '',
@@ -3070,7 +3074,9 @@ async function showReportMatrix(req, res) {
         accessContext: { scopeId: req.accessScope }
       });
       reportAiAssistRender.catalog = panel.catalog;
-      reportAiAssistRender.canRun = panel.canRun;
+      reportAiAssistRender.canRunAny = Boolean(panel.canRunAny);
+      reportAiAssistRender.canRun = Boolean(panel.canRunAny);
+      reportAiAssistRender.showPanel = Boolean(panel.matrixAllowed && panel.showPanel);
       reportAiAssistRender.matrixAllowed = panel.matrixAllowed;
       reportAiAssistRender.matrixBlockedReason = panel.matrixBlockedReason || '';
     } catch (_) {

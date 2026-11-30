@@ -85,6 +85,14 @@ function periodWindowStart(periodType = 'monthly', now = new Date()) {
     d.setUTCHours(0, 0, 0, 0);
     return d;
   }
+  if (type === 'yearly') {
+    d.setUTCMonth(0, 1);
+    d.setUTCHours(0, 0, 0, 0);
+    return d;
+  }
+  if (type === 'all_time') {
+    return new Date(0);
+  }
   d.setUTCDate(1);
   d.setUTCHours(0, 0, 0, 0);
   return d;

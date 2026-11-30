@@ -4,9 +4,9 @@
   const studentTargetedScope = reportScopeToken === 'each_student' || reportScopeToken === 'selected_students';
   const requestedEditorVariant = String(typeof editorVariant === 'undefined' ? '' : editorVariant).trim().toLowerCase();
   const isV2 = requestedEditorVariant === 'v2';
-  const reportAiAssistSafe = (typeof reportAiAssist !== 'undefined' && reportAiAssist) ? reportAiAssist : { catalog: [], canRun: false };
+  const reportAiAssistSafe = (typeof reportAiAssist !== 'undefined' && reportAiAssist) ? reportAiAssist : { catalog: [], canRun: false, showPanel: false };
   const reportAiAssistCatalog = Array.isArray(reportAiAssistSafe.catalog) ? reportAiAssistSafe.catalog : [];
-  const showReportAiAssistPanel = isV2 && reportAiAssistSafe.canRun && reportAiAssistCatalog.length > 0;
+  const showReportAiAssistPanel = isV2 && Boolean(reportAiAssistSafe.showPanel);
   const orderedFieldsList = fields;
   const hasSharedFields = studentTargetedScope && fields.some((f) => f?.sharedAcrossStudents === true);
   const validation = (typeof validationSummary !== 'undefined' && validationSummary && typeof validationSummary === 'object')

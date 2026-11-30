@@ -1,6 +1,8 @@
 'use strict';
 
 const schoolDataService = require('./schoolDataService');
+const schoolRepositories = require('../../repositories/school');
+const { SCOPE_MODES } = require('./schoolDataScopeBuilder');
 const { listAiServices, getAiServiceByKey } = require('../../config/schoolAiServiceRegistry');
 const {
   defaultDefinitionShape,
@@ -14,7 +16,9 @@ const {
 const {
   getActiveOrgIdOrThrow,
   cleanString,
-  assertOrgRow
+  assertOrgRow,
+  toPublicId,
+  idsEqual
 } = require('./schoolAiAssistCommon');
 
 const ENTITY = 'schoolAiServiceDefinitions';
@@ -191,6 +195,41 @@ const schoolAiServiceDefinitionDataService = {
     }
     const base = defaultDefinitionShape(key);
     return { ...base, orgId, serviceKey: key, id: '' };
+  },
+
+  /**
+   * Read-only org definition for Fill Reports / instance AI Assist (teachers lack School AI admin data scope).
+   */
+  async getByServiceKeyForReportAssist(serviceKey, requestingUser) {
+    const orgId = getActiveOrgIdOrThrow(requestingUser);
+    const key = cleanString(serviceKey, { max: 120, allowEmpty: false });
+    if (!getAiServiceByKey(key)) return null;
+    const orgToken = toPublicId(orgId);
+    const orgScope = {
+      denyAll: false,
+      canViewAll: false,
+      activeOrgId: orgToken,
+      allowSystemFallback: false,
+      scopeName: 'ORGANIZATION',
+      scopeMode: SCOPE_MODES.ORG_WIDE,
+      userId: toPublicId(requestingUser?.id || requestingUser?.personId) || null,
+      personId: toPublicId(requestingUser?.personId) || null,
+      ownerScoped: false
+    };
+    const rows = await schoolRepositories.schoolAiServiceDefinitions.list({
+      query: { orgId__eq: orgToken, serviceKey__eq: key, page: 1, limit: 5 },
+      scope: orgScope
+    });
+    const saved = (Array.isArray(rows) ? rows : []).find((row) => (
+      idsEqual(row?.orgId, orgToken)
+      && String(row?.serviceKey || '').trim() === key
+    )) || null;
+    if (saved) {
+      assertOrgRow(saved, orgToken);
+      return saved;
+    }
+    const base = defaultDefinitionShape(key);
+    return { ...base, orgId: orgToken, serviceKey: key, id: '' };
   },
 
   async upsertDefinition(serviceKey, payload, requestingUser, accessContext = {}) {

@@ -14,6 +14,27 @@ School AI Assist is a dedicated navigator (not School Settings) for org-wide AI 
 
 **Super Admins** (built-in accounts such as virtual `ROOT_001`, not persona users) **do not need** a usage-limit row and bypass quota checks when **running** AI features. They still require an active **Service assignments** row (provider + model) for each service. Section admins and other users need both a usage limit and service assignment. Super Admins are not listed in the usage-limit user picker by design.
 
+### Usage Limits admin (per teacher)
+
+Admins manage caps under **AI Assist → Usage Limits**:
+
+| Route | Purpose |
+|-------|---------|
+| `/school/ai-assist/token-usage/limits/new` | Pick one teacher; add **service rows**, each with its own **period**, token/request caps. |
+| `/school/ai-assist/token-usage/limits/user/:userId` | **Manage** all limits for that teacher (all periods on one form). |
+
+Storage is one `schoolAiUserUsageLimits` document per `(orgId, userId, periodType, appliesTo)`. Rows are persisted via `schoolDataService` (same as other school entities): **MongoDB** when `DATA_BACKEND=mongo`, otherwise the JSON file backed by `data/school/schoolAiUserUsageLimits.json` and `schoolAiUserUsageLimitModel`.
+
+**Period types:** `daily`, `weekly`, `monthly`, `yearly`, `all_time` (All time counts usage from the beginning of recorded token history for that user).
+
+**All services vs per-service (same teacher + period):**
+
+- Saving a row with **All services** deletes other service rows for that period and is the only row enforced at runtime for that period.
+- Saving only per-service rows deletes any **All services** row for that period.
+- At runtime, if both existed historically, `pickApplicableLimits` uses **All services** only for that period (per-service rows are ignored).
+
+Legacy `/limits/edit/:id` redirects to the per-user manage page.
+
 ## Service registry (code)
 
 Registered keys live in `packages/school/MVC/config/schoolAiServiceRegistry.js`.

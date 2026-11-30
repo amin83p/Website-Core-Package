@@ -157,6 +157,18 @@ router.post('/token-usage/limits/new',
   ctrl.createUsageLimit
 );
 
+router.get('/token-usage/limits/user/:userId',
+  requireAccess(SECTIONS.SCHOOL_AI_USAGE_LIMITS, OPERATIONS.UPDATE),
+  trackActionState(SECTIONS.SCHOOL_AI_USAGE_LIMITS, OPERATIONS.UPDATE, { keepActive: true }),
+  ctrl.showManageUsageLimitsForUser
+);
+
+router.post('/token-usage/limits/user/:userId',
+  requireAccess(SECTIONS.SCHOOL_AI_USAGE_LIMITS, OPERATIONS.UPDATE),
+  trackActionState(SECTIONS.SCHOOL_AI_USAGE_LIMITS, OPERATIONS.UPDATE, { requireToken: true }),
+  ctrl.saveUserUsageLimits
+);
+
 router.get('/token-usage/limits/edit/:id',
   requireAccess(SECTIONS.SCHOOL_AI_USAGE_LIMITS, OPERATIONS.UPDATE),
   trackActionState(SECTIONS.SCHOOL_AI_USAGE_LIMITS, OPERATIONS.UPDATE, { keepActive: true }),

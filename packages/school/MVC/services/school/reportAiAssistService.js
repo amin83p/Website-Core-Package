@@ -2,14 +2,15 @@
 
 const reportTemplateAiBindingService = require('./reportTemplateAiBindingService');
 const schoolAiServiceDefinitionDataService = require('./schoolAiServiceDefinitionDataService');
+const reportAiAssistUsageAccessService = require('./reportAiAssistUsageAccessService');
 
-async function loadDefinitionsForBindings(bindings = [], reqUser, accessContext = {}) {
+async function loadDefinitionsForBindings(bindings = [], reqUser) {
   const byKey = new Map();
   await Promise.all(bindings.map(async (row) => {
     const key = String(row?.serviceKey || '').trim();
     if (!key || byKey.has(key)) return;
     try {
-      const definition = await schoolAiServiceDefinitionDataService.getByServiceKey(key, reqUser, accessContext);
+      const definition = await schoolAiServiceDefinitionDataService.getByServiceKeyForReportAssist(key, reqUser);
       byKey.set(key, definition || {});
     } catch (_) {
       byKey.set(key, {});
@@ -47,7 +48,7 @@ async function buildReportAiAssistCatalog(template = {}, {
   const bindings = context === 'matrix'
     ? analysis.bindings
     : analysis.bindings;
-  const definitionsByKey = await loadDefinitionsForBindings(bindings, reqUser, accessContext);
+  const definitionsByKey = await loadDefinitionsForBindings(bindings, reqUser);
   const prefill = prefillSnapshot && typeof prefillSnapshot === 'object' ? prefillSnapshot : {};
   const merged = mergedData && typeof mergedData === 'object' ? mergedData : {};
   const catalog = [];
@@ -67,10 +68,18 @@ async function buildReportAiAssistCatalog(template = {}, {
     );
     if (entry) catalog.push(entry);
   });
+
+  const usage = await reportAiAssistUsageAccessService.enrichReportAiAssistCatalogWithUsageAccess(catalog, {
+    reqUser,
+    accessContext
+  });
+
   return {
-    catalog,
+    catalog: usage.catalog,
     analysis,
-    canRun: catalog.length > 0,
+    canRun: usage.canRunAny,
+    showPanel: usage.showPanel,
+    canRunAny: usage.canRunAny,
     matrixAllowed: analysis.matrixAllowed,
     matrixBlockedReason: analysis.matrixBlockedReason || ''
   };

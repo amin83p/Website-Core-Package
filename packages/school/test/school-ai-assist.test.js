@@ -54,6 +54,13 @@ function testPeriodWindowMonthly() {
   assert.strictEqual(start.toISOString(), '2026-03-01T00:00:00.000Z');
 }
 
+function testPeriodWindowYearlyAndAllTime() {
+  const yearly = periodWindowStart('yearly', new Date('2026-08-20T12:00:00.000Z'));
+  assert.strictEqual(yearly.toISOString(), '2026-01-01T00:00:00.000Z');
+  const allTime = periodWindowStart('all_time', new Date('2026-08-20T12:00:00.000Z'));
+  assert.strictEqual(allTime.getTime(), 0);
+}
+
 async function testRuntimeBan() {
   const providerDataService = require(path.join(ROOT, 'packages/school/MVC/services/school/schoolAiProviderDataService'));
   assert.throws(() => {
@@ -292,13 +299,20 @@ function testAiAssistPagesUseMessageModalPartial() {
 
   const providerList = fs.readFileSync(path.join(viewsDir, 'providerList.ejs'), 'utf8');
   const usageLimitList = fs.readFileSync(path.join(viewsDir, 'usageLimitList.ejs'), 'utf8');
+  const usageLimitForm = fs.readFileSync(path.join(viewsDir, 'usageLimitForm.ejs'), 'utf8');
+  assert.match(usageLimitForm, /limitsJson/);
+  assert.match(usageLimitList, /limits\/user\//);
+  const routesSource = fs.readFileSync(path.join(ROOT, 'packages/school/MVC/routes/schoolAiAssistRoutes.js'), 'utf8');
+  assert.match(routesSource, /limits\/user\/:userId/);
   const providerForm = fs.readFileSync(path.join(viewsDir, 'providerForm.ejs'), 'utf8');
   const definitionForm = fs.readFileSync(path.join(viewsDir, 'serviceDefinitionForm.ejs'), 'utf8');
   assert.match(definitionForm, /sync-all-school-ai-service-definitions/);
   const runnerPartial = fs.readFileSync(path.join(viewsDir, 'partials/schoolAiServiceRunner.ejs'), 'utf8');
   assert.doesNotMatch(providerForm, /include\('partials\/modal'\)/, 'Provider form should rely on layout message modal');
   assert.match(providerList, /aiAssistGuardedDeleteScript/);
-  assert.match(usageLimitList, /aiAssistGuardedDeleteScript/);
+  assert.doesNotMatch(usageLimitList, /aiAssistGuardedDeleteScript/, 'Usage limits list manages delete on user manage page');
+  assert.match(usageLimitList, /table-actions text-end pe-4/);
+  assert.match(usageLimitList, /data-column="serviceLimitCount"/);
   const guardedDelete = fs.readFileSync(path.join(viewsDir, 'partials/aiAssistGuardedDeleteScript.ejs'), 'utf8');
   assert.match(guardedDelete, /guardedDeleteBasePath/);
   assert.doesNotMatch(guardedDelete, /const deleteBasePath = typeof deleteBasePath/);
@@ -312,6 +326,7 @@ async function run() {
   testProviderSanitize();
   testAssignmentRequiresService();
   testPeriodWindowMonthly();
+  testPeriodWindowYearlyAndAllTime();
   await testRuntimeBan();
   testDefinitionRequiresKnownService();
   testBuildPromptSubstitution();

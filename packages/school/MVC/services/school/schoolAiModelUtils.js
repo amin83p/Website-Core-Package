@@ -11,7 +11,7 @@ const PROVIDER_VENDOR_OPTIONS = Object.freeze([
   { id: 'custom', label: 'Custom Provider' }
 ]);
 
-const USAGE_PERIOD_TYPES = Object.freeze(['daily', 'weekly', 'monthly']);
+const USAGE_PERIOD_TYPES = Object.freeze(['daily', 'weekly', 'monthly', 'yearly', 'all_time']);
 
 function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);

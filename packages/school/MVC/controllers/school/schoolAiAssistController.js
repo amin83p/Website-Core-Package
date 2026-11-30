@@ -7,6 +7,10 @@ const schoolAiServiceExecutionService = require('../../services/school/schoolAiS
 const { getAiServiceByKey } = require('../../config/schoolAiServiceRegistry');
 const schoolAiTokenUsageDataService = require('../../services/school/schoolAiTokenUsageDataService');
 const schoolAiUserUsageLimitDataService = require('../../services/school/schoolAiUserUsageLimitDataService');
+const {
+  parseLimitsJson: parseUsageLimitsJson,
+  normalizePeriodType: normalizeUsageLimitPeriodType
+} = schoolAiUserUsageLimitDataService;
 const { requireCoreModule } = require('../../services/school/schoolCoreContracts');
 const { isAjax } = requireCoreModule('MVC/utils/generalTools');
 const { USAGE_PERIOD_TYPES } = require('../../services/school/schoolAiModelUtils');
@@ -239,7 +243,7 @@ exports.listUsageLimits = async (req, res) => {
     if (isAjax(req)) {
       return res.json({ status: 'success', results: result.rows, pagination: result.pagination });
     }
-    const searchableFields = ['id', 'userId', 'periodType', 'appliesTo', 'notes'];
+    const searchableFields = ['userId', 'userDisplayName', 'periodType', 'appliesTo', 'notes'];
     return res.render('school/aiAssist/usageLimitList', {
       title: 'School AI Usage Limits',
       data: result.rows,
@@ -247,7 +251,7 @@ exports.listUsageLimits = async (req, res) => {
       serviceOptions: listAiServices(),
       periodTypes: USAGE_PERIOD_TYPES,
       newUrl: 'school/ai-assist/token-usage/limits',
-      newLabel: 'New Usage Limit',
+      newLabel: 'Add teacher limits',
       tableName: 'School_AI_Usage_Limits',
       searchableFields,
       includeModal: true,
@@ -264,10 +268,56 @@ exports.listUsageLimits = async (req, res) => {
   }
 };
 
+function buildUsageLimitLinesFromBody(body = {}) {
+  let lines = parseUsageLimitsJson(body.limitsJson);
+  if (!lines.length && body.appliesTo) {
+    lines = [{
+      appliesTo: body.appliesTo,
+      periodType: body.periodType,
+      maxTotalTokens: body.maxTotalTokens,
+      maxRequestCount: body.maxRequestCount,
+      isActive: body.isActive !== false && String(body.isActive) !== 'false'
+    }];
+  }
+  return lines;
+}
+
+async function persistUsageLimitsBatch(req, res, { userId = '' } = {}) {
+  const body = req.body || {};
+  const targetUserId = String(userId || body.userId || '').trim();
+  const lines = buildUsageLimitLinesFromBody(body);
+  const replaceAllUserLimits = String(body.formMode || '').trim() === 'manageUser';
+  await schoolAiUserUsageLimitDataService.saveUserLimitsBatch({
+    userId: targetUserId,
+    periodType: body.periodType,
+    notes: body.notes,
+    lines,
+    replaceAllUserLimits
+  }, req.user, { scopeId: req.accessScope });
+  if (isAjax(req)) {
+    return res.json({
+      status: 'success',
+      redirectTo: targetUserId
+        ? `/school/ai-assist/token-usage/limits/user/${encodeURIComponent(targetUserId)}`
+        : '/school/ai-assist/token-usage/limits'
+    });
+  }
+  if (targetUserId) {
+    return res.redirect(`/school/ai-assist/token-usage/limits/user/${encodeURIComponent(targetUserId)}`);
+  }
+  return res.redirect('/school/ai-assist/token-usage/limits');
+}
+
 exports.showCreateUsageLimit = async (req, res) => {
   return res.render('school/aiAssist/usageLimitForm', {
     title: 'Create Usage Limit',
-    limit: null,
+    formMode: 'create',
+    userId: '',
+    userDisplayName: '',
+    periodType: 'monthly',
+    notes: '',
+    limitLines: [],
+    formAction: '/school/ai-assist/token-usage/limits/new',
     periodTypes: USAGE_PERIOD_TYPES,
     serviceOptions: listAiServices(),
     includeModal: true,
@@ -278,10 +328,56 @@ exports.showCreateUsageLimit = async (req, res) => {
 
 exports.createUsageLimit = async (req, res) => {
   try {
-    const body = normalizeCheckboxBody(req.body);
-    await schoolAiUserUsageLimitDataService.createLimit(body, req.user, { scopeId: req.accessScope });
-    if (isAjax(req)) return res.json({ status: 'success', redirectTo: '/school/ai-assist/token-usage/limits' });
-    return res.redirect('/school/ai-assist/token-usage/limits');
+    return await persistUsageLimitsBatch(req, res);
+  } catch (error) {
+    if (isAjax(req)) return res.status(400).json({ status: 'error', message: error.message });
+    return res.status(400).render('error', { title: 'Error', message: error.message, user: req.user });
+  }
+};
+
+exports.showManageUsageLimitsForUser = async (req, res) => {
+  try {
+    const userId = String(req.params.userId || '').trim();
+    if (!userId) {
+      return res.status(400).render('error', { title: 'Error', message: 'User is required.', user: req.user });
+    }
+    const accessContext = { scopeId: req.accessScope };
+    const rows = await schoolAiUserUsageLimitDataService.listLimitsForUser(userId, req.user, accessContext);
+    const nameMap = await schoolIdentityLookupService.mapUserDisplayNames(req.user, [userId]);
+    const userDisplayName = nameMap.get(userId) || userId;
+    const limitLines = rows.map((row) => ({
+      id: row.id,
+      appliesTo: row.appliesTo,
+      periodType: row.periodType || 'monthly',
+      maxTotalTokens: row.maxTotalTokens,
+      maxRequestCount: row.maxRequestCount,
+      isActive: row.isActive !== false
+    }));
+    const notesRow = rows.find((row) => String(row.notes || '').trim());
+    return res.render('school/aiAssist/usageLimitForm', {
+      title: `Manage limits — ${userDisplayName}`,
+      formMode: 'manageUser',
+      userId,
+      userDisplayName,
+      periodType: 'monthly',
+      notes: notesRow?.notes || '',
+      limitLines,
+      formAction: `/school/ai-assist/token-usage/limits/user/${encodeURIComponent(userId)}`,
+      periodTypes: USAGE_PERIOD_TYPES,
+      serviceOptions: listAiServices(),
+      includeModal: true,
+      user: req.user,
+      actionStateId: req?.actionStateId || '',
+      highlightLimitId: String(req.query.highlight || '').trim()
+    });
+  } catch (error) {
+    return res.status(500).render('error', { title: 'Error', message: error.message, user: req.user });
+  }
+};
+
+exports.saveUserUsageLimits = async (req, res) => {
+  try {
+    return await persistUsageLimitsBatch(req, res, { userId: req.params.userId });
   } catch (error) {
     if (isAjax(req)) return res.status(400).json({ status: 'error', message: error.message });
     return res.status(400).render('error', { title: 'Error', message: error.message, user: req.user });
@@ -294,18 +390,10 @@ exports.showEditUsageLimit = async (req, res) => {
     if (!limit) {
       return res.status(404).render('error', { title: 'Not Found', message: 'Usage limit not found.', user: req.user });
     }
-    const nameMap = await schoolIdentityLookupService.mapUserDisplayNames(req.user, [limit.userId]);
-    const userId = String(limit.userId || '').trim();
-    const userDisplayName = nameMap.get(userId) || userId;
-    return res.render('school/aiAssist/usageLimitForm', {
-      title: 'Edit Usage Limit',
-      limit: { ...limit, userDisplayName },
-      periodTypes: USAGE_PERIOD_TYPES,
-      serviceOptions: listAiServices(),
-      includeModal: true,
-      user: req.user,
-      actionStateId: req?.actionStateId || ''
-    });
+    const userId = encodeURIComponent(String(limit.userId || '').trim());
+    const period = encodeURIComponent(String(limit.periodType || 'monthly'));
+    const highlight = encodeURIComponent(String(limit.id || ''));
+    return res.redirect(`/school/ai-assist/token-usage/limits/user/${userId}?period=${period}&highlight=${highlight}`);
   } catch (error) {
     return res.status(500).render('error', { title: 'Error', message: error.message, user: req.user });
   }
@@ -313,10 +401,9 @@ exports.showEditUsageLimit = async (req, res) => {
 
 exports.updateUsageLimit = async (req, res) => {
   try {
-    const body = normalizeCheckboxBody(req.body);
-    await schoolAiUserUsageLimitDataService.updateLimit(req.params.id, body, req.user, { scopeId: req.accessScope });
-    if (isAjax(req)) return res.json({ status: 'success', redirectTo: '/school/ai-assist/token-usage/limits' });
-    return res.redirect('/school/ai-assist/token-usage/limits');
+    const existing = await schoolAiUserUsageLimitDataService.getLimitById(req.params.id, req.user, { scopeId: req.accessScope });
+    if (!existing) throw new Error('Usage limit not found.');
+    return await persistUsageLimitsBatch(req, res, { userId: existing.userId });
   } catch (error) {
     if (isAjax(req)) return res.status(400).json({ status: 'error', message: error.message });
     return res.status(400).render('error', { title: 'Error', message: error.message, user: req.user });

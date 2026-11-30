@@ -46,9 +46,9 @@
   const sharedFieldsLockReasonSafe = String(matrix?.sharedFieldsLockReason || '').trim();
   const hasSharedFieldsBlock = sharedFields.length > 0;
   const isMatrixAdminViewerSafe = Boolean(typeof isMatrixAdminViewer !== 'undefined' && isMatrixAdminViewer);
-  const reportAiAssistSafe = (typeof reportAiAssist !== 'undefined' && reportAiAssist) ? reportAiAssist : { catalog: [], canRun: false, matrixAllowed: false };
+  const reportAiAssistSafe = (typeof reportAiAssist !== 'undefined' && reportAiAssist) ? reportAiAssist : { catalog: [], canRun: false, showPanel: false, matrixAllowed: false };
   const reportAiAssistCatalog = Array.isArray(reportAiAssistSafe.catalog) ? reportAiAssistSafe.catalog : [];
-  const showReportMatrixAiAssist = reportAiAssistSafe.matrixAllowed && reportAiAssistSafe.canRun && reportAiAssistCatalog.length > 0;
+  const showReportMatrixAiAssist = Boolean(reportAiAssistSafe.showPanel);
   const statusBadgeLabel = (status) => {
     const token = String(status || '').toLowerCase();
     if (token === 'submitted') return 'Submitted (awaiting review)';
