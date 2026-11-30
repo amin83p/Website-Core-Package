@@ -1,0 +1,118 @@
+'use strict';
+
+const schoolRepositories = require('../../repositories/school');
+const { SCOPE_MODES } = require('./schoolDataScopeBuilder');
+
+function normalizeId(value) {
+  return String(value || '').trim();
+}
+
+function normalizeDateOnly(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  return raw.length >= 10 ? raw.slice(0, 10) : raw;
+}
+
+function assignmentOverlapsScheduleRange(assignment, startDate, endDate) {
+  const rangeStart = normalizeDateOnly(startDate);
+  const rangeEnd = normalizeDateOnly(endDate);
+  if (!rangeStart || !rangeEnd) return true;
+  const candidates = [
+    assignment?.sessionDate,
+    assignment?.dueDate,
+    assignment?.targetDate,
+    assignment?.scheduledDate
+  ].map(normalizeDateOnly).filter(Boolean);
+  if (!candidates.length) return true;
+  return candidates.some((date) => date >= rangeStart && date <= rangeEnd);
+}
+
+function buildDelivererAliasIds(teacherRows = []) {
+  return (Array.isArray(teacherRows) ? teacherRows : [])
+    .map((row) => normalizeId(row?.id))
+    .filter(Boolean);
+}
+
+function buildScheduleSubjectPersonScope(listScope = {}, subjectPersonId = '', teacherRows = []) {
+  const personId = normalizeId(subjectPersonId);
+  return {
+    ...(listScope && typeof listScope === 'object' ? listScope : {}),
+    personId,
+    delivererAliasIds: buildDelivererAliasIds(teacherRows)
+  };
+}
+
+async function listReportAssignmentsForPersonSchedule({
+  classIds = [],
+  assignmentListScope = {},
+  subjectPersonScope = {},
+  accessContext = {},
+  startDate = '',
+  endDate = ''
+} = {}) {
+  const normalizedIds = [...new Set((Array.isArray(classIds) ? classIds : []).map(normalizeId).filter(Boolean))];
+  if (!normalizedIds.length) return [];
+
+  const cache = accessContext?.scheduleListCache;
+  const cacheKey = `assignments:${normalizedIds.sort().join(',')}:${startDate}:${endDate}:${JSON.stringify(subjectPersonScope?.personId || '')}`;
+  if (cache?.assignments?.has(cacheKey)) {
+    return cache.assignments.get(cacheKey);
+  }
+
+  const mergedScope = {
+    ...assignmentListScope,
+    ...subjectPersonScope
+  };
+  const query = {
+    classId__in: normalizedIds.join(','),
+    page: 1,
+    limit: 10000
+  };
+  const rows = await schoolRepositories.reportAssignments.list({ query, scope: mergedScope });
+  const filtered = (Array.isArray(rows) ? rows : []).filter((row) => assignmentOverlapsScheduleRange(row, startDate, endDate));
+  if (cache?.assignments) {
+    cache.assignments.set(cacheKey, filtered);
+  }
+  return filtered;
+}
+
+function buildTemplateTitleMapSeed(assignments = []) {
+  return new Map();
+}
+
+function buildScheduleInstructorListScope(activeOrgId = '', subjectPersonId = '', teacherRows = [], listScope = {}) {
+  const org = normalizeId(activeOrgId || listScope?.activeOrgId || listScope?.orgId);
+  return {
+    ...(listScope && typeof listScope === 'object' ? listScope : {}),
+    scopeMode: SCOPE_MODES.ASSIGNMENT,
+    activeOrgId: org,
+    personId: normalizeId(subjectPersonId),
+    delivererAliasIds: buildDelivererAliasIds(teacherRows)
+  };
+}
+
+async function listInstructorClassesForSchedulePerson({
+  subjectPersonId = '',
+  activeOrgId = '',
+  teacherRows = [],
+  listScope = {},
+  reqUser
+} = {}) {
+  const scope = buildScheduleInstructorListScope(activeOrgId, subjectPersonId, teacherRows, listScope);
+  const rows = await schoolRepositories.classes.list({
+    query: { page: 1, limit: 10000 },
+    scope,
+    requestingUser: reqUser
+  });
+  return Array.isArray(rows) ? rows : [];
+}
+
+module.exports = {
+  buildScheduleSubjectPersonScope,
+  buildScheduleInstructorListScope,
+  buildDelivererAliasIds,
+  listReportAssignmentsForPersonSchedule,
+  listInstructorClassesForSchedulePerson,
+  assignmentOverlapsScheduleRange,
+  buildTemplateTitleMapSeed
+};

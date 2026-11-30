@@ -121,8 +121,8 @@ function sumSelectedSessionDurationHours(sessions = []) {
 
 async function prepareEnrollStudents({ classId, sessionMode, sessions, reqUser, accessContext }) {
   if (!sessionMode) throw new Error('sessionMode must be saved or staged.');
-  if (!Array.isArray(sessions) || sessions.length < 2) {
-    throw new Error('Select at least two sessions in the same rolling class.');
+  if (!Array.isArray(sessions) || sessions.length < 1) {
+    throw new Error('Select at least one session in the same rolling class.');
   }
   const classIds = new Set(sessions.map((row) => row.classId).filter(Boolean));
   if (classIds.size !== 1) throw new Error('Selected sessions must belong to one class.');

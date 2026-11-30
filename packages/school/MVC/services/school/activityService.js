@@ -1020,9 +1020,30 @@ async function getEligiblePersons({ orgId, reqUser, q = '' } = {}) {
   return [...outputByPerson.values()].sort((a, b) => a.displayName.localeCompare(b.displayName));
 }
 
-async function getScheduleEventsForPerson({ orgId, personId, startDate, endDate, reqUser } = {}) {
-  const activities = await listActivities({ orgId, reqUser });
+async function getScheduleEventsForPerson({
+  orgId,
+  personId,
+  startDate,
+  endDate,
+  reqUser,
+  accessContext = {},
+  subjectPersonScope = null
+} = {}) {
   const targetPersonId = normalizeId(personId);
+  const schoolRepositories = require('../../repositories/school');
+  const { buildSchoolListScope } = require('./schoolDataScopeBuilder');
+  const scope = subjectPersonScope && typeof subjectPersonScope === 'object'
+    ? subjectPersonScope
+    : buildSchoolListScope(reqUser, { accessContext, personId: targetPersonId });
+  const lookups = await loadActivityLookups(reqUser);
+  const rows = await schoolRepositories.activities.list({
+    query: { page: 1, limit: 10000 },
+    scope,
+    requestingUser: reqUser
+  });
+  const activities = (Array.isArray(rows) ? rows : [])
+    .filter((row) => belongsToOrg(row, orgId))
+    .map((row) => enrichActivity(row, lookups));
   return activities.flatMap((activity) => {
     if (normalizeStatus(activity.status) !== 'posted') return [];
     return getActivityEntries(activity).flatMap((entry) => {

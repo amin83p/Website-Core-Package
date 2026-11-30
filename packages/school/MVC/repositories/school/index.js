@@ -223,10 +223,17 @@ function isRecordAccessibleByAssignment(record = {}, scope = {}, options = {}) {
 
   if (kind === 'instructor') {
     const instructors = Array.isArray(record?.instructors) ? record.instructors : [];
-    return instructors.some((row) => (
-      idsEqual(row?.personId, personId)
-      && String(row?.status || 'active').trim().toLowerCase() !== 'inactive'
-    ));
+    const aliasIds = new Set(
+      [personId, ...(Array.isArray(scope?.delivererAliasIds) ? scope.delivererAliasIds : [])]
+        .map((id) => toPublicId(id))
+        .filter(Boolean)
+    );
+    return instructors.some((row) => {
+      if (String(row?.status || 'active').trim().toLowerCase() === 'inactive') return false;
+      const instructorId = toPublicId(row?.personId);
+      if (!instructorId) return false;
+      return aliasIds.has(instructorId);
+    });
   }
 
   if (kind === 'assignees') {
@@ -336,11 +343,16 @@ function buildAssignmentScopeFilter(scope = {}, options = {}) {
   if (!personId) return { id: '__NO_MATCH__' };
 
   if (kind === 'instructor') {
-    // Class lists use the class instructor roster only (not session main/co-teacher).
+  const aliasIds = [...new Set(
+      [personId, ...(Array.isArray(scope?.delivererAliasIds) ? scope.delivererAliasIds : [])]
+        .map((id) => toPublicId(id))
+        .filter(Boolean)
+    )];
+    if (!aliasIds.length) return { id: '__NO_MATCH__' };
     return {
       instructors: {
         $elemMatch: {
-          personId,
+          personId: aliasIds.length === 1 ? aliasIds[0] : { $in: aliasIds },
           $or: [
             { status: { $exists: false } },
             { status: null },

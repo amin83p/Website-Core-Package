@@ -227,11 +227,26 @@ function inspectExternalSessionActivity({
   return blockers;
 }
 
+async function resolveOrgBookCoveringRows(orgId, reqUser, accessContext = {}, cacheMap = null) {
+  const orgKey = toPublicId(orgId) || '_all';
+  if (cacheMap instanceof Map && cacheMap.has(orgKey)) {
+    return cacheMap.get(orgKey);
+  }
+  const bookCoveringRows = await schoolDataService.fetchAllData('bookCoveringReports', {}, reqUser, accessContext).catch(() => []);
+  const orgBookCoveringRows = (Array.isArray(bookCoveringRows) ? bookCoveringRows : [])
+    .filter((row) => !orgId || idsEqual(row?.orgId, orgId));
+  if (cacheMap instanceof Map) {
+    cacheMap.set(orgKey, orgBookCoveringRows);
+  }
+  return orgBookCoveringRows;
+}
+
 async function prefetchClassSessionActivityData({
   classId,
   classData,
   reqUser,
-  accessContext = {}
+  accessContext = {},
+  bookCoveringRowsCache = null
 }) {
   const safeClassId = toPublicId(classId);
   const orgId = toPublicId(classData?.orgId || reqUser?.activeOrgId);
@@ -239,15 +254,13 @@ async function prefetchClassSessionActivityData({
     schoolDataService.fetchData('sessionStudentCases', { classId__eq: safeClassId, page: 1, limit: 10000 }, reqUser),
     schoolDataService.fetchData('reportInstances', { classId__eq: safeClassId, page: 1, limit: 10000 }, reqUser),
     schoolDataService.fetchData('reportAssignments', { classId__eq: safeClassId, page: 1, limit: 10000 }, reqUser),
-    schoolDataService.fetchAllData('bookCoveringReports', {}, reqUser, accessContext).catch(() => [])
+    resolveOrgBookCoveringRows(orgId, reqUser, accessContext, bookCoveringRowsCache)
   ]);
-  const orgBookCoveringRows = (Array.isArray(bookCoveringRows) ? bookCoveringRows : [])
-    .filter((row) => !orgId || idsEqual(row?.orgId, orgId));
   return {
     cases: Array.isArray(casesResult) ? casesResult : [],
     instances: Array.isArray(instancesResult) ? instancesResult : [],
     assignments: Array.isArray(assignmentsResult) ? assignmentsResult : [],
-    bookCoveringRows: orgBookCoveringRows
+    bookCoveringRows: Array.isArray(bookCoveringRows) ? bookCoveringRows : []
   };
 }
 
@@ -899,7 +912,8 @@ async function buildSessionManagementFlagsForClassSessions({
   source = 'master_schedule',
   accessContext = {},
   orgId = '',
-  orgTimeZone = ''
+  orgTimeZone = '',
+  bookCoveringRowsCache = null
 }) {
   const classRow = classData || await schoolDataService.getDataById('classes', toPublicId(classId), reqUser, accessContext);
   const resolvedOrgId = toPublicId(orgId || classRow?.orgId || reqUser?.activeOrgId);
@@ -912,7 +926,8 @@ async function buildSessionManagementFlagsForClassSessions({
     classId,
     classData: classRow,
     reqUser,
-    accessContext
+    accessContext,
+    bookCoveringRowsCache
   });
   const ledger = Array.isArray(allSessions) ? allSessions : sessions;
   const flagsBySessionId = new Map();
@@ -1321,6 +1336,7 @@ module.exports = {
   inspectEmbeddedSessionActivity,
   inspectExternalSessionActivity,
   prefetchClassSessionActivityData,
+  resolveOrgBookCoveringRows,
   inspectSessionActivity,
   inspectStructuralLocks,
   classifyScheduleChanges,

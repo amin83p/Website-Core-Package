@@ -29,8 +29,41 @@ test('person schedule API supports request capability cache, status cache, and m
   assert.match(controller, /getScheduleClientStatusMetaForRequest/);
   assert.match(controller, /enrichment.*minimal/);
   assert.match(controller, /createPersonScheduleBuildTimer/);
-  assert.match(controller, /SCHEDULE_PERSON_BUILD_TIMING/);
+  assert.match(controller, /scheduleBuildTimingService/);
+  assert.match(controller, /isSchedulePersonBuildTimingEnabled/);
+  assert.match(controller, /resolveScheduleDataBackendLabel/);
+  assert.match(controller, /dataBackend: resolveScheduleDataBackendLabel/);
   assert.match(access, /precomputedCapabilities/);
+});
+
+test('schedule read path gates session management flags and caches org book covering', () => {
+  const controller = read('MVC/controllers/school/scheduleController.js');
+  const sessionMgmt = read('MVC/services/school/sessionManagementService.js');
+  assert.match(controller, /includeSessionManagement/);
+  assert.match(controller, /DEFAULT_SCHEDULE_SESSION_MANAGEMENT/);
+  assert.match(controller, /buildScheduleAccessContext/);
+  assert.match(controller, /scheduleBuildContext/);
+  assert.match(sessionMgmt, /resolveOrgBookCoveringRows/);
+  assert.match(sessionMgmt, /bookCoveringRowsCache/);
+});
+
+test('session case summaries query by class instead of list-all scope', () => {
+  const cases = read('MVC/services/school/sessionStudentCaseService.js');
+  assert.match(cases, /classId__eq: classId/);
+  assert.doesNotMatch(cases, /sessionStudentCases\.list\(normalizeScope\(reqUser, \{\}\)\)/);
+});
+
+test('my schedule builds selected period range not full year', () => {
+  const controller = read('MVC/controllers/school/scheduleController.js');
+  assert.match(controller, /startDate: selectedRange\.start/);
+  assert.match(controller, /endDate: selectedRange\.end/);
+  assert.doesNotMatch(controller, /const scanRange = ranges\.year/);
+});
+
+test('master schedule viewer requests minimal enrichment on load', () => {
+  const viewer = read('public/scripts/masterScheduleViewer.js');
+  assert.match(viewer, /params\.set\('enrichment', 'minimal'\)/);
+  assert.match(viewer, /includeSessionManagement/);
 });
 
 test('merge link expansion reuses embedded class sessions when classMap is populated', () => {
@@ -44,4 +77,27 @@ test('runWithConcurrency preserves result order', async () => {
   const input = [1, 2, 3, 4, 5];
   const results = await runWithConcurrency(input, 2, async (value) => value * 2);
   assert.deepEqual(results, [2, 4, 6, 8, 10]);
+});
+
+test('schedule build timing reads SCHEDULE_PERSON_BUILD_TIMING from integration variables', () => {
+  const settingService = require('../../../MVC/services/settingService');
+  const integrationVariableService = require('../../../MVC/services/integrationVariableService');
+  const { isSchedulePersonBuildTimingEnabled } = require('../MVC/services/school/scheduleBuildTimingService');
+  const originalGet = settingService.get;
+  settingService.get = () => ({
+    app: {
+      integrationVariables: [{
+        key: 'SCHEDULE_PERSON_BUILD_TIMING',
+        isSecret: false,
+        value: '1'
+      }]
+    }
+  });
+  delete process.env.SCHEDULE_PERSON_BUILD_TIMING;
+  try {
+    assert.equal(integrationVariableService.validateIntegrationVariable('SCHEDULE_PERSON_BUILD_TIMING').linked, true);
+    assert.equal(isSchedulePersonBuildTimingEnabled(), true);
+  } finally {
+    settingService.get = originalGet;
+  }
 });

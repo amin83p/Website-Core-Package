@@ -40,6 +40,9 @@ const sessionManagementService = require('../../services/school/sessionManagemen
 const attendanceMarkAppearancePolicyModel = require('../../models/school/attendanceMarkAppearancePolicyModel');
 const schedulePersonNoteModel = require('../../models/school/schedulePersonNoteModel');
 const schedulePersonNoteService = require('../../services/school/schedulePersonNoteService');
+const scheduleBuildTimingService = require('../../services/school/scheduleBuildTimingService');
+const schedulePersonIndexCacheService = require('../../services/school/schedulePersonIndexCacheService');
+const schedulePersonPrefetchService = require('../../services/school/schedulePersonPrefetchService');
 const reportAssignmentSessionUtils = requireCoreModule('MVC/utils/reportAssignmentSessionUtils');
 const PERIOD_KEYS = Object.freeze(['day', 'week', 'month', 'season', 'year']);
 const PERIOD_LABELS = Object.freeze({
@@ -51,7 +54,82 @@ const PERIOD_LABELS = Object.freeze({
 });
 
 const SCHEDULE_CLASS_FETCH_CONCURRENCY = 12;
-const SCHEDULE_PERSON_BUILD_TIMING = process.env.SCHEDULE_PERSON_BUILD_TIMING === '1';
+const DEFAULT_SCHEDULE_SESSION_MANAGEMENT = Object.freeze({
+    canDelete: true,
+    canChangeDate: true,
+    canChangeTime: true,
+    canChangeStatus: true
+});
+
+function createScheduleBuildContext() {
+    return {
+        classRowById: new Map(),
+        sessionsByClassId: new Map(),
+        bookCoveringRowsByOrgKey: new Map(),
+        enrollmentPeriodsByClassId: new Map()
+    };
+}
+
+function resolveScheduleBuildContext(accessContext = {}) {
+    if (accessContext?.scheduleBuildContext && typeof accessContext.scheduleBuildContext === 'object') {
+        return accessContext.scheduleBuildContext;
+    }
+    const ctx = createScheduleBuildContext();
+    if (accessContext && typeof accessContext === 'object') {
+        accessContext.scheduleBuildContext = ctx;
+    }
+    return ctx;
+}
+
+function getScheduleOrgListCache(req) {
+    if (!req || typeof req !== 'object') return null;
+    if (!req._scheduleOrgListCache) {
+        req._scheduleOrgListCache = {
+            assignments: new Map(),
+            templates: new Map()
+        };
+    }
+    return req._scheduleOrgListCache;
+}
+
+function buildScheduleAccessContext(req, extra = {}) {
+    const base = schoolDataService.buildRouteAccessContext(req);
+    return {
+        ...base,
+        ...(extra && typeof extra === 'object' ? extra : {}),
+        scheduleListCache: getScheduleOrgListCache(req)
+    };
+}
+
+async function listReportAssignmentsForScheduleBuild(assignmentListScope, accessContext = {}) {
+    const cache = accessContext?.scheduleListCache;
+    const cacheKey = JSON.stringify(assignmentListScope || {});
+    if (cache?.assignments?.has(cacheKey)) {
+        return cache.assignments.get(cacheKey);
+    }
+    const rows = await schoolRepositories.reportAssignments.list({ query: {}, scope: assignmentListScope });
+    if (cache?.assignments) {
+        cache.assignments.set(cacheKey, rows);
+    }
+    return rows;
+}
+
+async function listReportTemplatesForScheduleBuild(templateListScope, accessContext = {}) {
+    const cache = accessContext?.scheduleListCache;
+    const cacheKey = JSON.stringify(templateListScope || {});
+    if (cache?.templates?.has(cacheKey)) {
+        return cache.templates.get(cacheKey);
+    }
+    const rows = await schoolRepositories.reportTemplates.list({ query: {}, scope: templateListScope });
+    if (cache?.templates) {
+        cache.templates.set(cacheKey, rows);
+    }
+    return rows;
+}
+
+function resolveScheduleDataBackendLabel() {
+    return String(process.env.DATA_BACKEND || 'json').trim() || 'json';
+}
 
 function createPersonScheduleBuildTimer(label = '') {
     const marks = [];
@@ -61,9 +139,10 @@ function createPersonScheduleBuildTimer(label = '') {
             marks.push({ name: String(segmentName || '').trim(), ms: Math.round((performance.now() - startedAt) * 100) / 100 });
         },
         finish(extra = {}) {
-            if (!SCHEDULE_PERSON_BUILD_TIMING) return;
+            if (!scheduleBuildTimingService.isSchedulePersonBuildTimingEnabled()) return;
             const payload = {
                 label: String(label || '').trim(),
+                dataBackend: resolveScheduleDataBackendLabel(),
                 ...extra,
                 segments: marks,
                 totalMs: Math.round((performance.now() - startedAt) * 100) / 100
@@ -911,18 +990,150 @@ function collectClassIdsWithSessionDeliveryInRange(
     return classIds;
 }
 
-async function getClassSessionsForScheduleScan(classId, reqUser, accessContext, { allowOrgScopeFallback = false, classRow = null } = {}) {
-    const embedded = classRow ? readEmbeddedClassSessions(classRow) : null;
-    if (embedded) return embedded;
-    const scopedSessions = await schoolDataService.getClassSessions(classId, reqUser, accessContext);
-    if (scopedSessions.length || !allowOrgScopeFallback) return scopedSessions;
-    return schoolDataService.getClassSessions(classId, reqUser, SCHEDULE_ORG_SCAN_ACCESS_CONTEXT);
+function appendScheduleDiscoveryClassRows({
+    classRows = [],
+    candidateClassIds,
+    classMap,
+    normalizedPersonId,
+    teacherPersonMap,
+    studentClassIds,
+    startDate,
+    endDate,
+    activeOrgId
+} = {}) {
+    const seen = new Set();
+    let added = 0;
+    (Array.isArray(classRows) ? classRows : []).forEach((classRow) => {
+        if (activeOrgId && !idsEqual(classRow?.orgId, activeOrgId)) return;
+        const classId = normalizeId(classRow?.id);
+        if (!classId || seen.has(classId)) return;
+        seen.add(classId);
+        const relevant = hasInstructorMatchWithTeacherLink(classRow, normalizedPersonId, teacherPersonMap)
+            || studentClassIds.has(classId)
+            || hasSessionDeliveryMatch(classRow, normalizedPersonId, teacherPersonMap, startDate, endDate);
+        if (!relevant) return;
+        const wasNew = !candidateClassIds.has(classId);
+        candidateClassIds.add(classId);
+        if (!classMap.has(classId)) classMap.set(classId, classRow);
+        if (wasNew) added += 1;
+    });
+    return added;
 }
 
-async function resolveClassSessionsForScheduleScan(classId, classDef, reqUser, accessContext, { allowOrgScopeFallback = false } = {}) {
+async function loadScheduleSubjectClassRowsFromCache(accessContext, cacheKey, loader) {
+    if (!accessContext || typeof accessContext !== 'object') return loader();
+    if (!accessContext.scheduleSubjectClassRowsCache) {
+        accessContext.scheduleSubjectClassRowsCache = new Map();
+    }
+    if (accessContext.scheduleSubjectClassRowsCache.has(cacheKey)) {
+        return accessContext.scheduleSubjectClassRowsCache.get(cacheKey);
+    }
+    const rows = await loader();
+    accessContext.scheduleSubjectClassRowsCache.set(cacheKey, rows);
+    return rows;
+}
+
+async function seedScheduleCandidatesWhenIndexEmpty({
+    candidateClassIds,
+    classMap,
+    normalizedPersonId,
+    teacherPersonMap,
+    studentClassIds,
+    startDate,
+    endDate,
+    reqUser,
+    accessContext,
+    activeOrgId,
+    useOrgScanAccess = false,
+    personTeacherRows = [],
+    listScope = {}
+} = {}) {
+    if (candidateClassIds.size > 0) return 0;
+    const instructorRows = await schedulePersonPrefetchService.listInstructorClassesForSchedulePerson({
+        subjectPersonId: normalizedPersonId,
+        activeOrgId,
+        teacherRows: personTeacherRows,
+        listScope,
+        reqUser
+    });
+    let discoveryRows = [...instructorRows];
+    const needsSubjectDeliveryRows = useOrgScanAccess
+        || (Array.isArray(personTeacherRows) ? personTeacherRows : []).length > 0;
+    if (needsSubjectDeliveryRows) {
+        const deliveryCacheKey = `delivery:${normalizedPersonId}:${startDate}:${endDate}`;
+        const orgScopedClasses = await loadScheduleSubjectClassRowsFromCache(
+            accessContext,
+            deliveryCacheKey,
+            () => schoolDataService.fetchAllData('classes', {}, reqUser, SCHEDULE_ORG_SCAN_ACCESS_CONTEXT)
+        );
+        (Array.isArray(orgScopedClasses) ? orgScopedClasses : []).forEach((classRow) => {
+            if (activeOrgId && !idsEqual(classRow?.orgId, activeOrgId)) return;
+            if (hasSessionDeliveryMatch(classRow, normalizedPersonId, teacherPersonMap, startDate, endDate)) {
+                discoveryRows.push(classRow);
+            }
+        });
+    }
+    let added = appendScheduleDiscoveryClassRows({
+        classRows: discoveryRows,
+        candidateClassIds,
+        classMap,
+        normalizedPersonId,
+        teacherPersonMap,
+        studentClassIds,
+        startDate,
+        endDate,
+        activeOrgId
+    });
+    if (added === 0 && candidateClassIds.size === 0) {
+        const scanContext = useOrgScanAccess ? SCHEDULE_ORG_SCAN_ACCESS_CONTEXT : accessContext;
+        const cacheKey = `classes:${normalizedPersonId}:${startDate}:${endDate}:${String(scanContext?.scopeId || '')}`;
+        const orgRows = await loadScheduleSubjectClassRowsFromCache(accessContext, cacheKey, () => (
+            schoolDataService.fetchAllData('classes', {}, reqUser, scanContext)
+        ));
+        added = appendScheduleDiscoveryClassRows({
+            classRows: orgRows,
+            candidateClassIds,
+            classMap,
+            normalizedPersonId,
+            teacherPersonMap,
+            studentClassIds,
+            startDate,
+            endDate,
+            activeOrgId
+        });
+    }
+    return added;
+}
+
+async function getClassSessionsForScheduleScan(classId, reqUser, accessContext, { allowOrgScopeFallback = false, classRow = null, buildContext = null } = {}) {
+    const normalizedClassId = normalizeId(classId);
+    if (buildContext?.sessionsByClassId?.has(normalizedClassId)) {
+        return buildContext.sessionsByClassId.get(normalizedClassId);
+    }
+    const embedded = classRow ? readEmbeddedClassSessions(classRow) : null;
+    if (embedded) {
+        if (buildContext?.sessionsByClassId) buildContext.sessionsByClassId.set(normalizedClassId, embedded);
+        return embedded;
+    }
+    const scopedSessions = await schoolDataService.getClassSessions(classId, reqUser, accessContext);
+    let sessions = scopedSessions;
+    if (!sessions.length && allowOrgScopeFallback) {
+        sessions = await schoolDataService.getClassSessions(classId, reqUser, SCHEDULE_ORG_SCAN_ACCESS_CONTEXT);
+    }
+    if (buildContext?.sessionsByClassId) {
+        buildContext.sessionsByClassId.set(normalizedClassId, Array.isArray(sessions) ? sessions : []);
+    }
+    return sessions;
+}
+
+async function resolveClassSessionsForScheduleScan(classId, classDef, reqUser, accessContext, { allowOrgScopeFallback = false, buildContext = null } = {}) {
     const embedded = classDef ? readEmbeddedClassSessions(classDef) : null;
-    if (embedded) return embedded;
-    return getClassSessionsForScheduleScan(classId, reqUser, accessContext, { allowOrgScopeFallback, classRow: classDef });
+    if (embedded) {
+        const normalizedClassId = normalizeId(classId);
+        if (buildContext?.sessionsByClassId) buildContext.sessionsByClassId.set(normalizedClassId, embedded);
+        return embedded;
+    }
+    return getClassSessionsForScheduleScan(classId, reqUser, accessContext, { allowOrgScopeFallback, classRow: classDef, buildContext });
 }
 
 async function hydrateClassMapForScheduleCandidates({
@@ -930,13 +1141,14 @@ async function hydrateClassMapForScheduleCandidates({
     classMap,
     reqUser,
     accessContext,
-    orgScopeFallbackClassIds = new Set()
+    orgScopeFallbackClassIds = new Set(),
+    buildContext = null
 }) {
     const missingIds = [...candidateClassIds].filter((classId) => !classMap.has(classId));
     if (!missingIds.length) return [];
     const rows = await runWithConcurrency(missingIds, SCHEDULE_CLASS_FETCH_CONCURRENCY, async (classId) => {
         const allowOrgScopeFallback = orgScopeFallbackClassIds.has(classId);
-        const classRow = await getClassRowForScheduleScan(classId, reqUser, accessContext, { allowOrgScopeFallback });
+        const classRow = await getClassRowForScheduleScan(classId, reqUser, accessContext, { allowOrgScopeFallback, buildContext });
         return { classId, classRow: classRow || null };
     });
     const droppedClassIds = [];
@@ -952,10 +1164,19 @@ async function hydrateClassMapForScheduleCandidates({
     return droppedClassIds;
 }
 
-async function getClassRowForScheduleScan(classId, reqUser, accessContext, { allowOrgScopeFallback = false } = {}) {
-    const scopedRow = await schoolDataService.getDataById('classes', classId, reqUser, accessContext);
-    if (scopedRow || !allowOrgScopeFallback) return scopedRow;
-    return schoolDataService.getDataById('classes', classId, reqUser, SCHEDULE_ORG_SCAN_ACCESS_CONTEXT);
+async function getClassRowForScheduleScan(classId, reqUser, accessContext, { allowOrgScopeFallback = false, buildContext = null } = {}) {
+    const normalizedClassId = normalizeId(classId);
+    if (buildContext?.classRowById?.has(normalizedClassId)) {
+        return buildContext.classRowById.get(normalizedClassId);
+    }
+    let scopedRow = await schoolDataService.getDataById('classes', classId, reqUser, accessContext);
+    if (!scopedRow && allowOrgScopeFallback) {
+        scopedRow = await schoolDataService.getDataById('classes', classId, reqUser, SCHEDULE_ORG_SCAN_ACCESS_CONTEXT);
+    }
+    if (scopedRow && buildContext?.classRowById) {
+        buildContext.classRowById.set(normalizedClassId, scopedRow);
+    }
+    return scopedRow;
 }
 
 async function expandScheduleCandidateClassIdsForMergeLinks({
@@ -963,7 +1184,8 @@ async function expandScheduleCandidateClassIdsForMergeLinks({
     classMap = new Map(),
     reqUser,
     accessContext = {},
-    orgScopeFallbackClassIds = null
+    orgScopeFallbackClassIds = null,
+    buildContext = null
 } = {}) {
     const addedByMerge = new Set();
     if (!candidateClassIds || candidateClassIds.size === 0) return addedByMerge;
@@ -979,7 +1201,8 @@ async function expandScheduleCandidateClassIdsForMergeLinks({
         const classDef = classMap.get(classId) || null;
         // eslint-disable-next-line no-await-in-loop
         const sessions = await resolveClassSessionsForScheduleScan(classId, classDef, reqUser, accessContext, {
-            allowOrgScopeFallback
+            allowOrgScopeFallback,
+            buildContext
         });
         for (const session of sessions || []) {
             const partnerClassId = normalizeId(session?.merged?.partnerClassId);
@@ -1724,12 +1947,13 @@ async function buildEventsForPersonAndRange({
     statusMap = null,
     accessContext = {},
     skipEnrichment = false,
+    includeSessionManagement = false,
     orgTimeZone = ''
 }) {
     const buildTimer = createPersonScheduleBuildTimer(`${normalizeId(personId)}:${startDate}:${endDate}`);
+    const buildContext = resolveScheduleBuildContext(accessContext);
     const listScope = scheduleAccessService.resolveListScope(reqUser, accessContext);
     const assignmentListScope = await buildReportAssignmentListScope(reqUser, accessContext, listScope);
-    const templateListScope = buildReportTemplateListScope(activeOrgId, listScope);
     const normalizedPersonIdInput = normalizeId(personId);
     const personTeachers = await schoolDataService.fetchAllData(
         'teachers',
@@ -1739,40 +1963,47 @@ async function buildEventsForPersonAndRange({
     ).catch(() => []);
     let teacherPersonMap = buildTeacherPersonMap(personTeachers);
     const normalizedPersonId = resolveLinkedPersonId(personId, teacherPersonMap);
-    const [studentIndex, teacherIndex, allAssignments, allTemplates, personStudents, allEnrollmentPeriods] = await Promise.all([
-        schoolDataService.getStudentIndex(),
-        schoolDataService.getTeacherIndex(),
-        schoolRepositories.reportAssignments.list({ query: {}, scope: assignmentListScope }),
-        schoolRepositories.reportTemplates.list({ query: {}, scope: templateListScope }),
+    const hadScheduleIndexCache = Boolean(accessContext?.scheduleIndexCache);
+    await schedulePersonIndexCacheService.ensureScheduleIndexCache(accessContext);
+    const [personStudents] = await Promise.all([
         schoolDataService.fetchAllData(
             'students',
             { personId__eq: normalizedPersonId },
             reqUser,
             accessContext
-        ).catch(() => []),
-        activeOrgId
-            ? schoolDataService.getClassEnrollmentPeriodsByOrg(activeOrgId, reqUser, accessContext).catch(() => [])
-            : schoolDataService.fetchAllData('classEnrollmentPeriods', {}, reqUser, accessContext).catch(() => [])
+        ).catch(() => [])
     ]);
+    const indexViews = schedulePersonIndexCacheService.buildSchedulePersonIndexViews(
+        normalizedPersonId,
+        teacherPersonMap,
+        accessContext
+    );
+    const studentIndex = indexViews.studentIndexView;
+    const teacherIndex = indexViews.teacherIndexView;
     buildTimer.mark('indexesAndScopedIdentity');
     const allTeachers = Array.isArray(personTeachers) ? personTeachers : [];
     const allStudents = Array.isArray(personStudents) ? personStudents : [];
+    const subjectPersonScope = schedulePersonPrefetchService.buildScheduleSubjectPersonScope(
+        listScope,
+        normalizedPersonId,
+        allTeachers
+    );
     const effectiveStatusMap = statusMap instanceof Map
         ? statusMap
         : await sessionStatusPolicyService.getStatusMap(activeOrgId || '', { includeInactive: true });
     const classMap = new Map();
     const classSessionsById = new Map();
-    const templateTitleMap = await enrichReportTemplateTitleMap(
-        new Map(
-            (Array.isArray(allTemplates) ? allTemplates : [])
-                .map((row) => [normalizeId(row?.id), String(row?.title || '').trim()])
-                .filter(([id, title]) => Boolean(id) && isReadableReportTitle(title))
-        ),
-        (Array.isArray(allAssignments) ? allAssignments : []).filter((row) => {
-            if (!activeOrgId) return true;
-            return idsEqual(row?.orgId, activeOrgId);
-        })
-    );
+    let allAssignments = [];
+    let templateTitleMap = new Map();
+    buildContext.scheduleFetchMetrics = {
+        indexCacheHit: hadScheduleIndexCache,
+        studentIndexKeys: indexViews.studentKeyCount,
+        teacherIndexKeys: indexViews.teacherKeyCount,
+        assignmentCount: 0,
+        templateCount: 0,
+        activityCount: 0,
+        classesFetchedCount: 0
+    };
 
     const person = await getSchoolPersonRecordById(normalizedPersonId, reqUser);
     const personName = buildPersonDisplayName(person, normalizedPersonId);
@@ -1820,6 +2051,11 @@ async function buildEventsForPersonAndRange({
         });
     }
 
+    const allEnrollmentPeriods = [];
+    canonicalPeriodsByStudent.forEach((rows) => {
+        (Array.isArray(rows) ? rows : []).forEach((row) => allEnrollmentPeriods.push(row));
+    });
+
     const scheduleStudentToPersonMap = new Map();
     if (normalizedPersonId) {
         linkedStudentIds.forEach((studentId) => {
@@ -1853,8 +2089,15 @@ async function buildEventsForPersonAndRange({
                 let periodRows = canonicalPeriodsByStudent.get(studentId) || [];
                 periodRows = periodRows.filter((row) => idsEqual(row?.classId, normalizedClassId));
                 if (!periodRows.length) {
-                    // eslint-disable-next-line no-await-in-loop
-                    const fetched = await schoolDataService.getClassEnrollmentPeriodsByClassId(normalizedClassId, reqUser);
+                    let fetched = buildContext.enrollmentPeriodsByClassId.get(normalizedClassId);
+                    if (!fetched) {
+                        // eslint-disable-next-line no-await-in-loop
+                        fetched = await schoolDataService.getClassEnrollmentPeriodsByClassId(normalizedClassId, reqUser);
+                        buildContext.enrollmentPeriodsByClassId.set(
+                            normalizedClassId,
+                            Array.isArray(fetched) ? fetched : []
+                        );
+                    }
                     periodRows = (Array.isArray(fetched) ? fetched : [])
                         .filter((row) => idsEqual(row?.studentId, studentId));
                 }
@@ -1890,20 +2133,48 @@ async function buildEventsForPersonAndRange({
     collectClassIdsFromTeacherIndex(teacherIndex, normalizedPersonId, teacherPersonMap)
         .forEach((classId) => candidateClassIds.add(classId));
 
+    const teacherIndexClassIds = collectClassIdsFromTeacherIndexForRange(
+        teacherIndex,
+        normalizedPersonId,
+        teacherPersonMap,
+        startDate,
+        endDate
+    );
+    teacherIndexClassIds.forEach((classId) => candidateClassIds.add(classId));
+
     let orgDeliveryClassIds = new Set();
     if (shouldUseOrgScopeDeliveryClassDiscovery(accessContext, reqUser)) {
-        const orgScopedClasses = await schoolDataService.fetchAllData(
-            'classes',
-            {},
-            reqUser,
-            SCHEDULE_ORG_SCAN_ACCESS_CONTEXT
-        );
-        (Array.isArray(orgScopedClasses) ? orgScopedClasses : []).forEach((classRow) => {
-            const classId = normalizeId(classRow?.id);
-            if (classId) classMap.set(classId, classRow);
-        });
+        const seedClassIds = new Set([...studentClassIds, ...teacherIndexClassIds]);
+        seedClassIds.forEach((classId) => candidateClassIds.add(classId));
+        const deliveryScopeFallback = new Set([...teacherIndexClassIds]);
+        let deliveryScanRows = [];
+        if (seedClassIds.size) {
+            await hydrateClassMapForScheduleCandidates({
+                candidateClassIds: seedClassIds,
+                classMap,
+                reqUser,
+                accessContext,
+                orgScopeFallbackClassIds: deliveryScopeFallback,
+                buildContext
+            });
+            deliveryScanRows = [...seedClassIds]
+                .map((classId) => classMap.get(classId))
+                .filter(Boolean);
+        } else {
+            const orgScopedClasses = await schoolDataService.fetchAllData(
+                'classes',
+                {},
+                reqUser,
+                SCHEDULE_ORG_SCAN_ACCESS_CONTEXT
+            );
+            deliveryScanRows = (Array.isArray(orgScopedClasses) ? orgScopedClasses : []).filter((classRow) => {
+                if (activeOrgId && !idsEqual(classRow?.orgId, activeOrgId)) return false;
+                return hasInstructorMatchWithTeacherLink(classRow, normalizedPersonId, teacherPersonMap)
+                    || hasSessionDeliveryMatch(classRow, normalizedPersonId, teacherPersonMap, startDate, endDate);
+            });
+        }
         orgDeliveryClassIds = collectClassIdsWithSessionDeliveryInRange(
-            orgScopedClasses,
+            deliveryScanRows,
             normalizedPersonId,
             teacherPersonMap,
             startDate,
@@ -1919,16 +2190,44 @@ async function buildEventsForPersonAndRange({
                 sessionDeliveryOnlyClassIds.add(classId);
             }
         });
+        if (!seedClassIds.size) {
+            deliveryScanRows.forEach((classRow) => {
+                const classId = normalizeId(classRow?.id);
+                if (!classId) return;
+                if (hasInstructorMatchWithTeacherLink(classRow, normalizedPersonId, teacherPersonMap)) {
+                    candidateClassIds.add(classId);
+                }
+            });
+        }
     }
 
-    const teacherIndexClassIds = collectClassIdsFromTeacherIndexForRange(
-        teacherIndex,
+    await seedScheduleCandidatesWhenIndexEmpty({
+        candidateClassIds,
+        classMap,
         normalizedPersonId,
         teacherPersonMap,
+        studentClassIds,
         startDate,
-        endDate
-    );
-    teacherIndexClassIds.forEach((classId) => candidateClassIds.add(classId));
+        endDate,
+        reqUser,
+        accessContext,
+        activeOrgId,
+        useOrgScanAccess: shouldUseOrgScopeDeliveryClassDiscovery(accessContext, reqUser),
+        personTeacherRows: allTeachers,
+        listScope
+    });
+
+    candidateClassIds.forEach((classId) => {
+        const classRow = classMap.get(classId);
+        if (!classRow) return;
+        if (
+            hasSessionDeliveryMatch(classRow, normalizedPersonId, teacherPersonMap, startDate, endDate)
+            && !hasInstructorMatchWithTeacherLink(classRow, normalizedPersonId, teacherPersonMap)
+            && !studentClassIds.has(classId)
+        ) {
+            sessionDeliveryOnlyClassIds.add(classId);
+        }
+    });
 
     const orgScopeFallbackClassIds = new Set([
         ...teacherIndexClassIds,
@@ -1939,7 +2238,8 @@ async function buildEventsForPersonAndRange({
         classMap,
         reqUser,
         accessContext,
-        orgScopeFallbackClassIds
+        orgScopeFallbackClassIds,
+        buildContext
     });
     droppedClassIds.forEach((classId) => candidateClassIds.delete(classId));
 
@@ -1970,26 +2270,12 @@ async function buildEventsForPersonAndRange({
             classMap,
             reqUser,
             accessContext,
-            orgScopeFallbackClassIds
+            orgScopeFallbackClassIds,
+            buildContext
         });
         moreDropped.forEach((classId) => candidateClassIds.delete(classId));
     }
 
-    if (!candidateClassIds.size) {
-        const fallbackClasses = await schoolDataService.fetchAllData('classes', {}, reqUser, accessContext);
-        (Array.isArray(fallbackClasses) ? fallbackClasses : []).forEach((classRow) => {
-            const classId = normalizeId(classRow?.id);
-            if (!classId) return;
-            if (
-                hasInstructorMatchWithTeacherLink(classRow, normalizedPersonId, teacherPersonMap)
-                || studentClassIds.has(classId)
-                || hasSessionDeliveryMatch(classRow, normalizedPersonId, teacherPersonMap, startDate, endDate)
-            ) {
-                candidateClassIds.add(classId);
-                classMap.set(classId, classRow);
-            }
-        });
-    }
     buildTimer.mark('candidateDiscovery');
 
     const mergeLinkedClassIds = await expandScheduleCandidateClassIdsForMergeLinks({
@@ -1997,7 +2283,8 @@ async function buildEventsForPersonAndRange({
         classMap,
         reqUser,
         accessContext,
-        orgScopeFallbackClassIds
+        orgScopeFallbackClassIds,
+        buildContext
     });
     mergeLinkedClassIds.forEach((classId) => orgScopeFallbackClassIds.add(classId));
     droppedClassIds = await hydrateClassMapForScheduleCandidates({
@@ -2005,10 +2292,33 @@ async function buildEventsForPersonAndRange({
         classMap,
         reqUser,
         accessContext,
-        orgScopeFallbackClassIds
+        orgScopeFallbackClassIds,
+        buildContext
     });
     droppedClassIds.forEach((classId) => candidateClassIds.delete(classId));
     buildTimer.mark('classHydration');
+
+    allAssignments = await schedulePersonPrefetchService.listReportAssignmentsForPersonSchedule({
+        classIds: [...candidateClassIds],
+        assignmentListScope,
+        subjectPersonScope,
+        accessContext,
+        startDate,
+        endDate
+    });
+    const orgScopedAssignments = (Array.isArray(allAssignments) ? allAssignments : []).filter((row) => {
+        if (!activeOrgId) return true;
+        return idsEqual(row?.orgId, activeOrgId);
+    });
+    templateTitleMap = await enrichReportTemplateTitleMap(
+        schedulePersonPrefetchService.buildTemplateTitleMapSeed(orgScopedAssignments),
+        orgScopedAssignments
+    );
+    if (buildContext.scheduleFetchMetrics) {
+        buildContext.scheduleFetchMetrics.assignmentCount = orgScopedAssignments.length;
+        buildContext.scheduleFetchMetrics.templateCount = templateTitleMap.size;
+    }
+    buildTimer.mark('reportAssignmentsScoped');
 
     const schedulePersonNameById = await buildSchedulePersonNameById({
         reqUser,
@@ -2036,7 +2346,8 @@ async function buildEventsForPersonAndRange({
         const classDef = classMap.get(classId) || null;
         const classHasInstructor = hasInstructorMatchWithTeacherLink(classDef, normalizedPersonId, teacherPersonMap);
         const sessions = await resolveClassSessionsForScheduleScan(classId, classDef, reqUser, accessContext, {
-            allowOrgScopeFallback: orgScopeFallbackClassIds.has(classId)
+            allowOrgScopeFallback: orgScopeFallbackClassIds.has(classId),
+            buildContext
         });
         const normalizedSessions = Array.isArray(sessions) ? sessions : [];
         const classEvents = [];
@@ -2050,17 +2361,21 @@ async function buildEventsForPersonAndRange({
             });
             rollingApplicability = applicabilityByClass.get(String(classDef?.id || classId).trim()) || null;
         }
-        const managementFlagsBySessionId = await sessionManagementService.buildSessionManagementFlagsForClassSessions({
-            classId,
-            classData: classDef,
-            sessions: normalizedSessions,
-            allSessions: normalizedSessions,
-            reqUser,
-            source: 'master_schedule',
-            accessContext,
-            orgId: activeOrgId,
-            orgTimeZone: orgTimeZone || reqUser?.activeOrgTimeZone || ''
-        });
+        let managementFlagsBySessionId = null;
+        if (includeSessionManagement) {
+            managementFlagsBySessionId = await sessionManagementService.buildSessionManagementFlagsForClassSessions({
+                classId,
+                classData: classDef,
+                sessions: normalizedSessions,
+                allSessions: normalizedSessions,
+                reqUser,
+                source: 'master_schedule',
+                accessContext,
+                orgId: activeOrgId,
+                orgTimeZone: orgTimeZone || reqUser?.activeOrgTimeZone || '',
+                bookCoveringRowsCache: buildContext.bookCoveringRowsByOrgKey
+            });
+        }
 
         for (const session of normalizedSessions) {
             const sessionDate = normalizeId(session?.date);
@@ -2171,12 +2486,9 @@ async function buildEventsForPersonAndRange({
                 singleStudentName: resolvedSoloStudentName,
                 merged: session?.merged && typeof session.merged === 'object' ? { ...session.merged } : null,
                 mergedPartner: session?.mergedPartner && typeof session.mergedPartner === 'object' ? { ...session.mergedPartner } : null,
-                sessionManagement: managementFlagsBySessionId.get(sessionId) || {
-                    canDelete: true,
-                    canChangeDate: true,
-                    canChangeTime: true,
-                    canChangeStatus: true
-                },
+                sessionManagement: includeSessionManagement
+                    ? (managementFlagsBySessionId.get(sessionId) || { ...DEFAULT_SCHEDULE_SESSION_MANAGEMENT })
+                    : { ...DEFAULT_SCHEDULE_SESSION_MANAGEMENT },
                 mainTeacherId: deliveredBy || '',
                 mainTeacherName: String(session?.delivery?.deliveredByName || '').trim()
                     || (deliveredBy ? String(schedulePersonNameById.get(deliveredBy) || '').trim() : ''),
@@ -2237,8 +2549,14 @@ async function buildEventsForPersonAndRange({
         personId: normalizedPersonId,
         startDate,
         endDate,
-        reqUser
+        reqUser,
+        accessContext,
+        subjectPersonScope
     });
+    if (buildContext.scheduleFetchMetrics) {
+        buildContext.scheduleFetchMetrics.activityCount = Array.isArray(activityEvents) ? activityEvents.length : 0;
+        buildContext.scheduleFetchMetrics.classesFetchedCount = buildContext.classRowById.size;
+    }
     events.push(...activityEvents);
 
     if (!skipEnrichment) {
@@ -2262,7 +2580,11 @@ async function buildEventsForPersonAndRange({
         candidateClassCount: candidateClassIds.size,
         classIdsToScan: classIdsToScan.length,
         eventCount: events.length,
-        skipEnrichment
+        skipEnrichment,
+        includeSessionManagement,
+        ...(buildContext.scheduleFetchMetrics && typeof buildContext.scheduleFetchMetrics === 'object'
+            ? buildContext.scheduleFetchMetrics
+            : {})
     });
 
     return { events, personName, personOrgRoles, allStudents, allTeachers, person, activeClasses };
@@ -2275,7 +2597,9 @@ async function buildPersonScheduleEventsForSessions({
     role = '',
     sessionRefs = [],
     reqUser,
-    accessContext = {}
+    accessContext = {},
+    includeSessionManagement = false,
+    skipEnrichment = true
 } = {}) {
     const activeOrgId = getActiveScheduleOrgId(reqUser);
     const statusMap = await sessionStatusPolicyService.getStatusMap(activeOrgId || '', { includeInactive: true });
@@ -2286,7 +2610,9 @@ async function buildPersonScheduleEventsForSessions({
         reqUser,
         activeOrgId,
         statusMap,
-        accessContext
+        accessContext,
+        skipEnrichment,
+        includeSessionManagement
     });
     const allEvents = filterScheduleEventsForRole(personResult?.events || [], role);
     const refs = (Array.isArray(sessionRefs) ? sessionRefs : [])
@@ -2386,26 +2712,30 @@ async function getMyScheduleData(req, res) {
         const anchorDate = parseDateOrToday(req.query.anchorDate);
         const ranges = buildPeriodRanges(anchorDate);
         const selectedRange = ranges[period];
-        const scanRange = ranges.year;
+        const wantsCaseFilter = wantsSessionsWithCasesOnly(req.query);
 
         const activeOrgId = normalizeId(req.user?.activeOrgId);
         const statusMeta = await sessionStatusPolicyService.getClientStatusMeta(activeOrgId || '', { includeInactive: true });
         const statusMap = sessionStatusPolicyService.getStatusMetaMap(statusMeta);
         const result = await buildEventsForPersonAndRange({
             personId: targetPersonId,
-            startDate: scanRange.start,
-            endDate: scanRange.end,
+            startDate: selectedRange.start,
+            endDate: selectedRange.end,
             reqUser: req.user,
             activeOrgId,
             statusMap,
-            accessContext: schoolDataService.buildRouteAccessContext(req),
+            accessContext: buildScheduleAccessContext(req),
+            skipEnrichment: !wantsCaseFilter,
+            includeSessionManagement: false,
             orgTimeZone: req.orgTimeZone || req.user?.activeOrgTimeZone || ''
         });
 
-        const yearlyEvents = result.events || [];
+        const builtEvents = result.events || [];
         const totalsByPeriod = {};
         PERIOD_KEYS.forEach((key) => {
-            const periodEvents = filterEventsWithCasesIfRequested(filterEventsByRange(yearlyEvents, ranges[key]), req.query);
+            const periodEvents = key === period
+                ? filterEventsWithCasesIfRequested(filterEventsByRange(builtEvents, ranges[key]), req.query)
+                : [];
             totalsByPeriod[key] = {
                 period: key,
                 periodLabel: PERIOD_LABELS[key] || key,
@@ -2414,7 +2744,7 @@ async function getMyScheduleData(req, res) {
             };
         });
 
-        const selectedEvents = filterEventsWithCasesIfRequested(filterEventsByRange(yearlyEvents, selectedRange), req.query).map((event) => ({
+        const selectedEvents = filterEventsWithCasesIfRequested(filterEventsByRange(builtEvents, selectedRange), req.query).map((event) => ({
             ...event,
             detailsUrl: String(event?.detailsUrl || '').trim() || (
                 event.sessionId
@@ -2623,6 +2953,17 @@ async function getPersonSchedule(req, res) {
         } = await resolvePersonScheduleRequest(req);
 
         const minimalEnrichment = String(req.query?.enrichment || '').trim().toLowerCase() === 'minimal';
+        const scheduleCapabilities = await resolveScheduleCapabilitiesForRequest(req, {
+            accessScope: req?.accessScope || '',
+            ipAddress: req?.ip || ''
+        });
+        const sessionMgmtRequested = String(req.query?.includeSessionManagement || '').trim() === '1';
+        const includeSessionManagement = sessionMgmtRequested && (
+            scheduleCapabilities.canDragCreateSessions === true
+            || scheduleCapabilities.canDeleteClassSessions === true
+            || scheduleCapabilities.canAssignSessionReports === true
+        );
+        const routeAccessContext = buildScheduleAccessContext(req);
         const statusMeta = await getScheduleClientStatusMetaForRequest(req, activeOrgId || '', { includeInactive: true });
         const statusMap = sessionStatusPolicyService.getStatusMetaMap(statusMeta);
         const personResult = await buildEventsForPersonAndRange({
@@ -2632,8 +2973,9 @@ async function getPersonSchedule(req, res) {
             reqUser: req.user,
             activeOrgId,
             statusMap,
-            accessContext: schoolDataService.buildRouteAccessContext(req),
+            accessContext: routeAccessContext,
             skipEnrichment: minimalEnrichment,
+            includeSessionManagement,
             orgTimeZone: req.orgTimeZone || req.user?.activeOrgTimeZone || ''
         });
 
@@ -2645,7 +2987,7 @@ async function getPersonSchedule(req, res) {
                 students: personResult?.allStudents,
                 teachers: personResult?.allTeachers,
                 persons: personResult?.person ? [personResult.person] : [],
-                accessContext: schoolDataService.buildRouteAccessContext(req)
+                accessContext: routeAccessContext
             })
             : (Array.isArray(viewerScheduleAccess.availableRoles) ? viewerScheduleAccess.availableRoles : []);
 
@@ -2673,13 +3015,15 @@ async function getPersonSchedule(req, res) {
 
         const activeClasses = Array.isArray(personResult?.activeClasses) ? personResult.activeClasses : [];
 
-        if (SCHEDULE_PERSON_BUILD_TIMING) {
+        if (scheduleBuildTimingService.isSchedulePersonBuildTimingEnabled()) {
             console.info('[schedule-person-schedule-api]', {
                 personId: effectivePersonId,
                 startDate,
                 endDate,
                 eventCount: events.length,
                 minimalEnrichment,
+                includeSessionManagement,
+                dataBackend: resolveScheduleDataBackendLabel(),
                 durationMs: Math.round((performance.now() - requestStartedAt) * 100) / 100
             });
         }
@@ -2718,8 +3062,9 @@ async function getPersonScheduleVersion(req, res) {
             reqUser: req.user,
             activeOrgId,
             statusMap,
-            accessContext: schoolDataService.buildRouteAccessContext(req),
+            accessContext: buildScheduleAccessContext(req),
             skipEnrichment: true,
+            includeSessionManagement: false,
             orgTimeZone: req.orgTimeZone || req.user?.activeOrgTimeZone || ''
         });
 
@@ -2873,7 +3218,9 @@ async function getGlobalSchedule(req, res) {
                 reqUser: req.user,
                 activeOrgId,
                 statusMap,
-                accessContext: schoolDataService.buildRouteAccessContext(req),
+                accessContext: buildScheduleAccessContext(req),
+                skipEnrichment: true,
+                includeSessionManagement: false,
                 orgTimeZone: req.orgTimeZone || req.user?.activeOrgTimeZone || ''
             });
             const personName = String(result?.personName || personId).trim() || personId;
@@ -3880,7 +4227,7 @@ async function postUpdateWorkSessionSchedule(req, res) {
 
 async function postScheduleViewerRefreshSessions(req, res) {
     try {
-        const accessContext = schoolDataService.buildRouteAccessContext(req);
+        const accessContext = buildScheduleAccessContext(req);
         const personIds = Array.isArray(req.body?.personIds) ? req.body.personIds : [];
         const startDate = normalizeDateOnly(req.body?.startDate);
         const endDate = normalizeDateOnly(req.body?.endDate);
@@ -3910,7 +4257,9 @@ async function postScheduleViewerRefreshSessions(req, res) {
                 role,
                 sessionRefs,
                 reqUser: req.user,
-                accessContext
+                accessContext,
+                includeSessionManagement: true,
+                skipEnrichment: true
             });
             updates.push({
                 personId,

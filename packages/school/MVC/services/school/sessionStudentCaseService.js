@@ -373,10 +373,29 @@ async function listSessionCaseSummaries({ sessionRefs = [], reqUser }) {
   if (!refs.length) return new Map();
 
   const wanted = new Set(refs.map((ref) => getSessionCaseSummaryKey(ref.classId, ref.sessionId)));
-  const rows = await schoolRepositories.sessionStudentCases.list(normalizeScope(reqUser, {}));
+  const sessionIdsByClassId = new Map();
+  refs.forEach((ref) => {
+    if (!sessionIdsByClassId.has(ref.classId)) sessionIdsByClassId.set(ref.classId, new Set());
+    sessionIdsByClassId.get(ref.classId).add(ref.sessionId);
+  });
+
   const grouped = new Map();
-  (Array.isArray(rows) ? rows : []).forEach((row) => {
-    const key = getSessionCaseSummaryKey(row?.classId, row?.sessionId);
+  const listScope = normalizeScope(reqUser, {});
+  const classIds = [...sessionIdsByClassId.keys()];
+  const rowsByClass = await Promise.all(classIds.map(async (classId) => {
+    const rows = await schoolRepositories.sessionStudentCases.list({
+      query: { classId__eq: classId, page: 1, limit: 10000 },
+      scope: listScope.scope,
+      requestingUser: listScope.requestingUser
+    });
+    return Array.isArray(rows) ? rows : [];
+  }));
+  rowsByClass.flat().forEach((row) => {
+    const classId = toPublicId(row?.classId);
+    const sessionId = toPublicId(row?.sessionId);
+    const sessionFilter = sessionIdsByClassId.get(classId);
+    if (!sessionFilter || !sessionFilter.has(sessionId)) return;
+    const key = getSessionCaseSummaryKey(classId, sessionId);
     if (!wanted.has(key)) return;
     if (!grouped.has(key)) grouped.set(key, []);
     grouped.get(key).push(row);

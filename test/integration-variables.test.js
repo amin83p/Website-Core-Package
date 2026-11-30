@@ -98,6 +98,7 @@ test('registry links SAR export tuning keys', () => {
   assert.ok(findRegistryEntriesByKey('SAR_EXPORT_CONCURRENCY').length);
   assert.ok(findRegistryEntriesByKey('SAR_EXPORT_TIMING').length);
   assert.ok(findRegistryEntriesByKey('SAR_EXPORT_ASYNC_MIN_TARGETS').length);
+  assert.ok(findRegistryEntriesByKey('SCHEDULE_PERSON_BUILD_TIMING').length);
 });
 
 test('validateIntegrationVariable reports unlinked custom keys', () => {

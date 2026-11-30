@@ -55,6 +55,17 @@ const REGISTRY_ENTRIES = [
     optional: true
   },
   {
+    key: 'SCHEDULE_PERSON_BUILD_TIMING',
+    group: 'School master schedule',
+    description: 'Log person-schedule build segment timings to the server console when true/yes/1/on.',
+    consumers: [
+      'packages/school/MVC/controllers/school/scheduleController.js',
+      'packages/school/MVC/services/school/scheduleBuildTimingService.js'
+    ],
+    secretRecommended: false,
+    optional: true
+  },
+  {
     key: 'MICROSOFT_AUTH_ENABLED',
     group: 'Microsoft OAuth',
     description: 'Enable Microsoft sign-in (true/yes/1/on).',

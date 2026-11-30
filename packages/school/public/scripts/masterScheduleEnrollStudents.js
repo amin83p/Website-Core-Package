@@ -219,13 +219,13 @@
       if (savedCount > 0 && stagedCount > 0) {
         return { error: 'mixed' };
       }
-      if (savedCount >= 2) {
+      if (savedCount >= 1) {
         const events = typeof deps.getSelectedSavedClassSessionEvents === 'function'
           ? deps.getSelectedSavedClassSessionEvents()
           : [];
         return { sessionMode: 'saved', events };
       }
-      if (stagedCount >= 2) {
+      if (stagedCount >= 1) {
         const events = typeof deps.getSelectedDraftEvents === 'function' ? deps.getSelectedDraftEvents() : [];
         return { sessionMode: 'staged', events };
       }
@@ -1000,12 +1000,12 @@
         return;
       }
       if (ctx.error === 'insufficient') {
-        await deps.uiAlert?.('Select at least two class sessions in the same rolling class.', 'Enroll students', { icon: 'info' });
+        await deps.uiAlert?.('Select at least one class session in the same rolling class.', 'Enroll students', { icon: 'info' });
         return;
       }
       const sessions = mapSessionsForApi(ctx.events);
-      if (sessions.length < 2) {
-        await deps.uiAlert?.('Select at least two valid class sessions.', 'Enroll students', { icon: 'info' });
+      if (sessions.length < 1) {
+        await deps.uiAlert?.('Select at least one valid class session.', 'Enroll students', { icon: 'info' });
         return;
       }
       try {

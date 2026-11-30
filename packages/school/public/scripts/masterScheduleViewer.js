@@ -1149,7 +1149,8 @@
         hideEmptyDays: false,
         isAdminViewer: canSelectAnyPerson,
         canDragCreateSessions,
-        onScreenManageEnabled: readScheduleOnScreenManageEnabled(),
+        onScreenManageEnabled: false,
+        sessionManagementLoadedByPersonId: new Set(),
         verticalDayWidthUserAdjusted: false,
         horizontalSliderUserAdjusted: false,
         suppressGridClick: false,
@@ -6280,10 +6281,17 @@
             clickEvent.preventDefault();
             const action = String(actionEl.getAttribute('data-schedule-admin-action') || '').trim();
             if (action === 'toggle-on-screen-manage') {
-                scheduleState.onScreenManageEnabled = !scheduleState.onScreenManageEnabled;
+                const enablingManage = !scheduleState.onScreenManageEnabled;
+                scheduleState.onScreenManageEnabled = enablingManage;
                 saveScheduleOnScreenManageEnabled(scheduleState.onScreenManageEnabled);
                 syncScheduleOnScreenManageRailButton();
-                refreshScheduleActiveView();
+                const person = activeSchedulePerson();
+                if (enablingManage && person) {
+                    void loadSchedulePerson(person, { showProgressModal: true });
+                } else {
+                    scheduleState.sessionManagementLoadedByPersonId.clear();
+                    refreshScheduleActiveView();
+                }
                 return;
             }
             if (action === 'enroll-students' && typeof enrollStudentsRailHandler === 'function') {
@@ -7380,6 +7388,7 @@
     async function loadSchedulePerson(person, options = {}) {
         if (!person) return false;
         const silent = options.silent === true;
+        const showProgressModal = options.showProgressModal === true;
         const range = getScheduleRange();
         if (!range.startDate || !range.endDate) { await uiAlert('Please select a start and end date.', 'Load schedule', { icon: 'info' }); return false; }
         const role = person.id === scheduleState.activePersonId ? String(selectedScheduleRole() || person.selectedRole || '').trim() : String(person.selectedRole || '').trim();
@@ -7387,8 +7396,47 @@
         scheduleState.loadingPersonId = person.id;
         resetScheduleActiveClassFilter();
         refreshScheduleActiveView();
-        if (!silent && typeof window.showLoading === 'function') window.showLoading(`Loading schedule for ${person.name || person.id}...`);
+        const isActivePerson = person.id === scheduleState.activePersonId;
+        const requestSessionManagement = (
+            isActivePerson
+            && (canDragCreateSessions || canDeleteClassSessions || canAssignSessionReports)
+            && typeof isScheduleOnScreenManageEnabled === 'function'
+            && isScheduleOnScreenManageEnabled()
+        );
+        const personLabel = String(person.name || person.id || '').trim() || 'selected person';
+        let loadingToken = null;
+        let manageLoadProgressTimer = null;
+        const stopManageLoadProgressPulse = () => {
+            if (manageLoadProgressTimer) {
+                clearInterval(manageLoadProgressTimer);
+                manageLoadProgressTimer = null;
+            }
+        };
+        if (showProgressModal && typeof window.showLoading === 'function') {
+            loadingToken = window.showLoading({
+                title: 'On-screen manage',
+                note: `Loading session edit rules for ${personLabel}.`,
+                operation: 'Starting',
+                progress: 5
+            });
+        } else if (!silent && typeof window.showLoading === 'function') {
+            window.showLoading(`Loading schedule for ${person.name || person.id}...`);
+        }
+        const bumpManageLoadProgress = (progress, operation) => {
+            if (!loadingToken || typeof window.updateLoading !== 'function') return;
+            window.updateLoading({ progress, operation });
+        };
+        const startManageLoadProgressPulse = (startProgress = 36, capProgress = 78) => {
+            stopManageLoadProgressPulse();
+            let current = startProgress;
+            manageLoadProgressTimer = setInterval(() => {
+                current = Math.min(capProgress, current + 1);
+                bumpManageLoadProgress(current, 'Loading session edit rules');
+                if (current >= capProgress) stopManageLoadProgressPulse();
+            }, 400);
+        };
         try {
+            bumpManageLoadProgress(15, 'Syncing holidays');
             await syncScheduleHolidayDates();
             scheduleState.pendingLoadTiming = { personId: person.id, startedAt: performance.now() };
             if (person.id === scheduleState.activePersonId) {
@@ -7396,10 +7444,17 @@
             }
             const params = new URLSearchParams({ personId: person.id, startDate: range.startDate, endDate: range.endDate });
             if (role) params.set('role', role);
+            params.set('enrichment', 'minimal');
+            if (requestSessionManagement) {
+                params.set('includeSessionManagement', '1');
+            }
+            bumpManageLoadProgress(35, 'Loading session edit rules');
+            startManageLoadProgressPulse(36, 78);
             const res = await fetch(`/school/schedules/api/person-schedule?${params.toString()}`, {
                 headers: { 'X-AJAX-Request': 'true', Accept: 'application/json' },
                 credentials: 'same-origin'
             });
+            stopManageLoadProgressPulse();
             const result = await res.json();
             const guarded = typeof window.applyGuardedApiResult === 'function'
                 ? await window.applyGuardedApiResult(result, { busyTitle: 'Schedule Load In Progress', replayTitle: 'Schedule Already Loaded' })
@@ -7409,6 +7464,7 @@
                 return false;
             }
             if (!res.ok || result.status !== 'success') throw new Error(result.message || 'Unable to load schedule.');
+            bumpManageLoadProgress(80, 'Applying data');
             if (Array.isArray(result.availableRoles)) person.availableRoles = result.availableRoles;
             person.selectedRole = result.selectedRole || role;
             scheduleState.eventsByPersonId[person.id] = Array.isArray(result.events) ? result.events : [];
@@ -7424,6 +7480,12 @@
             scheduleState.staleAfterHidden = false;
             const fingerprint = String(result.fingerprint || '').trim();
             if (fingerprint) scheduleState.scheduleFingerprintByPersonId[person.id] = fingerprint;
+            if (requestSessionManagement) {
+                scheduleState.sessionManagementLoadedByPersonId.add(person.id);
+            } else {
+                scheduleState.sessionManagementLoadedByPersonId.delete(person.id);
+            }
+            bumpManageLoadProgress(95, 'Rendering');
             clearRemoteUpdatePending();
             if (person.id === scheduleState.activePersonId) startScheduleAutoRefresh();
             return true;
@@ -7435,10 +7497,15 @@
             if (person.id === scheduleState.activePersonId) stopScheduleAutoRefresh();
             return false;
         } finally {
+            stopManageLoadProgressPulse();
             const loadedPersonId = person.id;
             const activeOnComplete = loadedPersonId === scheduleState.activePersonId;
             scheduleState.loadingPersonId = '';
-            if (!silent && typeof window.hideLoading === 'function') window.hideLoading({ force: true });
+            if (loadingToken && typeof window.hideLoading === 'function') {
+                window.hideLoading(loadingToken);
+            } else if (!silent && typeof window.hideLoading === 'function') {
+                window.hideLoading({ force: true });
+            }
             refreshScheduleActiveView();
             if (scheduleState.pendingLoadTiming?.personId === loadedPersonId) {
                 if (!activeOnComplete) {
@@ -7718,6 +7785,17 @@ if (canLoadAllSchedules) {
         }
         resetScheduleActiveClassFilter();
         syncScheduleActiveClassesForActivePerson();
+        if (
+            isScheduleOnScreenManageEnabled()
+            && personId
+            && !scheduleState.sessionManagementLoadedByPersonId.has(personId)
+        ) {
+            const person = scheduleState.persons.find((row) => row.id === personId);
+            if (person) {
+                void loadSchedulePerson(person, { showProgressModal: true });
+                return;
+            }
+        }
         refreshScheduleActiveView();
     });
 
@@ -8939,6 +9017,8 @@ if (canLoadAllSchedules) {
         canSelectAnyPerson ? 'schedule-master-admin-viewer' : 'schedule-master-self-viewer'
     );
     bindScheduleAdminWeekRail();
+    scheduleState.onScreenManageEnabled = false;
+    saveScheduleOnScreenManageEnabled(false);
     syncScheduleOnScreenManageRailButton();
     if (typeof bindScheduleDraftUnloadGuard === 'function') bindScheduleDraftUnloadGuard();
   if (canSelectAnyPerson || canDragCreateSessions) {

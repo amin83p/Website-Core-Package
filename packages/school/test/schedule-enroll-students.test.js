@@ -69,6 +69,9 @@ test('master schedule viewer wires enroll students rail handler', () => {
   assert.match(enroll, /refreshEnrolledSessionsInView/);
   assert.match(enroll, /applyScheduleSessionChangesInView/);
   assert.match(enroll, /session-capacity-check[\s\S]*sessionMode:\s*ctx\.sessionMode/);
+  assert.match(enroll, /savedCount >= 1/);
+  assert.match(enroll, /Select at least one class session/);
+  assert.doesNotMatch(enroll, /Select at least two class sessions/);
   assert.match(viewer, /applyScheduleSessionChangesInView[\s\S]*installMasterScheduleEnrollStudents/);
 });
 
@@ -120,7 +123,7 @@ test('staged save orchestration is wired for admin master schedule', () => {
   assert.match(clientConfig, /validatePendingEnrollmentsCommit/);
 });
 
-test('parseSessionsFromBody rejects insufficient sessions', () => {
+test('parseSessionsFromBody accepts a single session', () => {
   const parsed = scheduleEnrollStudentsService.parseSessionsFromBody({
     sessionMode: 'saved',
     sessions: [{ classId: 'C1', sessionId: 'S1', date: '2026-04-01' }]
@@ -206,6 +209,40 @@ test('checkOneOnOneSessionOccupancy skips persisted lookup for staged sessions',
     assert.deepEqual(result.conflicts, []);
   } finally {
     scheduleSessionContextService.buildSessionEnrollmentList = originalBuild;
+  }
+});
+
+test('prepareEnrollStudents accepts a single selected session', async () => {
+  const originalGet = schoolDataService.getDataById;
+  const originalFetch = schoolDataService.fetchAllData;
+  schoolDataService.getDataById = async (entityType) => {
+    if (entityType === 'classes') {
+      return {
+        id: 'CLASS/1',
+        orgId: 'ORG-1',
+        registrationMode: 'rolling',
+        name: 'Rolling',
+        enrollment: { cycleStartDate: '2026-01-01', cycleEndDate: '2026-12-31' }
+      };
+    }
+    return null;
+  };
+  schoolDataService.fetchAllData = async () => [];
+  try {
+    const payload = await scheduleEnrollStudentsService.prepareEnrollStudents({
+      sessionMode: 'saved',
+      sessions: [
+        { classId: 'CLASS/1', sessionId: 'SES/1', date: '2026-04-01', start: '09:00', end: '10:00' }
+      ],
+      reqUser: { id: 'USER-1', activeOrgId: 'ORG-1' },
+      accessContext: {}
+    });
+    assert.equal(payload.sessionCount, 1);
+    assert.equal(payload.startDate, '2026-04-01');
+    assert.equal(payload.endDate, '2026-04-01');
+  } finally {
+    schoolDataService.getDataById = originalGet;
+    schoolDataService.fetchAllData = originalFetch;
   }
 });
 
