@@ -79,6 +79,9 @@ test('home widget includes speak control and loads public client script hook', (
   );
   assert.match(widget, /data-wod-speak/);
   assert.match(widget, /wod-speak-btn/);
+  assert.match(widget, /wod-widget-banner-stretch-link/);
+  assert.match(widget, /\.wod-home-pte-banner \.wod-widget-inner[\s\S]*pointer-events: none/);
+  assert.match(widget, /\.wod-home-pte-banner \.wod-speak-btn[\s\S]*pointer-events: auto/);
   const homeCtrl = fs.readFileSync(path.join(repoRoot, 'MVC', 'controllers', 'homeController.js'), 'utf8');
   assert.match(homeCtrl, /wordOfDayPublicClient\.js/);
 });

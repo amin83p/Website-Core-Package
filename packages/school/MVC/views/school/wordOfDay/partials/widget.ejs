@@ -75,7 +75,7 @@ const hasBannerPhoto = isBanner && photoUrl;
     border-radius: inherit;
     inset: 0;
     position: absolute;
-    z-index: 0;
+    z-index: 1;
   }
   .wod-widget-banner-stretch-link:focus-visible {
     outline: 2px solid rgba(99, 102, 241, 0.45);
@@ -84,8 +84,9 @@ const hasBannerPhoto = isBanner && photoUrl;
   .wod-home-pte-banner .wod-widget-inner,
   .wod-home-pte-banner .wod-widget-body,
   .wod-home-pte-banner .wod-widget-photo-tile {
+    pointer-events: none;
     position: relative;
-    z-index: 1;
+    z-index: 0;
   }
   .wod-home-pte-banner .wod-widget-row-word {
     align-items: flex-start;
@@ -117,6 +118,7 @@ const hasBannerPhoto = isBanner && photoUrl;
     height: 2.1rem;
     justify-content: center;
     margin-top: 0.15rem;
+    pointer-events: auto;
     position: relative;
     width: 2.1rem;
     z-index: 2;
