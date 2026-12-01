@@ -241,15 +241,89 @@ async function resolveOrgBookCoveringRows(orgId, reqUser, accessContext = {}, ca
   return orgBookCoveringRows;
 }
 
+function normalizePrefetchSessionIds(sessionIds) {
+  if (!Array.isArray(sessionIds)) return [];
+  return [...new Set(sessionIds.map((id) => toPublicId(id)).filter(Boolean))];
+}
+
+async function resolveBookCoveringRowsForClassSessions({
+  classId,
+  sessionIds = [],
+  orgId,
+  reqUser,
+  accessContext = {}
+}) {
+  const safeClassId = toPublicId(classId);
+  const scopedIds = normalizePrefetchSessionIds(sessionIds);
+  if (!safeClassId || !scopedIds.length) {
+    return resolveOrgBookCoveringRows(orgId, reqUser, accessContext, null);
+  }
+  const idSet = new Set(scopedIds);
+  const rows = await schoolDataService.fetchData('bookCoveringReports', {
+    classId__eq: safeClassId,
+    page: 1,
+    limit: Math.min(500, Math.max(50, scopedIds.length * 4))
+  }, reqUser, accessContext).catch(() => []);
+  return (Array.isArray(rows) ? rows : [])
+    .filter((row) => idSet.has(toPublicId(row?.sessionId)))
+    .filter((row) => !orgId || idsEqual(row?.orgId, orgId));
+}
+
+async function fetchClassSessionActivityRowsForSession(classId, sessionId, reqUser) {
+  const safeClassId = toPublicId(classId);
+  const safeSessionId = toPublicId(sessionId);
+  if (!safeClassId || !safeSessionId) {
+    return { cases: [], instances: [], assignments: [] };
+  }
+  const query = { classId__eq: safeClassId, sessionId__eq: safeSessionId, page: 1, limit: 500 };
+  const [casesResult, instancesResult, assignmentsResult] = await Promise.all([
+    schoolDataService.fetchData('sessionStudentCases', query, reqUser),
+    schoolDataService.fetchData('reportInstances', query, reqUser),
+    schoolDataService.fetchData('reportAssignments', query, reqUser)
+  ]);
+  return {
+    cases: Array.isArray(casesResult) ? casesResult : [],
+    instances: Array.isArray(instancesResult) ? instancesResult : [],
+    assignments: Array.isArray(assignmentsResult) ? assignmentsResult : []
+  };
+}
+
+const PREFETCH_SCOPED_SESSION_CHUNK = 8;
+
 async function prefetchClassSessionActivityData({
   classId,
   classData,
   reqUser,
   accessContext = {},
-  bookCoveringRowsCache = null
-}) {
+  bookCoveringRowsCache = null,
+  sessionIds = null
+} = {}) {
   const safeClassId = toPublicId(classId);
   const orgId = toPublicId(classData?.orgId || reqUser?.activeOrgId);
+  const scopedSessionIds = normalizePrefetchSessionIds(sessionIds);
+  if (scopedSessionIds.length > 0) {
+    const merged = { cases: [], instances: [], assignments: [] };
+    for (let offset = 0; offset < scopedSessionIds.length; offset += PREFETCH_SCOPED_SESSION_CHUNK) {
+      const chunk = scopedSessionIds.slice(offset, offset + PREFETCH_SCOPED_SESSION_CHUNK);
+      // eslint-disable-next-line no-await-in-loop
+      const chunkRows = await Promise.all(
+        chunk.map((sessionId) => fetchClassSessionActivityRowsForSession(safeClassId, sessionId, reqUser))
+      );
+      chunkRows.forEach((row) => {
+        merged.cases.push(...row.cases);
+        merged.instances.push(...row.instances);
+        merged.assignments.push(...row.assignments);
+      });
+    }
+    const bookCoveringRows = await resolveBookCoveringRowsForClassSessions({
+      classId: safeClassId,
+      sessionIds: scopedSessionIds,
+      orgId,
+      reqUser,
+      accessContext
+    });
+    return { ...merged, bookCoveringRows };
+  }
   const [casesResult, instancesResult, assignmentsResult, bookCoveringRows] = await Promise.all([
     schoolDataService.fetchData('sessionStudentCases', { classId__eq: safeClassId, page: 1, limit: 10000 }, reqUser),
     schoolDataService.fetchData('reportInstances', { classId__eq: safeClassId, page: 1, limit: 10000 }, reqUser),
@@ -1138,31 +1212,32 @@ async function buildBulkSessionDeletePlan({
   if (!classData) throw new Error('Class not found.');
 
   const sessions = await schoolDataService.getClassSessions(safeClassId, reqUser, accessContext);
+  const targetSessionIds = uniqueTargets.map((target) => target.sessionId);
   const batch = await prefetchClassSessionActivityData({
     classId: safeClassId,
     classData,
     reqUser,
-    accessContext
+    accessContext,
+    sessionIds: targetSessionIds
   });
 
-  const deletable = [];
-  const blocked = [];
-
-  for (const target of uniqueTargets) {
+  const eligibilityRows = await Promise.all(uniqueTargets.map(async (target) => {
     const session = resolveSessionFromTargets(sessions, target);
     if (!session) {
-      blocked.push({
-        sessionId: target.sessionId,
-        date: target.sessionDate || '',
-        label: buildSessionLabel({ date: target.sessionDate }, target.sessionId),
-        blockers: [{
-          code: 'SESSION_NOT_FOUND',
-          label: 'Session not found',
-          count: 1,
-          detail: 'Session could not be found on this class schedule.'
-        }]
-      });
-      continue;
+      return {
+        kind: 'blocked',
+        row: {
+          sessionId: target.sessionId,
+          date: target.sessionDate || '',
+          label: buildSessionLabel({ date: target.sessionDate }, target.sessionId),
+          blockers: [{
+            code: 'SESSION_NOT_FOUND',
+            label: 'Session not found',
+            count: 1,
+            detail: 'Session could not be found on this class schedule.'
+          }]
+        }
+      };
     }
 
     const bookCoveringReport = await resolveBookCoveringReportForSession({
@@ -1174,7 +1249,6 @@ async function buildBulkSessionDeletePlan({
     });
     const prefetched = { ...batch, bookCoveringReport };
 
-    // eslint-disable-next-line no-await-in-loop
     const eligibility = await buildSessionDeleteEligibility({
       classId: safeClassId,
       sessionId: target.sessionId,
@@ -1187,13 +1261,11 @@ async function buildBulkSessionDeletePlan({
       prefetched,
       orgId: classData?.orgId
     });
+    return { kind: eligibility.canDelete ? 'deletable' : 'blocked', row: eligibility };
+  }));
 
-    if (eligibility.canDelete) {
-      deletable.push(eligibility);
-    } else {
-      blocked.push(eligibility);
-    }
-  }
+  const deletable = eligibilityRows.filter((entry) => entry.kind === 'deletable').map((entry) => entry.row);
+  const blocked = eligibilityRows.filter((entry) => entry.kind !== 'deletable').map((entry) => entry.row);
 
   return {
     classId: safeClassId,

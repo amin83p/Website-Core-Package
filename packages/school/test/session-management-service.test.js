@@ -256,12 +256,17 @@ function stubBulkDeletePlanDeps() {
     baseSession(),
     baseSession({ sessionId: SESSION_2, date: '2026-03-02', notes: 'saved notes' })
   ]);
-  schoolDataService.fetchData = async () => [];
+  const fetchDataCalls = [];
+  schoolDataService.fetchData = async (entityType, query) => {
+    fetchDataCalls.push({ entityType, query });
+    return [];
+  };
   schoolDataService.fetchAllData = async () => [];
   bookCoveringReportService.findReportForSession = async () => null;
 
   return {
     SESSION_2,
+    fetchDataCalls,
     restore: () => {
       schoolDataService.getDataById = originalGetById;
       schoolDataService.getClassSessions = originalSessions;
@@ -273,7 +278,7 @@ function stubBulkDeletePlanDeps() {
 }
 
 test('buildBulkSessionDeletePlan splits deletable and blocked with shared prefetch', async () => {
-  const { SESSION_2, restore } = stubBulkDeletePlanDeps();
+  const { SESSION_2, fetchDataCalls, restore } = stubBulkDeletePlanDeps();
   try {
     const plan = await sessionManagementService.buildBulkSessionDeletePlan({
       classId: CLASS_ID,
@@ -290,6 +295,18 @@ test('buildBulkSessionDeletePlan splits deletable and blocked with shared prefet
     assert.equal(plan.deletable[0].sessionId, SESSION_ID);
     assert.equal(plan.blocked[0].sessionId, SESSION_2);
     assert.ok(plan.blocked[0].blockers.some((row) => row.code === 'SESSION_NOTES'));
+    assert.ok(fetchDataCalls.some((row) => (
+      row.entityType === 'reportInstances'
+      && row.query?.sessionId__eq === SESSION_ID
+    )));
+    assert.ok(fetchDataCalls.some((row) => (
+      row.entityType === 'reportInstances'
+      && row.query?.sessionId__eq === SESSION_2
+    )));
+    assert.doesNotMatch(
+      JSON.stringify(fetchDataCalls),
+      /"limit":10000/
+    );
   } finally {
     restore();
   }

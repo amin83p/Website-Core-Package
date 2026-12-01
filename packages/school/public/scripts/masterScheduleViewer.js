@@ -1729,6 +1729,7 @@
         updateScheduleDraftSelectedControls, selectDraftSessionsInStagingPass,
         getStagedViewPaddingRangeOptions,
         openScheduleSessionBulkSelectModal,
+        clearAllScheduleSelections,
         getPendingEnrollStudentsForClass,
         clearPendingEnrollStudentsForClass,
         getPendingEnrollMetaForClass,
@@ -3367,6 +3368,7 @@
             }
             bulkSection?.classList.remove('d-none');
             bulkDivider?.classList.remove('d-none');
+            document.getElementById('btn_scheduleSessionContextUnselectAllBulk')?.classList.remove('d-none');
             document.getElementById('btn_scheduleSessionContextEdit')?.classList.add('d-none');
             document.getElementById('btn_scheduleSessionContextMove')?.classList.add('d-none');
             document.getElementById('btn_scheduleSessionContextDelete')?.classList.add('d-none');
@@ -3383,6 +3385,7 @@
             document.getElementById('btn_scheduleSessionContextInfo')?.classList.add('d-none');
             document.getElementById('scheduleSessionContextStatusList')?.classList.add('d-none');
             document.getElementById('btn_scheduleSessionContextSelect')?.classList.add('d-none');
+            document.getElementById('btn_scheduleSessionContextUnselectAll')?.classList.add('d-none');
             document.getElementById('btn_scheduleSessionContextUndoTakeOver')?.classList.add('d-none');
             document.getElementById('btn_scheduleSessionContextUndoMerge')?.classList.add('d-none');
         } else {
@@ -3391,6 +3394,10 @@
             bulkSection?.classList.add('d-none');
             bulkDivider?.classList.add('d-none');
             document.getElementById('btn_scheduleSessionContextSelect')?.classList.toggle('d-none', !isClass);
+            const savedSelectedCount = countActiveScheduleSelectedSessions();
+            const showUnselectAll = canSelectAnyPerson && isClass && savedSelectedCount > 0;
+            document.getElementById('btn_scheduleSessionContextUnselectAll')?.classList.toggle('d-none', !showUnselectAll);
+            document.getElementById('btn_scheduleSessionContextUnselectAllBulk')?.classList.add('d-none');
             const canUndoMerge = isClass
                 && typeof global.canUndoMergeScheduleEvent === 'function'
                 && global.canUndoMergeScheduleEvent(event);
@@ -3873,6 +3880,13 @@
             hideScheduleSessionContextMenu();
             if (event) openScheduleSessionBulkSelectModal(event, { mode: 'saved', source: 'timeline' });
         });
+        function onScheduleSessionContextUnselectAll(clickEvent) {
+            clickEvent.preventDefault();
+            hideScheduleSessionContextMenu();
+            clearAllScheduleSelections();
+        }
+        document.getElementById('btn_scheduleSessionContextUnselectAll')?.addEventListener('click', onScheduleSessionContextUnselectAll);
+        document.getElementById('btn_scheduleSessionContextUnselectAllBulk')?.addEventListener('click', onScheduleSessionContextUnselectAll);
         document.getElementById('btn_scheduleSessionEnrollmentRefreshCurrent')?.addEventListener('click', async (clickEvent) => {
             clickEvent.preventDefault();
             const event = scheduleSessionEnrollmentModalEvent;
@@ -4215,6 +4229,54 @@
         return bulkSelectCountModeHorizonEnd(anchorDate);
     }
 
+    function scheduleViewRangeCoversIsoSpan(startDate, endDate) {
+        const start = normalizeBulkSelectIsoDate(startDate);
+        const end = normalizeBulkSelectIsoDate(endDate);
+        if (!start || !end) return false;
+        const range = getScheduleRange();
+        const rangeStart = normalizeBulkSelectIsoDate(range.startDate);
+        const rangeEnd = normalizeBulkSelectIsoDate(range.endDate);
+        if (!rangeStart || !rangeEnd) return false;
+        return compareBulkSelectIsoDates(start, rangeStart) >= 0
+            && compareBulkSelectIsoDates(end, rangeEnd) <= 0;
+    }
+
+    function planBulkSelectRangeLoad(anchor, collectOpts, criteria) {
+        const anchorDate = normalizeBulkSelectIsoDate(anchor?.date);
+        const selectionMode = criteria.selectionMode === 'date' ? 'date' : 'count';
+        const matches = collectMatchingSessionsForBulkSelect(anchor, collectOpts);
+        if (selectionMode === 'date') {
+            const stopDate = normalizeBulkSelectIsoDate(criteria.stopDate);
+            const inView = scheduleViewRangeCoversIsoSpan(anchorDate, stopDate);
+            return {
+                needsReload: !inView,
+                matches,
+                startDate: anchorDate,
+                endDate: stopDate,
+                skipReason: inView ? 'date_span_in_loaded_view' : ''
+            };
+        }
+        const maxCount = Math.max(0, Math.floor(Number(criteria.maxCount) || 0));
+        if (matches.length >= maxCount && maxCount > 0) {
+            return {
+                needsReload: false,
+                matches,
+                startDate: '',
+                endDate: '',
+                skipReason: 'count_satisfied_in_loaded_view'
+            };
+        }
+        const horizonEnd = bulkSelectCountModeHorizonEnd(anchorDate);
+        const inView = scheduleViewRangeCoversIsoSpan(anchorDate, horizonEnd);
+        return {
+            needsReload: !inView,
+            matches,
+            startDate: anchorDate,
+            endDate: horizonEnd,
+            skipReason: inView ? 'count_horizon_in_loaded_view' : ''
+        };
+    }
+
     function applyBulkSessionSelection(matches = [], options = {}) {
         const mode = String(options.mode || 'saved').trim() === 'draft' ? 'draft' : 'saved';
         const source = options.source === 'partialModal' ? 'partialModal' : 'timeline';
@@ -4365,48 +4427,59 @@
             return;
         }
         const collectOpts = buildBulkSelectCollectOptions(anchor, criteria);
-        const provisionalEnd = bulkSelectRangeEndForProvisionalLoad(anchorDate, criteria);
-        let rangeReloaded = false;
-        const provisional = await ensureScheduleViewRangeForBulkSelect({
-            startDate: anchorDate,
-            endDate: provisionalEnd,
-            mode
-        });
-        if (provisional.reloaded) rangeReloaded = true;
-        let matches = collectMatchingSessionsForBulkSelect(anchor, collectOpts);
-        if (!matches.length) {
-            await uiAlert('No sessions match the selected weekdays, time window, and date range.', 'Select sessions', { icon: 'info' });
-            return;
-        }
-        const extents = dateExtentsFromEvents(matches);
-        if (extents.minDate && extents.maxDate) {
-            const finalRange = await ensureScheduleViewRangeForBulkSelect({
-                startDate: extents.minDate,
-                endDate: extents.maxDate,
-                mode
+        const loadPlan = planBulkSelectRangeLoad(anchor, collectOpts, criteria);
+        const applyBtn = document.getElementById('btn_scheduleSessionBulkSelectApply');
+        let loadingToken = null;
+        if (applyScheduleSessionBulkSelectModal.inFlight === true) return;
+        applyScheduleSessionBulkSelectModal.inFlight = true;
+        if (applyBtn) applyBtn.disabled = true;
+        scheduleSessionBulkSelectModalInstance?.hide();
+        if (typeof window.showLoading === 'function') {
+            loadingToken = window.showLoading({
+                title: 'Select sessions',
+                note: loadPlan.needsReload
+                    ? 'Expanding the schedule date range and selecting sessions…'
+                    : 'Selecting sessions…',
+                operation: 'Loading'
             });
-            if (finalRange.reloaded) rangeReloaded = true;
         }
-        if (rangeReloaded) {
-            matches = collectMatchingSessionsForBulkSelect(anchor, collectOpts);
+        try {
+            let matches = loadPlan.matches;
+            if (loadPlan.needsReload) {
+                const rangeResult = await ensureScheduleViewRangeForBulkSelect({
+                    startDate: loadPlan.startDate,
+                    endDate: loadPlan.endDate,
+                    mode
+                });
+                if (rangeResult.reloaded) {
+                    matches = collectMatchingSessionsForBulkSelect(anchor, collectOpts);
+                }
+            }
             if (!matches.length) {
                 await uiAlert('No sessions match the selected weekdays, time window, and date range.', 'Select sessions', { icon: 'info' });
                 return;
             }
+            const added = applyBulkSessionSelection(matches, {
+                mode,
+                source,
+                anchorClassId: String(anchor?.classId || '').trim()
+            });
+            if (!added) return;
+            const firstMatchDate = normalizeBulkSelectIsoDate(matches[0]?.date);
+            if (firstMatchDate) {
+                scheduleState.pendingStagedScrollDate = firstMatchDate;
+                focusScheduleTimelineOnFirstStagedSession(firstMatchDate);
+            }
+        } finally {
+            applyScheduleSessionBulkSelectModal.inFlight = false;
+            if (applyBtn) applyBtn.disabled = false;
+            if (loadingToken != null && typeof window.hideLoading === 'function') {
+                window.hideLoading(loadingToken);
+            } else if (typeof window.hideLoading === 'function') {
+                window.hideLoading({ force: true });
+            }
+            scheduleBulkSelectAnchor = null;
         }
-        const added = applyBulkSessionSelection(matches, {
-            mode,
-            source,
-            anchorClassId: String(anchor?.classId || '').trim()
-        });
-        if (!added) return;
-        const firstMatchDate = normalizeBulkSelectIsoDate(matches[0]?.date);
-        if (firstMatchDate) {
-            scheduleState.pendingStagedScrollDate = firstMatchDate;
-            focusScheduleTimelineOnFirstStagedSession(firstMatchDate);
-        }
-        scheduleSessionBulkSelectModalInstance?.hide();
-        scheduleBulkSelectAnchor = null;
     }
 
     function bindScheduleSessionBulkSelectModal() {
@@ -4642,6 +4715,15 @@
 
         showScheduleBootstrapModal(modalEl);
 
+        const selectedCount = Array.isArray(payload.sessions) ? payload.sessions.length : 0;
+        let previewLoadingToken = null;
+        if (typeof window.showLoading === 'function') {
+            previewLoadingToken = window.showLoading({
+                title: 'Delete sessions',
+                note: `Checking ${selectedCount} selected session${selectedCount === 1 ? '' : 's'}…`,
+                operation: 'Preview'
+            });
+        }
         let previewPayload = null;
         let actionStateId = '';
         try {
@@ -4737,6 +4819,10 @@
             }
         } catch (error) {
             bodyEl.innerHTML = `<div class="alert alert-danger mb-0">${escapeHtml(error.message || 'Unable to preview session delete.')}</div>`;
+        } finally {
+            if (previewLoadingToken != null && typeof window.hideLoading === 'function') {
+                window.hideLoading(previewLoadingToken);
+            }
         }
     }
 

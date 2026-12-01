@@ -74,6 +74,8 @@ test('person schedule includes bulk select modal and saved context Select action
   assert.match(view, /id="scheduleSessionBulkSelectCount"/);
   assert.match(view, /id="btn_scheduleSessionBulkSelectApply"/);
   assert.match(view, /id="btn_scheduleSessionContextSelect"/);
+  assert.match(view, /id="btn_scheduleSessionContextUnselectAll"/);
+  assert.match(view, /id="btn_scheduleSessionContextUnselectAllBulk"/);
   assert.match(view, /name="scheduleSessionBulkSelectMode"/);
   assert.match(view, /scheduleSessionBulkSelectModeCount/);
   assert.match(view, /scheduleSessionBulkSelectModeDate/);
@@ -84,6 +86,8 @@ test('person schedule includes bulk select modal and saved context Select action
 test('draft context menu includes bulk Select action', () => {
   const draftMenu = readPackageFile('MVC/views/school/partials/scheduleDraftSessionContextMenu.ejs');
   assert.match(draftMenu, /id="btn_scheduleDraftContextSelect"/);
+  assert.match(draftMenu, /id="btn_scheduleDraftContextUnselectAll"/);
+  assert.match(draftMenu, /id="btn_scheduleDraftContextUnselectAllBulk"/);
 });
 
 test('master schedule viewer wires bulk select helpers and staging dep', () => {
@@ -93,6 +97,8 @@ test('master schedule viewer wires bulk select helpers and staging dep', () => {
   assert.match(source, /function openScheduleSessionBulkSelectModal/);
   assert.match(source, /openScheduleSessionBulkSelectModal/);
   assert.match(source, /btn_scheduleSessionContextSelect/);
+  assert.match(source, /btn_scheduleSessionContextUnselectAll/);
+  assert.match(source, /clearAllScheduleSelections/);
   assert.match(source, /btn_scheduleDraftContextSelect/);
   assert.match(source, /bindScheduleSessionBulkSelectModal/);
   assert.match(source, /readBulkSelectModalSelectionMode/);
@@ -110,6 +116,10 @@ test('bulk select apply expands view range without clearing selection via dedica
   assert.match(source, /ensureScheduleViewRangeForBulkSelect/);
   assert.match(source, /reloadActiveScheduleForViewRange/);
   assert.match(source, /await ensureScheduleViewRangeForBulkSelect/);
+  assert.match(source, /planBulkSelectRangeLoad/);
+  assert.match(source, /count_satisfied_in_loaded_view/);
+  assert.match(source, /applyScheduleSessionBulkSelectModal\.inFlight/);
+  assert.match(source, /showLoading\(\{[\s\S]*title: 'Select sessions'/);
   assert.doesNotMatch(source, /clearLoadedSchedules\(\)[\s\S]{0,120}ensureScheduleViewRangeForBulkSelect/);
   assert.match(source, /focusScheduleTimelineOnFirstStagedSession\(firstMatchDate\)/);
 });

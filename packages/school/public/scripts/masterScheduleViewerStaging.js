@@ -2237,6 +2237,7 @@
                 bulkDivider?.classList.remove('d-none');
                 singleSection?.classList.add('d-none');
                 batchSection?.classList.add('d-none');
+                document.getElementById('btn_scheduleDraftContextUnselectAllBulk')?.classList.toggle('d-none', selectedIds.size < 1);
                 setDraftManagePendingEnrollmentsVisibility(event, selectedIds, showManagePending);
             } else {
                 renderScheduleDraftSessionContextMenuHeader(event);
@@ -2244,6 +2245,8 @@
                 bulkDivider?.classList.add('d-none');
                 singleSection?.classList.remove('d-none');
                 batchSection?.classList.remove('d-none');
+                document.getElementById('btn_scheduleDraftContextUnselectAllBulk')?.classList.add('d-none');
+                document.getElementById('btn_scheduleDraftContextUnselectAll')?.classList.toggle('d-none', selectedIds.size < 1);
                 const passIds = deps.resolveStagingPassSessionIds(event, scheduleDraftContextSource);
                 const passLabel = document.getElementById('scheduleDraftContextSelectPassLabel');
                 const passBtn = document.getElementById('btn_scheduleDraftContextSelectPass');
@@ -2954,6 +2957,14 @@
                     deps.openScheduleSessionBulkSelectModal(event, { mode: 'draft', source });
                 }
             });
+
+            function onScheduleDraftContextUnselectAll(clickEvent) {
+                clickEvent.preventDefault();
+                hideScheduleDraftSessionContextMenu();
+                if (typeof deps.clearAllScheduleSelections === 'function') deps.clearAllScheduleSelections();
+            }
+            document.getElementById('btn_scheduleDraftContextUnselectAll')?.addEventListener('click', onScheduleDraftContextUnselectAll);
+            document.getElementById('btn_scheduleDraftContextUnselectAllBulk')?.addEventListener('click', onScheduleDraftContextUnselectAll);
 
             document.getElementById('btn_scheduleDraftContextSelectPass')?.addEventListener('click', (clickEvent) => {
                 clickEvent.preventDefault();
