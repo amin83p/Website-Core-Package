@@ -136,6 +136,8 @@ async function getHome(req, res) {
     wordOfDayPublic = null;
   }
 
+  const homeWordOfDayEntry = wordOfDayPublic && wordOfDayPublic.entry ? wordOfDayPublic.entry : null;
+
   res.render('index', {
     title: `Home - ${appBrandingService.getBrand().appName}`,
     includeModal: true,
@@ -150,7 +152,8 @@ async function getHome(req, res) {
     buyMeACoffeeQr,
     wordOfDayPublic,
     wordOfDayPublicSourceOrgId,
-    wordOfDayUiConstants
+    wordOfDayUiConstants,
+    pageScript: homeWordOfDayEntry ? 'wordOfDayPublicClient.js' : ''
   });
 }
 

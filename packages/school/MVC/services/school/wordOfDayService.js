@@ -120,6 +120,14 @@ async function getActorName(user) {
   });
 }
 
+function withNormalizedAuthor(row) {
+  const next = enrichEntryMedia(row);
+  if (!next || typeof next !== 'object') return next;
+  const authorRaw = String(next.authorName || next.authorUserId || '').trim();
+  next.authorName = personDisplayNameService.normalizeActorDisplayLabel(authorRaw) || authorRaw;
+  return next;
+}
+
 function currentCalendarYear() {
   return String(new Date().getFullYear());
 }
@@ -162,7 +170,7 @@ async function listEntries(reqUser, query = {}, access = null) {
     if (view === 'review') return String(row?.status || '').toLowerCase() === 'submitted';
     if (statusFilter && String(row?.status || '').toLowerCase() !== statusFilter) return false;
     return true;
-  }).map((row) => enrichEntryMedia(row));
+  }).map((row) => withNormalizedAuthor(row));
 }
 
 async function getEntry(reqUser, id, access = null) {
@@ -172,7 +180,7 @@ async function getEntry(reqUser, id, access = null) {
   if (access) {
     wordOfDayAccessService.assertRowVisible(row, access, getActorId(reqUser), currentCalendarYear());
   }
-  return enrichEntryMedia(row);
+  return withNormalizedAuthor(row);
 }
 
 function buildAuthorPayload(reqUser, authorName, body = {}, access = {}) {
@@ -243,7 +251,9 @@ function formatDuplicateSummary(row, context = {}) {
     pronunciation: row.pronunciation || '',
     examples: Array.isArray(row.examples) ? row.examples.slice(0, 10) : [],
     status: row.status,
-    authorName: row.authorName || row.authorUserId || '',
+    authorName: personDisplayNameService.normalizeActorDisplayLabel(
+      row.authorName || row.authorUserId || ''
+    ) || row.authorUserId || '',
     createdBy: row.audit?.createdBy || row.authorUserId || '',
     createDateTime: row.audit?.createDateTime || '',
     detailUrl: canOpen && row.id

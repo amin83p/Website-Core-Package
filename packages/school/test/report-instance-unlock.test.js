@@ -87,6 +87,27 @@ test('canEditReportInstanceAnswers allows draft, blocks locked, gates submitted 
   assert.equal(submittedTeacher, false);
 });
 
+test('lock and reopen helpers use Family A/B admin gate (source)', () => {
+  const viewSource = readRoot('packages/school/MVC/services/school/reportViewService.js');
+  assert.match(viewSource, /async function canLockReportInstance/);
+  assert.match(viewSource, /canLockAndReopenReportInstancesAsync/);
+  assert.doesNotMatch(
+    viewSource.slice(
+      viewSource.indexOf('async function canReopenReportInstanceToDraft'),
+      viewSource.indexOf('async function canRemoveReportInstancesFromMatrix')
+    ),
+    /isReportInstanceAdminEditor/
+  );
+
+  const editor = readRoot('packages/school/MVC/views/school/report/instanceEditor.ejs');
+  assert.match(editor, /canLockReportInstanceSafe/);
+  assert.match(editor, /!isLocked && canLockReportInstanceSafe/);
+
+  const matrix = readRoot('packages/school/MVC/views/school/report/instanceMatrix.ejs');
+  assert.match(matrix, /canLockReportInstanceSafe/);
+  assert.match(matrix, /CAN_LOCK_REPORT_INSTANCE/);
+});
+
 test('canUnlockReportInstance is super-only (source + helper)', async () => {
   const source = readRoot('packages/school/MVC/services/school/reportViewService.js');
   assert.match(source, /async function canUnlockReportInstance/);

@@ -6,6 +6,21 @@ const { toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 const personCache = new Map();
 const userCache = new Map();
 
+const INVALID_PERSON_IDS = new Set(['NO_PERSONID', 'NO_PERSON_ID']);
+const SYSTEM_ADMIN_DISPLAY_LABEL = 'System Admin';
+
+function isInvalidPersonId(personId) {
+  const token = String(personId || '').trim().toUpperCase();
+  return Boolean(token) && INVALID_PERSON_IDS.has(token);
+}
+
+function normalizeActorDisplayLabel(value) {
+  const text = cleanString(value, 160);
+  if (!text) return '';
+  if (isInvalidPersonId(text)) return SYSTEM_ADMIN_DISPLAY_LABEL;
+  return text;
+}
+
 function cleanString(value, max = 500) {
   if (value === undefined || value === null) return '';
   const text = String(value).replace(/\0/g, '').trim();
@@ -38,7 +53,9 @@ function buildPersonDisplayName(person = null, fallback = '') {
 }
 
 function getUserPersonId(user = null) {
-  return toPublicId(user?.personId || user?.profile?.personId || user?.person?.id || '');
+  const id = toPublicId(user?.personId || user?.profile?.personId || user?.person?.id || '');
+  if (isInvalidPersonId(id)) return '';
+  return id;
 }
 
 function getUserId(user = null) {
@@ -81,13 +98,18 @@ async function getUserById(userId) {
 
 async function resolvePersonDisplayName(personId, options = {}) {
   const id = toPublicId(personId);
+  if (isInvalidPersonId(id)) return SYSTEM_ADMIN_DISPLAY_LABEL;
   const fallback = cleanString(options.fallback || id, 160);
   if (!id) return fallback;
   const person = await getPersonById(id);
-  return buildPersonDisplayName(person, fallback);
+  return normalizeActorDisplayLabel(buildPersonDisplayName(person, fallback));
 }
 
 async function resolveUserDisplayName(user = null, options = {}) {
+  const rawPersonId = toPublicId(user?.personId || user?.profile?.personId || user?.person?.id || '');
+  if (isInvalidPersonId(rawPersonId)) {
+    return SYSTEM_ADMIN_DISPLAY_LABEL;
+  }
   const personId = getUserPersonId(user);
   if (personId) {
     const name = await resolvePersonDisplayName(personId, { fallback: '' });
@@ -95,22 +117,26 @@ async function resolveUserDisplayName(user = null, options = {}) {
   }
   if (user?.name && typeof user.name === 'object') {
     const fromUserName = buildPersonDisplayName(user, '');
-    if (fromUserName) return fromUserName;
+    if (fromUserName) return normalizeActorDisplayLabel(fromUserName);
   }
-  return cleanString(options.fallback || getUserId(user) || 'System', 160);
+  return normalizeActorDisplayLabel(cleanString(options.fallback || getUserId(user) || 'System', 160));
 }
 
 async function resolveUserIdDisplayName(userId, options = {}) {
   const id = toPublicId(userId);
   if (!id) return cleanString(options.fallback || 'System', 160);
   const user = await getUserById(id);
-  if (!user) return cleanString(options.fallback || id, 160);
-  return resolveUserDisplayName(user, { fallback: options.fallback || id });
+  if (!user) return normalizeActorDisplayLabel(cleanString(options.fallback || id, 160));
+  const name = await resolveUserDisplayName(user, { fallback: options.fallback || id });
+  return normalizeActorDisplayLabel(name);
 }
 
 module.exports = {
+  SYSTEM_ADMIN_DISPLAY_LABEL,
   buildPersonDisplayName,
   getUserPersonId,
+  isInvalidPersonId,
+  normalizeActorDisplayLabel,
   resolvePersonDisplayName,
   resolveUserDisplayName,
   resolveUserIdDisplayName,

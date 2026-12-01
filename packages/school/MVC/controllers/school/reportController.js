@@ -24,6 +24,7 @@ const reportPrefillRefreshPreviewService = require('../../services/school/report
 const schoolAiAssistController = require('./schoolAiAssistController');
 const reportTemplateAiBindingService = require('../../services/school/reportTemplateAiBindingService');
 const schoolAdminAccessService = require('../../services/school/schoolAdminAccessService');
+const personDisplayNameService = require('../../services/school/personDisplayNameService');
 const reportAiAssistService = require('../../services/school/reportAiAssistService');
 const schoolAiServiceDefinitionDataService = require('../../services/school/schoolAiServiceDefinitionDataService');
 const schoolAiServiceExecutionService = require('../../services/school/schoolAiServiceExecutionService');
@@ -83,44 +84,23 @@ function formatPersonDisplayName(person) {
   return String(person?.displayName || person?.fullName || person?.id || '').trim();
 }
 
-async function buildReportAiRunActorCache(rows, reqUser) {
+async function buildReportAiRunActorCache(rows) {
   const cache = new Map();
   const unique = [...new Set((Array.isArray(rows) ? rows : [])
     .map((row) => String(row?.userId || '').trim())
     .filter(Boolean))];
-  const viewerAccountId = toPublicId(reqUser?.id || '');
-  const viewerPersonId = toPublicId(reqUser?.personId || '');
   await Promise.all(unique.map(async (uid) => {
     if (cache.has(uid)) return;
-    if (idsEqual(uid, viewerAccountId)) {
-      let label = '';
-      if (viewerPersonId) {
-        try {
-          const person = await schoolPersonAccessService.getPersonById({ reqUser, personId: viewerPersonId });
-          label = formatPersonDisplayName(person);
-        } catch (_) { /* ignore */ }
+    const actorId = toPublicId(uid);
+    let label = await personDisplayNameService.resolveUserIdDisplayName(actorId, { fallback: '' });
+    if (!label || idsEqual(label, actorId)) {
+      const personLabel = await personDisplayNameService.resolvePersonDisplayName(actorId, { fallback: '' });
+      if (personLabel && !idsEqual(personLabel, actorId)) {
+        label = personLabel;
       }
-      cache.set(uid, label || String(reqUser?.username || reqUser?.email || 'You').trim());
-      return;
     }
-    if (viewerPersonId && idsEqual(uid, viewerPersonId)) {
-      try {
-        const person = await schoolPersonAccessService.getPersonById({ reqUser, personId: viewerPersonId });
-        cache.set(uid, formatPersonDisplayName(person) || uid);
-      } catch (_) {
-        cache.set(uid, uid);
-      }
-      return;
-    }
-    try {
-      const person = await schoolPersonAccessService.getPersonById({ reqUser, personId: uid });
-      const label = formatPersonDisplayName(person);
-      if (label) {
-        cache.set(uid, label);
-        return;
-      }
-    } catch (_) { /* ignore */ }
-    cache.set(uid, uid);
+    const resolvedLabel = personDisplayNameService.normalizeActorDisplayLabel(label || actorId) || actorId;
+    cache.set(uid, resolvedLabel);
   }));
   return cache;
 }
@@ -1911,6 +1891,7 @@ async function listInstances(req, res) {
 
   const canUnlockReportInstance = await reportViewService.canUnlockReportInstance(req.user);
   const canReopenReportInstanceToDraft = await reportViewService.canReopenReportInstanceToDraft(req.user);
+  const canLockReportInstance = await reportViewService.canLockReportInstance(req.user);
   const canExportReportInstance = await reportViewService.canExportReportInstance(req.user);
 
   res.render('school/report/instanceList', {
@@ -1923,6 +1904,7 @@ async function listInstances(req, res) {
     filters: req.query,
     canUnlockReportInstance,
     canReopenReportInstanceToDraft,
+    canLockReportInstance,
     canExportReportInstance,
       includeModal: true,
       includeModal_Table: true,
@@ -2254,6 +2236,7 @@ async function buildInstanceEditorRenderContext(req) {
   });
   const canUnlockReportInstance = await reportViewService.canUnlockReportInstance(req.user);
   const canReopenReportInstanceToDraft = await reportViewService.canReopenReportInstanceToDraft(req.user);
+  const canLockReportInstance = await reportViewService.canLockReportInstance(req.user);
   const assignmentRowIdForGate = latestInstance?.assignmentRowId || '';
   const assignmentInstances = latestInstance?.assignmentId
     ? await reportViewService.loadAssignmentInstancesForSharedGate(latestInstance.assignmentId, req.user, {
@@ -2314,6 +2297,7 @@ async function buildInstanceEditorRenderContext(req) {
     reportReviewNavigator,
     canUnlockReportInstance,
     canReopenReportInstanceToDraft,
+    canLockReportInstance,
     canEditReportInstanceAnswers: canEditAnswers,
     sharedFieldsEditable: sharedFieldsGate.sharedFieldsEditable,
     sharedFieldsLockReason: sharedFieldsGate.reason || '',
@@ -2541,7 +2525,7 @@ async function reportAiAssistHistory(req, res) {
       limit: req.body?.limit
     }, req.user, accessContext);
 
-    const actorCache = await buildReportAiRunActorCache(rows, req.user);
+    const actorCache = await buildReportAiRunActorCache(rows);
     const runs = await Promise.all(rows.map(async (row) => {
       const bindingRowId = String(row?.bindingRowId || '').trim();
       const bindingRow = bindingRowId
@@ -3036,6 +3020,7 @@ async function showReportMatrix(req, res) {
     const canExportReportInstance = await reportViewService.canExportReportInstance(req.user);
     const canUnlockReportInstance = await reportViewService.canUnlockReportInstance(req.user);
     const canReopenReportInstanceToDraft = await reportViewService.canReopenReportInstanceToDraft(req.user);
+    const canLockReportInstance = await reportViewService.canLockReportInstance(req.user);
     const isMatrixAdminViewer = reportViewService.isSchoolReportAdminViewer(req.user);
     const resolved = await reportIntegrityService.resolveStartInstanceContext({
       assignmentId: req.params.assignmentId,
@@ -3094,6 +3079,7 @@ async function showReportMatrix(req, res) {
       canExportReportInstance,
       canUnlockReportInstance,
       canReopenReportInstanceToDraft,
+      canLockReportInstance,
       canRemoveReportInstances,
       isMatrixAdminViewer,
       reportAiAssist: reportAiAssistRender,
@@ -3265,6 +3251,15 @@ async function saveReportMatrixRows(req, res) {
 
     const requestedAction = String(body.submitAction || 'save').trim().toLowerCase();
     const matrixAction = requestedAction === 'submit' ? 'submit' : (requestedAction === 'lock' ? 'lock' : 'save');
+    if (matrixAction === 'lock') {
+      const canLock = await reportViewService.canLockReportInstance(req.user);
+      if (!canLock) {
+        return res.status(403).json({
+          status: 'error',
+          message: 'Only administrators can lock report instances.'
+        });
+      }
+    }
     const operation = matrixAction === 'lock'
       ? reportMatrixService.lockMatrixRows({
           assignmentId: req.params.assignmentId,
@@ -3503,6 +3498,13 @@ async function applyInstancePrefillRefresh(req, res) {
 async function lockInstance(req, res) {
   let guardKey = '';
   try {
+    const canLock = await reportViewService.canLockReportInstance(req.user);
+    if (!canLock) {
+      const message = 'Only administrators can lock report instances.';
+      if (isAjax(req)) return res.status(403).json({ status: 'error', message });
+      return res.status(403).render('error', { title: 'Access Needed', message, user: req.user });
+    }
+
     const activeOrgId = getActiveOrgIdOrThrow(req.user);
     guardKey = idempotencyGuardService.createGuardKey([
       'report_instance_lock',

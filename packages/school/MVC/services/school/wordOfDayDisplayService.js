@@ -7,6 +7,7 @@ const wordOfDayPolicyService = require('./wordOfDayPolicyService');
 const wordOfDayDisplayScheduleService = require('./wordOfDayDisplayScheduleService');
 const wordOfDayDisplayScheduleModel = require('../../models/school/wordOfDayDisplayScheduleModel');
 const wordOfDayPolicyModel = require('../../models/school/wordOfDayPolicyModel');
+const personDisplayNameService = require('./personDisplayNameService');
 const { enrichEntryMedia } = require('./wordOfDayService');
 const { SCOPE_MODES } = require('./schoolDataScopeBuilder');
 const { requireCoreModule } = require('./schoolCoreModuleResolver');
@@ -91,7 +92,10 @@ function redactForDisplay(row, policy = null) {
     ? row.wordTypes
     : (row.wordType ? [row.wordType] : []);
   const typeLabels = wordTypes.map((key) => wordOfDayModel.WORD_TYPE_LABELS[key] || key).filter(Boolean);
-  const authorName = String(row.authorName || '').trim();
+  const authorName = personDisplayNameService.normalizeActorDisplayLabel(
+    String(row.authorName || row.authorUserId || '').trim()
+  );
+  const enriched = enrichEntryMedia(row);
   const base = {
     id: row.id,
     word: row.word,
@@ -104,7 +108,8 @@ function redactForDisplay(row, policy = null) {
     difficultyLabel: wordOfDayModel.DIFFICULTY_LABELS[row.difficulty] || row.difficulty,
     authorName,
     authorFirstName: authorFirstName(authorName),
-    status: row.status
+    status: row.status,
+    photo: enriched.photo && enriched.photo.url ? enriched.photo : {}
   };
   return applyDisplayPolicy(base, policy);
 }

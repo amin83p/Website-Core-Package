@@ -61,6 +61,20 @@ test('redactForPublicDetail exposes meaning and media without workflow', () => {
   assert.equal(detail.authorFirstName, 'Ada');
 });
 
+test('redactForDisplay includes photo url for home widget', () => {
+  const row = {
+    id: 'w1',
+    status: 'approved',
+    word: 'serendipity',
+    wordTypes: ['noun'],
+    photo: { url: '/uploads/x.jpg', fileName: 'x.jpg', mimeType: 'image/jpeg' }
+  };
+  const display = wordOfDayDisplayService.redactForDisplay(row);
+  assert.ok(display);
+  assert.equal(display.photo.url, '/uploads/x.jpg');
+  assert.equal(display.meaning, undefined);
+});
+
 test('redactForPublicDetail rejects non-approved rows', () => {
   const row = { id: 'w2', status: 'submitted', word: 'test' };
   assert.equal(wordOfDayDisplayService.redactForPublicDetail(row), null);

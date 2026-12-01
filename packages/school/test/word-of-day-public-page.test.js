@@ -72,6 +72,17 @@ test('buildDateNavigation blocks next day on today', () => {
   assert.equal(nav.showTodayNav, false);
 });
 
+test('home widget includes speak control and loads public client script hook', () => {
+  const widget = fs.readFileSync(
+    path.join(repoRoot, 'packages', 'school', 'MVC', 'views', 'school', 'wordOfDay', 'partials', 'widget.ejs'),
+    'utf8'
+  );
+  assert.match(widget, /data-wod-speak/);
+  assert.match(widget, /wod-speak-btn/);
+  const homeCtrl = fs.readFileSync(path.join(repoRoot, 'MVC', 'controllers', 'homeController.js'), 'utf8');
+  assert.match(homeCtrl, /wordOfDayPublicClient\.js/);
+});
+
 test('public page assets and reaction hooks exist', () => {
   const pkgCss = path.join(repoRoot, 'packages', 'school', 'public', 'styles', 'wordOfDayPublicPage.css');
   const servedCss = path.join(repoRoot, 'public', 'styles', 'wordOfDayPublicPage.css');

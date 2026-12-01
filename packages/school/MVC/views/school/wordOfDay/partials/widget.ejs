@@ -26,6 +26,8 @@ if (entry) {
   }
 }
 const openInNewTab = !isBanner || Boolean(typeof wordOfDayOpenInNewTab !== 'undefined' && wordOfDayOpenInNewTab);
+const photoUrl = entry && entry.photo && entry.photo.url ? String(entry.photo.url) : '';
+const hasBannerPhoto = isBanner && photoUrl;
 %>
 <% if (entry) { %>
 <style>
@@ -56,10 +58,84 @@ const openInNewTab = !isBanner || Boolean(typeof wordOfDayOpenInNewTab !== 'unde
     pointer-events: none;
   }
   .wod-home-pte-banner.wod-widget-card-link:hover,
-  .wod-home-pte-banner.wod-widget-card-link:focus-visible {
+  .wod-home-pte-banner.wod-widget-card-link:focus-visible,
+  .wod-home-pte-banner.wod-widget-card-shell:hover,
+  .wod-home-pte-banner.wod-widget-card-shell:focus-within {
     border-color: rgba(10, 102, 194, 0.35);
     box-shadow: 0 22px 56px rgba(17, 54, 78, 0.12);
     transform: translateY(-2px);
+  }
+  .wod-home-pte-banner.wod-widget-card-shell {
+    display: block;
+    text-decoration: none;
+    color: inherit;
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+  }
+  .wod-widget-banner-stretch-link {
+    border-radius: inherit;
+    inset: 0;
+    position: absolute;
+    z-index: 0;
+  }
+  .wod-widget-banner-stretch-link:focus-visible {
+    outline: 2px solid rgba(99, 102, 241, 0.45);
+    outline-offset: 2px;
+  }
+  .wod-home-pte-banner .wod-widget-inner,
+  .wod-home-pte-banner .wod-widget-body,
+  .wod-home-pte-banner .wod-widget-photo-tile {
+    position: relative;
+    z-index: 1;
+  }
+  .wod-home-pte-banner .wod-widget-row-word {
+    align-items: flex-start;
+    display: block;
+    flex-wrap: wrap;
+    gap: 0;
+  }
+  .wod-home-pte-banner .wod-widget-word-inline {
+    align-items: flex-start;
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.55rem;
+    max-width: 100%;
+  }
+  .wod-home-pte-banner .wod-widget-word-inline .wod-widget-word {
+    flex: 0 1 auto;
+    margin: 0;
+  }
+  .wod-home-pte-banner .wod-speak-btn {
+    align-items: center;
+    background: var(--home-soft, #f4f8fc);
+    border: 1px solid var(--home-border, #dbe3ee);
+    border-radius: 50%;
+    color: var(--home-primary, #0a66c2);
+    cursor: pointer;
+    display: inline-flex;
+    flex-shrink: 0;
+    font-size: 0.9rem;
+    height: 2.1rem;
+    justify-content: center;
+    margin-top: 0.15rem;
+    position: relative;
+    width: 2.1rem;
+    z-index: 2;
+  }
+  .wod-home-pte-banner .wod-speak-btn:hover,
+  .wod-home-pte-banner .wod-speak-btn:focus-visible {
+    background: #fff;
+    border-color: rgba(10, 102, 194, 0.35);
+  }
+  .wod-home-pte-banner .wod-speak-btn.is-speaking {
+    background: var(--home-primary, #0a66c2);
+    border-color: var(--home-primary, #0a66c2);
+    color: #fff;
+  }
+  .wod-home-pte-banner .wod-speak-btn.is-speaking .wod-speak-icon-idle {
+    display: none !important;
+  }
+  .wod-home-pte-banner .wod-speak-btn.is-speaking .wod-speak-icon-active {
+    display: inline-block !important;
   }
   .word-of-day-widget--dashboard.wod-school-dash-card {
     width: min(33.333%, 22rem);
@@ -251,10 +327,6 @@ const openInNewTab = !isBanner || Boolean(typeof wordOfDayOpenInNewTab !== 'unde
     font-size: clamp(1.55rem, 3.4vw, 2.15rem);
     color: var(--home-ink, #17223b);
   }
-  .wod-home-pte-banner .wod-widget-row-word {
-    display: block;
-    align-items: flex-start;
-  }
   .wod-home-pte-banner .wod-widget-phonetics {
     color: var(--home-muted, #5c687d);
     margin: 0.28rem 0 0;
@@ -265,9 +337,40 @@ const openInNewTab = !isBanner || Boolean(typeof wordOfDayOpenInNewTab !== 'unde
   .wod-home-pte-banner .wod-widget-inner {
     padding: 1rem 1.15rem 1.05rem 1.25rem;
   }
+  .word-of-day-widget--banner.wod-home-pte-banner--with-photo {
+    width: min(50%, 34rem);
+  }
+  .wod-home-pte-banner--with-photo .wod-widget-inner--with-photo {
+    align-items: stretch;
+    display: flex;
+    gap: 0;
+    padding: 0;
+  }
+  .wod-home-pte-banner--with-photo .wod-widget-body {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 1rem 1.15rem 1.05rem 1.25rem;
+  }
+  .wod-home-pte-banner .wod-widget-photo-tile {
+    align-self: stretch;
+    border-left: 1px solid rgba(202, 219, 232, 0.88);
+    flex: 0 0 clamp(5.75rem, 26%, 9.5rem);
+    max-height: none;
+    overflow: hidden;
+  }
+  .wod-home-pte-banner .wod-widget-photo-tile img {
+    display: block;
+    height: 100%;
+    min-height: 100%;
+    object-fit: cover;
+    width: 100%;
+  }
   @media (max-width: 991.98px) {
     .word-of-day-widget--banner.wod-home-pte-banner,
     .word-of-day-widget--dashboard.wod-school-dash-card {
+      width: 100%;
+    }
+    .word-of-day-widget--banner.wod-home-pte-banner--with-photo {
       width: 100%;
     }
   }
@@ -295,9 +398,14 @@ const openInNewTab = !isBanner || Boolean(typeof wordOfDayOpenInNewTab !== 'unde
   }
   .word-of-day-widget .wod-widget-byline strong { font-weight: 700; }
 </style>
-  <a href="<%= detailHref %>" class="word-of-day-widget <%= isBanner ? 'word-of-day-widget--banner wod-home-pte-banner reveal' : 'word-of-day-widget--dashboard wod-school-dash-card' %> wod-widget-card-link" aria-label="Word of the day: <%= entry.word %>. Open full details."<% if (openInNewTab) { %> target="_blank" rel="noopener noreferrer"<% } %>>
-    <div class="wod-widget-inner">
+  <% if (isBanner) { %>
+  <div class="word-of-day-widget word-of-day-widget--banner wod-home-pte-banner wod-widget-card-shell reveal<%= hasBannerPhoto ? ' wod-home-pte-banner--with-photo' : '' %>" data-wod-home-widget>
+  <% } else { %>
+  <a href="<%= detailHref %>" class="word-of-day-widget word-of-day-widget--dashboard wod-school-dash-card wod-widget-card-link" aria-label="Word of the day: <%= entry.word %>. Open full details."<% if (openInNewTab) { %> target="_blank" rel="noopener noreferrer"<% } %>>
+  <% } %>
+    <div class="wod-widget-inner<%= hasBannerPhoto ? ' wod-widget-inner--with-photo' : '' %>">
       <% if (!isBanner) { %><span class="wod-dash-watermark" aria-hidden="true"><i class="bi bi-book-half"></i></span><% } %>
+      <div class="wod-widget-body">
       <div class="wod-widget-row-top">
         <div class="wod-widget-meta-left">
           <span class="wod-widget-icon" aria-hidden="true"><i class="bi bi-book-half"></i></span>
@@ -315,11 +423,35 @@ const openInNewTab = !isBanner || Boolean(typeof wordOfDayOpenInNewTab !== 'unde
         </div>
       </div>
       <div class="wod-widget-row-word">
-        <h2 class="wod-widget-word"><%= entry.word %></h2>
-        <% if (entry.pronunciation) { %>
-          <p class="wod-widget-phonetics" lang="en"><%= entry.pronunciation %></p>
+        <% if (isBanner) { %>
+          <div class="wod-widget-word-inline">
+            <h2 class="wod-widget-word"><%= entry.word %></h2>
+            <button type="button" class="wod-speak-btn" data-wod-speak data-speak-text="<%= entry.word %>" aria-label="Read word aloud">
+              <i class="bi bi-volume-up-fill wod-speak-icon-idle" aria-hidden="true"></i>
+              <i class="bi bi-stop-fill wod-speak-icon-active d-none" aria-hidden="true"></i>
+            </button>
+          </div>
+          <% if (entry.pronunciation) { %>
+            <p class="wod-widget-phonetics" lang="en"><%= entry.pronunciation %></p>
+          <% } %>
+        <% } else { %>
+          <h2 class="wod-widget-word"><%= entry.word %></h2>
+          <% if (entry.pronunciation) { %>
+            <p class="wod-widget-phonetics" lang="en"><%= entry.pronunciation %></p>
+          <% } %>
         <% } %>
       </div>
+      </div>
+      <% if (hasBannerPhoto) { %>
+        <div class="wod-widget-photo-tile" aria-hidden="true">
+          <img src="<%= photoUrl %>" alt="" loading="lazy" decoding="async">
+        </div>
+      <% } %>
     </div>
+  <% if (isBanner) { %>
+    <a href="<%= detailHref %>" class="wod-widget-banner-stretch-link" aria-label="Word of the day: <%= entry.word %>. Open full details."<% if (openInNewTab) { %> target="_blank" rel="noopener noreferrer"<% } %>><span class="visually-hidden">Open Word of the Day</span></a>
+  </div>
+  <% } else { %>
   </a>
+  <% } %>
 <% } %>

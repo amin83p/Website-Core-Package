@@ -62,9 +62,14 @@ async function canUnlockReportInstance(reqUser) {
   return schoolAdminAccessService.isSuperAdmin(reqUser);
 }
 
+/** Admins (Family A/B) may lock reports or reopen submitted reports to draft for teachers. */
+async function canLockReportInstance(reqUser) {
+  return schoolAdminAccessService.canLockAndReopenReportInstancesAsync(reqUser);
+}
+
 /** Admins may reopen submitted reports to draft for teachers. */
 async function canReopenReportInstanceToDraft(reqUser) {
-  return isReportInstanceAdminEditor(reqUser);
+  return schoolAdminAccessService.canLockAndReopenReportInstancesAsync(reqUser);
 }
 
 async function canRemoveReportInstancesFromMatrix(reqUser, matrixContext = {}) {
@@ -2529,6 +2534,7 @@ module.exports = {
   isSchoolReportAdminViewer,
   canEditReportInstanceAnswers,
   canUnlockReportInstance,
+  canLockReportInstance,
   canReopenReportInstanceToDraft,
   canRemoveReportInstancesFromMatrix,
   assertCanRemoveReportInstancesFromMatrix,

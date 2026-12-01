@@ -20,6 +20,7 @@
   const isSubmitted = String(instance?.status || '').toLowerCase() === 'submitted';
   const canUnlockReportInstanceSafe = Boolean(typeof canUnlockReportInstance !== 'undefined' && canUnlockReportInstance);
   const canReopenReportInstanceSafe = Boolean(typeof canReopenReportInstanceToDraft !== 'undefined' && canReopenReportInstanceToDraft);
+  const canLockReportInstanceSafe = Boolean(typeof canLockReportInstance !== 'undefined' && canLockReportInstance);
   const canEditAnswersSafe = typeof canEditReportInstanceAnswers !== 'undefined'
     ? Boolean(canEditReportInstanceAnswers)
     : !isLocked;
@@ -1046,7 +1047,7 @@
             title="<%= isLocked ? 'Locked reports cannot be submitted.' : (isReadOnly ? 'This report is read-only until an administrator reopens it.' : 'Save answers and submit report') %>"
           ><i class="bi bi-send-check me-1"></i>Submit Report</button>
           <% } %>
-          <% if (!isLocked) { %>
+          <% if (!isLocked && canLockReportInstanceSafe) { %>
             <button
               class="btn btn-outline-dark btn-sm"
               formaction="/school/reports/instances/lock/<%= instance.id %>"

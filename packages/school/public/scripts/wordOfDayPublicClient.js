@@ -267,7 +267,9 @@
     };
 
     document.querySelectorAll('[data-wod-speak]').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', (event) => {
+        if (event && typeof event.preventDefault === 'function') event.preventDefault();
+        if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
         const text = String(btn.getAttribute('data-speak-text') || '').trim();
         if (!text) return;
 

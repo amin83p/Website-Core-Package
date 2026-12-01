@@ -7,8 +7,14 @@ const schoolRepositories = require('../../repositories/school');
 const { SCOPE_MODES } = require('./schoolDataScopeBuilder');
 const { requireCoreModule } = require('./schoolCoreModuleResolver');
 const { toPublicId } = requireCoreModule('MVC/utils/idAdapter');
+const personDisplayNameService = require('./personDisplayNameService');
 
 const MAX_RANGE_DAYS = 366;
+
+function normalizeStoredAuthorName(value) {
+  const text = personDisplayNameService.normalizeActorDisplayLabel(String(value || '').trim());
+  return text || null;
+}
 
 function hasActiveDisplaySuggestion(ds) {
   if (!ds || typeof ds !== 'object') return false;
@@ -87,7 +93,7 @@ function summarizeRow(row) {
   return {
     entryId: row.id,
     word: row.word,
-    authorName: String(row.authorName || '').trim(),
+    authorName: normalizeStoredAuthorName(row.authorName) || '',
     authorUserId: String(row.authorUserId || row.audit?.createdBy || '').trim(),
     status: String(row.status || '').toLowerCase()
   };
@@ -178,7 +184,7 @@ async function listScheduleRange({ orgId, from, to }) {
         autoLocked,
         entryId,
         word: row?.word || null,
-        authorName: row?.authorName || null,
+        authorName: normalizeStoredAuthorName(row?.authorName),
         invalid: true,
         invalidReason: 'not_approved_or_missing',
         assignDisabled: false
@@ -191,7 +197,7 @@ async function listScheduleRange({ orgId, from, to }) {
       autoLocked,
       entryId,
       word: row.word,
-      authorName: String(row.authorName || '').trim() || null,
+      authorName: normalizeStoredAuthorName(row.authorName),
       invalid: false,
       assignDisabled: false
     };

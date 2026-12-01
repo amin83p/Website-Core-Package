@@ -18,6 +18,7 @@
   ));
   const canUnlockReportInstanceSafe = Boolean(typeof canUnlockReportInstance !== 'undefined' && canUnlockReportInstance);
   const canReopenReportInstanceSafe = Boolean(typeof canReopenReportInstanceToDraft !== 'undefined' && canReopenReportInstanceToDraft);
+  const canLockReportInstanceSafe = Boolean(typeof canLockReportInstance !== 'undefined' && canLockReportInstance);
   const canRemoveReportInstancesSafe = Boolean(typeof canRemoveReportInstances !== 'undefined' && canRemoveReportInstances);
   const startedRows = rows.filter((row) => row.instanceId && !row.isPending);
   const uniformStatus = (() => {
@@ -880,7 +881,9 @@
       <div class="d-flex flex-wrap align-items-center gap-2 w-100">
         <button type="button" class="btn btn-primary btn-sm report-toolbar-icon-btn js-matrix-bulk-action" data-action="save" data-bs-toggle="tooltip" data-bs-placement="top" title="Save all" aria-label="Save all" <%= hasEditableRows ? '' : 'disabled' %>><i class="bi bi-save" aria-hidden="true"></i></button>
         <button type="button" class="btn btn-success btn-sm report-toolbar-icon-btn js-matrix-bulk-action" data-action="submit" data-bs-toggle="tooltip" data-bs-placement="top" title="Submit all reports" aria-label="Submit all reports" <%= hasSubmittableRows ? '' : 'hidden' %> <%= (hasSubmittableRows && hasEditableRows) ? '' : 'disabled' %>><i class="bi bi-send-check" aria-hidden="true"></i></button>
+        <% if (canLockReportInstanceSafe) { %>
         <button type="button" class="btn btn-outline-dark btn-sm report-toolbar-icon-btn js-matrix-bulk-action" data-action="lock" data-bs-toggle="tooltip" data-bs-placement="top" title="Lock all reports" aria-label="Lock all reports" <%= hasEditableRows ? '' : 'disabled' %>><i class="bi bi-lock" aria-hidden="true"></i></button>
+        <% } %>
         <% if (matrixActionBarStatus) { %>
           <span class="badge <%= matrixActionBarStatus.className %> p-2" id="reportMatrixBulkStatusBadge" title="Every started report in this grid shares this status"><%= matrixActionBarStatus.label %></span>
         <% } else { %>
@@ -1033,6 +1036,7 @@
     window.CAN_REOPEN_REPORT_INSTANCE = <%- JSON.stringify(typeof canReopenReportInstanceToDraft !== 'undefined' && !!canReopenReportInstanceToDraft) %>;
     window.MATRIX_HAS_SHARED_FIELDS = <%- JSON.stringify(hasSharedFieldsBlock) %>;
     window.CAN_UNLOCK_REPORT_INSTANCE = <%- JSON.stringify(typeof canUnlockReportInstance !== 'undefined' && !!canUnlockReportInstance) %>;
+    window.CAN_LOCK_REPORT_INSTANCE = <%- JSON.stringify(canLockReportInstanceSafe) %>;
     window.CAN_REMOVE_REPORT_INSTANCES = <%- JSON.stringify(canRemoveReportInstancesSafe) %>;
     window.IS_MATRIX_ADMIN_VIEWER = <%- JSON.stringify(isMatrixAdminViewerSafe) %>;
 

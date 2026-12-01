@@ -242,6 +242,7 @@ function testReportAiAssistHistoryWiring() {
 
   const controllerSource = fs.readFileSync(path.join(ROOT, 'packages/school/MVC/controllers/school/reportController.js'), 'utf8');
   assert.match(controllerSource, /ranByLabel/);
+  assert.match(controllerSource, /resolveUserIdDisplayName/);
   assert.match(controllerSource, /canClearTray/);
   const adminAccessSource = fs.readFileSync(path.join(ROOT, 'packages/school/MVC/services/school/schoolAdminAccessService.js'), 'utf8');
   assert.match(adminAccessSource, /canClearReportAiAssistTrayAsync/);
