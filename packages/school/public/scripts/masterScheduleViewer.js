@@ -1701,6 +1701,9 @@
     let openScheduleSavedSessionMoveOverlay = function openScheduleSavedSessionMoveOverlay() {};
     let openReviewStagedSessionsModal = function openReviewStagedSessionsModal() {};
     let openReviewClassScheduleModal = function openReviewClassScheduleModal() {};
+    let openScheduleClassPickerForEnroll = function openScheduleClassPickerForEnroll() {};
+    let openScheduleStageModalForClass = function openScheduleStageModalForClass() {};
+    let commitStagedSessionsForClass = null;
     let scheduleAdminUi = null;
 
     if (canDragCreateSessions && global.MasterScheduleViewerStaging && typeof global.MasterScheduleViewerStaging.install === 'function') {
@@ -1730,6 +1733,7 @@
         clearPendingEnrollStudentsForClass,
         getPendingEnrollMetaForClass,
         setPendingEnrollMetaForClass,
+        resolveScheduleClassDisplayLabel,
         classHasPendingEnrollments,
         canManagePendingEnrollmentsForDraftContext,
         stagedSessionHasPendingEnrollment,
@@ -1737,6 +1741,12 @@
         removePendingEnrollStudentAt,
         prunePendingEnrollmentsForClass,
         buildScheduleDraftEnrollmentBadge,
+        linkClassOnlyPendingEnrollmentsToStagedSessions,
+        onScheduleStagedSessionsApplied: (payload) => {
+            if (typeof global.__scheduleEnrollPostStageHandler === 'function') {
+                void global.__scheduleEnrollPostStageHandler(payload);
+            }
+        },
         openPendingEnrollmentManageModal: (classId) => {
             if (typeof global.MasterScheduleEnrollStudents?.openPendingEnrollmentManageModal === 'function') {
                 global.MasterScheduleEnrollStudents.openPendingEnrollmentManageModal(classId);
@@ -1764,6 +1774,12 @@
         if (typeof stagingExports.openScheduleSavedSessionMoveOverlay === 'function') openScheduleSavedSessionMoveOverlay = stagingExports.openScheduleSavedSessionMoveOverlay;
         if (typeof stagingExports.openReviewStagedSessionsModal === 'function') openReviewStagedSessionsModal = stagingExports.openReviewStagedSessionsModal;
         if (typeof stagingExports.openReviewClassScheduleModal === 'function') openReviewClassScheduleModal = stagingExports.openReviewClassScheduleModal;
+        if (typeof stagingExports.openScheduleClassPickerForCallback === 'function') {
+            openScheduleClassPickerForEnroll = stagingExports.openScheduleClassPickerForCallback;
+        }
+        if (typeof stagingExports.openScheduleStageModalForClass === 'function') {
+            openScheduleStageModalForClass = stagingExports.openScheduleStageModalForClass;
+        }
       }
     }
 
@@ -4783,6 +4799,38 @@
         return meta && typeof meta === 'object' ? { ...meta } : null;
     }
 
+    function resolveScheduleClassDisplayLabel(classId, personId) {
+        const id = String(classId || '').trim();
+        if (!id) return '';
+        const readableLabel = (value) => {
+            const label = String(value || '').trim();
+            if (!label) return '';
+            return isScheduleOpaqueLabel(label, id) ? '' : label;
+        };
+        const fromMeta = readableLabel(getPendingEnrollMetaForClass(id)?.className);
+        if (fromMeta) return fromMeta;
+
+        const pid = String(personId || '').trim();
+        const classLists = [];
+        if (pid && Array.isArray(scheduleState.activeClassesByPersonId?.[pid])) {
+            classLists.push(...scheduleState.activeClassesByPersonId[pid]);
+        }
+        if (Array.isArray(scheduleState.activeClasses)) classLists.push(...scheduleState.activeClasses);
+        const activeMatch = classLists.find((row) => String(row?.id || '').trim() === id);
+        const fromActive = readableLabel(activeMatch?.title);
+        if (fromActive) return fromActive;
+
+        const draftRows = pid && Array.isArray(scheduleState.draftEventsByPersonId?.[pid])
+            ? scheduleState.draftEventsByPersonId[pid]
+            : [];
+        for (const ev of draftRows) {
+            if (String(ev?.classId || '').trim() !== id) continue;
+            const fromDraft = readableLabel(ev?.className || ev?.classLabel);
+            if (fromDraft) return fromDraft;
+        }
+        return id;
+    }
+
     function setPendingEnrollMetaForClass(classId, meta) {
         const id = String(classId || '').trim();
         if (!id || !meta || typeof meta !== 'object') return;
@@ -4919,6 +4967,37 @@
             });
         });
         return ids;
+    }
+
+    function linkClassOnlyPendingEnrollmentsToStagedSessions(classId) {
+        const cid = String(classId || '').trim();
+        if (!cid) return;
+        const meta = getPendingEnrollMetaForClass(cid);
+        if (String(meta?.sessionMode || '').trim() !== 'class_only') return;
+        const stagedIds = collectStagedSessionIdsForClass(cid);
+        if (!stagedIds.size) return;
+        const person = activeSchedulePerson();
+        const drafts = Array.isArray(scheduleState.draftEventsByPersonId?.[person?.id])
+            ? scheduleState.draftEventsByPersonId[person.id]
+            : [];
+        const selectedSessions = drafts
+            .filter((ev) => ev?.isDraft === true && String(ev?.classId || '').trim() === cid)
+            .map((ev) => ({
+                sessionId: String(ev?.sessionId || ev?.id || '').trim(),
+                date: String(ev?.date || '').trim(),
+                start: String(ev?.start || '').trim(),
+                end: String(ev?.end || '').trim()
+            }))
+            .filter((sessionRow) => sessionRow.sessionId && sessionRow.date);
+        const sessionIdList = [...stagedIds];
+        const entries = getPendingEnrollStudentsForClass(cid);
+        if (!entries.length) return;
+        const next = entries.map((entry) => ({
+            ...entry,
+            selectedSessionIds: sessionIdList,
+            selectedSessions
+        }));
+        replacePendingEnrollStudentsForClass(cid, next);
     }
 
     function prunePendingEnrollmentsForClass(classId) {
@@ -8994,10 +9073,15 @@ if (canLoadAllSchedules) {
             clearScheduleDraftBackup,
             countAllPendingDraftSessions,
             getPendingEnrollStudentsForClass,
-            replacePendingEnrollStudentsForClass
+            replacePendingEnrollStudentsForClass,
+            resolveScheduleClassDisplayLabel,
+            getPendingEnrollMetaForClass
         });
         if (draftSaveOrchestratorExports?.runSelectedDraftSave) {
             global.MasterScheduleDraftSaveOrchestrator.runSelectedDraftSave = draftSaveOrchestratorExports.runSelectedDraftSave;
+        }
+        if (typeof draftSaveOrchestratorExports?.commitSessionsForClass === 'function') {
+            commitStagedSessionsForClass = draftSaveOrchestratorExports.commitSessionsForClass;
         }
     }
     if (canDragCreateSessions && typeof global.MasterScheduleDraftSaveWork?.install === 'function') {
@@ -9011,6 +9095,7 @@ if (canLoadAllSchedules) {
             activeSchedulePerson,
             getPendingEnrollStudentsForClass,
             getPendingEnrollMetaForClass,
+            resolveScheduleClassDisplayLabel,
             removePendingEnrollStudentAt,
             refreshScheduleViewWithHolidays,
             syncPartialModalFromTimelineDrafts,
@@ -9034,13 +9119,29 @@ if (canLoadAllSchedules) {
             setPendingEnrollMetaForClass,
             getPendingEnrollStudentsForClass,
             getPendingEnrollMetaForClass,
+            resolveScheduleClassDisplayLabel,
             replacePendingEnrollStudentsForClass,
             removePendingEnrollStudentAt,
             clearPendingEnrollStudentsForClass,
             refreshScheduleViewWithHolidays,
             syncPartialModalFromTimelineDrafts,
             schedulePersistDraftBackup: () => { if (canDragCreateSessions) schedulePersistDraftBackup(); },
-            applyScheduleSessionChangesInView
+            applyScheduleSessionChangesInView,
+            showLoading: (options) => {
+                if (typeof global.showLoading === 'function') return global.showLoading(options);
+                return null;
+            },
+            hideLoading: (token) => {
+                if (typeof global.hideLoading === 'function') global.hideLoading(token ?? { force: true });
+            },
+            activeSchedulePerson,
+            getScheduleRange,
+            openScheduleClassPickerForEnroll,
+            openScheduleStageModalForClass,
+            commitStagedSessionsForClass: (...args) => (
+                typeof commitStagedSessionsForClass === 'function' ? commitStagedSessionsForClass(...args) : Promise.resolve({ createdCount: 0 })
+            ),
+            linkClassOnlyPendingEnrollmentsToStagedSessions
         });
     }
     if (canAssignSessionReports && typeof global.installMasterScheduleAssignReport === 'function') {

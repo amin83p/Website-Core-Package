@@ -146,6 +146,51 @@
             syncScheduleThroughDateStartMin();
         }
 
+        function normalizeScheduleStageStartTime24(value) {
+            const raw = String(value || '').trim();
+            if (!raw) return '';
+            const match = raw.match(/^(\d{1,2}):(\d{2})/);
+            if (!match) return raw.slice(0, 5);
+            return `${String(match[1]).padStart(2, '0')}:${match[2]}`;
+        }
+
+        function readScheduleStageStartTime() {
+            const modalEl = getScheduleStageModalEl();
+            const fromInput = normalizeScheduleStageStartTime24(modalEl?.querySelector('#sessionEnrollmentStageStartTime')?.value);
+            if (fromInput) return fromInput;
+            return normalizeScheduleStageStartTime24(scheduleStageContext?.startTime24 || '09:00') || '09:00';
+        }
+
+        function syncScheduleStageStartTimeInput(value) {
+            const modalEl = getScheduleStageModalEl();
+            const timeInput = modalEl?.querySelector('#sessionEnrollmentStageStartTime');
+            if (!timeInput) return;
+            const normalized = normalizeScheduleStageStartTime24(
+                value || scheduleStageContext?.startTime24 || '09:00'
+            ) || '09:00';
+            timeInput.value = normalized;
+            if (scheduleStageContext) {
+                scheduleStageContext.startTime24 = normalized;
+                scheduleStageContext.startTimeLabel = deps.scheduleCalendarCore?.formatClockTime
+                    ? deps.scheduleCalendarCore.formatClockTime(normalized)
+                    : normalized;
+            }
+        }
+
+        function handleScheduleStageStartTimeInputChange() {
+            const startTime = readScheduleStageStartTime();
+            if (scheduleStageContext && startTime) {
+                scheduleStageContext.startTime24 = startTime;
+                scheduleStageContext.startTimeLabel = deps.scheduleCalendarCore?.formatClockTime
+                    ? deps.scheduleCalendarCore.formatClockTime(startTime)
+                    : startTime;
+            }
+            syncScheduleStageContextHeader();
+            if (readScheduleStageLimitMode() === 'throughDate') {
+                updateScheduleStageSessionPreview().catch(() => {});
+            }
+        }
+
         function syncScheduleStageContextHeader() {
             if (!scheduleStageContext) return;
             const modalEl = getScheduleStageModalEl();
@@ -227,6 +272,54 @@
             updateScheduleStageSessionPreview().catch(() => {});
         }
 
+        function applyScheduleStageEnrollmentCapPrefill(prefill = {}) {
+            const capMode = String(prefill.enrollmentCapMode || '').trim();
+            if (!capMode) return;
+            const modalEl = getScheduleStageModalEl();
+            if (!modalEl) return;
+            const startDate = String(prefill.startDate || '').trim();
+            if (startDate) syncScheduleStageStartDateInput(startDate);
+            const endDate = String(prefill.endDate || prefill.throughDate || '').trim();
+            const sessionCount = Number.parseInt(String(prefill.targetSessionCount ?? prefill.sessionCount ?? ''), 10);
+            const targetHours = Number.parseFloat(String(prefill.targetHours ?? ''));
+            const durationHours = Number(prefill.durationHours);
+
+            if (capMode === 'session_cap' && Number.isFinite(sessionCount) && sessionCount > 0) {
+                setScheduleStageLimitMode('count');
+                syncScheduleStageCountDisplay(sessionCount);
+            } else if (capMode === 'date_window' && endDate) {
+                setScheduleStageLimitMode('throughDate');
+                const throughInput = modalEl.querySelector('#sessionEnrollmentStageThroughDate');
+                if (throughInput) throughInput.value = endDate;
+                syncScheduleThroughDateStartMin();
+            } else if (capMode === 'hour_cap') {
+                if (endDate) {
+                    setScheduleStageLimitMode('throughDate');
+                    const throughInput = modalEl.querySelector('#sessionEnrollmentStageThroughDate');
+                    if (throughInput) throughInput.value = endDate;
+                    syncScheduleThroughDateStartMin();
+                } else if (Number.isFinite(targetHours) && targetHours > 0) {
+                    const chip = Number.isFinite(durationHours) && durationHours > 0
+                        ? durationHours
+                        : nearestScheduleStageDurationChip(scheduleStageContext?.durationHours || 1);
+                    const estCount = Math.max(1, Math.ceil(targetHours / chip));
+                    setScheduleStageLimitMode('count');
+                    syncScheduleStageCountDisplay(estCount);
+                }
+            }
+
+            if (Number.isFinite(durationHours) && durationHours > 0) {
+                const durationChip = nearestScheduleStageDurationChip(durationHours);
+                modalEl.querySelectorAll('[data-stage-duration]').forEach((btn) => {
+                    const hours = Number(btn.getAttribute('data-stage-duration'));
+                    btn.classList.toggle('active', hours === durationChip);
+                });
+            }
+            if (readScheduleStageLimitMode() === 'throughDate') {
+                updateScheduleStageSessionPreview().catch(() => {});
+            }
+        }
+
         let scheduleStagePreviewToken = 0;
 
         function resolveScheduleStageClassLifecycle(classId = '') {
@@ -302,11 +395,17 @@
                 const target = event.target;
                 if (!target) return;
                 const fieldId = String(target.id || '').trim();
-                if (fieldId !== 'sessionEnrollmentStageThroughDate' && fieldId !== 'sessionEnrollmentStageStartDate') return;
+                if (fieldId !== 'sessionEnrollmentStageThroughDate'
+                    && fieldId !== 'sessionEnrollmentStageStartDate'
+                    && fieldId !== 'sessionEnrollmentStageStartTime') return;
                 const modal = target.closest('#sessionEnrollmentStageModal');
                 if (!modal || modal.classList.contains('d-none')) return;
                 if (fieldId === 'sessionEnrollmentStageStartDate') {
                     handleScheduleStageStartDateInputChange();
+                    return;
+                }
+                if (fieldId === 'sessionEnrollmentStageStartTime') {
+                    handleScheduleStageStartTimeInputChange();
                     return;
                 }
                 updateScheduleStageSessionPreview().catch(() => {});
@@ -349,7 +448,7 @@
             const person = deps.activeSchedulePerson();
             const genOptions = {
                 anchorDate: startDate,
-                startTime: scheduleStageContext.startTime24,
+                startTime: readScheduleStageStartTime(),
                 durationHours: form.durationHours,
                 weekdays: form.weekdays,
                 limitMode: 'throughDate',
@@ -444,10 +543,18 @@
                 scheduleStageClassPickerItems = items;
                 const match = items.find((row) => String(row?.id || '').trim() === classId);
                 if (!match || !scheduleStageClassContext) return;
+                const pickerTitle = String(match.title || match.className || '').trim();
+                if (pickerTitle && pickerTitle !== classId) {
+                    scheduleStageClassContext.classLabel = pickerTitle;
+                } else if (typeof deps.resolveScheduleClassDisplayLabel === 'function') {
+                    const resolved = String(deps.resolveScheduleClassDisplayLabel(classId, person.id) || '').trim();
+                    if (resolved && resolved !== classId) scheduleStageClassContext.classLabel = resolved;
+                }
                 scheduleStageClassContext.lifecycle = match.lifecycle || {};
                 scheduleStageClassContext.cycleEndDate = String(match.cycleEndDate || match.lifecycle?.cycleEndDate || '').trim();
                 scheduleStageClassContext.cycleStartDate = String(match.cycleStartDate || match.lifecycle?.cycleStartDate || '').trim();
                 scheduleStageClassContext.registrationMode = String(match.registrationMode || match.lifecycle?.registrationMode || '').trim();
+                syncScheduleStageContextHeader();
             } catch (_) {
                 // keep existing class context
             }
@@ -524,6 +631,91 @@
             };
         }
     
+        async function openScheduleClassPickerForCallback(options = {}) {
+            const person = deps.activeSchedulePerson();
+            if (!person?.id) {
+                if (typeof deps.uiAlert === 'function') {
+                    deps.uiAlert('Load a teacher schedule before enrolling students.', 'Enroll Students', { icon: 'info' });
+                }
+                return;
+            }
+            if (!deps.scheduleState.loadedPersonIds.has(person.id)) {
+                if (typeof deps.uiAlert === 'function') {
+                    deps.uiAlert('Load the schedule first, then enroll students.', 'Enroll Students', { icon: 'info' });
+                }
+                return;
+            }
+            const onClassPicked = typeof options.onClassPicked === 'function' ? options.onClassPicked : null;
+            if (!onClassPicked) return;
+            scheduleClassPickerPickHandler = () => {
+                const picked = scheduleStageClassContext
+                    ? { ...scheduleStageClassContext }
+                    : null;
+                if (picked) onClassPicked(picked);
+            };
+            bindScheduleClassPickerList();
+            const listEl = document.getElementById('scheduleClassPickerList');
+            const emptyEl = document.getElementById('scheduleClassPickerEmpty');
+            const searchEl = document.getElementById('scheduleClassPickerSearch');
+            const subtitleEl = document.getElementById('scheduleClassPickerSubtitle');
+            const titleEl = document.getElementById('scheduleClassPickerModalTitle');
+            if (!listEl) return;
+            listEl.innerHTML = '<div class="schedule-class-picker-loading text-center text-muted"><div class="spinner-border spinner-border-sm text-primary mb-2" role="status" aria-hidden="true"></div><div class="small">Loading classes...</div></div>';
+            if (emptyEl) emptyEl.classList.add('d-none');
+            if (searchEl) searchEl.value = '';
+            const teacherName = String(person.name || person.id || '').trim();
+            if (subtitleEl) {
+                subtitleEl.textContent = String(options.subtitle || '').trim()
+                    || (teacherName
+                        ? `Active classes where ${teacherName} is an instructor.`
+                        : 'Choose a class to enroll students.');
+            }
+            try {
+                const items = await fetchInstructorClassesForPerson(person.id);
+                scheduleStageClassPickerItems = items;
+                if (!items.length) {
+                    listEl.innerHTML = '';
+                    if (emptyEl) emptyEl.classList.remove('d-none');
+                } else {
+                    if (emptyEl) emptyEl.classList.add('d-none');
+                    listEl.innerHTML = items.map((item) => renderScheduleClassPickerItem(item)).join('');
+                }
+                getScheduleClassPickerModal()?.show();
+            } catch (err) {
+                scheduleClassPickerPickHandler = null;
+                if (typeof deps.uiAlert === 'function') {
+                    deps.uiAlert(err.message || 'Unable to load classes.', 'Enroll Students', { icon: 'error' });
+                }
+            }
+        }
+
+        function openScheduleStageModalForClass(classMeta, contextOverrides = {}) {
+            const classId = String(classMeta?.classId || '').trim();
+            if (!classId) return;
+            scheduleStageClassContext = {
+                classId,
+                classLabel: String(classMeta?.classLabel || classMeta?.title || classId).trim(),
+                lifecycle: classMeta?.lifecycle || {},
+                cycleEndDate: String(classMeta?.cycleEndDate || classMeta?.lifecycle?.cycleEndDate || '').trim(),
+                cycleStartDate: String(classMeta?.cycleStartDate || classMeta?.lifecycle?.cycleStartDate || '').trim(),
+                registrationMode: String(classMeta?.registrationMode || classMeta?.lifecycle?.registrationMode || '').trim()
+            };
+            const person = deps.activeSchedulePerson();
+            const range = typeof deps.getScheduleRange === 'function' ? deps.getScheduleRange() : {};
+            const anchorDate = String(contextOverrides.date || range.startDate || '').trim()
+                || String(new Date().toISOString().slice(0, 10));
+            const stageContext = {
+                date: anchorDate,
+                startTime24: contextOverrides.startTime24 || '09:00',
+                durationHours: contextOverrides.durationHours || 1,
+                ...contextOverrides
+            };
+            if (contextOverrides.enrollmentCapPrefill && typeof contextOverrides.enrollmentCapPrefill === 'object') {
+                stageContext.enrollmentCapPrefill = contextOverrides.enrollmentCapPrefill;
+            }
+            openScheduleStageModal(stageContext);
+        }
+
         async function openScheduleClassPickerModal(dragContext) {
             const person = deps.activeSchedulePerson();
             if (!person?.id) {
@@ -993,6 +1185,20 @@
                 classLabel: scheduleStageClassContext.classLabel
             });
             deps.refreshScheduleViewWithHolidays();
+            if (typeof deps.linkClassOnlyPendingEnrollmentsToStagedSessions === 'function') {
+                deps.linkClassOnlyPendingEnrollmentsToStagedSessions(classId);
+            }
+            if (typeof deps.onScheduleStagedSessionsApplied === 'function') {
+                try {
+                    deps.onScheduleStagedSessionsApplied({
+                        classId,
+                        personId: person.id,
+                        sessionIds: draftEvents.map((ev) => String(ev?.sessionId || ev?.id || '').trim()).filter(Boolean)
+                    });
+                } catch (err) {
+                    console.error(err);
+                }
+            }
         }
     
         function draftEventToStagedSession(ev, person) {
@@ -1503,9 +1709,11 @@
                     );
                 }
                 const person = deps.activeSchedulePerson();
+                const stageStartTime = readScheduleStageStartTime();
+                if (scheduleStageContext) scheduleStageContext.startTime24 = stageStartTime;
                 const genOptions = {
                     anchorDate,
-                    startTime: scheduleStageContext.startTime24,
+                    startTime: stageStartTime,
                     durationHours: form.durationHours,
                     weekdays: form.weekdays,
                     limitMode,
@@ -1592,6 +1800,7 @@
             initScheduleStageModal();
             const modalEl = getScheduleStageModalEl();
             syncScheduleStageStartDateInput(context.date);
+            syncScheduleStageStartTimeInput(context.startTime24);
             syncScheduleStageContextHeader();
             const durationHours = nearestScheduleStageDurationChip(context.durationHours);
             modalEl?.querySelectorAll('[data-stage-duration]').forEach((btn) => {
@@ -1619,6 +1828,9 @@
                 warningEl.textContent = '';
             }
             void refreshScheduleStageClassMetadata().finally(() => {
+                if (scheduleStageContext?.enrollmentCapPrefill) {
+                    applyScheduleStageEnrollmentCapPrefill(scheduleStageContext.enrollmentCapPrefill);
+                }
                 showScheduleStageModal();
                 if (readScheduleStageLimitMode() === 'throughDate') {
                     updateScheduleStageSessionPreview().catch(() => {});
@@ -1711,6 +1923,12 @@
             });
             modalEl.querySelector('#sessionEnrollmentStageStartDate')?.addEventListener('input', () => {
                 handleScheduleStageStartDateInputChange();
+            });
+            modalEl.querySelector('#sessionEnrollmentStageStartTime')?.addEventListener('change', () => {
+                handleScheduleStageStartTimeInputChange();
+            });
+            modalEl.querySelector('#sessionEnrollmentStageStartTime')?.addEventListener('input', () => {
+                handleScheduleStageStartTimeInputChange();
             });
             modalEl.querySelector('#sessionEnrollmentStageSkipHolidays')?.addEventListener('change', () => {
                 updateScheduleStageSessionPreview().catch(() => {});
@@ -2924,7 +3142,9 @@
       openScheduleSavedSessionEditOverlay,
       openScheduleSavedSessionMoveOverlay,
       openReviewStagedSessionsModal,
-      openReviewClassScheduleModal
+      openReviewClassScheduleModal,
+      openScheduleClassPickerForCallback,
+      openScheduleStageModalForClass
     };
   }
 

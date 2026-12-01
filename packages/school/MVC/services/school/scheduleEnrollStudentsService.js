@@ -11,6 +11,8 @@ const schoolPersonAccessService = require('./schoolPersonAccessService');
 const programRegistrationApplyService = require('./programRegistrationApplyService');
 const registrationIntegrityService = require('./registrationIntegrityService');
 const programRegistrationController = require('../../controllers/school/programRegistrationController');
+const enrollmentSessionMarksService = require('./enrollmentSessionMarksService');
+const sessionStatusPolicyService = require('./sessionStatusPolicyService');
 const { requireCoreModule } = require('./schoolCoreContracts');
 const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 const { resolveOrgTodayFromContext } = requireCoreModule('MVC/utils/timezoneUtils');
@@ -43,7 +45,9 @@ function buildRollingProgramChoices(classData = {}) {
 
 function parseSessionsFromBody(body = {}) {
   const mode = String(body?.sessionMode || body?.mode || '').trim().toLowerCase();
-  const normalizedMode = mode === 'staged' ? 'staged' : (mode === 'saved' ? 'saved' : '');
+  const normalizedMode = mode === 'staged'
+    ? 'staged'
+    : (mode === 'saved' ? 'saved' : (mode === 'class_only' ? 'class_only' : ''));
   const raw = Array.isArray(body?.sessions) ? body.sessions : [];
   const sessions = raw.map((row) => ({
     classId: toPublicId(row?.classId),
@@ -119,8 +123,57 @@ function sumSelectedSessionDurationHours(sessions = []) {
   return classEnrollmentSessionApplicabilityService.normalizeTargetHours(total);
 }
 
-async function prepareEnrollStudents({ classId, sessionMode, sessions, reqUser, accessContext }) {
-  if (!sessionMode) throw new Error('sessionMode must be saved or staged.');
+function buildPrepareClassMetadata(classData, sessionMode, sessions, windowExtras = {}) {
+  const sessionCapacityType = classSessionCapacityService.resolveEffectiveSessionCapacityType(classData, null);
+  const maxCapacity = classSessionCapacityService.resolveClassMaxCapacity(classData);
+  const cycleStart = normalizeDateOnly(classData?.enrollment?.cycleStartDate || classData?.cycleStartDate);
+  const cycleEnd = normalizeDateOnly(classData?.enrollment?.cycleEndDate || classData?.cycleEndDate);
+  return {
+    sessionMode,
+    classId: toPublicId(classData.id),
+    className: String(classData?.name || classData?.className || classData.id || '').trim(),
+    sessionCapacityType,
+    maxCapacity,
+    multiselectStudents: sessionCapacityType !== 'one_on_one' && maxCapacity !== 1,
+    cycleStartDate: cycleStart,
+    cycleEndDate: cycleEnd,
+    sessions: Array.isArray(sessions) ? sessions : [],
+    ...windowExtras
+  };
+}
+
+async function prepareEnrollStudents({
+  classId,
+  sessionMode,
+  sessions,
+  startDate,
+  endDate,
+  reqUser,
+  accessContext
+}) {
+  const mode = String(sessionMode || '').trim().toLowerCase();
+  if (!mode) throw new Error('sessionMode must be saved, staged, or class_only.');
+
+  if (mode === 'class_only') {
+    const resolvedClassId = toPublicId(classId);
+    if (!resolvedClassId) throw new Error('classId is required.');
+    const classData = await loadClassOrThrow(resolvedClassId, reqUser, accessContext);
+    const cycleStart = normalizeDateOnly(classData?.enrollment?.cycleStartDate || classData?.cycleStartDate);
+    const cycleEnd = normalizeDateOnly(classData?.enrollment?.cycleEndDate || classData?.cycleEndDate);
+    const windowStart = normalizeDateOnly(startDate) || cycleStart || '';
+    const windowEnd = normalizeDateOnly(endDate) || cycleEnd || windowStart || '';
+    const funderOptions = await loadActiveFunderOptions(reqUser, classData.orgId);
+    return {
+      ...buildPrepareClassMetadata(classData, 'class_only', [], {
+        startDate: windowStart,
+        endDate: windowEnd,
+        sessionCount: 0,
+        minTargetHours: 0
+      }),
+      funderOptions
+    };
+  }
+
   if (!Array.isArray(sessions) || sessions.length < 1) {
     throw new Error('Select at least one session in the same rolling class.');
   }
@@ -133,24 +186,211 @@ async function prepareEnrollStudents({ classId, sessionMode, sessions, reqUser, 
   const classData = await loadClassOrThrow(resolvedClassId, reqUser, accessContext);
   const window = summarizeSessionWindow(sessions);
   const minTargetHours = sumSelectedSessionDurationHours(sessions);
-  const sessionCapacityType = classSessionCapacityService.resolveEffectiveSessionCapacityType(classData, null);
-  const maxCapacity = classSessionCapacityService.resolveClassMaxCapacity(classData);
   const funderOptions = await loadActiveFunderOptions(reqUser, classData.orgId);
-  const cycleStart = normalizeDateOnly(classData?.enrollment?.cycleStartDate || classData?.cycleStartDate);
-  const cycleEnd = normalizeDateOnly(classData?.enrollment?.cycleEndDate || classData?.cycleEndDate);
   return {
-    sessionMode,
-    classId: toPublicId(classData.id),
-    className: String(classData?.name || classData?.className || classData.id || '').trim(),
-    ...window,
-    minTargetHours,
-    sessionCapacityType,
-    maxCapacity,
-    multiselectStudents: sessionCapacityType !== 'one_on_one' && maxCapacity !== 1,
-    funderOptions,
-    cycleStartDate: cycleStart,
-    cycleEndDate: cycleEnd,
-    sessions
+    ...buildPrepareClassMetadata(classData, sessionMode, sessions, {
+      ...window,
+      minTargetHours
+    }),
+    funderOptions
+  };
+}
+
+async function evaluateOneOnOnePostEnrollStaging({
+  classId,
+  studentId,
+  startDate,
+  endDate,
+  targetHours,
+  targetSessionCount,
+  periodId,
+  reqUser,
+  accessContext
+} = {}) {
+  const classData = await loadClassOrThrow(classId, reqUser, accessContext);
+  if (!classSessionCapacityService.isRollingCapacityOneClass(classData)) {
+    return { needsStaging: false, reason: 'none', vacantSessionIds: [], occupiedSessionIds: [] };
+  }
+
+  let enrollmentStart = normalizeDateOnly(startDate);
+  let enrollmentEnd = normalizeDateOnly(endDate);
+  if (periodId) {
+    const period = await schoolDataService.getDataById('classEnrollmentPeriods', periodId, reqUser, accessContext);
+    if (period) {
+      enrollmentStart = normalizeDateOnly(period.startDate) || enrollmentStart;
+      enrollmentEnd = normalizeDateOnly(period.endDate) || enrollmentEnd;
+    }
+  }
+
+  const student = await schoolDataService.getDataById('students', studentId, reqUser, accessContext);
+  const excludePersonId = toPublicId(student?.personId || '');
+
+  let sessions = Array.isArray(classData?.sessions) ? classData.sessions : [];
+  if (!sessions.length) {
+    sessions = await schoolDataService.getClassSessions(classData.id, reqUser);
+  }
+
+  const activeOrgId = toPublicId(classData?.orgId || reqUser?.activeOrgId || '');
+  const statusMap = await sessionStatusPolicyService.getStatusMap(activeOrgId, { includeInactive: true });
+
+  const listed = rollingEnrollmentSessionAlignmentService.listSessionsInWindow({
+    sessions,
+    startDate: enrollmentStart,
+    endDate: enrollmentEnd,
+    statusMap
+  });
+  const countableInWindow = Array.isArray(listed?.countableSessions) ? listed.countableSessions : [];
+
+  if (!countableInWindow.length) {
+    return {
+      needsStaging: true,
+      reason: 'no_sessions',
+      vacantSessionIds: [],
+      occupiedSessionIds: [],
+      enrollmentStart,
+      enrollmentEnd
+    };
+  }
+
+  const hourTarget = classEnrollmentSessionApplicabilityService.normalizeTargetHours(targetHours);
+  const sessionTarget = classEnrollmentSessionApplicabilityService.normalizeTargetSessionCount(targetSessionCount);
+  const occupiedSessionIds = rollingEnrollmentSessionAlignmentService.resolveOccupiedSessionIdsFromSessions(
+    sessions,
+    { excludePersonId }
+  );
+  const occupiedList = [...occupiedSessionIds];
+
+  const allocation = rollingEnrollmentSessionAlignmentService.computeOneOnOneUnmarkSessionIdsForCap({
+    sessions,
+    startDate: enrollmentStart,
+    endDate: enrollmentEnd,
+    targetHours: hourTarget,
+    targetSessionCount: sessionTarget,
+    statusMap,
+    occupiedSessionIds
+  });
+
+  const vacantSessionIds = rollingEnrollmentSessionAlignmentService.sanitizePlannedNaSessionIds(
+    allocation.sessionIds || []
+  );
+
+  const warnings = Array.isArray(allocation.warnings) ? allocation.warnings : [];
+  const gapCount = Number(allocation.gapCount || 0);
+  const gapHours = Number(allocation.gapHours || 0);
+
+  if (!hourTarget && !sessionTarget) {
+    const selectableCount = countableInWindow.filter((row) => {
+      const sessionId = toPublicId(row?.sessionId);
+      return sessionId && !occupiedSessionIds.has(sessionId);
+    }).length;
+    if (!selectableCount) {
+      return {
+        needsStaging: true,
+        reason: occupiedList.length ? 'occupied_sessions' : 'no_sessions',
+        vacantSessionIds: [],
+        occupiedSessionIds: occupiedList,
+        enrollmentStart,
+        enrollmentEnd
+      };
+    }
+    return {
+      needsStaging: false,
+      reason: 'none',
+      vacantSessionIds: countableInWindow
+        .map((row) => toPublicId(row?.sessionId))
+        .filter((id) => id && !occupiedSessionIds.has(id)),
+      occupiedSessionIds: occupiedList,
+      enrollmentStart,
+      enrollmentEnd
+    };
+  }
+
+  if (warnings.includes('no_selectable_sessions') || !vacantSessionIds.length) {
+    return {
+      needsStaging: true,
+      reason: countableInWindow.length ? 'occupied_sessions' : 'no_sessions',
+      vacantSessionIds: [],
+      occupiedSessionIds: occupiedList,
+      enrollmentStart,
+      enrollmentEnd
+    };
+  }
+
+  if (gapCount > 0 || gapHours > 0) {
+    return {
+      needsStaging: true,
+      reason: 'occupied_sessions',
+      vacantSessionIds,
+      occupiedSessionIds: occupiedList,
+      enrollmentStart,
+      enrollmentEnd
+    };
+  }
+
+  return {
+    needsStaging: false,
+    reason: 'none',
+    vacantSessionIds,
+    occupiedSessionIds: occupiedList,
+    enrollmentStart,
+    enrollmentEnd
+  };
+}
+
+async function attachSessionsToEnrollmentPeriod({
+  classId,
+  studentId,
+  periodId,
+  sessionIds,
+  reqUser,
+  accessContext
+} = {}) {
+  const classData = await loadClassOrThrow(classId, reqUser, accessContext);
+  if (!classSessionCapacityService.isRollingCapacityOneClass(classData)) {
+    throw new Error('Attach sessions is only supported for one-on-one rolling classes.');
+  }
+  const normalizedPeriodId = toPublicId(periodId);
+  if (!normalizedPeriodId) throw new Error('periodId is required.');
+  const period = await schoolDataService.getDataById('classEnrollmentPeriods', normalizedPeriodId, reqUser, accessContext);
+  if (!period) throw new Error('Enrollment period not found.');
+  const normalizedStudentId = toPublicId(studentId);
+  if (normalizedStudentId && !idsEqual(period?.studentId, normalizedStudentId)) {
+    throw new Error('Enrollment period does not match the student.');
+  }
+  if (!idsEqual(period?.classId, classData?.id)) {
+    throw new Error('Enrollment period does not match the class.');
+  }
+
+  const activeIds = rollingEnrollmentSessionAlignmentService.sanitizePlannedNaSessionIds(sessionIds);
+  if (!activeIds.length) throw new Error('At least one session id is required.');
+
+  let sessions = Array.isArray(classData?.sessions) ? classData.sessions : [];
+  if (!sessions.length) {
+    sessions = await schoolDataService.getClassSessions(classData.id, reqUser);
+  }
+
+  const excludedIds = rollingEnrollmentSessionAlignmentService.computeOneOnOneExcludedSessionIds({
+    sessions,
+    startDate: period.startDate,
+    endDate: period.endDate,
+    activeSessionIds: activeIds
+  });
+
+  const changes = [
+    ...activeIds.map((sessionId) => ({ sessionId, action: 'unmark' })),
+    ...excludedIds.map((sessionId) => ({ sessionId, action: 'mark_na' }))
+  ];
+
+  const updatedPeriod = await enrollmentSessionMarksService.applySessionMarks(
+    normalizedPeriodId,
+    changes,
+    reqUser
+  );
+
+  return {
+    periodId: normalizedPeriodId,
+    attachedSessionIds: activeIds,
+    period: updatedPeriod
   };
 }
 
@@ -737,6 +977,8 @@ module.exports = {
   loadActiveFunderOptions,
   parseSessionsFromBody,
   prepareEnrollStudents,
+  evaluateOneOnOnePostEnrollStaging,
+  attachSessionsToEnrollmentPeriod,
   checkOneOnOneSessionOccupancy,
   listStudentPickerExclusions,
   buildProgramRegistrationRows,

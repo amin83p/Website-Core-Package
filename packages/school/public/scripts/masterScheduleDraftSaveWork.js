@@ -53,6 +53,66 @@
       return global.RollingEnrollmentGroupClient || {};
     }
 
+    function resolvePendingEnrollmentStudentId(entry) {
+      return clean(entry?.students?.[0]?.studentId || entry?.studentId);
+    }
+
+    function resolvePendingEnrollmentStudentLabel(entry) {
+      const studentId = resolvePendingEnrollmentStudentId(entry);
+      const candidates = [
+        entry?.studentLabel,
+        entry?.label,
+        entry?.students?.[0]?.studentLabel,
+        entry?.students?.[0]?.displayName
+      ].map(clean).filter(Boolean);
+      for (const candidate of candidates) {
+        if (!studentId || candidate !== studentId) return candidate;
+      }
+      const nameValue = entry?.students?.[0]?.name;
+      if (nameValue && typeof nameValue === 'object') {
+        const full = `${clean(nameValue.first)} ${clean(nameValue.last)}`.trim();
+        if (full && full !== studentId) return full;
+      }
+      if (typeof nameValue === 'string' && clean(nameValue) && clean(nameValue) !== studentId) {
+        return clean(nameValue);
+      }
+      return candidates[0] || studentId;
+    }
+
+    function resolveClassDisplayLabel(classId, personId, fallback) {
+      const id = clean(classId);
+      if (!id) return clean(fallback) || id;
+      if (typeof deps.resolveScheduleClassDisplayLabel === 'function') {
+        const resolved = clean(deps.resolveScheduleClassDisplayLabel(id, personId));
+        if (resolved && resolved !== id) return resolved;
+      }
+      const hint = clean(fallback);
+      if (hint && hint !== id) return hint;
+      const meta = typeof deps.getPendingEnrollMetaForClass === 'function'
+        ? deps.getPendingEnrollMetaForClass(id)
+        : null;
+      const metaName = clean(meta?.className);
+      if (metaName && metaName !== id) return metaName;
+      return hint || id;
+    }
+
+    function resolveFunderLabel(funderId, meta) {
+      const id = clean(funderId);
+      if (!id || id === 'self') return 'Self-funded';
+      const options = Array.isArray(meta?.funderOptions) ? meta.funderOptions : [];
+      const match = options.find((row) => clean(row?.id || row?.funderId) === id);
+      return clean(match?.label || match?.name || match?.title) || id;
+    }
+
+    function buildEnrollmentStudentLabelHtml(row) {
+      const studentId = clean(row.studentId);
+      const label = clean(row.studentLabel);
+      if (label && studentId && label !== studentId) {
+        return `<span class="draft-save-enrollment-student"><span class="fw-semibold">${escapeHtml(label)}</span><span class="small text-muted font-monospace ms-1">${escapeHtml(studentId)}</span></span>`;
+      }
+      return `<span class="draft-save-enrollment-student fw-semibold">${escapeHtml(label || studentId || '—')}</span>`;
+    }
+
     function buildDraftSaveWorkItems(personId) {
       const pid = clean(personId);
       if (!pid) return [];
@@ -68,14 +128,18 @@
         if (!byClass.has(classId)) {
           byClass.set(classId, {
             classId,
-            classLabel: clean(ev.className || ev.classLabel || classId),
+            classLabel: resolveClassDisplayLabel(classId, pid, clean(ev.className || ev.classLabel || classId)),
             sessions: [],
             enrollments: []
           });
         }
         const group = byClass.get(classId);
         if (!group.classLabel || group.classLabel === classId) {
-          group.classLabel = clean(ev.className || ev.classLabel || group.classLabel);
+          group.classLabel = resolveClassDisplayLabel(
+            classId,
+            pid,
+            clean(ev.className || ev.classLabel || group.classLabel)
+          );
         }
         group.sessions.push({
           sessionId,
@@ -95,19 +159,19 @@
             : null;
           byClass.set(cid, {
             classId: cid,
-            classLabel: clean(meta?.className) || cid,
+            classLabel: resolveClassDisplayLabel(cid, pid, clean(meta?.className) || cid),
             sessions: [],
             enrollments: []
           });
         }
         const group = byClass.get(cid);
         entries.forEach((entry, index) => {
-          const studentId = clean(entry?.students?.[0]?.studentId || entry?.studentId);
+          const studentId = resolvePendingEnrollmentStudentId(entry);
           if (!studentId) return;
           group.enrollments.push({
             index,
             studentId,
-            studentLabel: clean(entry?.studentLabel) || studentId,
+            studentLabel: resolvePendingEnrollmentStudentLabel(entry),
             selectedSessionIds: (Array.isArray(entry?.selectedSessionIds) ? entry.selectedSessionIds : [])
               .map((sid) => clean(sid))
               .filter(Boolean),
@@ -274,8 +338,7 @@
       const mode = groupClient().inferGroupEnrollmentMode?.(settings) || '';
       const modeLabel = mode === 'session_cap' ? 'Session cap'
         : (mode === 'hour_cap' ? 'Hour cap' : 'Date window');
-      const funderId = clean(settings.funderId);
-      const funderLabel = funderId === 'self' || !funderId ? 'Self-funded' : funderId;
+      const funderLabel = resolveFunderLabel(settings.funderId, meta);
       const line1 = [windowLabel, modeLabel, capLabel, clean(settings.status) || 'active', funderLabel].join(' · ');
       const line2Parts = [];
       const targetHours = clean(settings.targetHours || entry?.targetHours);
@@ -311,7 +374,7 @@
               data-draft-save-enrollment="${classId}" data-enrollment-index="${row.index}"
               data-linked-session-ids="${escapeHtml(linked)}">
             <label class="draft-save-enrollment-copy" for="${inputId}">
-              <span class="draft-save-enrollment-student">${escapeHtml(row.studentLabel)}</span>
+              ${buildEnrollmentStudentLabelHtml(row)}
               <span class="draft-save-enrollment-summary-line1">${escapeHtml(summary.line1)}</span>
               ${line2Html}
             </label>
@@ -447,7 +510,12 @@
       document.querySelectorAll('#scheduleSaveDraftWorkModalBody [data-draft-save-class]').forEach((section) => {
         const classId = clean(section.getAttribute('data-draft-save-class'));
         if (!classId) return;
-        const classLabel = clean(section.getAttribute('data-class-label')) || classId;
+        const person = typeof deps.activeSchedulePerson === 'function' ? deps.activeSchedulePerson() : null;
+        const classLabel = resolveClassDisplayLabel(
+          classId,
+          person?.id,
+          clean(section.getAttribute('data-class-label')) || classId
+        );
         const sessionIds = getAllStagedSessionIdsFromSection(section);
         const enrollmentIndexes = [];
         const enrollmentEntries = [];

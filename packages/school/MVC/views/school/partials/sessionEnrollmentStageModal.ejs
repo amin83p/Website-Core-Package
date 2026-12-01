@@ -10,9 +10,17 @@
     </div>
     <div class="card-body py-2">
       <div class="session-stage-section mb-3">
-        <label class="form-label small text-muted mb-1" for="sessionEnrollmentStageStartDate">Start date</label>
-        <input type="date" class="form-control form-control-sm session-stage-through-date-input" id="sessionEnrollmentStageStartDate" aria-describedby="sessionEnrollmentStageStartDateHelp">
-        <div class="form-text small" id="sessionEnrollmentStageStartDateHelp">First session is on or after this date on the selected weekdays. Start time comes from the slot you clicked.</div>
+        <div class="row g-2">
+          <div class="col-sm-7">
+            <label class="form-label small text-muted mb-1" for="sessionEnrollmentStageStartDate">Start date</label>
+            <input type="date" class="form-control form-control-sm session-stage-through-date-input" id="sessionEnrollmentStageStartDate" aria-describedby="sessionEnrollmentStageStartDateHelp">
+          </div>
+          <div class="col-sm-5">
+            <label class="form-label small text-muted mb-1" for="sessionEnrollmentStageStartTime">Start time</label>
+            <input type="time" class="form-control form-control-sm" id="sessionEnrollmentStageStartTime" step="300" aria-describedby="sessionEnrollmentStageStartDateHelp">
+          </div>
+        </div>
+        <div class="form-text small" id="sessionEnrollmentStageStartDateHelp">First session is on or after this date and time on the selected weekdays. When staging from the grid, the clicked slot prefills the time.</div>
       </div>
       <div class="session-stage-section mb-3">
         <div class="session-stage-label small text-muted mb-1">Duration</div>

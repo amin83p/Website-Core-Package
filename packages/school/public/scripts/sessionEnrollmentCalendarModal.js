@@ -2910,6 +2910,50 @@
     syncStageThroughDateStartMin();
   }
 
+  function normalizeStageStartTime24(value) {
+    const raw = String(value || '').trim();
+    if (!raw) return '';
+    const match = raw.match(/^(\d{1,2}):(\d{2})/);
+    if (!match) return raw.slice(0, 5);
+    return `${String(match[1]).padStart(2, '0')}:${match[2]}`;
+  }
+
+  function readStageStartTime() {
+    stageModalEl = resolveStageOverlayEl();
+    const el = stageModalEl?.querySelector('#sessionEnrollmentStageStartTime')
+      || qs('sessionEnrollmentStageStartTime');
+    const fromInput = normalizeStageStartTime24(el?.value);
+    if (fromInput) return fromInput;
+    return normalizeStageStartTime24(stageContext?.startTime24 || '09:00') || '09:00';
+  }
+
+  function syncStageStartTimeInput(value) {
+    stageModalEl = resolveStageOverlayEl();
+    const timeInput = stageModalEl?.querySelector('#sessionEnrollmentStageStartTime')
+      || qs('sessionEnrollmentStageStartTime');
+    if (!timeInput) return;
+    const normalized = normalizeStageStartTime24(value || stageContext?.startTime24 || '09:00') || '09:00';
+    timeInput.value = normalized;
+    if (stageContext) {
+      stageContext.startTime24 = normalized;
+      stageContext.startTimeLabel = typeof core.formatClockTime === 'function'
+        ? core.formatClockTime(normalized)
+        : normalized;
+    }
+  }
+
+  function handleStageStartTimeInputChange() {
+    const startTime = readStageStartTime();
+    if (stageContext && startTime) {
+      stageContext.startTime24 = startTime;
+      stageContext.startTimeLabel = typeof core.formatClockTime === 'function'
+        ? core.formatClockTime(startTime)
+        : startTime;
+    }
+    syncStageContextHeader();
+    updateStageCapacityWarning().catch(() => {});
+  }
+
   function syncStageContextHeader() {
     if (!stageContext) return;
     const contextEl = stageModalEl?.querySelector('#sessionEnrollmentStageContext')
@@ -3061,9 +3105,11 @@
         : state.endDate;
     }
     const blockedDates = await buildStageBlockedDatesForRange(enrollmentStart, enrollmentEnd);
+    const stageStartTime = readStageStartTime();
+    if (stageContext) stageContext.startTime24 = stageStartTime;
     const options = {
       anchorDate: stageStartDate,
-      startTime: stageContext.startTime24,
+      startTime: stageStartTime,
       durationHours,
       weekdays,
       limitMode,
@@ -3147,7 +3193,7 @@
           throughDate: limitMode === 'throughDate' ? resolveStageThroughDateForGeneration(readStageThroughDate()) : undefined,
           skipHolidays: Boolean(qs('sessionEnrollmentStageSkipHolidays')?.checked),
           anchorDate,
-          startTime: stageContext.startTime24
+          startTime: readStageStartTime()
         };
         state.stagingAttempts = [
           ...(state.stagingAttempts || []).filter((batch) => String(batch?.attemptId || '') !== attemptId),
@@ -3282,11 +3328,17 @@
       const target = event.target;
       if (!target) return;
       const fieldId = String(target.id || '').trim();
-      if (fieldId !== 'sessionEnrollmentStageThroughDate' && fieldId !== 'sessionEnrollmentStageStartDate') return;
+      if (fieldId !== 'sessionEnrollmentStageThroughDate'
+        && fieldId !== 'sessionEnrollmentStageStartDate'
+        && fieldId !== 'sessionEnrollmentStageStartTime') return;
       const modal = target.closest('#sessionEnrollmentStageModal');
       if (!modal || modal.classList.contains('d-none')) return;
       if (fieldId === 'sessionEnrollmentStageStartDate') {
         handleStageStartDateInputChange();
+        return;
+      }
+      if (fieldId === 'sessionEnrollmentStageStartTime') {
+        handleStageStartTimeInputChange();
         return;
       }
       updateStageCapacityWarning().catch(() => {});
@@ -3358,6 +3410,7 @@
 
     stageModalEl = resolveStageOverlayEl();
     syncStageStartDateInput(context.date);
+    syncStageStartTimeInput(context.startTime24);
     syncStageContextHeader();
 
     stageModalEl = resolveStageOverlayEl();
@@ -3483,6 +3536,12 @@
     });
     stageModalEl?.querySelector('#sessionEnrollmentStageStartDate')?.addEventListener('input', () => {
       handleStageStartDateInputChange();
+    });
+    stageModalEl?.querySelector('#sessionEnrollmentStageStartTime')?.addEventListener('change', () => {
+      handleStageStartTimeInputChange();
+    });
+    stageModalEl?.querySelector('#sessionEnrollmentStageStartTime')?.addEventListener('input', () => {
+      handleStageStartTimeInputChange();
     });
 
   }

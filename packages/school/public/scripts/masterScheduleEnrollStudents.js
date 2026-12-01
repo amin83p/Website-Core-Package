@@ -19,9 +19,46 @@
       programRegActionStateId: '',
       scheduleEnrollActionStateId: ''
     };
+    let oneOnOnePostEnrollContext = null;
 
     function clean(value) {
       return String(value || '').trim();
+    }
+
+    function beginEnrollLoading(note) {
+      const options = {
+        title: 'Enroll students',
+        note: note || 'Processing enrollment…',
+        operation: 'Enroll students'
+      };
+      if (typeof deps.showLoading === 'function') return deps.showLoading(options);
+      if (typeof global.showLoading === 'function') return global.showLoading(options);
+      return null;
+    }
+
+    function endEnrollLoading(token) {
+      if (token != null && typeof deps.hideLoading === 'function') {
+        deps.hideLoading(token);
+        return;
+      }
+      if (typeof global.hideLoading === 'function') global.hideLoading({ force: true });
+    }
+
+    function buildStagingCapPrefillFromRow(row) {
+      const capMode = normalizeCapMode(row);
+      const settings = rowSettingsForPayload(row);
+      return {
+        enrollmentCapMode: capMode,
+        startDate: clean(row.startDate),
+        endDate: clean(row.endDate),
+        targetSessionCount: settings.targetSessionCount,
+        targetHours: settings.targetHours
+      };
+    }
+
+    function dismissEnrollStudentModals() {
+      deps.hideBootstrapModal?.(document.getElementById('scheduleEnrollQueueModal'));
+      deps.hideBootstrapModal?.(document.getElementById('scheduleEnrollProgramRegModal'));
     }
 
     function resolveFirstSelectedSessionDate(prep) {
@@ -210,8 +247,18 @@
       return settings;
     }
 
+    function isClassOnlyPrepare(prep) {
+      return clean((prep || flowState.prepare)?.sessionMode) === 'class_only';
+    }
+
+    function shouldQueueEnrollmentDraft(prepare) {
+      const prep = prepare || flowState.prepare || {};
+      return clean(prep.sessionMode) === 'staged' || clean(prep.sessionMode) === 'class_only';
+    }
+
     function validateQueueRowCap(row) {
       const mode = normalizeCapMode(row);
+      const classOnly = isClassOnlyPrepare();
       if (mode === 'hour_cap') {
         const minHours = typeof groupClient.normalizeTargetHoursValue === 'function'
           ? groupClient.normalizeTargetHoursValue(row?.minTargetHours)
@@ -219,13 +266,19 @@
         const targetHours = typeof groupClient.normalizeTargetHoursValue === 'function'
           ? groupClient.normalizeTargetHoursValue(row?.targetHours)
           : 0;
-        if (minHours <= 0) {
+        if (minHours <= 0 && !classOnly) {
           return {
             ok: false,
             message: 'Could not compute hours from selected sessions. Check session start and end times or choose another cap type.'
           };
         }
-        if (!targetHours || targetHours < minHours) {
+        if (minHours <= 0 && classOnly && (!targetHours || targetHours <= 0)) {
+          return {
+            ok: false,
+            message: 'Enter target hours for By hours cap, or choose End date / By sessions.'
+          };
+        }
+        if (minHours > 0 && (!targetHours || targetHours < minHours)) {
           return {
             ok: false,
             message: `Target hours must be at least ${formatHoursLabel(minHours)} (sum of selected sessions).`
@@ -240,8 +293,14 @@
         const targetSessions = typeof groupClient.normalizeTargetSessionCountValue === 'function'
           ? groupClient.normalizeTargetSessionCountValue(row?.targetSessionCount)
           : 0;
-        if (minSessions <= 0) {
+        if (minSessions <= 0 && !classOnly) {
           return { ok: false, message: 'Could not determine selected session count.' };
+        }
+        if (minSessions <= 0 && classOnly && (!targetSessions || targetSessions <= 0)) {
+          return {
+            ok: false,
+            message: 'Enter a session count for By sessions cap, or choose End date / By hours.'
+          };
         }
         if (!targetSessions || targetSessions < minSessions) {
           return {
@@ -570,6 +629,7 @@
       const minSessionCount = resolveMinSessionCountFromPrepare(prep);
       const defaultStartDate = resolveFirstSelectedSessionDate(prep);
       const defaultEndDate = resolveLastSelectedSessionDate(prep);
+      const defaultCapMode = isClassOnlyPrepare(prep) ? 'date_window' : 'hour_cap';
       flowState.queue = flowState.students.map((student) => {
         const base = typeof groupClient.buildMasterScheduleEnrollmentSettings === 'function'
           ? groupClient.buildMasterScheduleEnrollmentSettings({
@@ -578,7 +638,7 @@
             sessionCapacityType: prep.sessionCapacityType,
             sessions: prep.sessions,
             minTargetHours,
-            enrollmentCapMode: 'hour_cap'
+            enrollmentCapMode: defaultCapMode
           })
           : {
             startDate: defaultStartDate,
@@ -631,7 +691,9 @@
         minSessionCount: resolveMinSessionCountFromPrepare(p),
         sessionCapacityType: p.sessionCapacityType || 'group',
         funderOptions: Array.isArray(p.funderOptions) ? p.funderOptions : [],
-        classId: clean(p.classId)
+        classId: clean(p.classId),
+        className: clean(p.className),
+        sessionMode: clean(p.sessionMode)
       };
     }
 
@@ -762,7 +824,10 @@
       const statusLabel = clean(row.enrollmentStatus) === 'completed'
         ? '<span class="badge bg-success-subtle text-success border">Enrolled</span>'
         : (clean(row.enrollmentStatus) === 'draft' ? '<span class="badge bg-info-subtle text-info border">Queued (draft)</span>' : '<span class="badge bg-light text-dark border">Pending</span>');
-      const enrollLocked = clean(row.enrollmentStatus) === 'completed' || clean(row.enrollmentStatus) === 'draft';
+      const enrollLocked = clean(row.enrollmentStatus) === 'completed'
+        || clean(row.enrollmentStatus) === 'draft'
+        || row._enrollmentInFlight === true
+        || flowState.enrollAllInFlight === true;
       return `<tr data-queue-row="${index}" data-queue-tbody="${escapeHtml(tbodyId)}">
           <td>${formatStudentDisplay(row.label, row.studentId)}</td>
           <td><select class="form-select form-select-sm js-schedule-enroll-funder">${funderSelect}</select></td>
@@ -929,7 +994,8 @@
       const button = document.getElementById('btn_scheduleEnrollAll');
       if (!button) return;
       const pending = pendingEnrollmentIndexes(flowState.queue);
-      button.disabled = flowState.enrollAllInFlight === true || pending.length < 1;
+      const enrollInFlight = (flowState.queue || []).some((row) => row._enrollmentInFlight === true);
+      button.disabled = flowState.enrollAllInFlight === true || enrollInFlight || pending.length < 1;
       button.classList.toggle('d-none', (flowState.queue || []).length < 2);
     }
 
@@ -974,20 +1040,167 @@
         }))
         .filter((sessionRow) => sessionRow.sessionId && sessionRow.date);
       const selectedSessionIds = selectedSessions.map((sessionRow) => sessionRow.sessionId);
+      const studentId = clean(row?.studentId);
+      const studentLabel = (() => {
+        const name = clean(row?.label || row?.studentLabel);
+        if (name && studentId && name !== studentId) return name;
+        return name || studentId;
+      })();
+      const baseStudents = Array.isArray(payload?.students) ? payload.students : [];
       deps.setPendingEnrollStudentsForClass(classId, {
         ...(payload || {}),
+        students: baseStudents.map((studentRow, idx) => (
+          idx === 0 ? { ...studentRow, studentLabel } : studentRow
+        )),
         minTargetHours: row?.minTargetHours,
-        studentLabel: clean(row?.label || row?.studentLabel),
+        studentLabel,
         selectedSessionIds,
         selectedSessions,
         startDate: clean(row.startDate) || resolveFirstSelectedSessionDate(flowState.prepare),
         firstSessionDate: clean(row.firstSessionDate || row.startDate) || resolveFirstSelectedSessionDate(flowState.prepare)
       });
       if (typeof deps.setPendingEnrollMetaForClass === 'function') {
-        deps.setPendingEnrollMetaForClass(classId, enrollmentMetaFromPrepare(flowState.prepare));
+        const person = typeof deps.activeSchedulePerson === 'function' ? deps.activeSchedulePerson() : null;
+        const meta = enrollmentMetaFromPrepare(flowState.prepare);
+        const resolvedClassName = typeof deps.resolveScheduleClassDisplayLabel === 'function'
+          ? clean(deps.resolveScheduleClassDisplayLabel(classId, person?.id))
+          : '';
+        if (resolvedClassName && resolvedClassName !== classId) {
+          meta.className = resolvedClassName;
+        }
+        deps.setPendingEnrollMetaForClass(classId, meta);
       }
+      deps.linkClassOnlyPendingEnrollmentsToStagedSessions?.(classId);
       deps.refreshScheduleViewWithHolidays?.();
       deps.syncPartialModalFromTimelineDrafts?.();
+    }
+
+    async function handleOneOnOnePostStageApplied(payload) {
+      const ctx = oneOnOnePostEnrollContext;
+      if (!ctx) return;
+      const classId = clean(payload?.classId);
+      if (classId !== clean(ctx.classId)) return;
+      const sessionIds = (Array.isArray(payload?.sessionIds) ? payload.sessionIds : [])
+        .map((sid) => clean(sid))
+        .filter(Boolean);
+      if (!sessionIds.length) return;
+      const person = typeof deps.activeSchedulePerson === 'function' ? deps.activeSchedulePerson() : null;
+      if (!person?.id || typeof deps.commitStagedSessionsForClass !== 'function') return;
+      try {
+        const commitResult = await deps.commitStagedSessionsForClass({
+          person,
+          classId: ctx.classId,
+          classLabel: ctx.classLabel,
+          sessionIds,
+          extendCycleEndDate: true
+        });
+        const idMap = new Map();
+        (Array.isArray(commitResult?.sessionIdRemap) ? commitResult.sessionIdRemap : []).forEach((row) => {
+          const prev = clean(row?.previousId);
+          const next = clean(row?.sessionId);
+          if (prev && next) idMap.set(prev, next);
+        });
+        const attachIds = sessionIds
+          .map((sid) => idMap.get(clean(sid)) || clean(sid))
+          .filter(Boolean);
+        const createdIds = (Array.isArray(commitResult?.createdSessions) ? commitResult.createdSessions : [])
+          .map((row) => clean(row?.sessionId || row?.id))
+          .filter(Boolean);
+        const finalIds = createdIds.length ? createdIds : attachIds;
+        if (!finalIds.length) {
+          throw new Error('Staged sessions were not saved. Try saving staged work manually.');
+        }
+        await postJson('/school/schedules/api/enroll-students/attach-sessions', {
+          classId: ctx.classId,
+          studentId: ctx.studentId,
+          periodId: ctx.periodId,
+          sessionIds: finalIds
+        });
+        await deps.applyScheduleSessionChangesInView?.({
+          upsertRefs: finalIds.map((sessionId) => ({
+            classId: ctx.classId,
+            sessionId,
+            date: ''
+          })),
+          showProgress: true
+        });
+        await deps.uiAlert?.('Staged sessions were saved and linked to the enrollment.', 'Enroll students', { icon: 'success' });
+      } catch (error) {
+        await deps.uiAlert?.(error.message || 'Unable to save and link sessions.', 'Enroll students', { icon: 'warning' });
+      } finally {
+        oneOnOnePostEnrollContext = null;
+        global.__scheduleEnrollPostStageHandler = null;
+        deps.refreshScheduleViewWithHolidays?.();
+      }
+    }
+
+    async function promptStageSessionsForClassOnlyEnrollment(row, options = {}) {
+      const prep = flowState.prepare || {};
+      if (!isClassOnlyPrepare(prep)) return { openedStaging: false };
+      const periodId = clean(options.periodId);
+      const draftPendingOnly = options.draftPendingOnly === true;
+      if (!draftPendingOnly && !periodId) return { openedStaging: false };
+
+      if (!draftPendingOnly) {
+        const settings = rowSettingsForPayload(row);
+        try {
+          const evalRes = await postJson('/school/schedules/api/enroll-students/one-on-one-staging-eval', {
+            classId: prep.classId,
+            studentId: row.studentId,
+            startDate: row.startDate,
+            endDate: row.endDate,
+            targetHours: settings.targetHours,
+            targetSessionCount: settings.targetSessionCount,
+            periodId
+          });
+          if (!evalRes?.data?.needsStaging) return { openedStaging: false };
+        } catch (error) {
+          await deps.uiAlert?.(error.message || 'Unable to evaluate session staging.', 'Enroll students', { icon: 'warning' });
+          return { openedStaging: false };
+        }
+      }
+
+      dismissEnrollStudentModals();
+      let proceed = false;
+      const confirmMessage = draftPendingOnly
+        ? 'Enrollment is queued as draft. Stage class sessions now? Both will be saved together when you save staged work.'
+        : 'Enrollment saved. Stage class sessions for this student now? Session limits will match the enrollment cap you set.';
+      if (typeof deps.uiConfirm === 'function') {
+        proceed = await deps.uiConfirm(confirmMessage, 'Stage sessions', {
+          icon: 'info',
+          cancelText: 'Not now',
+          confirmText: 'Stage sessions'
+        });
+      } else {
+        proceed = window.confirm(confirmMessage);
+      }
+      if (!proceed) return { openedStaging: false };
+
+      if (draftPendingOnly) {
+        global.__scheduleEnrollPostStageHandler = null;
+        oneOnOnePostEnrollContext = null;
+      } else {
+        oneOnOnePostEnrollContext = {
+          classId: prep.classId,
+          classLabel: prep.className || prep.classId,
+          studentId: row.studentId,
+          periodId
+        };
+        global.__scheduleEnrollPostStageHandler = handleOneOnOnePostStageApplied;
+      }
+
+      const capPrefill = buildStagingCapPrefillFromRow(row);
+      deps.openScheduleStageModalForClass?.({
+        classId: prep.classId,
+        classLabel: prep.className || prep.classId,
+        lifecycle: {},
+        cycleStartDate: prep.cycleStartDate,
+        cycleEndDate: prep.cycleEndDate
+      }, {
+        date: clean(row.startDate) || prep.startDate,
+        enrollmentCapPrefill: capPrefill
+      });
+      return { openedStaging: true };
     }
 
     async function runEnrollmentForRow(index, options = {}) {
@@ -1001,6 +1214,7 @@
       if (!row || status === 'completed' || status === 'draft') return { ok: false, skipped: true };
       if (row._enrollmentInFlight === true) return { ok: false, skipped: true };
       row._enrollmentInFlight = true;
+      syncEnrollAllButton();
       const startValidation = validateQueueRowEnrollmentStart(row);
       if (!startValidation.ok) {
         row._enrollmentInFlight = false;
@@ -1019,15 +1233,36 @@
       }
       const settings = rowSettingsForPayload(row);
       const payload = groupClient.buildGroupEnginePayload?.(flowState.prepare?.classId, row.studentId, settings) || {};
-      if (flowState.prepare?.sessionMode === 'staged') {
+      if (shouldQueueEnrollmentDraft()) {
         row.enrollmentStatus = 'draft';
         storePendingEnrollmentDraft(payload, row);
         row._enrollmentInFlight = false;
-        if (!skipRender) renderQueueModal();
-        if (!silent) {
-          await deps.uiAlert?.('Enrollment queued as draft. It will be saved when you save staged sessions.', 'Enroll students', { icon: 'info' });
+        syncEnrollAllButton();
+        let openedStaging = false;
+        if (!silent && isClassOnlyPrepare() && flowState.prepare?.multiselectStudents !== true) {
+          const stagingResult = await promptStageSessionsForClassOnlyEnrollment(row, { draftPendingOnly: true });
+          openedStaging = stagingResult?.openedStaging === true;
         }
-        return { ok: true, staged: true };
+        if (!skipRender && !openedStaging) renderQueueModal();
+        if (!silent && !openedStaging) {
+          const message = isClassOnlyPrepare()
+            ? 'Enrollment queued as draft. Stage sessions for this class, then save staged work to apply enrollments.'
+            : 'Enrollment queued as draft. It will be saved when you save staged sessions.';
+          await deps.uiAlert?.(message, 'Enroll students', { icon: 'info' });
+        }
+        return { ok: true, staged: true, openedStaging };
+      }
+      const studentLabel = clean(row.label) || clean(row.studentId) || 'Student';
+      let loadingToken = null;
+      let suppressQueueModalRender = false;
+      if (!silent) {
+        loadingToken = beginEnrollLoading(`Enrolling ${studentLabel}…`);
+        if (!skipRender) {
+          syncEnrollAllButton();
+          document.querySelectorAll('#scheduleEnrollQueueTbody .js-schedule-enroll-play').forEach((btn) => {
+            btn.disabled = true;
+          });
+        }
       }
       try {
         const actionStateId = resolveScheduleEnrollActionStateId(payload);
@@ -1051,11 +1286,13 @@
             ...(Array.isArray(data.issues) ? data.issues : []),
             ...(Array.isArray(data.warnings) ? data.warnings : [])
           ].map((issue) => clean(issue?.message)).filter(Boolean);
-          throw new Error([data.message || 'Enrollment failed.', ...issueLines].filter(Boolean).join('\n'));
+          const baseMessage = clean(data.message) || 'Enrollment failed.';
+          const dedupedIssues = issueLines.filter((line) => line && line !== baseMessage && !baseMessage.includes(line));
+          throw new Error([baseMessage, ...dedupedIssues].filter(Boolean).join('\n'));
         }
         if (responseStatus === 'warning' || (Array.isArray(data.warnings) && data.warnings.length)) {
           row.enrollmentStatus = Number(data?.data?.summary?.succeeded || 0) > 0 ? 'completed' : 'pending';
-          if (!skipRender) renderQueueModal();
+          if (!skipRender && !suppressQueueModalRender) renderQueueModal();
           if (!silent) {
             const warningLines = (Array.isArray(data.warnings) ? data.warnings : [])
               .map((issue) => clean(issue?.message) + (clean(issue?.remediation) ? ` — ${clean(issue.remediation)}` : ''))
@@ -1075,25 +1312,36 @@
           return { ok: row.enrollmentStatus === 'completed', warning: true };
         }
         row.enrollmentStatus = 'completed';
-        if (!skipRender) renderQueueModal();
+        if (!skipRender && !suppressQueueModalRender) renderQueueModal();
         let refreshPromise = Promise.resolve();
         if (!options.deferSessionRefresh) {
           refreshPromise = refreshEnrolledSessionsInView();
         }
-        if (!silent) {
+        const results = Array.isArray(data?.data?.results) ? data.data.results : [];
+        const match = results.find((entry) => clean(entry?.studentId) === clean(row.studentId));
+        const periodId = clean(match?.period?.id || match?.period?.periodId);
+        let stagingResult = { openedStaging: false };
+        if (!silent && !options.skipOneOnOneStagingPrompt && !isClassOnlyPrepare()) {
+          stagingResult = await promptStageSessionsForClassOnlyEnrollment(row, { periodId }) || stagingResult;
+        }
+        if (stagingResult.openedStaging) suppressQueueModalRender = true;
+        if (!silent && !stagingResult.openedStaging) {
           await deps.uiAlert?.(data.message || 'Enrollment completed.', 'Enroll students', { icon: 'success' });
         }
         if (!options.deferSessionRefresh) {
           await refreshPromise;
         }
-        return { ok: true };
+        return { ok: true, periodId, openedStaging: stagingResult.openedStaging === true };
       } catch (error) {
         if (!silent) {
           await deps.uiAlert?.(error.message || 'Enrollment failed.', 'Enroll students', { icon: 'warning' });
         }
         return { ok: false, message: error.message || 'Enrollment failed.' };
       } finally {
+        endEnrollLoading(loadingToken);
         row._enrollmentInFlight = false;
+        if (!skipRender && !suppressQueueModalRender) renderQueueModal();
+        syncEnrollAllButton();
       }
     }
 
@@ -1115,15 +1363,18 @@
       document.querySelectorAll('#scheduleEnrollQueueTbody .js-schedule-enroll-play').forEach((btn) => {
         btn.disabled = true;
       });
+      const loadingToken = beginEnrollLoading(`Enrolling ${pending.length} student(s)…`);
       const failures = [];
       let completed = 0;
       let staged = false;
+      let openedStagingAny = false;
       try {
         for (const { row, index } of pending) {
           const result = await runEnrollmentForRow(index, { silent: true, skipRender: true, deferSessionRefresh: true });
           if (result?.ok) {
             completed += 1;
             if (result.staged) staged = true;
+            if (result.openedStaging) openedStagingAny = true;
           } else if (!result?.skipped) {
             failures.push({
               label: clean(row.label) || clean(row.studentId) || 'A student',
@@ -1132,11 +1383,13 @@
           }
         }
       } finally {
+        endEnrollLoading(loadingToken);
         flowState.enrollAllInFlight = false;
-        renderQueueModal();
+        if (!openedStagingAny) renderQueueModal();
+        syncEnrollAllButton();
       }
       const refreshPromise = (!staged && completed > 0) ? refreshEnrolledSessionsInView() : Promise.resolve();
-      if (!failures.length) {
+      if (!failures.length && !openedStagingAny) {
         const noun = completed === 1 ? 'enrollment' : 'enrollments';
         await deps.uiAlert?.(
           staged
@@ -1182,7 +1435,8 @@
         multiselect,
         onSelect: (item) => {
           if (!item) return;
-          const selected = multiselect && Array.isArray(item) ? item : [item];
+          let selected = multiselect && Array.isArray(item) ? item : [item];
+          if (!multiselect && selected.length > 1) selected = [selected[0]];
           flowState.students = selected.map((row) => ({
             studentId: clean(row.id),
             studentLabel: studentLabelFromPickerItem(row)
@@ -1277,10 +1531,21 @@
       }
       const entries = manageState.queue.map((row) => {
         const settings = rowSettingsForPayload(row);
+        const studentLabel = (() => {
+          const id = clean(row.studentId);
+          const name = clean(row.label || row.studentLabel);
+          if (name && id && name !== id) return name;
+          return name || id;
+        })();
+        const built = groupClient.buildGroupEnginePayload(classId, row.studentId, settings);
+        const students = (Array.isArray(built?.students) ? built.students : []).map((studentRow, idx) => (
+          idx === 0 ? { ...studentRow, studentLabel } : studentRow
+        ));
         return {
-          ...groupClient.buildGroupEnginePayload(classId, row.studentId, settings),
+          ...built,
+          students,
           minTargetHours: row.minTargetHours,
-          studentLabel: row.label,
+          studentLabel,
           selectedSessionIds: Array.isArray(row.selectedSessionIds) ? row.selectedSessionIds.slice() : [],
           selectedSessions: Array.isArray(row.selectedSessions) ? row.selectedSessions.map((sessionRow) => ({ ...sessionRow })) : [],
           startDate: clean(row.startDate || row.firstSessionDate),
@@ -1316,6 +1581,63 @@
       deps.showBootstrapModal?.(document.getElementById('scheduleEnrollPendingManageModal'));
     }
 
+    async function continueEnrollAfterPrepare(prepare) {
+      flowState.prepare = prepare;
+      const isClassOnly = isClassOnlyPrepare(prepare);
+      if (!isClassOnly) {
+        const minHours = resolveMinTargetHoursFromPrepare(flowState.prepare);
+        const minSessions = resolveMinSessionCountFromPrepare(flowState.prepare);
+        if (minHours <= 0 && minSessions < 1) {
+          await deps.uiAlert?.(
+            'Selected sessions are missing valid times or session list, so enrollment caps cannot be calculated.',
+            'Enroll students',
+            { icon: 'warning' }
+          );
+          return;
+        }
+        const sessions = Array.isArray(flowState.prepare?.sessions) ? flowState.prepare.sessions : [];
+        const capRes = await postJson('/school/schedules/api/enroll-students/session-capacity-check', {
+          classId: flowState.prepare.classId,
+          sessionMode: flowState.prepare.sessionMode,
+          sessions
+        });
+        if (capRes?.data?.blocked) {
+          showCapacityBlockModal(capRes.data.conflicts);
+          return;
+        }
+      }
+      const exRes = await postJson('/school/schedules/api/enroll-students/student-picker-exclusions', {
+        classId: flowState.prepare.classId,
+        startDate: flowState.prepare.startDate,
+        endDate: flowState.prepare.endDate
+      });
+      await openStudentPicker(flowState.prepare, exRes.excludeStudentIds);
+    }
+
+    async function startEnrollStudentsFromClass() {
+      if (typeof deps.openScheduleClassPickerForEnroll !== 'function') {
+        await deps.uiAlert?.('Class picker is unavailable.', 'Enroll students', { icon: 'warning' });
+        return;
+      }
+      deps.openScheduleClassPickerForEnroll({
+        subtitle: 'Choose a class, then pick students to enroll.',
+        onClassPicked: async (classMeta) => {
+          try {
+            const range = typeof deps.getScheduleRange === 'function' ? deps.getScheduleRange() : {};
+            const prepareRes = await postJson('/school/schedules/api/enroll-students/prepare', {
+              classId: classMeta.classId,
+              sessionMode: 'class_only',
+              startDate: range.startDate,
+              endDate: range.endDate
+            });
+            await continueEnrollAfterPrepare(prepareRes.data);
+          } catch (error) {
+            await deps.uiAlert?.(error.message || 'Unable to prepare enrollment for this class.', 'Enroll students', { icon: 'warning' });
+          }
+        }
+      });
+    }
+
     async function startEnrollStudentsFlow() {
       flowState.scheduleEnrollActionStateId = '';
       flowState.programRegActionStateId = '';
@@ -1329,7 +1651,7 @@
         return;
       }
       if (ctx.error === 'insufficient') {
-        await deps.uiAlert?.('Select at least one class session in the same rolling class.', 'Enroll students', { icon: 'info' });
+        void startEnrollStudentsFromClass();
         return;
       }
       const sessions = mapSessionsForApi(ctx.events);
@@ -1343,32 +1665,7 @@
           sessionMode: ctx.sessionMode,
           sessions
         });
-        flowState.prepare = prepareRes.data;
-        const minHours = resolveMinTargetHoursFromPrepare(flowState.prepare);
-        const minSessions = resolveMinSessionCountFromPrepare(flowState.prepare);
-        if (minHours <= 0 && minSessions < 1) {
-          await deps.uiAlert?.(
-            'Selected sessions are missing valid times or session list, so enrollment caps cannot be calculated.',
-            'Enroll students',
-            { icon: 'warning' }
-          );
-          return;
-        }
-        const capRes = await postJson('/school/schedules/api/enroll-students/session-capacity-check', {
-          classId: flowState.prepare.classId,
-          sessionMode: ctx.sessionMode,
-          sessions
-        });
-        if (capRes?.data?.blocked) {
-          showCapacityBlockModal(capRes.data.conflicts);
-          return;
-        }
-        const exRes = await postJson('/school/schedules/api/enroll-students/student-picker-exclusions', {
-          classId: flowState.prepare.classId,
-          startDate: flowState.prepare.startDate,
-          endDate: flowState.prepare.endDate
-        });
-        await openStudentPicker(flowState.prepare, exRes.excludeStudentIds);
+        await continueEnrollAfterPrepare(prepareRes.data);
       } catch (error) {
         await deps.uiAlert?.(error.message || 'Unable to start Enroll Students.', 'Enroll students', { icon: 'warning' });
       }

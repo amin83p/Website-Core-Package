@@ -474,7 +474,7 @@ async function materializeEnrollmentSessionUnmarks({
       studentEntry?.unmarkSessionIds || normalized?.unmarkSessionIds || []
     );
     if (!sessionIds.length) {
-      throw new Error('At least one session must be selected to unmark for 1-on-1 enrollment.');
+      return { updatedCount: 0, sessionIds: [], skippedMaterialize: true };
     }
   }
 

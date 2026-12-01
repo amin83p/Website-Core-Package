@@ -108,6 +108,14 @@ router.post('/api/enroll-students/prepare',
   ...enrollStudentsRollingAccess,
   trackActionState(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL, { requireToken: false, keepActive: true }),
   ctrl.postEnrollStudentsPrepare);
+router.post('/api/enroll-students/one-on-one-staging-eval',
+  ...enrollStudentsRollingAccess,
+  trackActionState(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL, { requireToken: false, keepActive: true }),
+  ctrl.postEnrollStudentsOneOnOneStagingEval);
+router.post('/api/enroll-students/attach-sessions',
+  ...enrollStudentsRollingAccess,
+  trackActionState(SECTIONS.SCHOOL_ROLLING_ENROLLMENT, OPERATIONS.UPDATE, { requireToken: false, keepActive: true }),
+  ctrl.postEnrollStudentsAttachSessions);
 router.post('/api/enroll-students/session-capacity-check',
   ...enrollStudentsRollingAccess,
   trackActionState(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL, { requireToken: false, keepActive: true }),

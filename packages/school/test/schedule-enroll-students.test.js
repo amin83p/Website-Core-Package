@@ -54,12 +54,14 @@ test('personSchedule loads enroll students modals and client scripts for admin v
 test('master schedule viewer wires enroll students rail handler', () => {
   const viewer = read('public/scripts/masterScheduleViewer.js');
   const enroll = read('public/scripts/masterScheduleEnrollStudents.js');
+  const draftWork = read('public/scripts/masterScheduleDraftSaveWork.js');
   assert.match(viewer, /installMasterScheduleEnrollStudents/);
   assert.match(viewer, /bindEnrollStudentsRail/);
   assert.match(viewer, /enroll-students[\s\S]*enrollStudentsRailHandler/);
   assert.match(viewer, /bindClaimNumbersRail/);
   assert.match(viewer, /claim-numbers[\s\S]*claimNumbersRailHandler/);
   assert.match(viewer, /pendingEnrollStudentsByClassId/);
+  assert.match(viewer, /resolveScheduleClassDisplayLabel/);
   assert.match(enroll, /bindEnrollStudentsRail\?\.\(startEnrollStudentsFlow\)/);
   assert.match(enroll, /resolveScheduleEnrollActionStateId/);
   assert.match(enroll, /rolling-enrollment\/execute[\s\S]*X-Action-State-Id/);
@@ -68,9 +70,16 @@ test('master schedule viewer wires enroll students rail handler', () => {
   assert.match(enroll, /StudentClaimNumbersManager/);
   assert.match(enroll, /refreshEnrolledSessionsInView/);
   assert.match(enroll, /applyScheduleSessionChangesInView/);
-  assert.match(enroll, /session-capacity-check[\s\S]*sessionMode:\s*ctx\.sessionMode/);
+  assert.match(enroll, /session-capacity-check[\s\S]*sessionMode:\s*flowState\.prepare\.sessionMode/);
   assert.match(enroll, /savedCount >= 1/);
-  assert.match(enroll, /Select at least one class session/);
+  assert.match(enroll, /startEnrollStudentsFromClass/);
+  assert.match(enroll, /shouldQueueEnrollmentDraft/);
+  assert.match(enroll, /sessionMode\) === 'class_only'/);
+  assert.match(enroll, /suppressQueueModalRender/);
+  assert.match(enroll, /draftPendingOnly/);
+  assert.match(draftWork, /resolvePendingEnrollmentStudentLabel/);
+  assert.match(enroll, /openScheduleClassPickerForEnroll/);
+  assert.match(viewer, /linkClassOnlyPendingEnrollmentsToStagedSessions/);
   assert.doesNotMatch(enroll, /Select at least two class sessions/);
   assert.match(viewer, /applyScheduleSessionChangesInView[\s\S]*installMasterScheduleEnrollStudents/);
 });
@@ -98,6 +107,7 @@ test('staged save orchestration is wired for admin master schedule', () => {
   assert.match(draftWork, /canSelectEnrollmentRow/);
   assert.match(draftWork, /openSaveDraftWorkModal/);
   assert.match(orchestrator, /runSelectedDraftSave/);
+  assert.match(orchestrator, /resolveClassWorkLabel/);
   assert.match(orchestrator, /global\.location\.reload/);
   assert.match(modal, /btn_scheduleSaveDraftWorkApply/);
   assert.match(modal, /schedule-save-draft-work-modal/);
@@ -130,6 +140,23 @@ test('parseSessionsFromBody accepts a single session', () => {
   });
   assert.equal(parsed.sessionMode, 'saved');
   assert.equal(parsed.sessions.length, 1);
+});
+
+test('parseSessionsFromBody accepts class_only with empty sessions', () => {
+  const parsed = scheduleEnrollStudentsService.parseSessionsFromBody({
+    sessionMode: 'class_only',
+    sessions: []
+  });
+  assert.equal(parsed.sessionMode, 'class_only');
+  assert.equal(parsed.sessions.length, 0);
+});
+
+test('schedule routes expose class-first enroll student endpoints', () => {
+  const routeSource = read('MVC/routes/scheduleRoutes.js');
+  assert.match(routeSource, /\/api\/enroll-students\/one-on-one-staging-eval/);
+  assert.match(routeSource, /postEnrollStudentsOneOnOneStagingEval/);
+  assert.match(routeSource, /\/api\/enroll-students\/attach-sessions/);
+  assert.match(routeSource, /postEnrollStudentsAttachSessions/);
 });
 
 test('summarizeSessionWindow returns first and last dates', () => {
@@ -243,6 +270,115 @@ test('prepareEnrollStudents accepts a single selected session', async () => {
   } finally {
     schoolDataService.getDataById = originalGet;
     schoolDataService.fetchAllData = originalFetch;
+  }
+});
+
+test('prepareEnrollStudents class_only returns metadata without sessions', async () => {
+  const originalGet = schoolDataService.getDataById;
+  const originalFetch = schoolDataService.fetchAllData;
+  schoolDataService.getDataById = async (entityType) => {
+    if (entityType === 'classes') {
+      return {
+        id: 'CLASS/1',
+        orgId: 'ORG-1',
+        registrationMode: 'rolling',
+        name: 'Group rolling',
+        maxCapacity: 10,
+        enrollment: { cycleStartDate: '2026-01-01', cycleEndDate: '2026-12-31' }
+      };
+    }
+    return null;
+  };
+  schoolDataService.fetchAllData = async () => [];
+  try {
+    const payload = await scheduleEnrollStudentsService.prepareEnrollStudents({
+      classId: 'CLASS/1',
+      sessionMode: 'class_only',
+      sessions: [],
+      startDate: '2026-04-01',
+      endDate: '2026-04-30',
+      reqUser: { id: 'USER-1', activeOrgId: 'ORG-1' },
+      accessContext: {}
+    });
+    assert.equal(payload.sessionMode, 'class_only');
+    assert.equal(payload.sessionCount, 0);
+    assert.equal(payload.sessions.length, 0);
+    assert.equal(payload.multiselectStudents, true);
+    assert.equal(payload.startDate, '2026-04-01');
+    assert.equal(payload.endDate, '2026-04-30');
+  } finally {
+    schoolDataService.getDataById = originalGet;
+    schoolDataService.fetchAllData = originalFetch;
+  }
+});
+
+test('prepareEnrollStudents class_only sets single-student for one-on-one class', async () => {
+  const originalGet = schoolDataService.getDataById;
+  const originalFetch = schoolDataService.fetchAllData;
+  schoolDataService.getDataById = async (entityType) => {
+    if (entityType === 'classes') {
+      return {
+        id: 'CLASS/OO',
+        orgId: 'ORG-1',
+        registrationMode: 'rolling',
+        name: '1:1 rolling',
+        maxCapacity: 1,
+        sessionCapacityType: 'one_on_one',
+        enrollment: { cycleStartDate: '2026-01-01', cycleEndDate: '2026-12-31' }
+      };
+    }
+    return null;
+  };
+  schoolDataService.fetchAllData = async () => [];
+  try {
+    const payload = await scheduleEnrollStudentsService.prepareEnrollStudents({
+      classId: 'CLASS/OO',
+      sessionMode: 'class_only',
+      sessions: [],
+      startDate: '2026-04-01',
+      endDate: '2026-04-30',
+      reqUser: { id: 'USER-1', activeOrgId: 'ORG-1' },
+      accessContext: {}
+    });
+    assert.equal(payload.multiselectStudents, false);
+    assert.equal(payload.sessionCapacityType, 'one_on_one');
+  } finally {
+    schoolDataService.getDataById = originalGet;
+    schoolDataService.fetchAllData = originalFetch;
+  }
+});
+
+test('evaluateOneOnOnePostEnrollStaging needs staging when no sessions in range', async () => {
+  const originalGet = schoolDataService.getDataById;
+  const originalSessions = schoolDataService.getClassSessions;
+  schoolDataService.getDataById = async (entityType) => {
+    if (entityType === 'classes') {
+      return {
+        id: 'CLASS/OO',
+        orgId: 'ORG-1',
+        registrationMode: 'rolling',
+        maxCapacity: 1,
+        sessionCapacityType: 'one_on_one'
+      };
+    }
+    return null;
+  };
+  schoolDataService.getClassSessions = async () => [];
+  try {
+    const result = await scheduleEnrollStudentsService.evaluateOneOnOnePostEnrollStaging({
+      classId: 'CLASS/OO',
+      studentId: 'STU/1',
+      startDate: '2026-04-01',
+      endDate: '2026-04-30',
+      targetHours: 2,
+      reqUser: { id: 'USER-1', activeOrgId: 'ORG-1' },
+      accessContext: {}
+    });
+    assert.equal(result.needsStaging, true);
+    assert.equal(result.reason, 'no_sessions');
+  } finally {
+    schoolDataService.getDataById = originalGet;
+    schoolDataService.getClassSessions = originalSessions;
   }
 });
 

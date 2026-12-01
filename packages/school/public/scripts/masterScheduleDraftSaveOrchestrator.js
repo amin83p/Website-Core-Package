@@ -16,6 +16,23 @@
       return String(value || '').trim();
     }
 
+    function resolveClassWorkLabel(classWork, person) {
+      const classId = clean(classWork?.classId);
+      if (!classId) return '';
+      if (typeof deps.resolveScheduleClassDisplayLabel === 'function') {
+        const resolved = clean(deps.resolveScheduleClassDisplayLabel(classId, person?.id));
+        if (resolved && resolved !== classId) return resolved;
+        if (resolved) return resolved;
+      }
+      const hint = clean(classWork?.classLabel);
+      if (hint && hint !== classId) return hint;
+      if (typeof deps.getPendingEnrollMetaForClass === 'function') {
+        const metaName = clean(deps.getPendingEnrollMetaForClass(classId)?.className);
+        if (metaName && metaName !== classId) return metaName;
+      }
+      return hint || classId;
+    }
+
     function setLoadingNote(note, operation) {
       if (typeof global.showLoading === 'function') {
         global.showLoading({
@@ -239,7 +256,7 @@
       try {
         for (const classWork of classes) {
           const classId = clean(classWork.classId);
-          const classLabel = clean(classWork.classLabel) || classId;
+          const classLabel = resolveClassWorkLabel(classWork, person);
           const sessionIds = Array.isArray(classWork.sessionIds) ? classWork.sessionIds : [];
           const enrollmentEntries = Array.isArray(classWork.enrollmentEntries) ? classWork.enrollmentEntries : [];
           const enrollmentIndexes = Array.isArray(classWork.enrollmentIndexes) ? classWork.enrollmentIndexes : [];
@@ -316,7 +333,7 @@
       }
     }
 
-    return { runSelectedDraftSave };
+    return { runSelectedDraftSave, commitSessionsForClass };
   }
 
   global.MasterScheduleDraftSaveOrchestrator = {

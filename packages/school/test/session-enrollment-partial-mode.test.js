@@ -49,6 +49,7 @@ test('stage modal supports count and through-date limit modes', () => {
   assert.match(stageModal, /sessionEnrollmentStageThroughDate/);
   assert.match(stageModal, /sessionEnrollmentStageThroughDatePreview/);
   assert.match(stageModal, /sessionEnrollmentStageStartDate/);
+  assert.match(stageModal, /sessionEnrollmentStageStartTime/);
   assert.match(stageModal, /sessionEnrollmentStageCountSection/);
 });
 
@@ -59,6 +60,8 @@ test('stage modal start date is wired in enrollment and schedule staging scripts
   assert.match(modalSource, /sessionEnrollmentStageStartDate/);
   assert.match(staging, /readScheduleStageStartDate/);
   assert.match(staging, /sessionEnrollmentStageStartDate/);
+  assert.match(staging, /readScheduleStageStartTime/);
+  assert.match(modalSource, /readStageStartTime/);
 });
 
 test('calendar modal supports partial mode and shared helpers', () => {

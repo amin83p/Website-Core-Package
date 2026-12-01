@@ -3924,12 +3924,52 @@ async function postEnrollStudentsPrepare(req, res) {
             classId: req.body?.classId,
             sessionMode,
             sessions,
+            startDate: req.body?.startDate,
+            endDate: req.body?.endDate,
             reqUser: req.user,
             accessContext
         });
         return res.json({ status: 'success', data: payload, actionStateId: req.actionStateId || '' });
     } catch (error) {
         return res.status(400).json({ status: 'error', message: error.message || 'Unable to prepare Enroll Students.' });
+    }
+}
+
+async function postEnrollStudentsOneOnOneStagingEval(req, res) {
+    try {
+        const accessContext = schoolDataService.buildRouteAccessContext(req);
+        const payload = await scheduleEnrollStudentsService.evaluateOneOnOnePostEnrollStaging({
+            classId: req.body?.classId,
+            studentId: req.body?.studentId,
+            startDate: req.body?.startDate,
+            endDate: req.body?.endDate,
+            targetHours: req.body?.targetHours,
+            targetSessionCount: req.body?.targetSessionCount,
+            periodId: req.body?.periodId,
+            reqUser: req.user,
+            accessContext
+        });
+        return res.json({ status: 'success', data: payload, actionStateId: req.actionStateId || '' });
+    } catch (error) {
+        return res.status(400).json({ status: 'error', message: error.message || 'Unable to evaluate session staging.' });
+    }
+}
+
+async function postEnrollStudentsAttachSessions(req, res) {
+    try {
+        const accessContext = schoolDataService.buildRouteAccessContext(req);
+        const sessionIds = Array.isArray(req.body?.sessionIds) ? req.body.sessionIds : [];
+        const payload = await scheduleEnrollStudentsService.attachSessionsToEnrollmentPeriod({
+            classId: req.body?.classId,
+            studentId: req.body?.studentId,
+            periodId: req.body?.periodId,
+            sessionIds,
+            reqUser: req.user,
+            accessContext
+        });
+        return res.json({ status: 'success', data: payload, actionStateId: req.actionStateId || '' });
+    } catch (error) {
+        return res.status(400).json({ status: 'error', message: error.message || 'Unable to attach sessions to enrollment.' });
     }
 }
 
@@ -4298,6 +4338,8 @@ module.exports = {
     postValidatePendingEnrollmentsCommit,
     postExecutePendingEnrollmentsCommit,
     postEnrollStudentsPrepare,
+    postEnrollStudentsOneOnOneStagingEval,
+    postEnrollStudentsAttachSessions,
     postMoveSessionsPreview,
     postMoveSessionsApply,
     postManageEnrollmentsList,
