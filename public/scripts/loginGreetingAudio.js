@@ -15,6 +15,8 @@
 
   let activeAudio = null;
   let activeStopTimer = null;
+  let activeCanPlayTimer = null;
+  let playbackSessionId = 0;
   let lastActivityWriteAt = 0;
   let cachedObjectUrl = '';
   let cachedObjectSourceUrl = '';
@@ -64,16 +66,28 @@
     }
   }
 
-  function stopActiveAudio() {
+  function abandonAudioElement(audio) {
+    if (!audio) return;
+    try {
+      audio.pause();
+      audio.currentTime = 0;
+      audio.removeAttribute('src');
+      audio.load();
+    } catch (_) {}
+  }
+
+  function stopActiveAudio(reason = 'stop') {
+    playbackSessionId += 1;
+    if (activeCanPlayTimer) {
+      global.clearTimeout(activeCanPlayTimer);
+      activeCanPlayTimer = null;
+    }
     if (activeStopTimer) {
       global.clearTimeout(activeStopTimer);
       activeStopTimer = null;
     }
     if (activeAudio) {
-      try {
-        activeAudio.pause();
-        activeAudio.currentTime = 0;
-      } catch (_) {}
+      abandonAudioElement(activeAudio);
       activeAudio = null;
     }
   }
@@ -302,7 +316,8 @@
     if (isMuted()) return Promise.resolve(false);
 
     function runPlayback(playbackSrc, usedCacheBlob, allowDirectFallback) {
-      stopActiveAudio();
+      stopActiveAudio('runPlayback-start');
+      const playbackId = playbackSessionId;
       const audio = new Audio();
       audio.src = playbackSrc;
       audio.volume = DEFAULT_VOLUME;
@@ -310,37 +325,65 @@
       activeAudio = audio;
 
       const maxSec = Math.max(3, Math.min(60, Number(cfg.audioMaxSeconds) || 12));
-      activeStopTimer = global.setTimeout(() => stopActiveAudio(), maxSec * 1000);
+      activeStopTimer = global.setTimeout(() => {
+        if (playbackId !== playbackSessionId) return;
+        stopActiveAudio('max-duration');
+      }, maxSec * 1000);
 
-      const tryPlay = () => audio.play()
-        .then(() => true)
-        .catch(() => {
-          if (usedCacheBlob && allowDirectFallback && url) {
-            return runPlayback(url, false, false);
-          }
-          return false;
-        });
+      const clearCanPlayTimer = () => {
+        if (activeCanPlayTimer) {
+          global.clearTimeout(activeCanPlayTimer);
+          activeCanPlayTimer = null;
+        }
+      };
+
+      const tryPlay = () => {
+        if (playbackId !== playbackSessionId) {
+          return Promise.resolve(false);
+        }
+        return audio.play()
+          .then(() => true)
+          .catch(() => {
+            if (playbackId !== playbackSessionId) return false;
+            if (usedCacheBlob && allowDirectFallback && url) {
+              abandonAudioElement(audio);
+              if (activeAudio === audio) activeAudio = null;
+              return runPlayback(url, false, false);
+            }
+            return false;
+          });
+      };
 
       return new Promise((resolve) => {
         let settled = false;
         const finish = (value) => {
           if (settled) return;
+          if (playbackId !== playbackSessionId) return;
           settled = true;
+          clearCanPlayTimer();
           resolve(value);
         };
         audio.addEventListener('error', () => {
+          if (playbackId !== playbackSessionId) return;
           if (usedCacheBlob && allowDirectFallback && url) {
+            abandonAudioElement(audio);
+            if (activeAudio === audio) activeAudio = null;
+            clearCanPlayTimer();
             runPlayback(url, false, false).then(finish);
             return;
           }
           finish(false);
         }, { once: true });
         const onCanPlay = () => {
+          if (playbackId !== playbackSessionId) return;
+          clearCanPlayTimer();
           audio.removeEventListener('canplay', onCanPlay);
           tryPlay().then(finish);
         };
         audio.addEventListener('canplay', onCanPlay);
-        global.setTimeout(() => {
+        activeCanPlayTimer = global.setTimeout(() => {
+          activeCanPlayTimer = null;
+          if (playbackId !== playbackSessionId) return;
           audio.removeEventListener('canplay', onCanPlay);
           tryPlay().then(finish);
         }, 8000);
