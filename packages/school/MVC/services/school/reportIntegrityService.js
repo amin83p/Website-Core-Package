@@ -98,6 +98,39 @@ function inferAssignmentReportScope(row) {
   }
 }
 
+function resolveTeacherTargetAgainstList(requestedId = '', teacherIds = [], teachers = []) {
+  const clean = toPublicId(requestedId);
+  if (!clean) return '';
+  const targets = (Array.isArray(teacherIds) ? teacherIds : [])
+    .map((id) => toPublicId(id))
+    .filter(Boolean);
+  if (!targets.length) return '';
+  if (targets.some((targetId) => idsEqual(targetId, clean))) return clean;
+  const teacherRows = Array.isArray(teachers) ? teachers : [];
+  const row = teacherRows.find((teacher) => idsEqual(teacher?.id, clean) || idsEqual(teacher?.personId, clean));
+  if (!row) return '';
+  const personId = toPublicId(row?.personId);
+  const recordId = toPublicId(row?.id);
+  return targets.find((targetId) => idsEqual(targetId, personId) || idsEqual(targetId, recordId)) || '';
+}
+
+function resolveStudentTargetAgainstList(requestedId = '', targetStudentIds = [], students = []) {
+  const clean = toPublicId(requestedId);
+  if (!clean) return '';
+  const targets = (Array.isArray(targetStudentIds) ? targetStudentIds : [])
+    .map((id) => toPublicId(id))
+    .filter(Boolean);
+  if (!targets.length) return '';
+  if (targets.some((targetId) => idsEqual(targetId, clean))) return clean;
+  const studentRows = Array.isArray(students) ? students : [];
+  const row = studentRows.find((student) => idsEqual(student?.id, clean) || idsEqual(student?.personId, clean));
+  if (!row) return '';
+  const personId = toPublicId(row?.personId);
+  const recordId = toPublicId(row?.id);
+  const matched = targets.find((targetId) => idsEqual(targetId, personId) || idsEqual(targetId, recordId));
+  return matched || '';
+}
+
 function normalizeDateOnly(value) {
   const token = String(value || '').trim();
   if (!token) return '';
@@ -1182,9 +1215,16 @@ const reportIntegrityService = {
     });
 
     const rowTeacherId = String(assignment?.teacherId || targetRow?.teacherId || '').trim();
-    const teacherId = String(rowTeacherId || requestedTeacherId || assignment.teacherIds?.[0] || fallbackTeacherId || '').trim();
-    if (!teacherId) throw new Error('Unable to resolve teacher id for report instance.');
-    if (!Array.isArray(assignment.teacherIds) || (!assignment.teacherIds.includes(teacherId) && !canBypassOrgScope(reqUser))) {
+    const rawTeacherId = String(
+      rowTeacherId || requestedTeacherId || assignment.teacherIds?.[0] || fallbackTeacherId || ''
+    ).trim();
+    if (!rawTeacherId) throw new Error('Unable to resolve teacher id for report instance.');
+    const teachers = await schoolDataService.fetchAllData('teachers', {}, reqUser);
+    const teacherId = resolveTeacherTargetAgainstList(rawTeacherId, assignment.teacherIds, teachers) || rawTeacherId;
+    if (
+      !Array.isArray(assignment.teacherIds)
+      || (!resolveTeacherTargetAgainstList(teacherId, assignment.teacherIds, teachers) && !canBypassOrgScope(reqUser))
+    ) {
       throw new Error('Teacher is not listed in this assignment.');
     }
 
@@ -1246,10 +1286,16 @@ const reportIntegrityService = {
 
     const cleanRequestedStudentId = String(requestedStudentId || '').trim();
     if (cleanRequestedStudentId) {
-      if (!targetStudentIds.includes(cleanRequestedStudentId)) {
+      const students = await schoolDataService.fetchAllData('students', {}, reqUser);
+      const matchedStudentTarget = resolveStudentTargetAgainstList(
+        cleanRequestedStudentId,
+        targetStudentIds,
+        students
+      );
+      if (!matchedStudentTarget) {
         throw new Error('Requested student is not part of this assignment target.');
       }
-      targetStudentIds = [cleanRequestedStudentId];
+      targetStudentIds = [matchedStudentTarget];
     }
 
     return {
@@ -1349,6 +1395,25 @@ const reportIntegrityService = {
       throw new Error(eligibility.reason);
     }
     return instance;
+  },
+
+  async canViewerStartAssignmentReport({
+    assignmentId,
+    assignmentRowId = '',
+    reqUser,
+    requestedTeacherId = ''
+  }) {
+    const baseAssignment = await this.assertAssignmentAccessible(assignmentId, reqUser);
+    const targetRow = reportAssignmentModel.findEffectiveTargetRow(baseAssignment, assignmentRowId);
+    const assignment = targetRow
+      ? reportAssignmentModel.applyTargetRowToAssignment(baseAssignment, targetRow)
+      : baseAssignment;
+    const teacherIds = Array.isArray(assignment?.teacherIds) ? assignment.teacherIds : [];
+    const fallbackTeacherId = String(requestedTeacherId || reqUser?.personId || '').trim();
+    if (!fallbackTeacherId) return false;
+    if (canBypassOrgScope(reqUser)) return true;
+    const teachers = await schoolDataService.fetchAllData('teachers', {}, reqUser);
+    return Boolean(resolveTeacherTargetAgainstList(fallbackTeacherId, teacherIds, teachers));
   }
 };
 

@@ -80,6 +80,58 @@ function attachAccessEvaluation(req, res, evaluation) {
   req.accessScope = evaluation?.scopeId || req.accessScope || '';
 }
 
+async function requireReportInstanceStartAccess(req, res, next) {
+  try {
+    if (!req.user) return res.status(401).json({ status: 'error', message: 'Authentication required before access check.' });
+    if (adminAuthorityService.isSuperAdmin(req.user) || req.adminContext?.isSuperAdmin) {
+      req.accessLimits = {};
+      return next();
+    }
+
+    const createEvaluation = await accessService.evaluateAccess({
+      user: req.user,
+      sectionId: REPORT_INSTANCE_SECTION,
+      operationId: OPERATIONS.CREATE,
+      ipAddress: req.ip
+    });
+    if (createEvaluation?.allowed) {
+      attachAccessEvaluation(req, res, createEvaluation);
+      return next();
+    }
+
+    const updateEvaluation = await accessService.evaluateAccess({
+      user: req.user,
+      sectionId: REPORT_INSTANCE_SECTION,
+      operationId: OPERATIONS.UPDATE,
+      ipAddress: req.ip
+    });
+    const assignmentRowId = String(req.query.rowId || req.query.assignmentRowId || '').trim();
+    const requestedTeacherId = String(req.query.teacherId || req.user?.personId || '').trim();
+    const canStartAsAssignee = updateEvaluation?.allowed
+      ? await reportIntegrityService.canViewerStartAssignmentReport({
+        assignmentId: req.params.assignmentId,
+        assignmentRowId,
+        reqUser: req.user,
+        requestedTeacherId
+      })
+      : false;
+
+    if (canStartAsAssignee) {
+      attachAccessEvaluation(req, res, updateEvaluation);
+      req.reportInstanceParticipantAccess = true;
+      return next();
+    }
+
+    return sendReportInstanceAccessRequired(
+      req,
+      res,
+      createEvaluation?.reason || updateEvaluation?.reason || 'Report instance access is required.'
+    );
+  } catch (error) {
+    return sendReportInstanceAccessRequired(req, res, error?.message || 'Report instance access is required.');
+  }
+}
+
 async function requireReportInstanceEditorAccess(req, res, next) {
   try {
     if (!req.user) return res.status(401).json({ status: 'error', message: 'Authentication required before access check.' });
@@ -107,13 +159,12 @@ async function requireReportInstanceEditorAccess(req, res, next) {
       try {
         instanceForUpdate = await reportIntegrityService.getAccessibleInstanceOrThrow(
           req.params.id,
-          req.user,
-          { accessContext: { scopeId: updateScopeId } }
+          req.user
         );
       } catch (loadError) {
         return sendReportInstanceAccessRequired(req, res, loadError?.message || 'Report instance access is required.');
       }
-      const visibleForUpdate = reportInstanceUpdateScopeService.isReportInstanceVisibleForUpdate(
+      const visibleForUpdate = await reportInstanceUpdateScopeService.isReportInstanceVisibleForUpdate(
         instanceForUpdate,
         req.user,
         updateScopeId
@@ -140,10 +191,11 @@ async function requireReportInstanceEditorAccess(req, res, next) {
     }
 
     const instance = await reportIntegrityService.getAccessibleInstanceOrThrow(req.params.id, req.user);
-    const viewerPersonId = toPublicId(req.user?.personId || req.user?.id || '');
-    const isAssignedTeacher = viewerPersonId && idsEqual(instance?.teacherId, viewerPersonId);
-    const isAssignedStudent = viewerPersonId && idsEqual(instance?.studentId, viewerPersonId);
-    if (!isAssignedTeacher && !isAssignedStudent) {
+    const isParticipant = await reportInstanceUpdateScopeService.isViewerAssignedReportInstanceParticipant(
+      instance,
+      req.user
+    );
+    if (!isParticipant) {
       return sendReportInstanceAccessRequired(req, res, 'Only the assigned teacher/student or a report instance editor can edit this report instance.');
     }
 
@@ -965,7 +1017,7 @@ router.post('/instances/matrix/:assignmentId/export',
   ctrl.exportReportMatrix);
 
 router.get('/instances/start/:assignmentId',
-  requireAccess(REPORT_INSTANCE_SECTION, OPERATIONS.CREATE),
+  requireReportInstanceStartAccess,
   trackActionState(REPORT_INSTANCE_SECTION, OPERATIONS.CREATE),
   ctrl.startInstance);
 

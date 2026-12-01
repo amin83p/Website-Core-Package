@@ -258,7 +258,13 @@ function isRecordAccessibleByAssignment(record = {}, scope = {}, options = {}) {
   }
 
   if (kind === 'teacherId') {
-    return idsEqual(record?.teacherId, personId);
+    const aliasIds = new Set(
+      [personId, ...(Array.isArray(scope?.delivererAliasIds) ? scope.delivererAliasIds : [])]
+        .map((id) => toPublicId(id))
+        .filter(Boolean)
+    );
+    const recordTeacherId = toPublicId(record?.teacherId);
+    return Boolean(recordTeacherId && aliasIds.has(recordTeacherId));
   }
 
   if (kind === 'teacherIds') {
@@ -287,7 +293,15 @@ function isRecordSubjectPersonMatch(record = {}, scope = {}, options = {}) {
   const personId = toPublicId(scope?.personId);
   if (!personId) return false;
   const kind = String(options?.assignmentScopeKind || 'personId').trim() || 'personId';
-  if (kind === 'teacherId') return idsEqual(record?.teacherId, personId);
+  if (kind === 'teacherId') {
+    const aliasIds = new Set(
+      [personId, ...(Array.isArray(scope?.delivererAliasIds) ? scope.delivererAliasIds : [])]
+        .map((id) => toPublicId(id))
+        .filter(Boolean)
+    );
+    const recordTeacherId = toPublicId(record?.teacherId);
+    return Boolean(recordTeacherId && aliasIds.has(recordTeacherId));
+  }
   if (kind === 'teacherIds') {
     const aliasIds = new Set(
       [personId, ...(Array.isArray(scope?.delivererAliasIds) ? scope.delivererAliasIds : [])]

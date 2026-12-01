@@ -53,6 +53,13 @@ test('rowMatchesInstanceFilters applies template, class, teacher, student, statu
   assert.equal(reportViewService.rowMatchesInstanceFilters({ ...baseRow, status: 'submitted' }, filters), false);
 });
 
+test('rowMatchesSessionFilter accepts session date when session id differs', () => {
+  const row = { sessionId: 'SES-OLD', sessionDate: '2026-06-23' };
+  assert.equal(reportViewService.rowMatchesSessionFilter(row, 'SES-NEW', '2026-06-23'), true);
+  assert.equal(reportViewService.rowMatchesSessionFilter(row, 'SES-NEW', '2026-06-24'), false);
+  assert.equal(reportViewService.rowMatchesSessionFilter({ sessionId: 'SES-NEW', sessionDate: '' }, 'SES-NEW', ''), true);
+});
+
 test('rowMatchesInstanceFilters handles pending status separately from draft instances', () => {
   const pendingFilters = reportViewService.buildInstanceScheduleFilters({ status: 'pending' });
   const draftFilters = reportViewService.buildInstanceScheduleFilters({ status: 'draft' });

@@ -7823,6 +7823,7 @@ document.addEventListener('DOMContentLoaded', () => {
             syncPendingAttendanceHint();
             return;
         }
+        revealSessionReportsAssignedPanel();
         const groups = new Map();
         rows.forEach((row) => {
             const key = String(row.matrixGroupKey || [row.assignmentId, row.assignmentRowId, row.teacherId, row.templateTitle].join('|'));

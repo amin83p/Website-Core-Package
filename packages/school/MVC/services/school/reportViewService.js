@@ -1711,14 +1711,25 @@ function buildInstanceScheduleFilters(input = {}) {
   };
 }
 
+function rowMatchesSessionFilter(row = {}, sessionId = '', sessionDate = '') {
+  const cleanSessionId = toPublicId(sessionId);
+  const cleanSessionDate = parseDateOnlyValue(sessionDate);
+  if (cleanSessionId && idsEqual(row?.sessionId, cleanSessionId)) return true;
+  const rowDate = parseDateOnlyValue(row?.sessionDate);
+  return Boolean(cleanSessionDate && rowDate && rowDate === cleanSessionDate);
+}
+
 function rowMatchesInstanceFilters(row = {}, filters = {}) {
   if (filters.assignmentId && !idsEqual(row.assignmentId, filters.assignmentId)) return false;
   if (filters.assignmentRowId) {
     if (row.assignmentRowId && !idsEqual(row.assignmentRowId, filters.assignmentRowId)) return false;
     if (!row.assignmentRowId && !filters.sessionId && !filters.sessionDate) return false;
   }
-  if (filters.sessionId && !idsEqual(row.sessionId || '', filters.sessionId)) return false;
-  if (filters.sessionDate && parseDateOnlyValue(row.sessionDate || '') !== filters.sessionDate) return false;
+  if (filters.sessionId) {
+    if (!rowMatchesSessionFilter(row, filters.sessionId, filters.sessionDate)) return false;
+  } else if (filters.sessionDate && parseDateOnlyValue(row.sessionDate || '') !== filters.sessionDate) {
+    return false;
+  }
   if (filters.templateId && !idsEqual(row.templateId || '', filters.templateId)) return false;
   if (filters.classIds?.length && !filters.classIds.some((id) => idsEqual(row.classId || '', id))) return false;
   if (filters.teacherIds?.length) {
@@ -1766,6 +1777,7 @@ async function loadReportListSourceData(reqUser, instanceFilters = {}, options =
     ? toPublicId(instanceFilters.classIds[0])
     : '';
   const scopedSessionId = toPublicId(instanceFilters.sessionId || '');
+  const scopedSessionDate = parseDateOnlyValue(instanceFilters.sessionDate || '');
 
   if (!shouldUseScopedReportListLoad(instanceFilters)) {
     const [allInstances, allAssignments, allTemplates, classes, students, teachers] = await Promise.all([
@@ -1792,7 +1804,9 @@ async function loadReportListSourceData(reqUser, instanceFilters = {}, options =
     instanceQuery.classId__eq = scopedClassId;
     assignmentQuery.classId__eq = scopedClassId;
   }
-  if (scopedSessionId) instanceQuery.sessionId__eq = scopedSessionId;
+  if (scopedSessionId && !scopedSessionDate) {
+    instanceQuery.sessionId__eq = scopedSessionId;
+  }
 
   const classLoadPromise = prefetchedClass
     ? Promise.resolve([prefetchedClass])
@@ -2502,6 +2516,7 @@ module.exports = {
   buildInstanceScheduleFilters,
   loadReportListSourceData,
   rowMatchesInstanceFilters,
+  rowMatchesSessionFilter,
   resolveInstanceReportDueDate,
   buildReportReviewNavigator,
   buildPersonReportListContext,

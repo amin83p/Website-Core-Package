@@ -237,7 +237,12 @@ async function buildEntityScopeForRequest(entityType, requestingUser, accessCont
   if (String(entityType || '') === 'schoolAccounts' && scope.scopeMode === SCOPE_MODES.ASSIGNMENT) {
     scope.linkedAccountIds = await resolveLinkedAccountIdsForUser(requestingUser, scope);
   }
-  if (String(entityType || '') === 'classes' && scope.scopeMode === SCOPE_MODES.ASSIGNMENT) {
+  const needsTeacherDelivererAliases = new Set(['classes', 'reportInstances', 'reportAssignments']);
+  const entityToken = String(entityType || '').trim();
+  if (
+    needsTeacherDelivererAliases.has(entityToken)
+    && (scope.scopeMode === SCOPE_MODES.ASSIGNMENT || scope.scopeMode === SCOPE_MODES.OWNER)
+  ) {
     scope.delivererAliasIds = await resolveLinkedTeacherRecordIdsForPerson(requestingUser, scope);
   }
   return scope;
@@ -717,6 +722,8 @@ const schoolDataService = {
     return schoolDataService.getDataById(entityType, id, req?.user, schoolDataService.buildRouteAccessContext(req));
   }
 };
+
+schoolDataService.resolveLinkedTeacherRecordIdsForPerson = resolveLinkedTeacherRecordIdsForPerson;
 
 module.exports = schoolDataService;
 
