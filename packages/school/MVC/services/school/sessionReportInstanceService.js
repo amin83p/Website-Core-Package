@@ -113,6 +113,8 @@ function mapRowToDto(row = {}, assignmentMap = new Map()) {
     href: buildInstanceHref(row),
     matrixHref,
     matrixGroupKey,
+    fillReportsOpenHref: matrixHref,
+    fillReportsOpenMode: 'matrix',
     actionLabel: isPending ? 'Start' : 'Open V2',
     assignmentId,
     assignmentRowId,
@@ -122,6 +124,48 @@ function mapRowToDto(row = {}, assignmentMap = new Map()) {
     ),
     statusBadgeClass: formatInstanceStatusBadgeClass(status, isPending)
   };
+}
+
+function resolveSessionFillReportsOpenHref(groupRows = []) {
+  const rows = Array.isArray(groupRows) ? groupRows : [];
+  const matrixHref = String(rows.find((row) => row?.matrixHref)?.matrixHref || '').trim();
+  if (!matrixHref) {
+    return { href: '', openMode: 'none' };
+  }
+  if (rows.length === 1) {
+    const soloHref = String(rows[0]?.href || '').trim();
+    if (soloHref) {
+      return { href: soloHref, openMode: 'instance' };
+    }
+  }
+  return { href: matrixHref, openMode: 'matrix' };
+}
+
+function attachSessionFillReportsOpenMeta(rows = []) {
+  const list = Array.isArray(rows) ? rows : [];
+  const byGroup = new Map();
+  list.forEach((row) => {
+    const matrixHref = String(row?.matrixHref || '').trim();
+    if (!matrixHref) return;
+    const key = String(row?.matrixGroupKey || matrixHref).trim();
+    if (!byGroup.has(key)) byGroup.set(key, []);
+    byGroup.get(key).push(row);
+  });
+  const openByGroup = new Map();
+  byGroup.forEach((groupRows, key) => {
+    openByGroup.set(key, resolveSessionFillReportsOpenHref(groupRows));
+  });
+  return list.map((row) => {
+    const matrixHref = String(row?.matrixHref || '').trim();
+    if (!matrixHref) return { ...row };
+    const key = String(row?.matrixGroupKey || matrixHref).trim();
+    const open = openByGroup.get(key) || resolveSessionFillReportsOpenHref([row]);
+    return {
+      ...row,
+      fillReportsOpenHref: open.href || matrixHref,
+      fillReportsOpenMode: open.openMode || 'matrix'
+    };
+  });
 }
 
 function canViewerSeeSessionReportRow(row = {}, viewerContext = {}) {
@@ -394,7 +438,7 @@ async function buildSessionReportInstanceRows({
     return studentId;
   };
 
-  return visibleRows
+  const sortedRows = visibleRows
     .map((row) => ({
       ...mapRowToDto(row, resolvedViewerContext.assignmentMap),
       personId: resolveInstanceRowPersonId(row)
@@ -420,6 +464,7 @@ async function buildSessionReportInstanceRows({
       }
       return String(a.id || '').localeCompare(String(b.id || ''));
     });
+  return attachSessionFillReportsOpenMeta(sortedRows);
 }
 
 async function listUnsubmittedSessionReports({
@@ -457,6 +502,8 @@ module.exports = {
   buildSessionReportInstanceRows,
   buildSessionRosterReconciliation,
   mapRowToDto,
+  resolveSessionFillReportsOpenHref,
+  attachSessionFillReportsOpenMeta,
   isReportRowSubmitted,
   isSessionCompletionStatusByMeta,
   listUnsubmittedSessionReports,

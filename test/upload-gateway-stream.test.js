@@ -33,6 +33,8 @@ test('isBrowserStreamableMediaPath detects mp3 for same-origin streaming', () =>
   assert.equal(isBrowserStreamableMediaPath('ORG_900000/misc/ChristmasMusic.mp3'), true);
   assert.equal(isBrowserStreamableMediaPath('GLOBAL/logo/Logo1.png'), false);
   assert.equal(mimeTypeForUploadRelativePath('ORG_900000/misc/ChristmasMusic.mp3'), 'audio/mpeg');
+  assert.equal(mimeTypeForUploadRelativePath('GLOBAL/logo/Logo1.jfif'), 'image/jpeg');
+  assert.equal(mimeTypeForUploadRelativePath('GLOBAL/logo/Logo1.png'), 'image/png');
 });
 
 test('shouldRedirectRemoteUploadRead defaults to redirect unless proxy mode is set', () => {

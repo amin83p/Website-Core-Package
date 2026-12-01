@@ -411,6 +411,67 @@
     }
   }
 
+  const STUDENT_PREFILL_NAME_KEYS = ['student_full_name', 'student_name', 'student_preferred_name', 'student_display_name'];
+
+  function firstNonEmptyFromStores(keys, stores) {
+    const keyList = Array.isArray(keys) ? keys : [keys];
+    for (const store of stores) {
+      if (!store || typeof store !== 'object') continue;
+      for (const key of keyList) {
+        const token = String(key || '').trim();
+        if (!token || store[token] === undefined || store[token] === null) continue;
+        const text = String(store[token]).trim();
+        if (text) return text;
+      }
+    }
+    return '';
+  }
+
+  function readMatrixPrefillSnapshot() {
+    try {
+      const el = document.getElementById('reportMatrixData');
+      if (!el?.textContent) return {};
+      const state = JSON.parse(el.textContent);
+      if (!state || typeof state !== 'object') return {};
+      const rows = Array.isArray(state.rows) ? state.rows : [];
+      const row = rows.find((item) => (
+        (item?.prefillSnapshot && Object.keys(item.prefillSnapshot).length > 0)
+        || (item?.calculationPrefill && Object.keys(item.calculationPrefill).length > 0)
+        || item?.studentName
+      )) || rows[0];
+      const rowAnswers = row?.answers && typeof row.answers === 'object' ? row.answers : {};
+      const prefill = {
+        ...(row?.prefillSnapshot && typeof row.prefillSnapshot === 'object' ? row.prefillSnapshot : {}),
+        ...(row?.calculationPrefill && typeof row.calculationPrefill === 'object' ? row.calculationPrefill : {})
+      };
+      if (!firstNonEmptyFromStores(STUDENT_PREFILL_NAME_KEYS, [prefill, rowAnswers]) && row?.studentName) {
+        prefill.student_full_name = String(row.studentName).trim();
+      }
+      if (state.teacherName) prefill.teacher_name = prefill.teacher_name ?? state.teacherName;
+      if (state.className) prefill.class_name = prefill.class_name ?? state.className;
+      if (state.sessionDate) prefill.report_date = prefill.report_date ?? state.sessionDate;
+      if (state.reportDueDate) prefill.report_period_due_date = prefill.report_period_due_date ?? state.reportDueDate;
+      return prefill;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function formatAiInputValue(raw, type) {
+    if (raw === undefined || raw === null) return '';
+    const token = String(type || '').toLowerCase();
+    if (token === 'boolean') return normalizeBooleanSelectValue(raw);
+    if (token === 'json' && typeof raw === 'object') {
+      try {
+        return JSON.stringify(raw, null, 2);
+      } catch (_) {
+        return String(raw);
+      }
+    }
+    if (typeof raw === 'boolean') return normalizeBooleanSelectValue(raw);
+    return String(raw);
+  }
+
   function coercesToBooleanTrue(val) {
     if (val === true) return true;
     const token = String(val ?? '').trim().toLowerCase();
@@ -444,7 +505,7 @@
     </div>`;
   }
 
-  function resolveLiveBindingValue(binding, answersOverride, prefill) {
+  function resolveLiveBindingValue(binding, answersOverride, prefill, inputType = '') {
     const source = String(binding?.source || 'empty').toLowerCase();
     const value = String(binding?.value || '').trim();
     if (!value) {
@@ -455,13 +516,22 @@
       if (Object.prototype.hasOwnProperty.call(answersOverride, value)) {
         const raw = answersOverride[value];
         if (raw === undefined || raw === null) return '';
-        return typeof raw === 'boolean' ? String(raw) : String(raw);
+        return formatAiInputValue(raw, inputType);
       }
       return null;
     }
     if (source === 'prefill') {
-      if (Object.prototype.hasOwnProperty.call(prefill, value)) return String(prefill[value] ?? '');
-      if (Object.prototype.hasOwnProperty.call(answersOverride, value)) return String(answersOverride[value] ?? '');
+      const lookupKeys = STUDENT_PREFILL_NAME_KEYS.includes(value) ? STUDENT_PREFILL_NAME_KEYS : [value];
+      for (const key of lookupKeys) {
+        if (Object.prototype.hasOwnProperty.call(prefill, key)) {
+          const text = String(prefill[key] ?? '').trim();
+          if (text) return formatAiInputValue(prefill[key], inputType);
+        }
+        if (Object.prototype.hasOwnProperty.call(answersOverride, key)) {
+          const text = String(answersOverride[key] ?? '').trim();
+          if (text) return formatAiInputValue(answersOverride[key], inputType);
+        }
+      }
       return null;
     }
     if (source === 'static') return value;
@@ -472,14 +542,45 @@
     const bindings = entry?.inputBindings && typeof entry.inputBindings === 'object' ? entry.inputBindings : {};
     const out = { ...(defaults && typeof defaults === 'object' ? defaults : {}) };
     Object.keys(bindings).forEach((inputId) => {
-      const live = resolveLiveBindingValue(bindings[inputId], answersOverride, prefill);
+      const inputType = String(inputMetaById[inputId]?.type || '').toLowerCase();
+      const live = resolveLiveBindingValue(bindings[inputId], answersOverride, prefill, inputType);
       if (live !== null) {
-        const inputType = String(inputMetaById[inputId]?.type || '').toLowerCase();
         out[inputId] = inputType === 'boolean' ? normalizeBooleanSelectValue(live) : live;
+        return;
+      }
+      if (out[inputId] !== undefined && out[inputId] !== null && String(out[inputId]).trim() !== '') {
+        out[inputId] = formatAiInputValue(out[inputId], inputType);
       }
     });
     return out;
   }
+
+  function buildInputMetaById(entry) {
+    const inputMetaById = {};
+    (Array.isArray(entry?.inputs) ? entry.inputs : []).forEach((field) => {
+      const fid = String(field?.id || '').trim();
+      if (fid) inputMetaById[fid] = field;
+    });
+    return inputMetaById;
+  }
+
+  ReportAiAssistPanel.prototype.resolveInputDefaultsForEntry = function (entry, serverDefaults) {
+    if (!entry) return {};
+    const inputMetaById = buildInputMetaById(entry);
+    const baseDefaults = serverDefaults && typeof serverDefaults === 'object'
+      ? serverDefaults
+      : (entry.inputDefaults && typeof entry.inputDefaults === 'object' ? entry.inputDefaults : {});
+    const prefill = this.context === 'instance'
+      ? readInstancePrefillSnapshot()
+      : readMatrixPrefillSnapshot();
+    return applyLiveBindingDefaults(
+      baseDefaults,
+      entry,
+      this.getMergedAnswersOverride(),
+      prefill,
+      inputMetaById
+    );
+  };
 
   ReportAiAssistPanel.prototype.getMergedAnswersOverride = function () {
     const raw = this.getAnswersOverride() || {};
@@ -685,7 +786,7 @@
   ReportAiAssistPanel.prototype.renderInputs = function (entry) {
     if (!this.inputsHost) return;
     const inputs = Array.isArray(entry?.inputs) ? entry.inputs : [];
-    const defaults = entry?.inputDefaults && typeof entry.inputDefaults === 'object' ? entry.inputDefaults : {};
+    const defaults = this.resolveInputDefaultsForEntry(entry);
     if (!inputs.length) {
       this.inputsHost.innerHTML = '<p class="small text-muted mb-0">No inputs defined for this service.</p>';
       return;
@@ -693,8 +794,10 @@
     const bindingHints = entry?.inputBindings && typeof entry.inputBindings === 'object' ? entry.inputBindings : {};
     this.inputsHost.innerHTML = inputs.map((field) => {
       const id = String(field.id || '').trim();
-      const val = defaults[id] !== undefined ? defaults[id] : '';
       const type = String(field.type || 'text').toLowerCase();
+      const val = defaults[id] !== undefined && defaults[id] !== null
+        ? formatAiInputValue(defaults[id], type)
+        : '';
       const label = escapeHtml(field.label || id);
       const bindHint = formatReportAiBindHint(bindingHints[id]);
       const labelHtml = `<label class="form-label fw-semibold mb-0" for="rai_${escapeHtml(id)}">${label}</label>`;
@@ -1024,6 +1127,7 @@
       const overrides = this.getAnswersOverride();
       body.sharedAnswersOverride = overrides.sharedAnswersOverride || {};
       body.commonAnswersOverride = overrides.commonAnswersOverride || {};
+      body.prefillSnapshot = readMatrixPrefillSnapshot();
     } else {
       body.instanceId = this.identity.instanceId;
       body.answersOverride = this.getAnswersOverride().answersOverride || {};
@@ -1098,26 +1202,9 @@
       if (!response.ok || payload.status !== 'success') throw new Error(payload.message || 'Prepare failed.');
       const refreshed = payload.service || entry;
       const serverDefaults = payload.inputs || refreshed.inputDefaults || entry.inputDefaults;
-      const answersOverride = this.getMergedAnswersOverride();
-      const prefill = this.context === 'instance' ? readInstancePrefillSnapshot() : {};
-      const inputMetaById = {};
-      (Array.isArray(refreshed.inputs) ? refreshed.inputs : Array.isArray(entry.inputs) ? entry.inputs : []).forEach((field) => {
-        const fid = String(field?.id || '').trim();
-        if (fid) inputMetaById[fid] = field;
-      });
-      let defaults = applyLiveBindingDefaults(
-        serverDefaults,
-        { ...entry, inputBindings: refreshed.inputBindings || entry.inputBindings },
-        answersOverride,
-        prefill,
-        inputMetaById
-      );
-      Object.keys(inputMetaById).forEach((inputId) => {
-        if (String(inputMetaById[inputId]?.type || '').toLowerCase() !== 'boolean') return;
-        if (defaults[inputId] !== undefined && defaults[inputId] !== null && defaults[inputId] !== '') {
-          defaults[inputId] = normalizeBooleanSelectValue(defaults[inputId]);
-        }
-      });
+      const mergedEntry = { ...entry, inputBindings: refreshed.inputBindings || entry.inputBindings };
+      if (Array.isArray(refreshed.inputs)) mergedEntry.inputs = refreshed.inputs;
+      let defaults = this.resolveInputDefaultsForEntry(mergedEntry, serverDefaults);
       entry.inputDefaults = defaults;
       if (refreshed.reportUi) entry.reportUi = refreshed.reportUi;
       if (refreshed.outputMode) entry.outputMode = refreshed.outputMode;

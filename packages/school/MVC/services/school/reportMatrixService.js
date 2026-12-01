@@ -455,6 +455,7 @@ async function buildStudentMatrixRow({
     answers: renderedAnswers,
     calculationAnswers: renderedAnswersRaw,
     calculationPrefill: buildCalculationPrefill(template, prefill),
+    prefillSnapshot: prefill,
     editHref: instanceId ? `/school/reports/instances/edit-v2/${encodeURIComponent(instanceId)}` : ''
   };
 }

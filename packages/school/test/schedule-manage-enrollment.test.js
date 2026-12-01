@@ -304,6 +304,10 @@ test('manage enrollment is wired to the schedule admin rail only', () => {
   assert.match(script, /enrollment-periods\/\$\{encodeURIComponent\(periodId\)\}\/edit/);
   assert.match(script, /enrollment-periods\/\$\{encodeURIComponent\(periodId\)\}\/remove/);
   assert.match(script, /enrollment-periods\/\$\{encodeURIComponent\(periodId\)\}\/close/);
+  assert.match(script, /startManageEnrollmentFromClass/);
+  assert.match(script, /openScheduleClassPickerForEnroll/);
+  assert.match(script, /collectSavedClassSessionsForClassInLoadedRange/);
+  assert.match(viewer, /collectSavedClassSessionsForClassInLoadedRange/);
 
   assert.match(rolling, /enrollmentPeriodCloseModal/);
   assert.match(rolling, /btnPickCloseReasonEnd/);

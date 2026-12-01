@@ -761,21 +761,21 @@
       }
     }
 
-    async function openManageFlow() {
-      const ctx = selectionContext();
-      if (ctx.error === 'mixed') {
-        await deps.uiAlert?.('Clear staged session selections before managing saved enrollments.', 'Manage Enrollment', { icon: 'info' });
-        return;
-      }
-      if (ctx.error === 'staged') {
-        await deps.uiAlert?.('Save staged sessions before managing enrollments.', 'Manage Enrollment', { icon: 'info' });
-        return;
-      }
-      if (ctx.error || !ctx.sessions?.length) {
+    function mapEventsToManageSessions(events) {
+      return (Array.isArray(events) ? events : []).map((ev) => ({
+        sessionId: clean(ev?.sessionId || ev?.id),
+        classId: clean(ev?.classId),
+        date: clean(ev?.date)
+      })).filter((row) => row.sessionId && row.classId);
+    }
+
+    async function openManageEnrollmentModalWithSessions(sessions) {
+      const list = Array.isArray(sessions) ? sessions : [];
+      if (!list.length) {
         await deps.uiAlert?.('Select at least one saved class session.', 'Manage Enrollment', { icon: 'info' });
         return;
       }
-      state.sessions = ctx.sessions;
+      state.sessions = list;
       deps.showBootstrapModal?.(qs('scheduleManageEnrollmentModal'));
       try {
         await loadEnrollmentList();
@@ -786,6 +786,54 @@
         }
         await deps.uiAlert?.(error.message || 'Unable to load enrollments.', 'Manage Enrollment', { icon: 'warning' });
       }
+    }
+
+    async function startManageEnrollmentFromClass() {
+      const openPicker = typeof deps.openScheduleClassPickerForEnroll === 'function'
+        ? deps.openScheduleClassPickerForEnroll
+        : null;
+      if (!openPicker) {
+        await deps.uiAlert?.('Class picker is unavailable.', 'Manage Enrollment', { icon: 'warning' });
+        return;
+      }
+      openPicker({
+        flowLabel: 'Manage Enrollment',
+        title: 'Choose class',
+        subtitle: 'Choose a class to manage enrollments for saved sessions in the loaded date range.',
+        onClassPicked: async (classMeta) => {
+          const classId = clean(classMeta?.classId);
+          const events = typeof deps.collectSavedClassSessionsForClassInLoadedRange === 'function'
+            ? deps.collectSavedClassSessionsForClassInLoadedRange(classId)
+            : [];
+          const sessions = mapEventsToManageSessions(events);
+          if (!sessions.length) {
+            await deps.uiAlert?.(
+              'No saved sessions for this class appear in the loaded date range. Widen the schedule range, load the schedule, or select sessions on the timeline.',
+              'Manage Enrollment',
+              { icon: 'info' }
+            );
+            return;
+          }
+          await openManageEnrollmentModalWithSessions(sessions);
+        }
+      });
+    }
+
+    async function openManageFlow() {
+      const ctx = selectionContext();
+      if (ctx.error === 'mixed') {
+        await deps.uiAlert?.('Clear staged session selections before managing saved enrollments.', 'Manage Enrollment', { icon: 'info' });
+        return;
+      }
+      if (ctx.error === 'staged') {
+        await deps.uiAlert?.('Save staged sessions before managing enrollments.', 'Manage Enrollment', { icon: 'info' });
+        return;
+      }
+      if (ctx.error === 'insufficient' || !ctx.sessions?.length) {
+        await startManageEnrollmentFromClass();
+        return;
+      }
+      await openManageEnrollmentModalWithSessions(ctx.sessions);
     }
 
     function bindOnce() {

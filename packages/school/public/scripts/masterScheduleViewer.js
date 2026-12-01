@@ -4858,6 +4858,25 @@
             });
     }
 
+    function collectSavedClassSessionsForClassInLoadedRange(classId) {
+        const person = activeSchedulePerson();
+        const cid = String(classId || '').trim();
+        if (!person?.id || !cid) return [];
+        const range = getScheduleRange();
+        const rangeStart = normalizeBulkSelectIsoDate(range.startDate);
+        const rangeEnd = normalizeBulkSelectIsoDate(range.endDate);
+        return getScheduleEventsForPerson(person.id)
+            .filter((ev) => isClassSessionScheduleEvent(ev) && ev?.isDraft !== true)
+            .filter((ev) => String(ev?.classId || '').trim() === cid)
+            .filter((ev) => {
+                const date = normalizeBulkSelectIsoDate(ev?.date);
+                if (!date) return false;
+                if (rangeStart && compareBulkSelectIsoDates(date, rangeStart) < 0) return false;
+                if (rangeEnd && compareBulkSelectIsoDates(date, rangeEnd) > 0) return false;
+                return true;
+            });
+    }
+
     function getSelectedSavedClassSessionEvents() {
         const person = activeSchedulePerson();
         if (!person?.id) return [];
@@ -9249,7 +9268,9 @@ if (canLoadAllSchedules) {
             bindManageEnrollmentRail,
             countActiveScheduleSelectedSessions,
             countActiveDraftSelectedSessions,
-            getSelectedSavedClassSessionEvents
+            getSelectedSavedClassSessionEvents,
+            openScheduleClassPickerForEnroll,
+            collectSavedClassSessionsForClassInLoadedRange
         });
     }
     if (canSelectAnyPerson && typeof global.installMasterScheduleMoveSessions === 'function') {

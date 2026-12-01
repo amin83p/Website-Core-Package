@@ -3049,11 +3049,13 @@ async function showReportMatrix(req, res) {
       resolved.assignment,
       resolved.assignment?.assignmentRowId || ''
     );
-    const matrixMerged = reportTemplateAiBindingService.resolveMatrixMergedData({
-      template: resolved.template,
-      sharedAnswers: sharedFromAssignment,
-      commonFieldAnswers: {}
-    });
+    const matrixAiSources = reportTemplateAiBindingService.buildMatrixAiAssistDataSources(
+      matrix,
+      resolved.template || {},
+      sharedFromAssignment
+    );
+    const matrixMerged = matrixAiSources.merged;
+    const matrixPrefill = matrixAiSources.prefill;
     const canClearReportAiAssistTray = await schoolAdminAccessService.canClearReportAiAssistTrayAsync(req.user);
     const reportAiAssistRender = {
       context: 'matrix',
@@ -3069,7 +3071,7 @@ async function showReportMatrix(req, res) {
       const panel = await reportAiAssistService.buildReportAiAssistCatalog(resolved.template || {}, {
         context: 'matrix',
         mergedData: matrixMerged,
-        prefillSnapshot: {},
+        prefillSnapshot: matrixPrefill,
         reqUser: req.user,
         accessContext: { scopeId: req.accessScope }
       });

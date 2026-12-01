@@ -1201,6 +1201,7 @@ const schoolRepositories = {
     create: reportInstanceModel.addInstance,
     update: reportInstanceModel.updateInstance,
     remove: reportInstanceModel.deleteInstance,
+    assignmentScopeKind: 'teacherId',
     defaultSearchFields: ['id', 'orgId', 'assignmentId', 'classId', 'templateId', 'teacherId', 'studentId', 'status', 'sessionDate'],
     generateMongoCreateId: async (collection, payload) => resolveReportCreateId({
       requestedId: payload?.id,

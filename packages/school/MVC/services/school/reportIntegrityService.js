@@ -1263,10 +1263,13 @@ const reportIntegrityService = {
     };
   },
 
-  async getAccessibleInstanceOrThrow(instanceId, reqUser) {
+  async getAccessibleInstanceOrThrow(instanceId, reqUser, options = {}) {
     const cleanId = toPublicId(instanceId);
+    const accessContext = options?.accessContext && typeof options.accessContext === 'object'
+      ? options.accessContext
+      : {};
     const instance = cleanId
-      ? await schoolDataService.getDataById('reportInstances', cleanId, reqUser)
+      ? await schoolDataService.getDataById('reportInstances', cleanId, reqUser, accessContext)
       : null;
     if (!instance) throw new Error('Report instance not found.');
     if (isArchivedInstance(instance)) {

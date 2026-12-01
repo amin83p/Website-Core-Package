@@ -632,16 +632,17 @@
         }
     
         async function openScheduleClassPickerForCallback(options = {}) {
+            const flowLabel = String(options.flowLabel || 'Enroll Students').trim() || 'Enroll Students';
             const person = deps.activeSchedulePerson();
             if (!person?.id) {
                 if (typeof deps.uiAlert === 'function') {
-                    deps.uiAlert('Load a teacher schedule before enrolling students.', 'Enroll Students', { icon: 'info' });
+                    deps.uiAlert(`Load a teacher schedule before continuing.`, flowLabel, { icon: 'info' });
                 }
                 return;
             }
             if (!deps.scheduleState.loadedPersonIds.has(person.id)) {
                 if (typeof deps.uiAlert === 'function') {
-                    deps.uiAlert('Load the schedule first, then enroll students.', 'Enroll Students', { icon: 'info' });
+                    deps.uiAlert('Load the schedule first, then try again.', flowLabel, { icon: 'info' });
                 }
                 return;
             }
@@ -660,6 +661,9 @@
             const subtitleEl = document.getElementById('scheduleClassPickerSubtitle');
             const titleEl = document.getElementById('scheduleClassPickerModalTitle');
             if (!listEl) return;
+            if (titleEl) {
+                titleEl.textContent = String(options.title || '').trim() || 'Choose class';
+            }
             listEl.innerHTML = '<div class="schedule-class-picker-loading text-center text-muted"><div class="spinner-border spinner-border-sm text-primary mb-2" role="status" aria-hidden="true"></div><div class="small">Loading classes...</div></div>';
             if (emptyEl) emptyEl.classList.add('d-none');
             if (searchEl) searchEl.value = '';
@@ -684,7 +688,7 @@
             } catch (err) {
                 scheduleClassPickerPickHandler = null;
                 if (typeof deps.uiAlert === 'function') {
-                    deps.uiAlert(err.message || 'Unable to load classes.', 'Enroll Students', { icon: 'error' });
+                    deps.uiAlert(err.message || 'Unable to load classes.', flowLabel, { icon: 'error' });
                 }
             }
         }

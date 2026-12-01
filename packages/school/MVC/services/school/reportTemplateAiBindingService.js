@@ -171,6 +171,29 @@ function listActiveBindings(template = {}) {
   return normalizeStoredAiServices(template?.aiServices).filter((row) => row.isActive !== false);
 }
 
+const STUDENT_PREFILL_NAME_KEYS = Object.freeze([
+  'student_full_name',
+  'student_name',
+  'student_preferred_name',
+  'student_display_name'
+]);
+
+function firstNonEmptyPrefillLookup(keys, prefill = {}, merged = {}) {
+  const lists = [prefill, merged];
+  const keyList = Array.isArray(keys) ? keys : [keys];
+  for (const store of lists) {
+    if (!store || typeof store !== 'object') continue;
+    for (const key of keyList) {
+      const token = cleanText(key);
+      if (!token) continue;
+      if (store[token] === undefined || store[token] === null) continue;
+      const text = String(store[token]).trim();
+      if (text) return text;
+    }
+  }
+  return '';
+}
+
 function resolveBindingValue(binding = {}, mergedData = {}, prefillSnapshot = {}) {
   const source = binding?.source || 'empty';
   const value = cleanText(binding?.value);
@@ -182,6 +205,10 @@ function resolveBindingValue(binding = {}, mergedData = {}, prefillSnapshot = {}
       return merged[value] !== undefined && merged[value] !== null ? String(merged[value]) : '';
     case 'prefill':
       if (!value) return '';
+      if (STUDENT_PREFILL_NAME_KEYS.includes(value)) {
+        const studentName = firstNonEmptyPrefillLookup(STUDENT_PREFILL_NAME_KEYS, prefill, merged);
+        if (studentName) return studentName;
+      }
       if (prefill[value] !== undefined && prefill[value] !== null) return String(prefill[value]);
       if (merged[value] !== undefined && merged[value] !== null) return String(merged[value]);
       return '';
@@ -266,6 +293,75 @@ function analyzeAiAssistContexts(template = {}) {
     bindings,
     fieldMetaById
   };
+}
+
+function collectMatrixFieldValuesFromRenderedGroups(fieldLists = []) {
+  const out = {};
+  (Array.isArray(fieldLists) ? fieldLists : []).flat().forEach((field) => {
+    const id = cleanText(field?.id);
+    if (!id) return;
+    if (field.value === undefined || field.value === null) return;
+    out[id] = field.value;
+  });
+  return out;
+}
+
+function augmentPrefillFromTemplateFieldAnswers(prefill = {}, template = {}, answers = {}) {
+  const out = { ...(prefill && typeof prefill === 'object' ? prefill : {}) };
+  const fields = Array.isArray(template?.schema?.fields) ? template.schema.fields : [];
+  fields.forEach((field) => {
+    const prefillKey = cleanText(field?.prefillKey);
+    const fieldId = cleanText(field?.id);
+    if (!prefillKey || !fieldId) return;
+    if (out[prefillKey] !== undefined && out[prefillKey] !== null && String(out[prefillKey]).trim() !== '') {
+      return;
+    }
+    if (answers[fieldId] === undefined || answers[fieldId] === null) return;
+    const text = String(answers[fieldId]).trim();
+    if (text) out[prefillKey] = answers[fieldId];
+  });
+  return out;
+}
+
+function buildMatrixRowPrefillForAssist(row = {}, template = {}) {
+  const rowAnswers = row?.answers && typeof row.answers === 'object' ? row.answers : {};
+  const basePrefill = row?.prefillSnapshot && typeof row.prefillSnapshot === 'object'
+    ? { ...row.prefillSnapshot }
+  : {};
+  const calcPrefill = row?.calculationPrefill && typeof row.calculationPrefill === 'object'
+    ? row.calculationPrefill
+    : {};
+  let prefill = { ...basePrefill, ...calcPrefill };
+  prefill = augmentPrefillFromTemplateFieldAnswers(prefill, template, rowAnswers);
+  const studentName = cleanText(row?.studentName);
+  if (studentName && !firstNonEmptyPrefillLookup(STUDENT_PREFILL_NAME_KEYS, prefill, rowAnswers)) {
+    prefill.student_full_name = studentName;
+  }
+  return prefill;
+}
+
+function buildMatrixAiAssistDataSources(matrix = {}, template = {}, sharedAnswers = {}) {
+  const shared = sharedAnswers && typeof sharedAnswers === 'object' ? sharedAnswers : {};
+  const commonFieldAnswers = collectMatrixFieldValuesFromRenderedGroups([
+    matrix?.commonFields,
+    matrix?.commonFieldsTrailing
+  ]);
+  const sharedFieldAnswers = collectMatrixFieldValuesFromRenderedGroups([matrix?.sharedFields]);
+  const rows = Array.isArray(matrix?.rows) ? matrix.rows : [];
+  const row = rows.find((item) => (
+    (item?.prefillSnapshot && Object.keys(item.prefillSnapshot).length > 0)
+    || (item?.calculationPrefill && Object.keys(item.calculationPrefill).length > 0)
+    || item?.studentName
+  )) || rows[0] || null;
+  const prefill = buildMatrixRowPrefillForAssist(row || {}, template);
+  const rowAnswers = row?.answers && typeof row.answers === 'object' ? row.answers : {};
+  const merged = resolveMatrixMergedData({
+    template,
+    sharedAnswers: { ...shared, ...sharedFieldAnswers, ...rowAnswers },
+    commonFieldAnswers,
+    prefillSnapshot: prefill
+  });
+  return { merged, prefill, matrixRowStudentId: cleanText(row?.studentId) };
 }
 
 function resolveMatrixMergedData({
@@ -395,6 +491,8 @@ module.exports = {
   buildFieldMetaById,
   bindingRowUsesPrivateField,
   analyzeAiAssistContexts,
+  buildMatrixRowPrefillForAssist,
+  buildMatrixAiAssistDataSources,
   resolveMatrixMergedData,
   findBindingById,
   extractReportOutputUi,

@@ -62,6 +62,72 @@ test('resolveInputsForService maps field prefill static and empty', () => {
   assert.equal(resolved.d, '');
 });
 
+test('buildMatrixAiAssistDataSources resolves common shared fields and prefill bindings', () => {
+  const template = {
+    schema: {
+      fields: [
+        { id: 'shared_goal', sharedAcrossStudents: true },
+        { id: 'class_note' }
+      ]
+    }
+  };
+  const bindingRow = {
+    inputBindings: {
+      from_shared: { source: 'field', value: 'shared_goal' },
+      from_prefill: { source: 'prefill', value: 'teacher_name' }
+    }
+  };
+  const definition = {
+    inputs: [{ id: 'from_shared' }, { id: 'from_prefill' }]
+  };
+  const matrix = {
+    sharedFields: [{ id: 'shared_goal', value: 'Shared text' }],
+    commonFields: [{ id: 'class_note', value: 'Common note' }],
+    rows: [{
+      answers: {},
+      calculationPrefill: { teacher_name: 'Ms Smith' }
+    }]
+  };
+  const { merged, prefill } = reportTemplateAiBindingService.buildMatrixAiAssistDataSources(matrix, template, {});
+  assert.equal(prefill.teacher_name, 'Ms Smith');
+  assert.equal(merged.shared_goal, 'Shared text');
+  assert.equal(merged.class_note, 'Common note');
+  const resolved = reportTemplateAiBindingService.resolveInputsForService(bindingRow, definition, merged, prefill);
+  assert.equal(resolved.from_shared, 'Shared text');
+  assert.equal(resolved.from_prefill, 'Ms Smith');
+});
+
+test('buildMatrixRowPrefillForAssist includes student_full_name from prefillSnapshot not only calculationPrefill', () => {
+  const template = { schema: { fields: [] } };
+  const row = {
+    studentId: 'STU-1',
+    studentName: 'Ada Lovelace',
+    calculationPrefill: {},
+    prefillSnapshot: { student_full_name: 'Ada M Lovelace', class_name: 'ESL 101' },
+    answers: {}
+  };
+  const prefill = reportTemplateAiBindingService.buildMatrixRowPrefillForAssist(row, template);
+  assert.equal(prefill.student_full_name, 'Ada M Lovelace');
+  const bindingRow = {
+    inputBindings: { student_name: { source: 'prefill', value: 'student_full_name' } }
+  };
+  const definition = { inputs: [{ id: 'student_name' }] };
+  const resolved = reportTemplateAiBindingService.resolveInputsForService(bindingRow, definition, {}, prefill);
+  assert.equal(resolved.student_name, 'Ada M Lovelace');
+});
+
+test('resolveInputsForService prefill student_full_name falls back to studentName synonyms', () => {
+  const bindingRow = { inputBindings: { student_name: { source: 'prefill', value: 'student_full_name' } } };
+  const definition = { inputs: [{ id: 'student_name' }] };
+  const resolved = reportTemplateAiBindingService.resolveInputsForService(
+    bindingRow,
+    definition,
+    { student_display_name: 'Display Name' },
+    {}
+  );
+  assert.equal(resolved.student_name, 'Display Name');
+});
+
 test('analyzeAiAssistContexts blocks matrix when private field binding exists', () => {
   const template = {
     schema: {

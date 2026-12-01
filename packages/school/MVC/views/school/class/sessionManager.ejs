@@ -7503,11 +7503,17 @@ document.addEventListener('DOMContentLoaded', () => {
         const seen = new Set();
         const options = [];
         rows.forEach((row) => {
-            const href = String(row?.matrixHref || '').trim();
-            if (!href || seen.has(href)) return;
-            seen.add(href);
+            const matrixHref = String(row?.matrixHref || '').trim();
+            if (!matrixHref) return;
+            const openHref = String(row?.fillReportsOpenHref || matrixHref).trim();
+            const dedupeKey = String(row?.matrixGroupKey || matrixHref).trim() || openHref;
+            if (!openHref || seen.has(dedupeKey)) return;
+            seen.add(dedupeKey);
+            const openMode = String(row?.fillReportsOpenMode || 'matrix').trim().toLowerCase();
             options.push({
-                href,
+                href: openHref,
+                matrixHref,
+                openMode,
                 templateTitle: String(row?.templateTitle || 'Report').trim(),
                 teacherName: String(row?.teacherName || '').trim()
             });
@@ -7623,12 +7629,16 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    function isReportMatrixHrefLocked(matrixHref = '') {
-        const href = String(matrixHref || '').trim();
+    function isReportMatrixHrefLocked(openHref = '', matrixHref = '') {
+        const href = String(openHref || '').trim();
+        const matrixToken = String(matrixHref || href).trim();
         if (!href) return false;
         if (isReportSkillCoverageLocked()) return true;
         return (Array.isArray(sessionReportInstancesState) ? sessionReportInstancesState : []).some((row) => {
-            if (String(row?.matrixHref || '').trim() !== href) return false;
+            const rowOpen = String(row?.fillReportsOpenHref || row?.matrixHref || '').trim();
+            const rowMatrix = String(row?.matrixHref || '').trim();
+            const matches = rowOpen === href || rowMatrix === matrixToken;
+            if (!matches) return false;
             return getReportFillBlockReason(row) === 'conduct';
         });
     }
@@ -7636,16 +7646,20 @@ document.addEventListener('DOMContentLoaded', () => {
     function buildSessionFillReportsButtonHtml(option = {}) {
         const href = String(option?.href || '').trim();
         if (!href) return '';
-        const lockedConduct = (Array.isArray(sessionReportInstancesState) ? sessionReportInstancesState : []).some((row) => (
-            String(row?.matrixHref || '').trim() === href && getReportFillBlockReason(row) === 'conduct'
-        ));
+        const matrixHref = String(option?.matrixHref || href).trim();
+        const openMode = String(option?.openMode || (href.includes('/instances/matrix/') ? 'matrix' : 'instance')).trim().toLowerCase();
+        const isMatrix = openMode === 'matrix';
+        const label = isMatrix ? 'Fill Reports' : 'Open Report';
+        const icon = isMatrix ? 'bi-table' : 'bi-layout-text-window-reverse';
+        const title = isMatrix ? 'Open Fill Reports in a new tab' : 'Open report instance in a new tab';
+        const lockedConduct = isReportMatrixHrefLocked(href, matrixHref);
         if (lockedConduct) {
-            return `<button type="button" class="btn btn-outline-primary session-panel-open-btn w-100 js-report-action-requires-conduct" id="btnSessionFillReports" title="Complete class conduct first"><i class="bi bi-table me-2"></i>Fill Reports</button>`;
+            return `<button type="button" class="btn btn-outline-primary session-panel-open-btn w-100 js-report-action-requires-conduct" id="btnSessionFillReports" title="Complete class conduct first"><i class="bi ${icon} me-2"></i>${scEscapeHtml(label)}</button>`;
         }
         if (isReportSkillCoverageLocked()) {
-            return `<button type="button" class="btn btn-outline-primary session-panel-open-btn w-100 js-report-action-requires-gradebook-skills" id="btnSessionFillReports" title="Log gradebook activities for required skills first"><i class="bi bi-table me-2"></i>Fill Reports</button>`;
+            return `<button type="button" class="btn btn-outline-primary session-panel-open-btn w-100 js-report-action-requires-gradebook-skills" id="btnSessionFillReports" title="Log gradebook activities for required skills first"><i class="bi ${icon} me-2"></i>${scEscapeHtml(label)}</button>`;
         }
-        return `<a href="${scEscapeHtml(href)}" class="btn btn-outline-primary session-panel-open-btn w-100" id="btnSessionFillReports" target="_blank" rel="noopener noreferrer" title="Open Fill Reports in a new tab"><i class="bi bi-table me-2"></i>Fill Reports</a>`;
+        return `<a href="${scEscapeHtml(href)}" class="btn btn-outline-primary session-panel-open-btn w-100" id="btnSessionFillReports" target="_blank" rel="noopener noreferrer" title="${scEscapeHtml(title)}"><i class="bi ${icon} me-2"></i>${scEscapeHtml(label)}</a>`;
     }
 
     function updateSessionReportInstancesSummaryUi() {

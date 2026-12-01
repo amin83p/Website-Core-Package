@@ -13,6 +13,7 @@ const accessService = requireCoreModule('MVC/services/security/index');
 const adminAuthorityService = requireCoreModule('MVC/services/adminAuthorityService');
 const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 const reportIntegrityService = require('../services/school/reportIntegrityService');
+const reportInstanceUpdateScopeService = require('../services/school/reportInstanceUpdateScopeService');
 const { attachReportSectionNavLocals } = require('../services/school/reportSectionNavLocals');
 const { SECTIONS, OPERATIONS } = require('./schoolRouteDependencies');
 const REPORT_NAV_SECTION = SECTIONS.SCHOOL_REPORTS;
@@ -101,6 +102,29 @@ async function requireReportInstanceEditorAccess(req, res, next) {
       ipAddress: req.ip
     });
     if (updateEvaluation?.allowed) {
+      const updateScopeId = String(updateEvaluation?.scopeId || '').trim();
+      let instanceForUpdate = null;
+      try {
+        instanceForUpdate = await reportIntegrityService.getAccessibleInstanceOrThrow(
+          req.params.id,
+          req.user,
+          { accessContext: { scopeId: updateScopeId } }
+        );
+      } catch (loadError) {
+        return sendReportInstanceAccessRequired(req, res, loadError?.message || 'Report instance access is required.');
+      }
+      const visibleForUpdate = reportInstanceUpdateScopeService.isReportInstanceVisibleForUpdate(
+        instanceForUpdate,
+        req.user,
+        updateScopeId
+      );
+      if (!visibleForUpdate) {
+        return sendReportInstanceAccessRequired(
+          req,
+          res,
+          'Only the assigned teacher/student or a report instance editor can edit this report instance.'
+        );
+      }
       attachAccessEvaluation(req, res, updateEvaluation);
       return next();
     }
