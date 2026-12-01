@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const loginGreetingAudioService = require('../MVC/services/loginGreetingAudioService');
+const { appendLoginGreetingPendingQuery } = require('../MVC/utils/loginGreetingRedirect');
 
 test('resolveForClient is inactive when disabled', () => {
   const result = loginGreetingAudioService.resolveForClient({ loginGreetingAudio: { enabled: false } });
@@ -47,6 +48,45 @@ test('migrates legacy festiveSeason settings', () => {
   assert.equal(policy.audioUrl, '/uploads/GLOBAL/audio/jingle.mp3');
   assert.equal(policy.audioMaxSeconds, 10);
   assert.equal(policy.inactivityHours, 3);
+});
+
+test('appendLoginGreetingPendingQuery adds loginGreeting param', () => {
+  assert.equal(appendLoginGreetingPendingQuery('/dashboard'), '/dashboard?loginGreeting=login');
+  assert.equal(
+    appendLoginGreetingPendingQuery('/school/home?tab=1'),
+    '/school/home?tab=1&loginGreeting=login'
+  );
+  assert.equal(
+    appendLoginGreetingPendingQuery('/dashboard?loginGreeting=login'),
+    '/dashboard?loginGreeting=login'
+  );
+});
+
+test('login page clears stale greeting pending and queues only after password success', () => {
+  const loginPath = path.resolve(__dirname, '../MVC/views/login/login.ejs');
+  const login = fs.readFileSync(loginPath, 'utf8');
+  assert.match(login, /removeItem\('loginGreetingPending'\)/);
+  assert.match(login, /queueLoginGreetingAfterAuth/);
+  assert.doesNotMatch(login, /getElementById\('loginMicrosoftBtn'\)/);
+});
+
+test('login greeting script skips public auth surfaces', () => {
+  const scriptPath = path.resolve(__dirname, '../public/scripts/loginGreetingAudio.js');
+  const script = fs.readFileSync(scriptPath, 'utf8');
+  assert.match(script, /isPublicAuthSurface/);
+  assert.match(script, /login-page-body/);
+});
+
+test('auth controller sets login greeting pending cookie on login', () => {
+  const auth = fs.readFileSync(path.resolve(__dirname, '../MVC/controllers/authController.js'), 'utf8');
+  assert.match(auth, /setLoginGreetingPendingCookie/);
+  assert.match(auth, /LOGIN_GREETING_PENDING_COOKIE/);
+});
+
+test('login greeting client reads pending login cookie', () => {
+  const script = fs.readFileSync(path.resolve(__dirname, '../public/scripts/loginGreetingAudio.js'), 'utf8');
+  assert.match(script, /consumePendingLoginCookie/);
+  assert.match(script, /playGreetingFromUserGesture/);
 });
 
 test('layout exposes login greeting config and script', () => {

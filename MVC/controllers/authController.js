@@ -17,6 +17,8 @@ const smsProviderService = require('../services/sms/smsProviderService');
 const settingService = require('../services/settingService');
 const appBrandingService = require('../services/appBrandingService');
 const { getPublicShellPageLocals } = require('../utils/publicShellPageLocals');
+const { appendLoginGreetingPendingQuery, LOGIN_GREETING_PENDING_COOKIE } = require('../utils/loginGreetingRedirect');
+const loginGreetingAudioService = require('../services/loginGreetingAudioService');
 const userRepository = require('../repositories/userRepository');
 const microsoftAuthService = require('../services/microsoftAuthService');
 const microsoftPendingLoginService = require('../services/microsoftPendingLoginService');
@@ -508,6 +510,22 @@ function resolvePostLoginRedirectUrl(user) {
   return isAdminUser ? DEFAULT_DASHBOARD_URL : resolveUserDashboardRedirectUrl(user);
 }
 
+function setLoginGreetingPendingCookie(res) {
+  try {
+    const policy = loginGreetingAudioService.resolveForClient(settingService.get()?.app);
+    if (!policy.enabled || !policy.active) return;
+    res.cookie(LOGIN_GREETING_PENDING_COOKIE, '1', {
+      httpOnly: false,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      maxAge: 2 * 60 * 1000,
+      path: '/'
+    });
+  } catch (_) {
+    // optional client hint for post-login greeting
+  }
+}
+
 async function recordSuccessfulLogin(user, { provider = 'password', providerAccount = null } = {}) {
   if (!user || adminCheckersService.isSuperAdmin(user)) return;
 
@@ -576,6 +594,7 @@ async function completeLoginForUser(req, res, user, { provider = 'password', pro
     sameSite: 'lax',
     maxAge: maxDurationMins * 60 * 1000
   });
+  setLoginGreetingPendingCookie(res);
 
   let redirectUrl = DEFAULT_DASHBOARD_URL;
   try {
@@ -596,7 +615,11 @@ async function completeLoginForUser(req, res, user, { provider = 'password', pro
 }
 
 function redirectLoginWarning(res, message) {
-  const safeMessage = cleanString(message || 'Microsoft login could not be completed.', { max: 500, allowEmpty: true });
+  const safeMessage = cleanString(
+    microsoftAuthService.toUserFacingAuthMessage(message)
+      || 'Microsoft login could not be completed.',
+    { max: 500, allowEmpty: true }
+  );
   return res.redirect(`/login?warning=${encodeURIComponent(safeMessage)}`);
 }
 
@@ -634,7 +657,7 @@ async function startMicrosoftLogin(req, res) {
       error: error?.message || String(error),
       code: error?.code || ''
     });
-    return redirectLoginWarning(res, error.message || 'Microsoft login is not available.');
+    return redirectLoginWarning(res, microsoftAuthService.toUserFacingAuthMessage(error) || 'Microsoft login is not available.');
   }
 }
 
@@ -678,7 +701,7 @@ async function microsoftCallback(req, res) {
       userId: String(user.id || ''),
       email: maskEmailForLog(microsoftAccount.email)
     });
-    return res.redirect(loginResult.redirectUrl || '/dashboard');
+    return res.redirect(appendLoginGreetingPendingQuery(loginResult.redirectUrl || '/dashboard'));
   } catch (error) {
     try {
       await clearPendingMicrosoftLogin(req, res);
@@ -688,7 +711,7 @@ async function microsoftCallback(req, res) {
       error: error?.message || String(error),
       code: error?.code || ''
     });
-    return redirectLoginWarning(res, error.message || 'Microsoft login failed. Please try again.');
+    return redirectLoginWarning(res, microsoftAuthService.toUserFacingAuthMessage(error) || 'Microsoft login failed. Please try again.');
   }
 }
 
@@ -742,7 +765,11 @@ async function login(req, res) {
     }
 
     await clearPendingMicrosoftLogin(req, res);
-    return res.json({ status: 'success', message: 'Login successful', redirectUrl: loginResult.redirectUrl || '/dashboard' });
+    return res.json({
+      status: 'success',
+      message: 'Login successful',
+      redirectUrl: appendLoginGreetingPendingQuery(loginResult.redirectUrl || '/dashboard')
+    });
 
   } catch (error) {
     console.error('Login Error:', error);
@@ -787,7 +814,11 @@ async function forceLogin(req, res) {
             }
 
             await clearPendingMicrosoftLogin(req, res);
-            return res.json({ status: 'success', message: 'Session terminated. Microsoft login successful.', redirectUrl: loginResult.redirectUrl || '/dashboard' });
+            return res.json({
+              status: 'success',
+              message: 'Session terminated. Microsoft login successful.',
+              redirectUrl: appendLoginGreetingPendingQuery(loginResult.redirectUrl || '/dashboard')
+            });
         }
 
         // 1. Re-Authenticate (Must verify credentials again for security)
@@ -815,7 +846,11 @@ async function forceLogin(req, res) {
         }
 
         await clearPendingMicrosoftLogin(req, res);
-        return res.json({ status: 'success', message: 'Session terminated. Login successful.', redirectUrl: loginResult.redirectUrl || '/dashboard' });
+        return res.json({
+          status: 'success',
+          message: 'Session terminated. Login successful.',
+          redirectUrl: appendLoginGreetingPendingQuery(loginResult.redirectUrl || '/dashboard')
+        });
 
     } catch (error) {
         console.error('Force Login Error:', error);

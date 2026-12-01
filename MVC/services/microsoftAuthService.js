@@ -3,7 +3,8 @@ const msal = require('@azure/msal-node');
 const {
   getMicrosoftAuthConfig,
   validateMicrosoftAuthConfig,
-  normalizeRedirectUri
+  normalizeRedirectUri,
+  parseRedirectUrisFromEnv
 } = require('../../config/microsoftAuth');
 const integrationVariableService = require('./integrationVariableService');
 const { resolveRequestOrigin } = require('./appPublicUrlService');
@@ -22,6 +23,85 @@ class MicrosoftAuthError extends Error {
     this.statusCode = statusCode;
     this.code = code;
   }
+}
+
+const AADSTS_USER_MESSAGES = Object.freeze({
+  50011: 'The redirect URI for this site is not registered in Azure. Add the callback URL to Integration Variables (MICROSOFT_REDIRECT_URIS) and to the Microsoft app registration.',
+  500113: 'Microsoft sign-in is not enabled for this tenant. Contact your administrator.',
+  501051: 'The Microsoft application is disabled in Azure. Contact your administrator.',
+  65001: 'Administrator consent is required for this Microsoft application.',
+  700016: 'The Microsoft client ID is not recognized. Check MICROSOFT_CLIENT_ID in Integration Variables.',
+  7000215: 'The Microsoft client secret is invalid. Update MICROSOFT_CLIENT_SECRET in Integration Variables.',
+  7000222: 'The Microsoft client secret has expired. Create a new secret in Azure Entra and update MICROSOFT_CLIENT_SECRET in Integration Variables.',
+  7000229: 'The Microsoft client secret is not valid for this application.'
+});
+
+function extractAadstsErrorCode(raw = '') {
+  const text = String(raw || '');
+  const tagged = text.match(/AADSTS(\d+)/i);
+  if (tagged) return String(tagged[1] || '').trim();
+  const bare = text.match(/\b(500\d{2,3}|501\d{3}|650\d{2}|700\d{4})\b/);
+  return bare ? String(bare[1] || '').trim() : '';
+}
+
+function looksLikeVendorOAuthDiagnostics(raw = '') {
+  const text = String(raw || '');
+  return /AADSTS\d+/i.test(text)
+    || /trace\s*id:/i.test(text)
+    || /correlation\s*id:/i.test(text)
+    || /error\(s\):\s*\d+/i.test(text)
+    || /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i.test(text);
+}
+
+function sanitizeMicrosoftAuthUserMessage(input) {
+  const raw = String(
+    input && typeof input === 'object'
+      ? (input.message || input.error_description || input.error || '')
+      : (input ?? '')
+  ).replace(/\s+/g, ' ').trim();
+
+  if (!raw) {
+    return 'Microsoft sign-in could not be completed. Try again or sign in with your username and password.';
+  }
+
+  if (raw.startsWith('Microsoft ') && !looksLikeVendorOAuthDiagnostics(raw)) {
+    return raw;
+  }
+
+  const aadCode = extractAadstsErrorCode(raw);
+  if (aadCode && AADSTS_USER_MESSAGES[aadCode]) {
+    return AADSTS_USER_MESSAGES[aadCode];
+  }
+
+  const lower = raw.toLowerCase();
+  if (lower === 'access_denied' || lower.includes('user cancelled') || lower.includes('user canceled')) {
+    return 'Microsoft sign-in was cancelled.';
+  }
+  if (lower.includes('interaction_required')) {
+    return 'Microsoft sign-in needs additional verification. Please try again.';
+  }
+  if (lower.startsWith('invalid_client') || lower.includes('client secret') && lower.includes('expired')) {
+    return AADSTS_USER_MESSAGES['7000222'];
+  }
+  if (lower.startsWith('invalid_grant')) {
+    return 'Microsoft sign-in expired or was already used. Please start again from the login page.';
+  }
+
+  if (looksLikeVendorOAuthDiagnostics(raw)) {
+    return 'Microsoft sign-in could not be completed. Try again or sign in with your username and password. If the problem continues, contact an administrator.';
+  }
+
+  if (raw.length > 220) {
+    return 'Microsoft sign-in could not be completed. Try again or sign in with your username and password.';
+  }
+
+  return raw;
+}
+
+function toUserFacingAuthMessage(error) {
+  if (!error) return sanitizeMicrosoftAuthUserMessage('');
+  if (error instanceof MicrosoftAuthError) return sanitizeMicrosoftAuthUserMessage(error.message);
+  return sanitizeMicrosoftAuthUserMessage(error);
 }
 
 function base64Url(input) {
@@ -53,8 +133,34 @@ function requireSession(req) {
   }
 }
 
+function isProductionNodeEnv() {
+  return String(process.env.NODE_ENV || '').trim().toLowerCase() === 'production';
+}
+
+function mergeRedirectUrisFromProcessEnv(config) {
+  if (isProductionNodeEnv() || !config) return config;
+  const extra = parseRedirectUrisFromEnv(process.env);
+  if (!extra.length) return config;
+  const merged = new Set(
+    (Array.isArray(config.redirectUris) ? config.redirectUris : [])
+      .map((uri) => normalizeRedirectUri(uri))
+      .filter(Boolean)
+  );
+  extra.forEach((uri) => {
+    const normalized = normalizeRedirectUri(uri);
+    if (normalized) merged.add(normalized);
+  });
+  const redirectUris = [...merged];
+  return {
+    ...config,
+    redirectUris,
+    redirectUri: redirectUris[0] || config.redirectUri || ''
+  };
+}
+
 function resolveMicrosoftAuthConfig() {
-  return getMicrosoftAuthConfig(integrationVariableService.buildMicrosoftAuthEffectiveEnv());
+  const config = getMicrosoftAuthConfig(integrationVariableService.buildMicrosoftAuthEffectiveEnv());
+  return mergeRedirectUrisFromProcessEnv(config);
 }
 
 function clearClientCache() {
@@ -238,10 +344,10 @@ async function handleCallback(req) {
   const config = requireConfig();
 
   if (req.query?.error) {
-    throw new MicrosoftAuthError(
-      String(req.query.error_description || req.query.error || 'Microsoft login was cancelled.'),
-      { statusCode: 400, code: 'MICROSOFT_AUTH_CANCELLED' }
+    const safeMessage = sanitizeMicrosoftAuthUserMessage(
+      req.query.error_description || req.query.error || 'Microsoft login was cancelled.'
     );
+    throw new MicrosoftAuthError(safeMessage, { statusCode: 400, code: 'MICROSOFT_AUTH_CANCELLED' });
   }
 
   const code = String(req.query?.code || '').trim();
@@ -281,12 +387,20 @@ async function handleCallback(req) {
   assertCallbackMatchesStoredRedirect(req, redirectUri);
 
   const client = getClient(config);
-  const result = await client.acquireTokenByCode({
-    code,
-    scopes: config.scopes,
-    redirectUri,
-    codeVerifier: stored.codeVerifier
-  });
+  let result;
+  try {
+    result = await client.acquireTokenByCode({
+      code,
+      scopes: config.scopes,
+      redirectUri,
+      codeVerifier: stored.codeVerifier
+    });
+  } catch (error) {
+    throw new MicrosoftAuthError(sanitizeMicrosoftAuthUserMessage(error), {
+      statusCode: 400,
+      code: 'MICROSOFT_TOKEN_EXCHANGE_FAILED'
+    });
+  }
 
   const claims = result?.idTokenClaims || {};
   const account = result?.account || {};
@@ -348,5 +462,7 @@ module.exports = {
   buildCallbackUriFromRequest,
   resolveRedirectUriForRequest,
   pickAllowlistedRedirectUri,
+  sanitizeMicrosoftAuthUserMessage,
+  toUserFacingAuthMessage,
   MICROSOFT_CALLBACK_PATH
 };

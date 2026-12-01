@@ -10,6 +10,7 @@ const {
   validateMicrosoftAuthConfig
 } = require('../config/microsoftAuth');
 const microsoftAuthService = require('../MVC/services/microsoftAuthService');
+const settingService = require('../MVC/services/settingService');
 
 function mockReq({ host = 'app.example.com', proto = 'https' } = {}) {
   return {
@@ -110,6 +111,55 @@ test('getMicrosoftAuthConfig reads from explicit env object (integration snapsho
   });
   assert.equal(config.clientId, 'client-id');
   assert.ok(config.redirectUris.includes('https://equportal.app/auth/microsoft/callback'));
+});
+
+test('getConfig merges localhost redirect from process.env when integration lists production only (non-production)', () => {
+  const originalGet = settingService.get;
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevPlural = process.env.MICROSOFT_REDIRECT_URIS;
+  const prevSingle = process.env.MICROSOFT_REDIRECT_URI;
+  process.env.NODE_ENV = 'development';
+  process.env.MICROSOFT_REDIRECT_URI = 'http://localhost:3000/auth/microsoft/callback';
+  delete process.env.MICROSOFT_REDIRECT_URIS;
+  settingService.get = () => ({
+    app: {
+      integrationVariables: [{
+        key: 'MICROSOFT_REDIRECT_URIS',
+        isSecret: false,
+        value: 'https://equportal.app/auth/microsoft/callback'
+      }]
+    }
+  });
+  try {
+    const config = microsoftAuthService.getConfig();
+    assert.ok(config.redirectUris.includes('https://equportal.app/auth/microsoft/callback'));
+    assert.ok(config.redirectUris.includes('http://localhost:3000/auth/microsoft/callback'));
+    const req = mockReq({ host: 'localhost:3000', proto: 'http' });
+    const uri = microsoftAuthService.resolveRedirectUriForRequest(req, config);
+    assert.equal(uri, 'http://localhost:3000/auth/microsoft/callback');
+  } finally {
+    settingService.get = originalGet;
+    if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevNodeEnv;
+    if (prevPlural === undefined) delete process.env.MICROSOFT_REDIRECT_URIS;
+    else process.env.MICROSOFT_REDIRECT_URIS = prevPlural;
+    if (prevSingle === undefined) delete process.env.MICROSOFT_REDIRECT_URI;
+    else process.env.MICROSOFT_REDIRECT_URI = prevSingle;
+  }
+});
+
+test('sanitizeMicrosoftAuthUserMessage maps expired client secret without Azure diagnostics', () => {
+  const raw = "invalid_client: Error(s): 7000222 - Timestamp: 2026-12-01T17:07:41Z - Description: AADSTS7000222: The provided client secret keys for app 'd709274c-3f5c-4139-a74c-ef0e3a8c877c' are expired. Trace ID: b3f14b8b-61dd-4346-947b-b32b46dafc00 Correlation ID: 1bde87f4-5e1d-4fab-b128-63dfe8bdd0d5";
+  const safe = microsoftAuthService.sanitizeMicrosoftAuthUserMessage(raw);
+  assert.match(safe, /client secret has expired/i);
+  assert.doesNotMatch(safe, /Trace ID/i);
+  assert.doesNotMatch(safe, /d709274c/i);
+  assert.doesNotMatch(safe, /AADSTS7000222/);
+});
+
+test('sanitizeMicrosoftAuthUserMessage maps redirect URI mismatch', () => {
+  const safe = microsoftAuthService.sanitizeMicrosoftAuthUserMessage('AADSTS50011: reply url does not match');
+  assert.match(safe, /redirect URI/i);
 });
 
 test('parseRedirectUrisFromEnv adds callback from PUBLIC_APP_URL when not listed explicitly', () => {

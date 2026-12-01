@@ -992,7 +992,10 @@
                 <input type="text" name="integrationVarKey" class="form-control font-monospace" value="<%= String(row.key || '') %>" placeholder="CANADA_POST_ADDRESS_API_KEY">
               </div>
               <div class="col-md-4">
-                <input type="<%= row.isSecret ? 'password' : 'text' %>" name="integrationVarValue" class="form-control font-monospace" value="<%= row.isSecret ? '' : String(row.value || '') %>" placeholder="<%= row.isSecret && row.valueHint ? ('Stored: ' + row.valueHint) : 'Value' %>">
+                <div class="input-group">
+                  <input type="<%= row.isSecret ? 'password' : 'text' %>" name="integrationVarValue" class="form-control font-monospace integration-var-value-input" value="<%= row.isSecret ? '' : String(row.value || '') %>" placeholder="<%= row.isSecret && row.valueHint ? ('Stored: ' + row.valueHint) : 'Value' %>">
+                  <button type="button" class="btn btn-outline-secondary" data-integration-var-expand title="Open in editor"><i class="bi bi-arrows-fullscreen"></i></button>
+                </div>
               </div>
               <div class="col-md-2">
                 <input type="hidden" name="integrationVarSecret" class="integration-var-secret-hidden" value="<%= row.isSecret ? 'true' : 'false' %>">
@@ -1026,6 +1029,32 @@
           <button type="submit" class="btn btn-filled btn-primary btn-md">Save Defaults</button>
       </div>
    </form>
+  </div>
+</div>
+
+<div class="modal fade" id="integrationVarValueModal" tabindex="-1" aria-labelledby="integrationVarValueModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="integrationVarValueModalLabel">
+          Integration variable <code class="font-monospace ms-1" id="integrationVarModalKey"></code>
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <textarea id="integrationVarModalTextarea" class="form-control font-monospace" rows="14" spellcheck="false" placeholder="Value"></textarea>
+        <p class="form-text small mb-0 mt-2" id="integrationVarModalSecretHint" hidden>
+          Secret values: leave blank to keep the stored value. Enter a new value here to replace it on <strong>Save Defaults</strong>.
+        </p>
+        <p class="form-text small mb-0 mt-2 text-muted">
+          Click <strong>Apply</strong> to copy this text into the row, then submit the form to persist.
+        </p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary btn-sm" id="integrationVarModalApply">Apply</button>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -1280,7 +1309,10 @@ document.addEventListener('DOMContentLoaded', () => {
         <input type="text" name="integrationVarKey" class="form-control font-monospace" placeholder="CANADA_POST_ADDRESS_API_KEY">
       </div>
       <div class="col-md-4">
-        <input type="text" name="integrationVarValue" class="form-control font-monospace" placeholder="Value">
+        <div class="input-group">
+          <input type="text" name="integrationVarValue" class="form-control font-monospace integration-var-value-input" placeholder="Value">
+          <button type="button" class="btn btn-outline-secondary" data-integration-var-expand title="Open in editor"><i class="bi bi-arrows-fullscreen"></i></button>
+        </div>
       </div>
       <div class="col-md-2">
         <input type="hidden" name="integrationVarSecret" class="integration-var-secret-hidden" value="false">
@@ -1308,6 +1340,63 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!list || !row) return;
     list.appendChild(row);
     row.querySelector('input[name="integrationVarKey"]')?.focus();
+  });
+
+  let integrationVarModalActiveRow = null;
+  const integrationVarValueModalEl = document.getElementById('integrationVarValueModal');
+  const integrationVarModalTextarea = document.getElementById('integrationVarModalTextarea');
+  const integrationVarModalKeyEl = document.getElementById('integrationVarModalKey');
+  const integrationVarModalSecretHint = document.getElementById('integrationVarModalSecretHint');
+  let integrationVarValueModalInstance = null;
+
+  function getIntegrationVarValueModal() {
+    if (!integrationVarValueModalEl || !window.bootstrap?.Modal) return null;
+    if (!integrationVarValueModalInstance) {
+      integrationVarValueModalInstance = new window.bootstrap.Modal(integrationVarValueModalEl);
+    }
+    return integrationVarValueModalInstance;
+  }
+
+  function openIntegrationVarValueModal(row) {
+    if (!row || !integrationVarModalTextarea) return;
+    integrationVarModalActiveRow = row;
+    const keyInput = row.querySelector('input[name="integrationVarKey"]');
+    const valueInput = row.querySelector('input[name="integrationVarValue"]');
+    const isSecret = Boolean(row.querySelector('.integration-var-secret-toggle')?.checked);
+    const key = String(keyInput?.value || '').trim() || '(new variable)';
+    if (integrationVarModalKeyEl) integrationVarModalKeyEl.textContent = key;
+    integrationVarModalTextarea.value = String(valueInput?.value || '');
+    integrationVarModalTextarea.placeholder = isSecret
+      ? 'Leave blank to keep the stored secret, or enter a new value'
+      : 'Value';
+    if (integrationVarModalSecretHint) integrationVarModalSecretHint.hidden = !isSecret;
+    const modal = getIntegrationVarValueModal();
+    if (!modal) {
+      alert('Editor modal is not available on this page.');
+      return;
+    }
+    modal.show();
+    integrationVarModalTextarea.focus();
+  }
+
+  document.getElementById('integrationVarModalApply')?.addEventListener('click', () => {
+    if (!integrationVarModalActiveRow) return;
+    const valueInput = integrationVarModalActiveRow.querySelector('input[name="integrationVarValue"]');
+    if (valueInput && integrationVarModalTextarea) {
+      valueInput.value = integrationVarModalTextarea.value;
+    }
+    getIntegrationVarValueModal()?.hide();
+    integrationVarModalActiveRow = null;
+  });
+
+  integrationVarValueModalEl?.addEventListener('hidden.bs.modal', () => {
+    integrationVarModalActiveRow = null;
+  });
+
+  document.addEventListener('click', (event) => {
+    const expandBtn = event.target.closest('[data-integration-var-expand]');
+    if (!expandBtn) return;
+    openIntegrationVarValueModal(expandBtn.closest('.integration-var-row'));
   });
 
   function syncIntegrationVarSecretRow(row) {

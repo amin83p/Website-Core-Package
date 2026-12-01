@@ -116,7 +116,7 @@
         <% if (typeof microsoftAuthEnabled !== 'undefined' && microsoftAuthEnabled) { %>
           <div class="login-divider" role="presentation"><span>or continue with</span></div>
           <div class="d-grid mb-3">
-            <a href="/auth/microsoft" class="btn btn-outline-secondary py-2 fw-semibold">
+            <a href="/auth/microsoft" id="loginMicrosoftBtn" class="btn btn-outline-secondary py-2 fw-semibold">
               <i class="bi bi-microsoft me-2"></i>Microsoft
             </a>
           </div>
@@ -256,8 +256,19 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 });
 
+function queueLoginGreetingAfterAuth() {
+  try { sessionStorage.setItem('loginGreetingPending', 'login'); } catch (_) {}
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   const form = document.getElementById('loginForm');
+  try {
+    const u = new URL(window.location.href);
+    if (u.searchParams.get('loginGreeting') !== 'login') {
+      sessionStorage.removeItem('loginGreetingPending');
+      sessionStorage.removeItem('festiveAudioPendingReason');
+    }
+  } catch (_) {}
 
   form.addEventListener('submit', async e => {
     e.preventDefault();
@@ -292,13 +303,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const result = await response.json();
 
       if (response.ok) {
-        if (window.LoginGreetingAudio && typeof window.LoginGreetingAudio.queuePendingLogin === 'function') {
-          window.LoginGreetingAudio.queuePendingLogin();
-        } else if (typeof window.queueLoginGreetingPending === 'function') {
-          window.queueLoginGreetingPending();
-        } else {
-          try { sessionStorage.setItem('loginGreetingPending', 'login'); } catch (_) {}
-        }
+        queueLoginGreetingAfterAuth();
         window.location.href = result.redirectUrl || '/dashboard';
       } else {
         if (result.status === 'captcha_required') {

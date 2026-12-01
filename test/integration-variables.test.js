@@ -84,6 +84,8 @@ test('application defaults view includes integration variables tab', () => {
   assert.match(viewSource, /CANADA_POST_ADDRESS_API_KEY/);
   assert.match(viewSource, /Canada Post AddressComplete/);
   assert.match(viewSource, /data-integration-var-validate/);
+  assert.match(viewSource, /data-integration-var-expand/);
+  assert.match(viewSource, /integrationVarValueModal/);
   assert.match(viewSource, /integration-variables\/validate/);
 });
 

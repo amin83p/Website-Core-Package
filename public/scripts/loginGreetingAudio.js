@@ -12,8 +12,12 @@
   const IDB_STORE = 'blobs';
   const DEFAULT_VOLUME = 0.35;
   const ACTIVITY_THROTTLE_MS = 60000;
+  const URL_GREETING_PARAM = 'loginGreeting';
+  const URL_GREETING_VALUE = 'login';
+  const PENDING_LOGIN_COOKIE = 'login_greeting_pending';
 
   let activeAudio = null;
+  let gestureReplayBound = false;
   let activeStopTimer = null;
   let activeCanPlayTimer = null;
   let playbackSessionId = 0;
@@ -21,6 +25,9 @@
   let cachedObjectUrl = '';
   let cachedObjectSourceUrl = '';
   let cacheResolveInflight = null;
+  let autoplayCancelledForGesture = false;
+  let preferDirectLoginPlayback = false;
+  let loginGreetingPendingActive = false;
 
   function readConfig() {
     const cfg = global.__LOGIN_GREETING_AUDIO__;
@@ -176,9 +183,46 @@
     return null;
   }
 
+  function isLikelyMp3Bytes(buffer) {
+    const normalized = normalizeArrayBuffer(buffer);
+    if (!normalized || normalized.byteLength < 4) return false;
+    const bytes = new Uint8Array(normalized);
+    if (bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) return true;
+    if (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0) return true;
+    return false;
+  }
+
+  async function deleteIdbBlobRecord(url) {
+    try {
+      const db = await openIdb();
+      if (!db) return;
+      await new Promise((resolve) => {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).delete(url);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+    } catch (_) {}
+  }
+
+  async function invalidateAudioCacheForUrl(url) {
+    const token = String(url || '').trim();
+    if (!token) return;
+    if (cachedObjectSourceUrl === token) {
+      revokeCachedObjectUrl();
+    }
+    await deleteIdbBlobRecord(token);
+    try {
+      if (global.caches && typeof global.caches.open === 'function') {
+        const cache = await global.caches.open(CACHE_NAME);
+        await cache.delete(new Request(token, { credentials: 'same-origin' }));
+      }
+    } catch (_) {}
+  }
+
   function blobRecordToObjectUrl(record) {
     const buffer = normalizeArrayBuffer(record && record.buffer);
-    if (!buffer || buffer.byteLength < 64) return '';
+    if (!buffer || buffer.byteLength < 64 || !isLikelyMp3Bytes(buffer)) return '';
     const mime = String(record.mime || 'audio/mpeg');
     const blob = new Blob([buffer], { type: mime.startsWith('audio/') ? mime : 'audio/mpeg' });
     return URL.createObjectURL(blob);
@@ -190,11 +234,15 @@
     const idbRecord = await readIdbBlobRecord(url);
     const idbBuffer = idbRecord ? normalizeArrayBuffer(idbRecord.buffer) : null;
     if (idbBuffer && idbBuffer.byteLength > 64) {
-      const objectUrl = blobRecordToObjectUrl({ buffer: idbBuffer, mime: idbRecord.mime });
-      if (objectUrl) {
-        cachedObjectUrl = objectUrl;
-        cachedObjectSourceUrl = url;
-        return objectUrl;
+      if (!isLikelyMp3Bytes(idbBuffer)) {
+        await deleteIdbBlobRecord(url);
+      } else {
+        const objectUrl = blobRecordToObjectUrl({ buffer: idbBuffer, mime: idbRecord.mime });
+        if (objectUrl) {
+          cachedObjectUrl = objectUrl;
+          cachedObjectSourceUrl = url;
+          return objectUrl;
+        }
       }
     }
 
@@ -219,9 +267,16 @@
       const blob = await response.blob();
       const blobType = String(blob.type || '').toLowerCase();
       const looksLikeHtml = blobType.includes('html');
-      if (!blob.size || blob.size < 64 || looksLikeHtml) return '';
+      if (!blob.size || blob.size < 64 || looksLikeHtml) {
+        await invalidateAudioCacheForUrl(url);
+        return '';
+      }
       const mime = blobType.startsWith('audio/') ? blobType : 'audio/mpeg';
       const buffer = await blob.arrayBuffer();
+      if (!isLikelyMp3Bytes(buffer)) {
+        await invalidateAudioCacheForUrl(url);
+        return '';
+      }
       await writeIdbBlobRecord(url, buffer, mime);
       cachedObjectUrl = URL.createObjectURL(new Blob([buffer], { type: mime }));
       cachedObjectSourceUrl = url;
@@ -248,6 +303,11 @@
         cacheResolveInflight = null;
       }
     }
+  }
+
+  function markLoginGreetingSatisfied() {
+    loginGreetingPendingActive = false;
+    preferDirectLoginPlayback = false;
   }
 
   function warmGreetingCache() {
@@ -284,7 +344,38 @@
     } catch (_) {}
   }
 
+  function consumePendingLoginFromUrl() {
+    try {
+      const url = new URL(global.location.href);
+      if (String(url.searchParams.get(URL_GREETING_PARAM) || '').trim() !== URL_GREETING_VALUE) {
+        return '';
+      }
+      url.searchParams.delete(URL_GREETING_PARAM);
+      const next = `${url.pathname}${url.search}${url.hash}`;
+      global.history.replaceState({}, global.document.title, next);
+      return URL_GREETING_VALUE;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function consumePendingLoginCookie() {
+    try {
+      const raw = String(global.document.cookie || '');
+      const pattern = new RegExp(`(?:^|;\\s*)${PENDING_LOGIN_COOKIE}=1(?:;|$)`);
+      if (!pattern.test(raw)) return '';
+      global.document.cookie = `${PENDING_LOGIN_COOKIE}=; Max-Age=0; path=/`;
+      return URL_GREETING_VALUE;
+    } catch (_) {
+      return '';
+    }
+  }
+
   function consumePendingLogin() {
+    const fromUrl = consumePendingLoginFromUrl();
+    if (fromUrl) return fromUrl;
+    const fromCookie = consumePendingLoginCookie();
+    if (fromCookie) return fromCookie;
     try {
       let pending = String(global.sessionStorage.getItem(STORAGE_PENDING) || '').trim();
       if (!pending) {
@@ -299,13 +390,98 @@
     }
   }
 
+  function playGreetingFromUserGesture() {
+    const cfg = readConfig();
+    if (!cfg.enabled || isMuted() || prefersReducedMotion()) return false;
+    const url = String(cfg.audioUrl || '').trim();
+    if (!url) return false;
+    const useBlob = Boolean(cachedObjectUrl && cachedObjectSourceUrl === url);
+    const useDirectFirst = preferDirectLoginPlayback || loginGreetingPendingActive;
+    const playbackId = playbackSessionId;
+    const maxSec = Math.max(3, Math.min(60, Number(cfg.audioMaxSeconds) || 12));
+
+    function finishPlaybackFail() {
+      if (loginGreetingPendingActive) {
+        scheduleGestureReplay('login');
+      }
+    }
+
+    function attemptPlayback(playbackSrc, srcKind, allowDirectFallback) {
+      if (playbackId !== playbackSessionId) return false;
+      stopActiveAudio('user-gesture');
+      const audio = new Audio();
+      audio.src = playbackSrc;
+      audio.volume = DEFAULT_VOLUME;
+      audio.preload = 'auto';
+      activeAudio = audio;
+      activeStopTimer = global.setTimeout(() => {
+        if (playbackId !== playbackSessionId) return;
+        stopActiveAudio('max-duration');
+      }, maxSec * 1000);
+
+      const tryDirectFallback = (err) => {
+        if (srcKind === 'direct' && useDirectFirst && useBlob) {
+          attemptPlayback(cachedObjectUrl, 'blob', true);
+          return;
+        }
+        if (!allowDirectFallback) {
+          finishPlaybackFail();
+          return;
+        }
+        invalidateAudioCacheForUrl(url).finally(() => {
+          attemptPlayback(url, 'direct', false);
+        });
+      };
+
+      audio.addEventListener('error', () => {
+        tryDirectFallback(new Error('audio-element-error'));
+      }, { once: true });
+
+      try {
+        const playPromise = audio.play();
+        if (playPromise && typeof playPromise.then === 'function') {
+          playPromise.then(() => {
+            markLoginGreetingSatisfied();
+          }).catch(tryDirectFallback);
+        }
+      } catch (err) {
+        tryDirectFallback(err);
+      }
+      return true;
+    }
+
+    if (useDirectFirst) {
+      return attemptPlayback(url, 'direct', useBlob);
+    }
+    return attemptPlayback(useBlob ? cachedObjectUrl : url, useBlob ? 'blob' : 'direct', useBlob);
+  }
+
+  function scheduleGestureReplay(reason) {
+    if (gestureReplayBound || isMuted() || prefersReducedMotion()) return;
+    gestureReplayBound = true;
+    const unbind = () => {
+      global.document.removeEventListener('pointerdown', onGesture, true);
+      global.document.removeEventListener('keydown', onGesture, true);
+    };
+    const onGesture = () => {
+      gestureReplayBound = false;
+      unbind();
+      autoplayCancelledForGesture = true;
+      stopActiveAudio('gesture-preempt-autoplay');
+      playGreetingFromUserGesture();
+    };
+    global.document.addEventListener('pointerdown', onGesture, { capture: true });
+    global.document.addEventListener('keydown', onGesture, { capture: true });
+  }
+
   function queuePendingLogin() {
     try {
       global.sessionStorage.setItem(STORAGE_PENDING, 'login');
     } catch (_) {}
   }
 
-  function playGreeting() {
+  function playGreeting(options = {}) {
+    const directFirst = options.directFirst === true;
     const cfg = readConfig();
     if (!cfg.active && !cfg.enabled) return Promise.resolve(false);
     const url = String(cfg.audioUrl || '').trim();
@@ -316,6 +492,9 @@
     if (isMuted()) return Promise.resolve(false);
 
     function runPlayback(playbackSrc, usedCacheBlob, allowDirectFallback) {
+      if (autoplayCancelledForGesture) {
+        return Promise.resolve(false);
+      }
       stopActiveAudio('runPlayback-start');
       const playbackId = playbackSessionId;
       const audio = new Audio();
@@ -345,6 +524,7 @@
           .then(() => true)
           .catch(() => {
             if (playbackId !== playbackSessionId) return false;
+            if (autoplayCancelledForGesture) return false;
             if (usedCacheBlob && allowDirectFallback && url) {
               abandonAudioElement(audio);
               if (activeAudio === audio) activeAudio = null;
@@ -390,10 +570,26 @@
       });
     }
 
+    if (directFirst) {
+      resolveCachedObjectUrl(url).catch(() => '');
+      return runPlayback(url, false, true).then((played) => {
+        if (played) {
+          markLoginGreetingSatisfied();
+          return true;
+        }
+        if (autoplayCancelledForGesture) return false;
+        return resolveCachedObjectUrl(url).then((objectUrl) => {
+          if (!objectUrl) return false;
+          return runPlayback(objectUrl, true, true);
+        });
+      });
+    }
+
     return resolveCachedObjectUrl(url).then((objectUrl) => {
+      if (autoplayCancelledForGesture) return false;
       const playbackSrc = objectUrl || url;
       return runPlayback(playbackSrc, !!objectUrl, true);
-    });
+    }).catch(() => false);
   }
 
   function syncMuteButton() {
@@ -428,7 +624,18 @@
     return normalized || '/';
   }
 
+  function isPublicAuthSurface() {
+    const body = global.document.body;
+    if (body && body.classList && body.classList.contains('login-page-body')) return true;
+    const current = normalizeAppPath(global.location?.pathname);
+    if (current === '/login' || current.startsWith('/login/')) return true;
+    if (current === '/force-login' || current.startsWith('/force-login/')) return true;
+    if (current.startsWith('/auth/')) return true;
+    return false;
+  }
+
   function isUserMainDashboardSurface(cfg = readConfig()) {
+    if (isPublicAuthSurface()) return false;
     if (global.document.getElementById('main-header')) return true;
     const current = normalizeAppPath(global.location?.pathname);
     const primary = normalizeAppPath(cfg.primaryDashboardHref);
@@ -456,23 +663,39 @@
 
   function maybePlayOnPageLoad() {
     const cfg = readConfig();
+    const onDashboard = isUserMainDashboardSurface(cfg);
     if (!cfg.enabled) return Promise.resolve(false);
-    if (!isUserMainDashboardSurface(cfg)) {
+    if (!onDashboard) {
       return Promise.resolve(false);
     }
 
     const pending = consumePendingLogin();
     if (pending === 'login') {
+      autoplayCancelledForGesture = false;
+      preferDirectLoginPlayback = true;
+      loginGreetingPendingActive = true;
+      scheduleGestureReplay('login');
       touchLastActivityAt(true);
-      return playGreeting();
+      return playGreeting({ directFirst: true }).then((played) => {
+        if (played) {
+          markLoginGreetingSatisfied();
+        } else if (!autoplayCancelledForGesture) {
+          scheduleGestureReplay('login');
+        }
+        return played;
+      });
     }
 
     const lastAt = readLastActivityAt();
     const now = Date.now();
     const threshold = inactivityThresholdMs(cfg);
-    if (lastAt > 0 && now - lastAt >= threshold) {
+    const idleMs = lastAt > 0 ? now - lastAt : 0;
+    if (lastAt > 0 && idleMs >= threshold) {
       touchLastActivityAt(true);
-      return playGreeting();
+      return playGreeting().then((played) => {
+        if (!played) scheduleGestureReplay('inactivity');
+        return played;
+      });
     }
 
     if (lastAt === 0) {
@@ -486,8 +709,9 @@
     if (!cfg.enabled) return;
     warmGreetingCache();
     bindMuteButton();
-    bindActivityTracking();
-    maybePlayOnPageLoad();
+    maybePlayOnPageLoad().finally(() => {
+      bindActivityTracking();
+    });
   }
 
   global.LoginGreetingAudio = {
