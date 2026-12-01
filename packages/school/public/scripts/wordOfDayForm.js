@@ -515,8 +515,21 @@
     if (autofill?.applyMappedFields) {
       autofill.applyMappedFields(fields, aiAutofillBindings, {
         wodExamples(value) {
-          examples = Array.isArray(value)
-            ? value.map((row) => String(row || '').trim()).filter(Boolean).slice(0, 3)
+          let list = value;
+          if (typeof list === 'string') {
+            const text = list.trim();
+            if (text.startsWith('[')) {
+              try {
+                list = JSON.parse(text);
+              } catch (_) {
+                list = text ? [text] : [];
+              }
+            } else {
+              list = text ? text.split(',').map((row) => row.trim()).filter(Boolean) : [];
+            }
+          }
+          examples = Array.isArray(list)
+            ? list.map((row) => String(row || '').trim()).filter(Boolean).slice(0, 3)
             : [];
           const draft = qs('wodExampleDraft');
           if (draft) draft.value = '';

@@ -1,6 +1,9 @@
 'use strict';
 
-const { sanitizeDefinitionOutputsForClient } = require('./schoolAiOutputFieldSyncService');
+const {
+  sanitizeDefinitionOutputsForClient,
+  inferFieldFromSchema
+} = require('./schoolAiOutputFieldSyncService');
 
 function cleanText(value) {
   return String(value || '').trim();
@@ -48,6 +51,54 @@ function typeToWidget(type) {
   return 'text';
 }
 
+function catalogFieldFromPersistedRow(row, jsonSchema = null) {
+  const resultKey = cleanText(row?.resultKey);
+  if (!resultKey) return null;
+  const schema = jsonSchema && typeof jsonSchema === 'object' ? jsonSchema : null;
+  const formUi = schema ? extractFormUi(schema) : null;
+  const uiByKey = new Map((formUi?.fields || []).map((uiRow) => [uiRow.resultKey, uiRow]));
+  const properties = schema?.properties && typeof schema.properties === 'object' ? schema.properties : {};
+  const required = Array.isArray(schema?.required) ? schema.required : [];
+  const prop = properties[resultKey] || {};
+  const ui = uiByKey.get(resultKey) || {};
+  const schemaInferred = inferFieldFromSchema(resultKey, prop, required.includes(resultKey));
+  const schemaSaysArray = cleanText(prop.type).toLowerCase() === 'array';
+  const uiSaysStringList = cleanText(ui.widget).toLowerCase() === 'stringlist';
+  const persistedStringList = cleanText(row.type).toLowerCase() === 'stringlist';
+  let widget = cleanText(ui.widget) || typeToWidget(row.type);
+  let schemaType = cleanText(prop.type) || cleanText(row.type) || 'string';
+
+  if (schemaSaysArray || uiSaysStringList || persistedStringList || schemaInferred.type === 'stringList') {
+    widget = 'stringList';
+    schemaType = 'array';
+  } else if (cleanText(ui.widget).toLowerCase() === 'textarea' || cleanText(row.type).toLowerCase() === 'textarea') {
+    widget = 'textarea';
+    schemaType = 'string';
+  } else if (cleanText(ui.enumSource) || schemaInferred.type === 'select' || cleanText(row.type).toLowerCase() === 'select') {
+    widget = cleanText(ui.widget) || 'radioGroup';
+    schemaType = 'string';
+  } else if (!cleanText(ui.widget)) {
+    widget = inferWidgetFromSchema(prop) || widget;
+    if (widget === 'stringList') schemaType = 'array';
+  }
+
+  const enumValues = Array.isArray(row.options) && row.options.length
+    ? row.options.map((o) => (typeof o === 'string' ? o : o.value))
+    : (Array.isArray(prop.enum) ? [...prop.enum] : (Array.isArray(prop.items?.enum) ? [...prop.items.enum] : []));
+
+  return {
+    resultKey,
+    label: cleanText(ui.label) || cleanText(row.label) || resultKey,
+    widget,
+    enumSource: cleanText(ui.enumSource) || '',
+    required: Boolean(row.required),
+    minItems: ui.minItems != null ? ui.minItems : (prop.minItems ?? null),
+    maxItems: ui.maxItems != null ? ui.maxItems : (prop.maxItems ?? null),
+    schemaType,
+    enumValues
+  };
+}
+
 function buildOutputCatalog(definition = {}) {
   const output = definition?.output && typeof definition.output === 'object' ? definition.output : {};
   const mode = cleanText(output.mode).toLowerCase() || 'text';
@@ -56,18 +107,9 @@ function buildOutputCatalog(definition = {}) {
   if (persisted.length) {
     const fields = persisted
       .filter((row) => row.status !== 'schema_missing')
-      .map((row) => ({
-        resultKey: row.resultKey,
-        label: row.label || row.resultKey,
-        widget: typeToWidget(row.type),
-        enumSource: '',
-        required: Boolean(row.required),
-        minItems: null,
-        maxItems: null,
-        schemaType: row.type,
-        enumValues: Array.isArray(row.options) ? row.options.map((o) => o.value) : []
-      }));
-    return { outputMode: mode, fields, formUi: null, outputs: persisted };
+      .map((row) => catalogFieldFromPersistedRow(row, jsonSchema))
+      .filter(Boolean);
+    return { outputMode: mode, fields, formUi: extractFormUi(jsonSchema), outputs: persisted };
   }
   if (!jsonSchema) {
     return { outputMode: mode, fields: [], formUi: null };

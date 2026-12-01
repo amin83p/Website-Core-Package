@@ -95,6 +95,33 @@ function testMapNestedDotPathResultKey() {
   assert.strictEqual(fields['nested.text'], 'from path');
 }
 
+function testPersistedExamplesTypeTextStillMapsArray() {
+  const seed = wodMongoDefinition();
+  const definition = {
+    output: seed.output,
+    outputs: [
+      { resultKey: 'pronunciation', label: 'Pronunciation', type: 'text', required: true, status: 'active' },
+      { resultKey: 'meaning', label: 'Meaning', type: 'textarea', required: true, status: 'active' },
+      { resultKey: 'examples', label: 'Examples', type: 'text', required: true, status: 'active' },
+      { resultKey: 'difficulty', label: 'Difficulty', type: 'select', required: true, status: 'active' },
+      { resultKey: 'wordTypes', label: 'Word types', type: 'stringList', required: true, status: 'active' }
+    ]
+  };
+  const catalog = schoolAiOutputCatalogService.buildOutputCatalog(definition);
+  const examplesField = catalog.fields.find((row) => row.resultKey === 'examples');
+  assert.strictEqual(examplesField.widget, 'stringList');
+  const fields = schoolAiOutputBindingService.mapAiResultToFormValues({
+    pronunciation: '/t/',
+    meaning: 'A test definition.',
+    examples: ['One.', 'Two.', 'Three.'],
+    difficulty: 'medium',
+    wordTypes: ['noun']
+  }, { serviceKey: SERVICE_KEY, consumerKey: CONSUMER_KEY, definition });
+  assert.strictEqual(fields.examples.length, 3);
+  assert.strictEqual(typeof fields.examples, 'object');
+  assert.strictEqual(typeof fields.examples[0], 'string');
+}
+
 function testMapAutofillPayloadUsesBindingService() {
   const fields = wordOfDayAiAutofillService.mapAutofillPayload({
     pronunciation: 'x',
@@ -112,6 +139,7 @@ const tests = [
   ['build catalog', testBuildOutputCatalog],
   ['resolve bindings', testResolveBindingsValidatesKeys],
   ['map sample json', testMapWoDSampleJson],
+  ['persisted examples text type', testPersistedExamplesTypeTextStillMapsArray],
   ['map dot path', testMapNestedDotPathResultKey],
   ['reject unknown binding', testMapRejectsUnknownBindingKey],
   ['strip x-formUi prompt', testPromptStripsFormUi],

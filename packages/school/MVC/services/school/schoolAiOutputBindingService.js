@@ -49,6 +49,19 @@ function sanitizeFieldValue(field, rawValue) {
     }
     return out;
   }
+  const treatAsExampleList = widget === 'stringList'
+    || field?.schemaType === 'array'
+    || field?.resultKey === 'examples';
+  if (Array.isArray(rawValue) && treatAsExampleList) {
+    const list = wordOfDayModel.sanitizeExamples(rawValue);
+    const minItems = Number(field?.minItems) || 0;
+    const maxItems = Number(field?.maxItems) || list.length;
+    const sliced = list.slice(0, maxItems > 0 ? maxItems : list.length);
+    if (minItems > 0 && sliced.length < minItems) {
+      throw new Error(`AI response did not include ${minItems} example sentence(s).`);
+    }
+    return sliced;
+  }
   if (widget === 'stringList' || field?.schemaType === 'array') {
     const list = wordOfDayModel.sanitizeExamples(rawValue);
     const minItems = Number(field?.minItems) || 0;
