@@ -16,6 +16,54 @@ function normalizeText(value = '') {
   return String(value || '').trim();
 }
 
+function normalizeDateOnly(value = '') {
+  const raw = normalizeText(value);
+  if (!raw) return '';
+  const match = raw.match(/^(\d{4}-\d{2}-\d{2})/);
+  return match ? match[1] : raw;
+}
+
+function dateRangeOverlaps(rowStart, rowEnd, filterStart, filterEnd) {
+  const start = normalizeDateOnly(rowStart);
+  const end = normalizeDateOnly(rowEnd || rowStart);
+  const from = normalizeDateOnly(filterStart);
+  const to = normalizeDateOnly(filterEnd);
+  if (from && end && end < from) return false;
+  if (to && start && start > to) return false;
+  return true;
+}
+
+function parseEnrollmentDateRange(query = {}) {
+  return {
+    enrollmentStartDate: normalizeDateOnly(
+      query.enrollmentStartDate || query.startDate || query.dateFrom || ''
+    ),
+    enrollmentEndDate: normalizeDateOnly(
+      query.enrollmentEndDate || query.endDate || query.dateTo || ''
+    )
+  };
+}
+
+function periodEndDate(period = {}) {
+  return normalizeDateOnly(
+    period?.endDate || period?.completionDate || period?.expectedFinishDate || period?.startDate
+  );
+}
+
+function isVoidEnrollmentPeriod(period = {}) {
+  const status = String(period?.status || '').trim().toLowerCase();
+  return status === 'void' || status === 'voided';
+}
+
+function enrollmentPeriodOverlapsRange(period, enrollmentStartDate, enrollmentEndDate) {
+  if (!enrollmentStartDate && !enrollmentEndDate) return true;
+  if (isVoidEnrollmentPeriod(period)) return false;
+  const pStart = normalizeDateOnly(period?.startDate);
+  if (!pStart) return false;
+  const pEnd = periodEndDate(period);
+  return dateRangeOverlaps(pStart, pEnd, enrollmentStartDate, enrollmentEndDate);
+}
+
 function formatContactLabel(raw = '', fallback = 'Contact') {
   const token = normalizeText(raw);
   if (!token) return fallback;
@@ -146,7 +194,10 @@ function addToStudentSet(map, studentId, value) {
   set.add(token);
 }
 
-async function buildStudentContactIndexes(reqUser, orgId) {
+async function buildStudentContactIndexes(reqUser, orgId, options = {}) {
+  const enrollmentStartDate = normalizeDateOnly(options.enrollmentStartDate || '');
+  const enrollmentEndDate = normalizeDateOnly(options.enrollmentEndDate || '');
+  const restrictEnrollmentWindow = Boolean(enrollmentStartDate || enrollmentEndDate);
   const orgToken = toPublicId(orgId);
   const [periods, classes, registrations] = await Promise.all([
     schoolDataService.getClassEnrollmentPeriodsByOrg(orgToken, reqUser).catch(() => []),
@@ -164,12 +215,21 @@ async function buildStudentContactIndexes(reqUser, orgId) {
   const funderIdsByStudent = new Map();
   const programIdsByStudent = new Map();
   const teacherPersonIdsByStudent = new Map();
+  const studentsWithEnrollmentInRange = new Set();
 
   (Array.isArray(periods) ? periods : []).forEach((period) => {
-    const status = String(period?.status || '').trim().toLowerCase();
-    if (status === 'void' || status === 'voided') return;
+    if (isVoidEnrollmentPeriod(period)) return;
     const studentId = toPublicId(period?.studentId);
     if (!studentId) return;
+    const inEnrollmentWindow = enrollmentPeriodOverlapsRange(
+      period,
+      enrollmentStartDate,
+      enrollmentEndDate
+    );
+    if (restrictEnrollmentWindow) {
+      if (!inEnrollmentWindow) return;
+      studentsWithEnrollmentInRange.add(studentId);
+    }
     addToStudentSet(funderIdsByStudent, studentId, normalizePeriodFunderId(period));
     const classId = toPublicId(period?.classId);
     const classRow = classId ? classById.get(classId) : null;
@@ -195,7 +255,13 @@ async function buildStudentContactIndexes(reqUser, orgId) {
     if (studentId && programId) addToStudentSet(programIdsByStudent, studentId, programId);
   });
 
-  return { funderIdsByStudent, programIdsByStudent, teacherPersonIdsByStudent };
+  return {
+    funderIdsByStudent,
+    programIdsByStudent,
+    teacherPersonIdsByStudent,
+    studentsWithEnrollmentInRange,
+    restrictEnrollmentWindow
+  };
 }
 
 function setIntersects(setA, filterList) {
@@ -251,7 +317,20 @@ function studentPassesFilters({
 
   if (!personMatchesCityFilter(person, filters.cities)) return false;
 
+  if (filters.enrollmentStartDate || filters.enrollmentEndDate) {
+    if (!indexes.restrictEnrollmentWindow) return false;
+    const eligible = indexes.studentsWithEnrollmentInRange;
+    if (!(eligible instanceof Set) || !eligible.has(studentId)) return false;
+  }
+
   return true;
+}
+
+function formatStudentContactEmailsPlain(items) {
+  return (Array.isArray(items) ? items : [])
+    .map((item) => normalizeText(item?.value))
+    .filter(Boolean)
+    .join('; ');
 }
 
 function buildContactRow(student, person) {
@@ -268,6 +347,7 @@ function buildContactRow(student, person) {
 }
 
 function parseReportFilters(query = {}) {
+  const enrollmentDates = parseEnrollmentDateRange(query);
   return {
     genders: parseGenderFilterList(query.genders || query.gender),
     funderIds: parseFunderFilterList(query.funderIds || query.funderId),
@@ -276,7 +356,9 @@ function parseReportFilters(query = {}) {
       query.teacherPersonIds || query.teacherPersonId || query.teacherId
     ),
     cities: parseCommaCityList(query.cities || query.city),
-    feeCategories: parseFeeCategoryFilterList(query.feeCategories || query.feeCategory)
+    feeCategories: parseFeeCategoryFilterList(query.feeCategories || query.feeCategory),
+    enrollmentStartDate: enrollmentDates.enrollmentStartDate,
+    enrollmentEndDate: enrollmentDates.enrollmentEndDate
   };
 }
 
@@ -311,7 +393,10 @@ async function buildStudentContactInfoReport({ reqUser, query = {} } = {}) {
   const filters = parseReportFilters(query);
   const [allStudents, indexes, filterOptions] = await Promise.all([
     schoolDataService.fetchAllData('students', {}, reqUser, schoolDataService.buildRouteAccessContext({ user: reqUser })),
-    buildStudentContactIndexes(reqUser, orgId),
+    buildStudentContactIndexes(reqUser, orgId, {
+      enrollmentStartDate: filters.enrollmentStartDate,
+      enrollmentEndDate: filters.enrollmentEndDate
+    }),
     resolveFilterOptions(reqUser)
   ]);
   const students = (Array.isArray(allStudents) ? allStudents : []).filter((row) => {
@@ -354,10 +439,14 @@ module.exports = {
   parseGenderFilterList,
   parseFeeCategoryFilterList,
   parseFunderFilterList,
+  parseEnrollmentDateRange,
   parseReportFilters,
   collectLabeledContactEmails,
   collectLabeledContactAddresses,
+  formatStudentContactEmailsPlain,
   personMatchesCityFilter,
+  dateRangeOverlaps,
+  enrollmentPeriodOverlapsRange,
   studentPassesFilters,
   normalizePeriodFunderId,
   buildStudentContactIndexes,

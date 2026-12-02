@@ -15450,6 +15450,12 @@
     }).join('; ');
   }
 
+  function formatStudentContactEmailsExport(items) {
+    return (Array.isArray(items) ? items : []).map(function (item) {
+      return String(item.value || '').trim();
+    }).filter(Boolean).join('; ');
+  }
+
   function hubCsvEscape(value) {
     const text = String(value == null ? '' : value);
     if (/[",\r\n]/.test(text)) return '"' + text.replace(/"/g, '""') + '"';
@@ -15575,6 +15581,12 @@
     }
     const cities = hubInputValue('hubStudentContactCities');
     if (cities) parts.push('City: ' + cities);
+    const enrollStart = hubInputValue('hubStudentContactEnrollmentStart');
+    const enrollEnd = hubInputValue('hubStudentContactEnrollmentEnd');
+    if (enrollStart || enrollEnd) {
+      const rangeLabel = (enrollStart || '…') + ' – ' + (enrollEnd || '…');
+      parts.push('Enrollment: ' + rangeLabel);
+    }
     return parts.length ? parts.join(' · ') : 'All active students (no filters selected)';
   }
 
@@ -15812,7 +15824,7 @@
       return [
         hubCsvEscape(row.firstName || ''),
         hubCsvEscape(row.lastName || ''),
-        hubCsvEscape(formatStudentContactLabeledExport(row.emails)),
+        hubCsvEscape(formatStudentContactEmailsExport(row.emails)),
         hubCsvEscape(formatStudentContactLabeledExport(row.addresses))
       ].join(',');
     });
@@ -15832,6 +15844,10 @@
       renderEnrollmentCompletionsMultiSelect('hubStudentContactFeeCategoryIds', 'Category fee (optional)', hubStudentContactFeeCategoryOptions, []);
       const cityEl = document.getElementById('hubStudentContactCities');
       if (cityEl) cityEl.value = '';
+      const enrollStartEl = document.getElementById('hubStudentContactEnrollmentStart');
+      const enrollEndEl = document.getElementById('hubStudentContactEnrollmentEnd');
+      if (enrollStartEl) enrollStartEl.value = '';
+      if (enrollEndEl) enrollEndEl.value = '';
       hubStudentContactPayload = null;
       const target = studentContactInfoResultsEl();
       if (target) target.innerHTML = renderStudentContactWaitingState();
@@ -15862,6 +15878,8 @@
     const teacherIds = readHubMultiSelectValues('hubStudentContactTeacherIds');
     const feeCategoryIds = readHubMultiSelectValues('hubStudentContactFeeCategoryIds');
     const cities = hubInputValue('hubStudentContactCities');
+    const enrollmentStart = hubInputValue('hubStudentContactEnrollmentStart');
+    const enrollmentEnd = hubInputValue('hubStudentContactEnrollmentEnd');
     const requestQuery = new URLSearchParams();
     if (genderIds.length) requestQuery.set('genders', genderIds.join(','));
     if (funderIds.length) requestQuery.set('funderIds', funderIds.join(','));
@@ -15869,6 +15887,8 @@
     if (teacherIds.length) requestQuery.set('teacherPersonIds', teacherIds.join(','));
     if (feeCategoryIds.length) requestQuery.set('feeCategories', feeCategoryIds.join(','));
     if (cities) requestQuery.set('cities', cities);
+    if (enrollmentStart) requestQuery.set('enrollmentStartDate', enrollmentStart);
+    if (enrollmentEnd) requestQuery.set('enrollmentEndDate', enrollmentEnd);
 
     hubStudentContactLoading = true;
     const resultsEl = studentContactInfoResultsEl();
@@ -15954,6 +15974,16 @@
       '<label class="form-label fw-bold small" for="hubStudentContactCities">City</label>',
       '<input type="text" id="hubStudentContactCities" class="form-control form-control-sm" placeholder="Calgary, Edmonton" autocomplete="off">',
       '<div class="form-text">Comma-separated. Matches any address city (OR).</div>',
+      '</div>',
+      '<div class="hub-weekly-reports-filter-field">',
+      '<label class="form-label fw-bold small" for="hubStudentContactEnrollmentStart">Enrollment from</label>',
+      '<input type="date" id="hubStudentContactEnrollmentStart" class="form-control form-control-sm" autocomplete="off">',
+      '<div class="form-text">Include only students with enrollment overlapping this window.</div>',
+      '</div>',
+      '<div class="hub-weekly-reports-filter-field">',
+      '<label class="form-label fw-bold small" for="hubStudentContactEnrollmentEnd">Enrollment to</label>',
+      '<input type="date" id="hubStudentContactEnrollmentEnd" class="form-control form-control-sm" autocomplete="off">',
+      '<div class="form-text">Leave either date empty for an open-ended range.</div>',
       '</div>',
       '</div>',
       '<div class="row g-3 align-items-end">',

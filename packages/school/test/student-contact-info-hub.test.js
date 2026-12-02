@@ -69,7 +69,9 @@ test('studentPassesFilters applies gender and fee category', () => {
   const indexes = {
     funderIdsByStudent: new Map(),
     programIdsByStudent: new Map(),
-    teacherPersonIdsByStudent: new Map()
+    teacherPersonIdsByStudent: new Map(),
+    studentsWithEnrollmentInRange: new Set(),
+    restrictEnrollmentWindow: false
   };
   const student = { id: 'STU/1', feeCategory: 'Domestic' };
   const person = { demographics: { gender: 'F' }, contact: { addresses: [] } };
@@ -120,12 +122,81 @@ test('studentPassesFilters matches funder and program indexes', () => {
   assert.equal(pass, true);
 });
 
+test('dateRangeOverlaps treats enrollment intervals inclusively', () => {
+  assert.equal(studentContactInfoHubService.dateRangeOverlaps('2026-01-01', '2026-03-31', '2026-03-01', '2026-06-01'), true);
+  assert.equal(studentContactInfoHubService.dateRangeOverlaps('2026-01-01', '2026-02-28', '2026-03-01', '2026-06-01'), false);
+});
+
+test('enrollmentPeriodOverlapsRange ignores void enrollments', () => {
+  assert.equal(
+    studentContactInfoHubService.enrollmentPeriodOverlapsRange(
+      { startDate: '2026-01-01', endDate: '2026-06-01', status: 'void' },
+      '2026-03-01',
+      '2026-06-01'
+    ),
+    false
+  );
+  assert.equal(
+    studentContactInfoHubService.enrollmentPeriodOverlapsRange(
+      { startDate: '2026-01-01', endDate: '2026-06-01', status: 'completed' },
+      '2026-03-01',
+      '2026-06-01'
+    ),
+    true
+  );
+});
+
+test('studentPassesFilters requires enrollment in range when dates set', () => {
+  const indexes = {
+    funderIdsByStudent: new Map(),
+    programIdsByStudent: new Map(),
+    teacherPersonIdsByStudent: new Map(),
+    studentsWithEnrollmentInRange: new Set(['STU/1']),
+    restrictEnrollmentWindow: true
+  };
+  const student = { id: 'STU/1' };
+  const person = { contact: { addresses: [] } };
+  const filters = {
+    genders: [],
+    funderIds: [],
+    programIds: [],
+    teacherPersonIds: [],
+    cities: [],
+    feeCategories: [],
+    enrollmentStartDate: '2026-01-01',
+    enrollmentEndDate: '2026-06-30'
+  };
+  assert.equal(
+    studentContactInfoHubService.studentPassesFilters({ student, person, filters, indexes }),
+    true
+  );
+  assert.equal(
+    studentContactInfoHubService.studentPassesFilters({
+      student: { id: 'STU/2' },
+      person,
+      filters,
+      indexes
+    }),
+    false
+  );
+});
+
+test('formatStudentContactEmailsPlain lists values only', () => {
+  const text = studentContactInfoHubService.formatStudentContactEmailsPlain([
+    { label: 'Work', value: 'a@example.com' },
+    { label: 'Home', value: 'b@example.com' }
+  ]);
+  assert.equal(text, 'a@example.com; b@example.com');
+});
+
 test('report hub view and service expose student-contact-info workspace', () => {
   assert.match(reportHubView, /data-hub-workspace-section="student-contact-info"/);
   assert.match(reportHubView, /renderStudentContactInfoWorkspace/);
   assert.match(reportHubView, /hubStudentContactExportCsv/);
   assert.match(reportHubView, /hub-student-contact-data-table/);
   assert.match(reportHubView, /hub-student-contact-table-wrap/);
+  assert.match(reportHubView, /hubStudentContactEnrollmentStart/);
+  assert.match(reportHubView, /formatStudentContactEmailsExport/);
   assert.match(reportHubService, /key === 'student-contact-info'/);
   assert.match(reportHubService, /studentContactInfoHubService/);
 });
