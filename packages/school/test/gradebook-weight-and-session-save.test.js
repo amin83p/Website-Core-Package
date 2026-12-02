@@ -281,3 +281,16 @@ test('sessionManager supports period performance log activity modal and persiste
   assert.match(sessionManagerSource, /periodLogExcludedPersonIds/);
   assert.match(sessionManagerSource, /gb-period-log-exclude/);
 });
+
+test('sessionManager period log supports confirmed remove and add-student flow', () => {
+  assert.match(sessionManagerSource, /gb-period-log-exclude[\s\S]*sessionConfirmBox/);
+  assert.match(sessionManagerSource, /gbPeriodLogAddableStudents/);
+  assert.match(sessionManagerSource, /gbIncludePersonInPeriodLog/);
+  assert.match(sessionManagerSource, /gb-period-log-add/);
+  assert.match(sessionManagerSource, /gradebookPeriodLogAddStudentModal/);
+});
+
+test('sessionManager gradebook activities default collapsed on load and gradebook tab', () => {
+  assert.match(sessionManagerSource, /function gbCollapseAllActivities/);
+  assert.match(sessionManagerSource, /id === 'gradebook'[\s\S]*gbCollapseAllActivities/);
+});

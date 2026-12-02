@@ -4318,6 +4318,27 @@
     </div>
 </div>
 
+<div class="modal fade" id="gradebookPeriodLogAddStudentModal" tabindex="-1" aria-labelledby="gradebookPeriodLogAddStudentModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title fw-bold" id="gradebookPeriodLogAddStudentModalTitle"><i class="bi bi-person-plus me-2"></i>Add students to period log</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="gbPeriodLogAddModalGbId" value="">
+                <p class="small text-muted mb-3" id="gbPeriodLogAddModalActivityLabel">—</p>
+                <div id="gbPeriodLogAddModalEmpty" class="small text-muted d-none">No other students with report instances for this session.</div>
+                <div id="gbPeriodLogAddModalList" class="list-group"></div>
+            </div>
+            <div class="modal-footer bg-light">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary fw-bold" id="gbPeriodLogAddModalConfirmBtn" disabled>Add selected</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <div class="modal fade" id="sessionContentModal" tabindex="-1" aria-labelledby="sessionContentModalTitle" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-scrollable">
         <div class="modal-content">
@@ -8741,6 +8762,8 @@ document.addEventListener('DOMContentLoaded', () => {
             const id = btn.getAttribute('data-session-panel');
             if (id) setActivePanel(id);
             if (id === 'gradebook') {
+                gbCollapseAllActivities();
+                gbRenderList();
                 void gbLoadMakeupActivitiesIfNeeded();
             }
             if (id === 'assignments') {
@@ -11066,6 +11089,13 @@ document.addEventListener('DOMContentLoaded', () => {
     let gradebooksState = [];
     const gbCollapsedIds = new Set();
 
+    function gbCollapseAllActivities() {
+        gradebooksState.forEach((gb) => {
+            const id = String(gb?.id || '').trim();
+            if (id) gbCollapsedIds.add(id);
+        });
+    }
+
     function gbEscapeHtml(str) {
         const d = document.createElement('div');
         d.textContent = str == null ? '' : String(str);
@@ -11282,6 +11312,43 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         gb.scores[pid] = null;
         if (gb.scoreComments && typeof gb.scoreComments === 'object') delete gb.scoreComments[pid];
+        gbPrunePeriodLogScores(gb);
+        gbRenderList();
+        markSessionAutosaveGradebookDirty();
+    }
+
+    function gbPeriodLogAddableStudents(gb) {
+        if (!gb || !gb.periodPerformanceLog) return [];
+        const current = new Set(gbRosterRowsForActivity(gb).map((row) => gbNormalizePersonId(row.personId)));
+        return gbPeriodLogEligibleRoster().filter((row) => !current.has(gbNormalizePersonId(row.personId)));
+    }
+
+    function gbIncludePersonInPeriodLog(gb, personId) {
+        if (!gb || !gb.periodPerformanceLog || gbReadOnly) return;
+        const pid = gbNormalizePersonId(personId);
+        if (!pid) return;
+        if (Array.isArray(gb.periodLogExcludedPersonIds)) {
+            gb.periodLogExcludedPersonIds = gb.periodLogExcludedPersonIds.filter((row) => gbNormalizePersonId(row) !== pid);
+        }
+        if (!gb.scores || typeof gb.scores !== 'object') gb.scores = {};
+        if (gb.scores[pid] === undefined) gb.scores[pid] = null;
+        gbPrunePeriodLogScores(gb);
+        gbRenderList();
+        markSessionAutosaveGradebookDirty();
+    }
+
+    function gbIncludePersonsInPeriodLog(gb, personIds = []) {
+        if (!gb || !gb.periodPerformanceLog || gbReadOnly) return;
+        const list = Array.isArray(personIds) ? personIds : [];
+        list.forEach((personId) => {
+            const pid = gbNormalizePersonId(personId);
+            if (!pid) return;
+            if (Array.isArray(gb.periodLogExcludedPersonIds)) {
+                gb.periodLogExcludedPersonIds = gb.periodLogExcludedPersonIds.filter((row) => gbNormalizePersonId(row) !== pid);
+            }
+            if (!gb.scores || typeof gb.scores !== 'object') gb.scores = {};
+            if (gb.scores[pid] === undefined) gb.scores[pid] = null;
+        });
         gbPrunePeriodLogScores(gb);
         gbRenderList();
         markSessionAutosaveGradebookDirty();
@@ -11597,6 +11664,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 existingIds.add(id);
             });
             gbMakeupActivitiesHydrated = true;
+            gbCollapseAllActivities();
             gbRenderList();
         })().catch((err) => {
             gbMakeupActivitiesLoadPromise = null;
@@ -11806,7 +11874,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         ? '<span class="badge bg-warning-subtle text-dark border ms-1">Not on attendance</span>'
                         : '';
                     const periodLogExcludeBtn = gb.periodPerformanceLog && !gbReadOnly
-                        ? `<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1 gb-period-log-exclude" data-gb-id="${gbEscapeHtml(gb.id)}" data-person-id="${gbEscapeHtml(pid)}" title="Remove from this period log (no overall grade)" aria-label="Remove from period log"><i class="bi bi-person-dash" aria-hidden="true"></i></button>`
+                        ? `<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1 gb-period-log-exclude" data-gb-id="${gbEscapeHtml(gb.id)}" data-person-id="${gbEscapeHtml(pid)}" data-student-name="${gbEscapeHtml(name)}" title="Remove from this period log (no overall grade)" aria-label="Remove from period log"><i class="bi bi-person-dash" aria-hidden="true"></i></button>`
                         : '';
                     const nameCell = periodLogExcludeBtn
                         ? `<div class="d-flex align-items-center justify-content-between gap-2"><span>${gbEscapeHtml(name)}${periodLogAttendanceBadge}</span>${periodLogExcludeBtn}</div>`
@@ -11860,6 +11928,16 @@ document.addEventListener('DOMContentLoaded', () => {
                 }).join(''))
                 : `<tr><td colspan="5" class="text-muted small ps-3 py-2">No students on the attendance roster yet. Add enrollments to enter scores; saved activities and settings are shown below.</td></tr>`;
 
+            const periodLogAddable = gb.periodPerformanceLog ? gbPeriodLogAddableStudents(gb) : [];
+            const periodLogAddToolbar = gb.periodPerformanceLog && !gbReadOnly
+                ? `<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                    <button type="button" class="btn btn-outline-primary btn-sm gb-period-log-add" data-gb-id="${gbEscapeHtml(gb.id)}" ${periodLogAddable.length ? '' : 'disabled'} title="${periodLogAddable.length ? 'Add students to this period log' : 'No other students with report instances for this session'}">
+                        <i class="bi bi-person-plus me-1" aria-hidden="true"></i>Add student
+                    </button>
+                    ${periodLogAddable.length ? '' : '<span class="small text-muted">No other students with report instances for this session.</span>'}
+                   </div>`
+                : '';
+
             parts.push(`
                 <div class="card border shadow-sm session-gradebook-card mb-3" data-gb-id="${gbEscapeHtml(gb.id)}">
                     <div class="card-header bg-white d-flex flex-wrap align-items-start gap-2 py-3">
@@ -11878,6 +11956,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     </div>
                     <div class="card-body pt-0 gb-card-collapsible${collapsed ? ' d-none' : ''}">
                         ${gb.activityContent ? `<div class="gb-activity-body mb-3">${gbEscapeHtml(gb.activityContent)}</div>` : '<p class="small text-muted mb-3 fst-italic">No activity description.</p>'}
+                        ${periodLogAddToolbar}
                         <div class="table-responsive">
                             <table class="table table-sm table-bordered align-middle mb-0">
                                 <thead class="table-light"><tr><th class="ps-3">Student</th><th style="min-width:120px;">${gbEscapeHtml(gradeHeader)}</th><th style="min-width:72px;" title="Score as percent of this activity's total points">%</th><th style="min-width:96px;" title="Earned weight / defined weight (% of final grade)">Weight</th><th style="min-width:72px;">Comment</th></tr></thead>
@@ -11954,9 +12033,27 @@ document.addEventListener('DOMContentLoaded', () => {
             btn.addEventListener('click', () => {
                 const gid = btn.getAttribute('data-gb-id');
                 const pid = btn.getAttribute('data-person-id');
+                const studentName = String(btn.getAttribute('data-student-name') || 'this student').trim() || 'this student';
                 const gb = gradebooksState.find((g) => String(g.id) === String(gid));
                 if (!gb) return;
-                gbExcludePersonFromPeriodLog(gb, pid);
+                void sessionConfirmBox({
+                    title: 'Remove student from period log?',
+                    icon: 'warning',
+                    html: true,
+                    message: `<p class="mb-0">Remove <strong>${gbEscapeHtml(studentName)}</strong> from this period log activity? They will not receive an overall grade here until you add them again. Save the session to keep this change.</p>`,
+                    confirmText: 'Remove',
+                    confirmClass: 'btn-danger'
+                }).then((confirmed) => {
+                    if (!confirmed) return;
+                    gbExcludePersonFromPeriodLog(gb, pid);
+                });
+            });
+        });
+        host.querySelectorAll('.gb-period-log-add').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const gid = btn.getAttribute('data-gb-id');
+                if (!gid) return;
+                gbOpenPeriodLogAddStudentModal(gid);
             });
         });
     }
@@ -12018,6 +12115,75 @@ document.addEventListener('DOMContentLoaded', () => {
     if (gbCommentModalEl && typeof bootstrap !== 'undefined') {
         gradebookCommentModalInstance = new bootstrap.Modal(gbCommentModalEl);
     }
+
+    let gradebookPeriodLogAddModalInstance = null;
+    const gbPeriodLogAddModalEl = document.getElementById('gradebookPeriodLogAddStudentModal');
+    if (gbPeriodLogAddModalEl && typeof bootstrap !== 'undefined') {
+        gradebookPeriodLogAddModalInstance = new bootstrap.Modal(gbPeriodLogAddModalEl);
+    }
+
+    function gbSyncPeriodLogAddModalConfirmState() {
+        const confirmBtn = document.getElementById('gbPeriodLogAddModalConfirmBtn');
+        const list = document.getElementById('gbPeriodLogAddModalList');
+        if (!confirmBtn || !list) return;
+        const checked = list.querySelectorAll('.gb-period-log-add-candidate:checked');
+        confirmBtn.disabled = checked.length === 0;
+    }
+
+    function gbOpenPeriodLogAddStudentModal(gbId) {
+        if (gbReadOnly) return;
+        const gb = gradebooksState.find((g) => String(g.id) === String(gbId));
+        if (!gb || !gb.periodPerformanceLog) return;
+        const addable = gbPeriodLogAddableStudents(gb);
+        const idInput = document.getElementById('gbPeriodLogAddModalGbId');
+        const activityLabel = document.getElementById('gbPeriodLogAddModalActivityLabel');
+        const emptyEl = document.getElementById('gbPeriodLogAddModalEmpty');
+        const listEl = document.getElementById('gbPeriodLogAddModalList');
+        const confirmBtn = document.getElementById('gbPeriodLogAddModalConfirmBtn');
+        if (!idInput || !activityLabel || !emptyEl || !listEl || !confirmBtn) return;
+        idInput.value = String(gb.id || '');
+        activityLabel.textContent = `Activity: ${String(gb.name || 'Period log').trim()}`;
+        if (!addable.length) {
+            emptyEl.classList.remove('d-none');
+            listEl.innerHTML = '';
+            listEl.classList.add('d-none');
+            confirmBtn.disabled = true;
+        } else {
+            emptyEl.classList.add('d-none');
+            listEl.classList.remove('d-none');
+            listEl.innerHTML = addable.map((row) => {
+                const pid = gbNormalizePersonId(row.personId);
+                const name = String(row.name || 'Student').trim();
+                const badge = row.periodLogOnAttendance === false
+                    ? ' <span class="badge bg-warning-subtle text-dark border ms-1">Not on attendance</span>'
+                    : '';
+                return `<label class="list-group-item list-group-item-action d-flex gap-2 align-items-start mb-0">
+                    <input class="form-check-input flex-shrink-0 mt-1 gb-period-log-add-candidate" type="checkbox" value="${gbEscapeHtml(pid)}" data-student-name="${gbEscapeHtml(name)}">
+                    <span>${gbEscapeHtml(name)}${badge}</span>
+                </label>`;
+            }).join('');
+            confirmBtn.disabled = true;
+        }
+        if (gradebookPeriodLogAddModalInstance) gradebookPeriodLogAddModalInstance.show();
+    }
+
+    gbPeriodLogAddModalEl?.addEventListener('change', (event) => {
+        if (!event.target.classList.contains('gb-period-log-add-candidate')) return;
+        gbSyncPeriodLogAddModalConfirmState();
+    });
+
+    document.getElementById('gbPeriodLogAddModalConfirmBtn')?.addEventListener('click', () => {
+        const gbId = String(document.getElementById('gbPeriodLogAddModalGbId')?.value || '').trim();
+        const gb = gradebooksState.find((g) => String(g.id) === gbId);
+        if (!gb) return;
+        const list = document.getElementById('gbPeriodLogAddModalList');
+        const selected = list
+            ? [...list.querySelectorAll('.gb-period-log-add-candidate:checked')].map((el) => el.value)
+            : [];
+        if (!selected.length) return;
+        gbIncludePersonsInPeriodLog(gb, selected);
+        if (gradebookPeriodLogAddModalInstance) gradebookPeriodLogAddModalInstance.hide();
+    });
 
     function gbOpenCommentModal(gbId, personId, studentName) {
         const gb = gradebooksState.find((g) => String(g.id) === String(gbId));
@@ -12694,6 +12860,7 @@ document.addEventListener('DOMContentLoaded', () => {
         document.querySelectorAll('#gradebookActivityModal label[for^="gbModalAttach"]').forEach((el) => { el.classList.add('disabled'); });
     }
 
+    gbCollapseAllActivities();
     gbRenderList();
 
     if (!contentReadOnly) {
