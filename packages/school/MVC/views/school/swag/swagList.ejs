@@ -1,0 +1,114 @@
+<%- include('partials/tablePages-start', {
+  title: title || 'School Swag',
+  newUrl: 'school/swag',
+  newLabel: 'New Swag Item',
+  newHref: (typeof canCreateSwag !== 'undefined' && canCreateSwag) ? '/school/swag/new' : '',
+  user,
+  tableName: 'School_Swag',
+  btn_export: true,
+  print: true,
+  headerManageBtns: [
+    '<a href="' + (schoolEngagementDashboardHref || schoolSectionDashboardHref) + '" class="school-navigator-dashboard btn btn-filled btn-secondary btn-md mb-2"><i class="bi bi-bag-heart me-1"></i> School Engagement</a>',
+    '<a href="/school/swag/inventory" class="btn btn-filled btn-secondary btn-md mb-2"><i class="bi bi-arrow-left-right me-1"></i> Swag Inventory</a>'
+  ]
+}) %>
+
+<%- include('partials/tablePages-search', {
+  placeholder: 'Search swag by name or ID…',
+  fields: [
+    { name: 'available', label: 'Available', type: 'select', options: ['true', 'false'] }
+  ]
+}) %>
+
+<div class="table-scroll-wrapper" data-floating-row-actions="true">
+  <table class="table-responsive size-md" id="first-table">
+    <thead>
+      <tr>
+        <th class="draggable ps-4" data-column="name">Name</th>
+        <th class="draggable" data-column="available">Available</th>
+        <th class="draggable" data-column="sizes">Sizes</th>
+        <th class="draggable" data-column="colors">Colors</th>
+        <th class="draggable" data-column="images">Images</th>
+        <th class="draggable" data-column="updated">Updated</th>
+        <th class="text-end pe-4">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% const rows = Array.isArray(data) ? data : []; %>
+      <% if (!rows.length) { %>
+        <tr class="hub-empty-row"><td colspan="7" class="text-center py-4 text-muted">No swag items found.</td></tr>
+      <% } %>
+      <% rows.forEach((item) => { %>
+        <% const sizes = Array.isArray(item.sizes) ? item.sizes : [];
+           const colors = Array.isArray(item.colors) ? item.colors : [];
+           const images = Array.isArray(item.images) ? item.images : [];
+           const updated = item.audit && item.audit.lastUpdateDateTime ? item.audit.lastUpdateDateTime.slice(0, 10) : '—'; %>
+        <tr data-swag-id="<%= item.id %>">
+          <td class="ps-4">
+            <div class="fw-semibold text-dark"><%= item.name %></div>
+            <div class="x-small text-muted font-monospace"><%= item.id %></div>
+          </td>
+          <td><span class="badge <%= item.available !== false ? 'bg-success' : 'bg-secondary' %>"><%= item.available !== false ? 'Yes' : 'No' %></span></td>
+          <td><%= sizes.length %></td>
+          <td><%= colors.length %></td>
+          <td><%= images.length %></td>
+          <td><%= updated %></td>
+          <td class="table-actions text-end pe-4">
+            <div class="row-actions-wrap">
+              <button type="button" class="btn btn-secondary btn-sm btn-row-actions-toggle" data-row-actions-id="<%= item.id %>" title="Swag actions">
+                <i class="bi bi-three-dots-vertical"></i>
+              </button>
+              <div class="row-actions-menu d-none" data-row-actions-id="<%= item.id %>">
+                <a href="/school/swag/edit/<%= item.id %>" class="btn btn-outline-primary btn-sm"><i class="bi bi-pencil-square me-2"></i>Edit</a>
+                <button type="button" class="btn btn-outline-danger btn-sm delete-swag-btn" data-id="<%= item.id %>" data-label="<%= item.name %>"><i class="bi bi-trash me-2"></i>Delete</button>
+              </div>
+            </div>
+          </td>
+        </tr>
+      <% }) %>
+    </tbody>
+  </table>
+</div>
+
+<%- include('partials/pagination', { pagination, filters, baseUrlPath: 'school/swag' }) %>
+<%- include('partials/tablePages-end') %>
+
+<script>
+(function () {
+  function findRow(id) {
+    return document.querySelector('tr[data-swag-id="' + CSS.escape(String(id)) + '"]');
+  }
+  async function deleteSwag(button) {
+    const id = String(button?.dataset?.id || '').trim();
+    if (!id) return;
+    const label = String(button?.dataset?.label || id).trim();
+    if (typeof showMessageModal !== 'function') return;
+    const confirmed = await showMessageModal({
+      title: 'Delete Swag?',
+      message: 'Delete <b>' + label + '</b>? This is only allowed when no inventory transactions exist.',
+      icon: 'warning',
+      buttons: [
+        { text: 'Cancel', class: 'btn-secondary' },
+        { text: 'Delete', class: 'btn-danger' }
+      ]
+    });
+    if (confirmed !== 'Delete') return;
+    try {
+      const response = await fetch('/school/swag/delete/' + encodeURIComponent(id), {
+        method: 'DELETE',
+        headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.status === 'error') throw new Error(result.message || 'Unable to delete this item.');
+      const row = findRow(id);
+      if (row) row.remove();
+      await showMessageModal({ title: 'Deleted', message: result.message || 'Swag item deleted.', icon: 'success', buttons: [{ text: 'OK', class: 'btn-success' }] });
+    } catch (error) {
+      await showMessageModal({ title: 'Delete Failed', message: error.message || 'Unable to delete.', icon: 'error', buttons: [{ text: 'OK', class: 'btn-danger' }] });
+    }
+  }
+  document.querySelectorAll('.delete-swag-btn').forEach((btn) => {
+    btn.addEventListener('click', () => deleteSwag(btn));
+  });
+})();
+</script>

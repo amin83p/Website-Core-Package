@@ -42,6 +42,16 @@ const UPLOAD_LIMIT_SECTIONS = Object.freeze([
     order: 8
   }),
   Object.freeze({
+    key: 'swagImage',
+    title: 'School Swag — product image',
+    description: 'Product photos attached to school swag catalog items.',
+    notes: 'Applies to image uploads on the School Swag form.',
+    defaultMaxMb: 5,
+    minMb: 1,
+    adminMaxMb: 20,
+    order: 9
+  }),
+  Object.freeze({
     key: 'bookPdf',
     title: 'Library — book PDF',
     description: 'Digital PDF attached to books in the school library catalog.',

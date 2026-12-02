@@ -30,6 +30,19 @@ function isNavigatorSection(section) {
   return section?.navigatorSection === true;
 }
 
+/** Full section catalog for resolving navigator topology; access checks still run per tile. */
+async function loadDashboardSectionContext(user) {
+  const [scopedSections, catalogSections, contextSymbols] = await Promise.all([
+    sectionsOperationsCatalogCacheService.getSectionsForUser(user),
+    sectionsOperationsCatalogCacheService.getCatalogSections(),
+    dataService.getContextSymbols(user)
+  ]);
+  const allSections = Array.isArray(catalogSections) && catalogSections.length
+    ? catalogSections
+    : (Array.isArray(scopedSections) ? scopedSections : []);
+  return { scopedSections, allSections, contextSymbols };
+}
+
 const MAIN_DASHBOARD_SORT_PRIORITY = [
   { name: 'SCHOOL', category: 'SCHOOL', sectionId: '122740', rank: 1 },
   { name: 'PTE', category: 'PTE', sectionId: '910001', rank: 2 }
@@ -874,10 +887,7 @@ async function showSectionNav(req, res) {
     const rawParam = req.params.sectionKey;
     const rawKey = rawParam != null ? decodeURIComponent(String(rawParam)) : '';
 
-    const [allSections, contextSymbols] = await Promise.all([
-      sectionsOperationsCatalogCacheService.getSectionsForUser(req.user),
-      dataService.getContextSymbols(req.user)
-    ]);
+    const { allSections, contextSymbols } = await loadDashboardSectionContext(req.user);
 
     const section = findSectionByKey(allSections, rawKey);
     if (!section) {
@@ -946,10 +956,7 @@ async function showSectionSubDashboard(req, res) {
       return res.redirect('/dashboard');
     }
 
-    const [allSections, contextSymbols] = await Promise.all([
-      sectionsOperationsCatalogCacheService.getSectionsForUser(req.user),
-      dataService.getContextSymbols(req.user)
-    ]);
+    const { allSections, contextSymbols } = await loadDashboardSectionContext(req.user);
 
     const parentSection = (allSections || []).find(s => String(s.id) === String(sectionId));
     if (!parentSection) {

@@ -71,6 +71,8 @@ const { normalizeTransactionSummary } = require('../../models/school/registratio
 const leaveRequestModel = require('../../models/school/leaveRequestModel');
 const wordOfDayModel = require('../../models/school/wordOfDayModel');
 const wisdomOfDayModel = require('../../models/school/wisdomOfDayModel');
+const schoolSwagModel = require('../../models/school/schoolSwagModel');
+const schoolSwagInventoryModel = require('../../models/school/schoolSwagInventoryModel');
 const taskModel = require('../../models/school/taskModel');
 const taskRoutingRuleModel = require('../../models/school/taskRoutingRuleModel');
 const notificationRuleModel = require('../../models/school/notificationRuleModel');
@@ -1911,6 +1913,32 @@ const schoolRepositories = {
     ],
     dateFields: ['requestDate', 'startDate', 'endDate', 'completionDate', 'audit.createDateTime', 'audit.lastUpdateDateTime']
   }),
+  swag: createSchoolRepository({
+    entityName: 'swag',
+    collectionName: 'schoolSwag',
+    getAll: schoolSwagModel.getAllSwagItems,
+    getById: schoolSwagModel.getSwagById,
+    create: schoolSwagModel.addSwag,
+    update: schoolSwagModel.updateSwag,
+    remove: schoolSwagModel.deleteSwag,
+    generateMongoCreateId: mongoCreateIdFromAllocator(schoolCatalogEntityIdService.allocateUniqueSwagId),
+    defaultSearchFields: ['id', 'orgId', 'name', 'description', 'comments'],
+    dateFields: ['audit.createDateTime', 'audit.lastUpdateDateTime']
+  }),
+  swagInventory: createSchoolRepository({
+    entityName: 'swagInventory',
+    collectionName: 'schoolSwagInventory',
+    getAll: schoolSwagInventoryModel.getAllSwagInventoryTransactions,
+    getById: schoolSwagInventoryModel.getSwagInventoryById,
+    create: schoolSwagInventoryModel.addSwagInventoryTransaction,
+    update: async () => { throw new Error('Swag inventory transactions cannot be updated.'); },
+    remove: async () => { throw new Error('Swag inventory transactions cannot be deleted.'); },
+    generateMongoCreateId: mongoCreateIdFromAllocator(schoolCatalogEntityIdService.allocateUniqueSwagInventoryId),
+    defaultSearchFields: [
+      'id', 'orgId', 'swagId', 'swagName', 'sizeName', 'colorName', 'direction', 'notes'
+    ],
+    dateFields: ['transactionDate', 'audit.createDateTime', 'audit.lastUpdateDateTime']
+  }),
   wordOfDay: createSchoolRepository({
     entityName: 'wordOfDay',
     collectionName: 'schoolWordOfDay',
@@ -3325,6 +3353,8 @@ assertQueryableCrudRepository('schoolRepositories.studentProgramRegistrations', 
 assertQueryableCrudRepository('schoolRepositories.studentTermRegistrations', schoolRepositories.studentTermRegistrations);
 assertQueryableCrudRepository('schoolRepositories.classEnrollmentPeriods', schoolRepositories.classEnrollmentPeriods);
 assertQueryableCrudRepository('schoolRepositories.leaveRequests', schoolRepositories.leaveRequests);
+assertQueryableCrudRepository('schoolRepositories.swag', schoolRepositories.swag);
+assertQueryableCrudRepository('schoolRepositories.swagInventory', schoolRepositories.swagInventory);
 assertQueryableCrudRepository('schoolRepositories.wordOfDay', schoolRepositories.wordOfDay);
 assertQueryableCrudRepository('schoolRepositories.wisdomOfDay', schoolRepositories.wisdomOfDay);
 assertQueryableCrudRepository('schoolRepositories.attendanceChangeLogs', schoolRepositories.attendanceChangeLogs);

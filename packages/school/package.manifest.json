@@ -170,6 +170,9 @@
         },
         {
           "id": "446110"
+        },
+        {
+          "id": "446118"
         }
       ],
       "related": [],
@@ -1500,6 +1503,97 @@
           "active": true
         }
       ],
+      "subsections": [],
+      "related": [],
+      "adoptExisting": true
+    },
+    {
+      "id": "446118",
+      "name": "SCHOOL_ENGAGEMENT",
+      "category": "SCHOOL",
+      "description": "Navigator for school swag merchandise, inventory, and future student surveys.",
+      "active": true,
+      "trackState": false,
+      "minimumAccessRequirement": 1,
+      "dashboardDisplay": true,
+      "mainDashboardDisplay": false,
+      "navigatorSection": true,
+      "homeURL": "/dashboard/section-nav/SCHOOL_ENGAGEMENT",
+      "inactiveMessage": "",
+      "message": "",
+      "operations": [],
+      "subsections": [
+        { "id": "446119" },
+        { "id": "446120" },
+        { "id": "446121" }
+      ],
+      "related": [],
+      "adoptExisting": true
+    },
+    {
+      "id": "446119",
+      "name": "SCHOOL_SWAG",
+      "category": "SCHOOL",
+      "description": "Manage school swag catalog items, images, sizes, and colors.",
+      "active": true,
+      "trackState": true,
+      "minimumAccessRequirement": 1,
+      "dashboardDisplay": true,
+      "mainDashboardDisplay": false,
+      "navigatorSection": false,
+      "homeURL": "/school/swag",
+      "inactiveMessage": "",
+      "message": "",
+      "operations": [
+        { "id": "OP1001", "sessionAttempts": 10, "sessionTime": 30, "active": true },
+        { "id": "OP1002", "sessionAttempts": 10, "sessionTime": 30, "active": true },
+        { "id": "OP1003", "sessionAttempts": 10, "sessionTime": 30, "active": true },
+        { "id": "OP1004", "sessionAttempts": 10, "sessionTime": 30, "active": true },
+        { "id": "OP1005", "sessionAttempts": 10, "sessionTime": 30, "active": true }
+      ],
+      "subsections": [],
+      "related": [],
+      "adoptExisting": true
+    },
+    {
+      "id": "446120",
+      "name": "SCHOOL_SWAG_INVENTORY",
+      "category": "SCHOOL",
+      "description": "Record swag stock in and out transactions by size and color.",
+      "active": true,
+      "trackState": true,
+      "minimumAccessRequirement": 1,
+      "dashboardDisplay": true,
+      "mainDashboardDisplay": false,
+      "navigatorSection": false,
+      "homeURL": "/school/swag/inventory",
+      "inactiveMessage": "",
+      "message": "",
+      "operations": [
+        { "id": "OP1001", "sessionAttempts": 10, "sessionTime": 30, "active": true },
+        { "id": "OP1002", "sessionAttempts": 10, "sessionTime": 30, "active": true },
+        { "id": "OP1003", "sessionAttempts": 10, "sessionTime": 30, "active": true },
+        { "id": "OP1004", "sessionAttempts": 10, "sessionTime": 30, "active": true }
+      ],
+      "subsections": [],
+      "related": [],
+      "adoptExisting": true
+    },
+    {
+      "id": "446121",
+      "name": "SCHOOL_STUDENT_SURVEYS",
+      "category": "SCHOOL",
+      "description": "Future home for student survey tools (not yet available).",
+      "active": false,
+      "trackState": false,
+      "minimumAccessRequirement": 1,
+      "dashboardDisplay": false,
+      "mainDashboardDisplay": false,
+      "navigatorSection": false,
+      "homeURL": "",
+      "inactiveMessage": "Student Surveys are not available yet.",
+      "message": "",
+      "operations": [],
       "subsections": [],
       "related": [],
       "adoptExisting": true
@@ -5444,6 +5538,54 @@
       "tags": [
         "SCHOOL_LIBRARY_BOOK_COVERING",
         "446117"
+      ],
+      "orgId": "SYSTEM",
+      "adoptExisting": true
+    },
+    {
+      "id": "SYM_SCHOOL_ENGAGEMENT_001",
+      "name": "SCHOOL_ENGAGEMENT",
+      "type": "class",
+      "value": "bi bi-bag-heart",
+      "tags": [
+        "SCHOOL_ENGAGEMENT",
+        "446118"
+      ],
+      "orgId": "SYSTEM",
+      "adoptExisting": true
+    },
+    {
+      "id": "SYM_SCHOOL_SWAG_001",
+      "name": "SCHOOL_SWAG",
+      "type": "class",
+      "value": "bi bi-box-seam",
+      "tags": [
+        "SCHOOL_SWAG",
+        "446119"
+      ],
+      "orgId": "SYSTEM",
+      "adoptExisting": true
+    },
+    {
+      "id": "SYM_SCHOOL_SWAG_INVENTORY_001",
+      "name": "SCHOOL_SWAG_INVENTORY",
+      "type": "class",
+      "value": "bi bi-arrow-left-right",
+      "tags": [
+        "SCHOOL_SWAG_INVENTORY",
+        "446120"
+      ],
+      "orgId": "SYSTEM",
+      "adoptExisting": true
+    },
+    {
+      "id": "SYM_SCHOOL_STUDENT_SURVEYS_001",
+      "name": "SCHOOL_STUDENT_SURVEYS",
+      "type": "class",
+      "value": "bi bi-ui-checks",
+      "tags": [
+        "SCHOOL_STUDENT_SURVEYS",
+        "446121"
       ],
       "orgId": "SYSTEM",
       "adoptExisting": true
@@ -10655,6 +10797,17 @@
       "applyDefault": true
     },
     {
+      "key": "school.swagImage",
+      "packageName": "SCHOOL",
+      "group": "School Uploads",
+      "label": "School Swag Images",
+      "defaultTemplate": "school/swag/{swagId}/images",
+      "placeholders": [
+        "swagId"
+      ],
+      "applyDefault": true
+    },
+    {
       "key": "school.bookPdf",
       "packageName": "SCHOOL",
       "group": "School Uploads",
@@ -11289,6 +11442,16 @@
       "collectionName": "schoolWisdomOfDay"
     },
     {
+      "entityType": "swag",
+      "label": "School Swag",
+      "collectionName": "schoolSwag"
+    },
+    {
+      "entityType": "swagInventory",
+      "label": "School Swag Inventory",
+      "collectionName": "schoolSwagInventory"
+    },
+    {
       "entityType": "tasks",
       "label": "Tasks",
       "collectionName": "schoolTasks"
@@ -11409,6 +11572,18 @@
         "mongo"
       ],
       "idempotencyKey": "school:ai-service-definition:school.wisdom_of_day_autofill"
+    },
+    {
+      "id": "school-engagement-swag-section",
+      "version": "0.1.7",
+      "description": "Ensure School Engagement navigator, Swag, Swag Inventory sections, symbols, and SCHOOL_STAFF access are present in MongoDB.",
+      "run": "seeders/school-engagement-swag-section-run.js",
+      "revert": "seeders/school-engagement-swag-section-revert.js",
+      "mode": "upsert",
+      "backendModes": [
+        "mongo"
+      ],
+      "idempotencyKey": "school:section:school-engagement-swag"
     }
   ],
   "migrations": [],

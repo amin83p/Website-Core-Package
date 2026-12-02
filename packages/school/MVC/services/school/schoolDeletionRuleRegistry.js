@@ -43,6 +43,7 @@ const SECTION_HREFS = Object.freeze({
   activityCategories: (id) => `/school/activities/categories/edit/${encodeURIComponent(id)}`,
   sessionStatuses: (id) => `/school/session-statuses/edit/${encodeURIComponent(id)}`,
   skills: (id) => `/school/skills/edit/${encodeURIComponent(id)}`,
+  swag: (id) => `/school/swag/edit/${encodeURIComponent(id)}`,
   holidays: (id) => `/school/holidays/edit/${encodeURIComponent(id)}`,
   registrations: {
     program: (id) => `/school/students/program-registrations/${encodeURIComponent(id)}`,
@@ -352,6 +353,28 @@ async function scanTimesheetPeriodAnyTimesheets(periodId, orgId, reqUser, rule) 
     ),
     resolveHint: rule.resolveHint || 'Delete or reassign all timesheets for this period first.',
     section: 'timesheets'
+  });
+}
+
+async function scanSwagInventoryTransactions(swagId, orgId, reqUser, rule) {
+  const rows = scopeByOrg(await schoolDataService.fetchAllData('swagInventory', {}, reqUser), orgId);
+  const matches = rows.filter((row) => idsEqual(row?.swagId, swagId));
+  if (!matches.length) return null;
+  return buildBlocker({
+    code: rule.code || 'SWAG_INVENTORY',
+    label: rule.label || 'Inventory transactions',
+    count: matches.length,
+    samples: samplesFromRows(
+      matches,
+      (row) => {
+        const qty = row.quantity != null ? row.quantity : '';
+        const dir = row.direction || 'in';
+        return `${dir} × ${qty} — ${row.sizeName || ''} / ${row.colorName || ''}`.trim();
+      },
+      () => '/school/swag/inventory'
+    ),
+    resolveHint: rule.resolveHint || 'This swag item has inventory transactions and cannot be deleted.',
+    section: 'swag'
   });
 }
 
@@ -1445,6 +1468,21 @@ const ENTITY_DEFINITIONS = Object.freeze({
     deleteMode: 'hard',
     labelFields: ['name', 'title', 'date'],
     fieldRules: []
+  },
+
+  swag: {
+    entityKey: 'swag',
+    repositoryKey: 'swag',
+    deleteMode: 'hard',
+    labelFields: ['name'],
+    fieldRules: [],
+    customScanners: [
+      async (ctx) => scanSwagInventoryTransactions(ctx.id, ctx.orgId, ctx.reqUser, {
+        code: 'SWAG_INVENTORY',
+        label: 'Inventory transactions',
+        resolveHint: 'This swag item has inventory transactions and cannot be deleted.'
+      })
+    ]
   }
 });
 
@@ -1484,7 +1522,8 @@ const REPOSITORY_KEY_TO_ENTITY_KEY = Object.freeze({
   classEnrollmentPeriods: 'classEnrollmentPeriod',
   studentProgramPriorSubjects: 'studentProgramPriorSubject',
   leaveRequests: 'leaveRequest',
-  tasks: 'task'
+  tasks: 'task',
+  swag: 'swag'
 });
 
 function resolveEntityKeyFromRepositoryKey(repositoryKey) {

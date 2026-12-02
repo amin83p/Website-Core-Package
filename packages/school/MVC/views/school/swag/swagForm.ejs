@@ -1,0 +1,237 @@
+<% const isEdit = mode === 'edit' && item;
+const swag = item || {};
+const pageTitle = typeof title !== 'undefined' ? title : (isEdit ? 'Edit Swag Item' : 'New Swag Item');
+const usedSizeIds = new Set((optionUsage && optionUsage.sizeIds) || []);
+const usedColorIds = new Set((optionUsage && optionUsage.colorIds) || []);
+const asid = typeof actionStateId !== 'undefined' ? actionStateId : '';
+const imagesJson = JSON.stringify(Array.isArray(swag.images) ? swag.images : []);
+const sizesJson = JSON.stringify(Array.isArray(swag.sizes) ? swag.sizes : []);
+const colorsJson = JSON.stringify(Array.isArray(swag.colors) ? swag.colors : []);
+const sizeCount = Array.isArray(swag.sizes) ? swag.sizes.length : 0;
+const colorCount = Array.isArray(swag.colors) ? swag.colors.length : 0;
+const imageCount = Array.isArray(swag.images) ? swag.images.length : 0;
+%>
+
+<style>
+  .school-swag-form-page .swag-option-card {
+    border-left: 4px solid var(--bs-primary);
+  }
+  .school-swag-form-page #swagImagesGrid .swag-image-card {
+    border-radius: 0.5rem;
+    overflow: hidden;
+    transition: box-shadow 0.2s ease;
+  }
+  .school-swag-form-page #swagImagesGrid .swag-image-card:hover {
+    box-shadow: 0 0.25rem 0.75rem rgba(0, 0, 0, 0.08);
+  }
+  .school-swag-form-page #swagSizesList .list-group-item,
+  .school-swag-form-page #swagColorsList .list-group-item {
+    align-items: center;
+  }
+  .school-swag-form-page .swag-catalog-kicker {
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+  .school-swag-form-page .swag-catalog-stat {
+    align-items: center;
+    border-radius: 0.5rem;
+    border: 1px solid var(--bs-border-color);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-height: 4.5rem;
+    padding: 0.75rem;
+    text-align: center;
+    background: var(--bs-body-bg);
+  }
+  .school-swag-form-page .swag-catalog-stat .swag-stat-value {
+    font-size: 1.35rem;
+    font-weight: 700;
+    line-height: 1.1;
+  }
+  .school-swag-form-page .swag-catalog-stat .swag-stat-label {
+    color: var(--bs-secondary-color);
+    font-size: 0.72rem;
+    font-weight: 600;
+    margin-top: 0.2rem;
+    text-transform: uppercase;
+  }
+</style>
+
+<span id="actionStateIdRef" data-id="<%= asid %>" hidden></span>
+<div class="sections-page school-swag-form-page">
+  <div class="d-flex align-items-center justify-content-between mb-4 flex-wrap gap-2">
+    <h1 class="page-heading size-md m-0">
+      <i class="bi bi-box-seam me-2"></i><%= pageTitle %>
+    </h1>
+    <div class="d-flex flex-column align-items-end gap-1">
+      <% if (isEdit && swag.id) { %>
+        <span class="badge bg-primary border font-monospace">ID: <%= swag.id %></span>
+      <% } %>
+      <a href="/school/swag" class="btn btn-outline-secondary btn-sm">
+        <i class="bi bi-arrow-left me-1"></i> Back to List
+      </a>
+    </div>
+  </div>
+
+  <% if (isEdit) { %>
+  <section class="mb-4" aria-labelledby="swagCatalogHeading">
+    <div class="card border-0 shadow-sm swag-option-card">
+      <div class="card-body p-3 p-md-4">
+        <p class="swag-catalog-kicker text-muted mb-1">Catalog snapshot</p>
+        <h2 id="swagCatalogHeading" class="h6 fw-bold mb-3">
+          <i class="bi bi-bag-heart me-2 text-primary" aria-hidden="true"></i>
+          <%= swag.name || 'Swag item' %>
+        </h2>
+        <div class="row g-3">
+          <div class="col-4 col-md-3">
+            <div class="swag-catalog-stat">
+              <span class="swag-stat-value"><%= imageCount %></span>
+              <span class="swag-stat-label">Images</span>
+            </div>
+          </div>
+          <div class="col-4 col-md-3">
+            <div class="swag-catalog-stat">
+              <span class="swag-stat-value"><%= sizeCount %></span>
+              <span class="swag-stat-label">Sizes</span>
+            </div>
+          </div>
+          <div class="col-4 col-md-3">
+            <div class="swag-catalog-stat">
+              <span class="swag-stat-value"><%= colorCount %></span>
+              <span class="swag-stat-label">Colors</span>
+            </div>
+          </div>
+          <div class="col-12 col-md-3 d-flex align-items-center">
+            <span class="badge <%= swag.available !== false ? 'bg-success-subtle text-success border border-success' : 'bg-secondary-subtle text-secondary border' %> px-3 py-2">
+              <%= swag.available !== false ? 'Available for distribution' : 'Not available' %>
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <% } %>
+
+  <div class="form-container wide" style="max-width: 1400px;">
+    <form id="schoolSwagForm" method="POST" action="<%= isEdit ? '/school/swag/edit/' + swag.id : '/school/swag/new' %>">
+      <input type="hidden" name="actionStateId" value="<%= asid %>">
+      <input type="hidden" name="imagesJson" id="swagImagesJson" value="">
+      <input type="hidden" name="sizesJson" id="swagSizesJson" value="">
+      <input type="hidden" name="colorsJson" id="swagColorsJson" value="">
+
+      <div class="card border-0 shadow-sm mb-4">
+        <div class="card-header bg-white border-bottom">
+          <h6 class="fw-bold m-0 text-primary"><i class="bi bi-pencil-square me-2"></i>Swag details</h6>
+          <div class="small text-muted mt-1">Name, availability, and description shown in the catalog and inventory picker.</div>
+        </div>
+        <div class="card-body p-4">
+          <div class="row g-3">
+            <div class="col-md-8">
+              <label class="form-label fw-bold" for="swagName">Name <span class="text-danger">*</span></label>
+              <input id="swagName" name="name" class="form-control size-md" required value="<%= swag.name || '' %>" maxlength="200" placeholder="e.g. School hoodie, Logo mug">
+            </div>
+            <div class="col-md-4">
+              <div class="border rounded p-3 h-100 bg-light-subtle">
+                <div class="d-flex justify-content-between gap-3 align-items-start">
+                  <div>
+                    <label class="fw-semibold mb-1" for="swagAvailableToggle">Available</label>
+                    <div class="small text-muted">Show this item in inventory and distribution lists.</div>
+                  </div>
+                  <input type="hidden" name="available" id="swagAvailableHidden" value="<%= swag.available !== false ? '1' : '0' %>">
+                  <div class="form-check form-switch">
+                    <input class="form-check-input" type="checkbox" role="switch" id="swagAvailableToggle" <%= swag.available !== false ? 'checked' : '' %>>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="col-12">
+              <label class="form-label fw-bold" for="swagDescription">Description</label>
+              <textarea id="swagDescription" name="description" class="form-control size-md" rows="4" placeholder="Product details staff should know when handing out swag."><%= swag.description || '' %></textarea>
+            </div>
+            <div class="col-12">
+              <label class="form-label fw-bold" for="swagComments">Internal comments</label>
+              <textarea id="swagComments" name="comments" class="form-control size-md" rows="2" placeholder="Optional notes for staff (not shown on public displays)."><%= swag.comments || '' %></textarea>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card border-0 shadow-sm mb-4">
+        <div class="card-header bg-white border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+          <div>
+            <h6 class="fw-bold m-0 text-primary"><i class="bi bi-images me-2"></i>Product images</h6>
+            <div class="small text-muted mt-1">Upload photos in display order. First image is used as the primary thumbnail.</div>
+          </div>
+          <button type="button" class="btn btn-outline-primary btn-sm" id="swagAddImageBtn">
+            <i class="bi bi-upload me-1"></i>Add image
+          </button>
+          <input type="file" id="swagImageFileInput" class="d-none" accept="image/*">
+        </div>
+        <div class="card-body p-4">
+          <div id="swagImagesGrid" class="row g-3"></div>
+          <div id="swagImagesEmpty" class="text-muted small border rounded bg-light px-3 py-3 mb-0">
+            No images yet. Upload one or more product photos.
+          </div>
+        </div>
+      </div>
+
+      <div class="row g-4 mb-4">
+        <div class="col-lg-6">
+          <div class="card border-0 shadow-sm h-100">
+            <div class="card-header bg-white border-bottom">
+              <h6 class="fw-bold m-0 text-primary"><i class="bi bi-rulers me-2"></i>Sizes</h6>
+              <span class="small text-muted d-block mt-1">Variants you track in inventory (e.g. S, M, L).</span>
+            </div>
+            <div class="card-body p-4">
+              <div class="input-group input-group-sm mb-3">
+                <input type="text" id="swagSizeInput" class="form-control size-md" placeholder="Type a size name and add" maxlength="80">
+                <button type="button" class="btn btn-outline-primary" id="swagAddSizeBtn">Add to list</button>
+              </div>
+              <ol class="list-group list-group-numbered border rounded mb-0" id="swagSizesList" aria-label="Size options"></ol>
+              <p class="form-text small mb-0 mt-2">Use the arrows to set display order. Sizes linked to inventory cannot be removed.</p>
+            </div>
+          </div>
+        </div>
+        <div class="col-lg-6">
+          <div class="card border-0 shadow-sm h-100">
+            <div class="card-header bg-white border-bottom">
+              <h6 class="fw-bold m-0 text-primary"><i class="bi bi-palette me-2"></i>Colors</h6>
+              <span class="small text-muted d-block mt-1">Color options for stock in / out.</span>
+            </div>
+            <div class="card-body p-4">
+              <div class="input-group input-group-sm mb-3">
+                <input type="text" id="swagColorInput" class="form-control size-md" placeholder="Type a color name and add" maxlength="80">
+                <button type="button" class="btn btn-outline-primary" id="swagAddColorBtn">Add to list</button>
+              </div>
+              <ol class="list-group list-group-numbered border rounded mb-0" id="swagColorsList" aria-label="Color options"></ol>
+              <p class="form-text small mb-0 mt-2">Use the arrows to set display order. Colors linked to inventory cannot be removed.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="d-flex flex-wrap gap-2">
+        <a href="/school/swag" class="btn btn-outline-secondary">Cancel</a>
+        <button type="submit" class="btn btn-filled btn-primary"><i class="bi bi-save me-1"></i>Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+  document.getElementById('swagAvailableToggle')?.addEventListener('change', (e) => {
+    const hidden = document.getElementById('swagAvailableHidden');
+    if (hidden) hidden.value = e.target.checked ? '1' : '0';
+  });
+  window.__SWAG_FORM_BOOT__ = {
+    images: <%- imagesJson %>,
+    sizes: <%- sizesJson %>,
+    colors: <%- colorsJson %>,
+    usedSizeIds: <%- JSON.stringify(Array.from(usedSizeIds)) %>,
+    usedColorIds: <%- JSON.stringify(Array.from(usedColorIds)) %>
+  };
+</script>
+<script src="/scripts/schoolSwagForm.js"></script>

@@ -1,0 +1,122 @@
+<% const rows = Array.isArray(data) ? data : [];
+const picker = Array.isArray(swagOptions) ? swagOptions : []; %>
+
+<%- include('partials/tablePages-start', {
+  title: title || 'School Swag Inventory',
+  newUrl: 'school/swag/inventory',
+  user,
+  tableName: 'School_Swag_Inventory',
+  btn_export: true,
+  print: true,
+  headerManageBtns: [
+    '<a href="' + (schoolEngagementDashboardHref || schoolSectionDashboardHref) + '" class="btn btn-filled btn-secondary btn-md mb-2"><i class="bi bi-bag-heart me-1"></i> School Engagement</a>',
+    '<a href="/school/swag" class="btn btn-filled btn-secondary btn-md mb-2"><i class="bi bi-box-seam me-1"></i> School Swag</a>'
+  ],
+  optionalLeadingBtns: [
+    '<button type="button" class="btn btn-filled btn-add btn-md me-2 mb-2" id="btnSwagRecordTransaction" data-bs-toggle="modal" data-bs-target="#swagInventoryModal"><i class="bi bi-plus-circle me-1"></i> New Transaction</button>'
+  ]
+}) %>
+
+<%- include('partials/tablePages-search', {
+  placeholder: 'Search transactions…',
+  fields: [
+    { name: 'direction', label: 'Direction', type: 'select', options: ['in', 'out'] }
+  ]
+}) %>
+
+<div class="table-scroll-wrapper" data-floating-row-actions="true">
+  <table class="table-responsive size-md" id="first-table">
+    <thead>
+      <tr>
+        <th class="ps-4">Date</th>
+        <th>Swag</th>
+        <th>Size</th>
+        <th>Color</th>
+        <th>Direction</th>
+        <th>Qty</th>
+        <th class="pe-4">Notes</th>
+      </tr>
+    </thead>
+    <tbody id="swagInventoryTableBody">
+      <% if (!rows.length) { %>
+        <tr><td colspan="7" class="text-center py-4 text-muted">No inventory transactions yet.</td></tr>
+      <% } %>
+      <% rows.forEach((row) => { %>
+        <tr>
+          <td class="ps-4"><%= row.transactionDate || '—' %></td>
+          <td><div class="fw-semibold"><%= row.swagName || row.swagId %></div></td>
+          <td><%= row.sizeName || '—' %></td>
+          <td><%= row.colorName || '—' %></td>
+          <td><span class="badge <%= row.direction === 'out' ? 'bg-warning text-dark' : 'bg-success' %>"><%= row.direction === 'out' ? 'Out' : 'In' %></span></td>
+          <td><%= row.quantity %></td>
+          <td class="pe-4 small text-muted"><%= row.notes || '—' %></td>
+        </tr>
+      <% }) %>
+    </tbody>
+  </table>
+</div>
+
+<%- include('partials/pagination', { pagination, filters, baseUrlPath: 'school/swag/inventory' }) %>
+<%- include('partials/tablePages-end') %>
+
+<div class="modal fade" id="swagInventoryModal" tabindex="-1" aria-labelledby="swagInventoryModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="swagInventoryModalLabel">New transaction</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label fw-bold" for="swagInvSwagId">Swag item *</label>
+          <select id="swagInvSwagId" class="form-select">
+            <option value="">Select swag…</option>
+            <% picker.forEach((opt) => { %>
+              <option value="<%= opt.id %>"><%= opt.name %></option>
+            <% }) %>
+          </select>
+        </div>
+        <div class="row g-3">
+          <div class="col-md-6">
+            <label class="form-label fw-bold" for="swagInvSizeId">Size *</label>
+            <select id="swagInvSizeId" class="form-select" disabled><option value="">Select swag first</option></select>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-bold" for="swagInvColorId">Color *</label>
+            <select id="swagInvColorId" class="form-select" disabled><option value="">Select swag first</option></select>
+          </div>
+        </div>
+        <div class="row g-3 mt-1">
+          <div class="col-md-4">
+            <label class="form-label fw-bold" for="swagInvDirection">Direction *</label>
+            <select id="swagInvDirection" class="form-select">
+              <option value="in">In</option>
+              <option value="out">Out</option>
+            </select>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label fw-bold" for="swagInvQuantity">Quantity *</label>
+            <input type="number" min="1" id="swagInvQuantity" class="form-control" value="1">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label fw-bold" for="swagInvDate">Date *</label>
+            <input type="date" id="swagInvDate" class="form-control" value="<%= todayDate || '' %>">
+          </div>
+        </div>
+        <div class="mt-3">
+          <label class="form-label fw-bold" for="swagInvNotes">Notes</label>
+          <textarea id="swagInvNotes" class="form-control" rows="2"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary" id="swagInvSaveBtn">Save</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  window.__SWAG_INVENTORY_BOOT__ = { swagOptions: <%- JSON.stringify(picker) %> };
+</script>
+<script src="/scripts/schoolSwagInventoryList.js"></script>
