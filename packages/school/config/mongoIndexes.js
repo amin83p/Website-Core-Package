@@ -80,5 +80,9 @@ module.exports = Object.freeze({
       key: { orgId: 1, userId: 1, periodType: 1, appliesTo: 1 },
       options: { name: 'idx_school_ai_user_usage_limits_org_user_period', unique: true }
     }
+  ],
+  schoolSessionStudentCases: [
+    { key: { id: 1 }, options: { name: 'idx_school_session_student_cases_id', unique: true } },
+    { key: { orgId: 1, classId: 1, sessionId: 1 }, options: { name: 'idx_school_session_student_cases_org_class_session' } }
   ]
 });

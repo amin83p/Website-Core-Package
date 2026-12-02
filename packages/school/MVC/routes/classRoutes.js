@@ -663,6 +663,9 @@ router.get('/:id/sessions/:sessionId',
 router.get('/:id/sessions/:sessionId/cases',
   requireCaseSectionOperationAny([OPERATIONS.READ_ALL, OPERATIONS.READ]),
   classCtrl.listSessionStudentCases);
+router.get('/:id/sessions/:sessionId/teaching-outline-context',
+  requireClassSessionManagePageAccess(),
+  classCtrl.getSessionTeachingOutlineContext);
 router.get('/:id/sessions/:sessionId/report-instances',
   requireClassSessionManagePageAccess(),
   classCtrl.listSessionReportInstances);
@@ -673,6 +676,9 @@ router.post('/:id/sessions/:sessionId/report-instances/:instanceId/delete',
 router.get('/:id/sessions/:sessionId/report-gradebook-skill-coverage',
   requireClassSessionManagePageAccess(),
   classCtrl.getSessionReportGradebookSkillCoverage);
+router.get('/:id/sessions/:sessionId/conduct-prefill',
+  requireClassSessionManagePageAccess(),
+  classCtrl.getSessionConductPrefill);
 router.get('/:id/sessions/:sessionId/report-assignments/prepare',
   requireAccess(SECTIONS.SCHOOL_REPORTS_ASSIGNMENT, OPERATIONS.CREATE),
   trackActionState(SECTIONS.SCHOOL_REPORTS_ASSIGNMENT, OPERATIONS.CREATE, {

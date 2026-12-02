@@ -266,7 +266,9 @@ async function buildSessionRosterReconciliation({
   sessionRoster = [],
   reqUser,
   prefetchedStudents = null,
-  prefetchedClass = null
+  prefetchedClass = null,
+  prefetchedListRows = null,
+  prefetchedReportAssignments = null
 } = {}) {
   const cleanClassId = String(classId || '').trim();
   const cleanSessionId = String(sessionId || '').trim();
@@ -274,17 +276,19 @@ async function buildSessionRosterReconciliation({
 
   const sessionContext = { sessionId: cleanSessionId, sessionDate };
 
-  const [reportAssignments, allRows] = await Promise.all([
-    schoolDataService.fetchData('reportAssignments', { classId__eq: cleanClassId }, reqUser),
-    reportViewService.buildInstanceListRows({
+  const reportAssignments = Array.isArray(prefetchedReportAssignments)
+    ? prefetchedReportAssignments
+    : await schoolDataService.fetchData('reportAssignments', { classId__eq: cleanClassId }, reqUser);
+  const allRows = Array.isArray(prefetchedListRows)
+    ? prefetchedListRows
+    : await reportViewService.buildInstanceListRows({
       reqUser,
       sessionFilter: cleanSessionId,
       sessionDateFilter: sessionDate,
       classIds: [cleanClassId],
       prefetchedStudents,
       prefetchedClass
-    })
-  ]);
+    });
 
   const sessionRows = (Array.isArray(allRows) ? allRows : [])
     .filter((row) => idsEqual(row?.classId, cleanClassId))
@@ -370,47 +374,21 @@ async function buildSessionRosterReconciliation({
   return reconciliation;
 }
 
-async function buildSessionReportInstanceRows({
+function mapSessionReportInstanceRowsFromList({
+  listRows = [],
   classId,
   sessionId,
   sessionDate = '',
-  reqUser,
-  viewerContext = null,
-  sessionRoster = [],
+  viewerContext = {},
   prefetchedStudents = null,
   prefetchedClass = null
 } = {}) {
   const cleanClassId = String(classId || '').trim();
   const cleanSessionId = String(sessionId || '').trim();
-  if (!cleanClassId || !cleanSessionId) return [];
-
-  const baseViewerContext = viewerContext || await buildSessionReportViewerContext({
-    classId: cleanClassId,
-    sessionRoster,
-    reqUser,
-    isReportAdminViewer: false,
-    prefetchedStudents
-  });
-  const sessionsForViewer = prefetchedClass?.sessions
-    || await schoolDataService.getClassSessions(cleanClassId, reqUser);
-  const sessionForViewer = (Array.isArray(sessionsForViewer) ? sessionsForViewer : [])
-    .find((row) => idsEqual(row?.sessionId || row?.id, cleanSessionId)) || null;
-  const resolvedViewerContext = {
-    ...baseViewerContext,
-    session: sessionForViewer
-  };
-
-  const allRows = await reportViewService.buildInstanceListRows({
-    reqUser,
-    sessionFilter: cleanSessionId,
-    sessionDateFilter: sessionDate,
-    classIds: [cleanClassId],
-    prefetchedStudents,
-    prefetchedClass
-  });
   const sessionContext = { sessionId: cleanSessionId, sessionDate };
+  const resolvedViewerContext = viewerContext && typeof viewerContext === 'object' ? viewerContext : {};
 
-  const sessionMatchedRows = (Array.isArray(allRows) ? allRows : [])
+  const sessionMatchedRows = (Array.isArray(listRows) ? listRows : [])
     .filter((row) => idsEqual(row?.classId, cleanClassId))
     .filter((row) => instanceRowMatchesSession(row, sessionContext));
   const visibleRows = sessionMatchedRows
@@ -420,9 +398,7 @@ async function buildSessionReportInstanceRows({
   const attendanceRosterPersonOrder = classAttendanceRosterOrderService.normalizeAttendanceRosterPersonOrder(
     classData?.attendanceRosterPersonOrder
   );
-  const studentRows = Array.isArray(prefetchedStudents)
-    ? prefetchedStudents
-  : (Array.isArray(baseViewerContext?.prefetchedStudents) ? baseViewerContext.prefetchedStudents : []);
+  const studentRows = Array.isArray(prefetchedStudents) ? prefetchedStudents : [];
   const studentIdToPersonId = new Map(
     studentRows
       .map((row) => [toPublicId(row?.id), toPublicId(row?.personId)])
@@ -440,7 +416,7 @@ async function buildSessionReportInstanceRows({
 
   const sortedRows = visibleRows
     .map((row) => ({
-      ...mapRowToDto(row, resolvedViewerContext.assignmentMap),
+      ...mapRowToDto(row, resolvedViewerContext.assignmentMap || new Map()),
       personId: resolveInstanceRowPersonId(row)
     }))
     .sort((a, b) => {
@@ -465,6 +441,157 @@ async function buildSessionReportInstanceRows({
       return String(a.id || '').localeCompare(String(b.id || ''));
     });
   return attachSessionFillReportsOpenMeta(sortedRows);
+}
+
+async function buildSessionReportManageBundle({
+  classId,
+  sessionId,
+  sessionDate = '',
+  reqUser,
+  viewerContext = null,
+  sessionRoster = [],
+  prefetchedStudents = null,
+  prefetchedClass = null,
+  isReportAdminViewer = false,
+  onPerfStep = null
+} = {}) {
+  const cleanClassId = String(classId || '').trim();
+  const cleanSessionId = String(sessionId || '').trim();
+  if (!cleanClassId || !cleanSessionId) {
+    return {
+      listRows: [],
+      loadedSource: null,
+      sessionReportInstanceRows: [],
+      sessionRosterReconciliation: [],
+      viewerContext: viewerContext || null
+    };
+  }
+
+  const baseViewerContext = viewerContext || await buildSessionReportViewerContext({
+    classId: cleanClassId,
+    sessionRoster,
+    reqUser,
+    isReportAdminViewer,
+    prefetchedStudents
+  });
+  const sessionsForViewer = prefetchedClass?.sessions
+    || await schoolDataService.getClassSessions(cleanClassId, reqUser);
+  const sessionForViewer = (Array.isArray(sessionsForViewer) ? sessionsForViewer : [])
+    .find((row) => idsEqual(row?.sessionId || row?.id, cleanSessionId)) || null;
+  const resolvedViewerContext = {
+    ...baseViewerContext,
+    session: sessionForViewer
+  };
+
+  const instanceFilters = reportViewService.buildInstanceScheduleFilters({
+    sessionFilter: cleanSessionId,
+    sessionDateFilter: sessionDate,
+    classIds: [cleanClassId]
+  });
+  const loadSourceStart = Date.now();
+  const loadedSource = await reportViewService.loadReportListSourceData(reqUser, instanceFilters, {
+    prefetchedStudents,
+    prefetchedClass
+  });
+  if (typeof onPerfStep === 'function') onPerfStep('loadSource', loadSourceStart);
+  const buildRowsStart = Date.now();
+  const listRows = await reportViewService.buildInstanceListRows({
+    reqUser,
+    sessionFilter: cleanSessionId,
+    sessionDateFilter: sessionDate,
+    classIds: [cleanClassId],
+    prefetchedStudents,
+    prefetchedClass,
+    prefetchedLoaded: loadedSource
+  });
+  if (typeof onPerfStep === 'function') onPerfStep('buildRows', buildRowsStart);
+  const mapRowsStart = Date.now();
+  const prefetchedAssignments = Array.isArray(loadedSource?.allAssignments)
+    ? loadedSource.allAssignments
+    : [...(resolvedViewerContext.assignmentMap || new Map()).values()];
+  const sessionReportInstanceRows = mapSessionReportInstanceRowsFromList({
+    listRows,
+    classId: cleanClassId,
+    sessionId: cleanSessionId,
+    sessionDate,
+    viewerContext: resolvedViewerContext,
+    prefetchedStudents,
+    prefetchedClass
+  });
+  if (typeof onPerfStep === 'function') onPerfStep('mapRows', mapRowsStart);
+  const reconciliationStart = Date.now();
+  const sessionRosterReconciliation = await buildSessionRosterReconciliation({
+    classId: cleanClassId,
+    sessionId: cleanSessionId,
+    sessionDate,
+    sessionRoster,
+    reqUser,
+    prefetchedStudents,
+    prefetchedClass,
+    prefetchedListRows: listRows,
+    prefetchedReportAssignments: prefetchedAssignments
+  });
+  if (typeof onPerfStep === 'function') onPerfStep('reconciliation', reconciliationStart);
+
+  return {
+    listRows,
+    loadedSource,
+    sessionReportInstanceRows,
+    sessionRosterReconciliation,
+    viewerContext: resolvedViewerContext
+  };
+}
+
+async function buildSessionReportInstanceRows({
+  classId,
+  sessionId,
+  sessionDate = '',
+  reqUser,
+  viewerContext = null,
+  sessionRoster = [],
+  prefetchedStudents = null,
+  prefetchedClass = null,
+  prefetchedListRows = null
+} = {}) {
+  const cleanClassId = String(classId || '').trim();
+  const cleanSessionId = String(sessionId || '').trim();
+  if (!cleanClassId || !cleanSessionId) return [];
+
+  const baseViewerContext = viewerContext || await buildSessionReportViewerContext({
+    classId: cleanClassId,
+    sessionRoster,
+    reqUser,
+    isReportAdminViewer: false,
+    prefetchedStudents
+  });
+  const sessionsForViewer = prefetchedClass?.sessions
+    || await schoolDataService.getClassSessions(cleanClassId, reqUser);
+  const sessionForViewer = (Array.isArray(sessionsForViewer) ? sessionsForViewer : [])
+    .find((row) => idsEqual(row?.sessionId || row?.id, cleanSessionId)) || null;
+  const resolvedViewerContext = {
+    ...baseViewerContext,
+    session: sessionForViewer
+  };
+
+  const allRows = Array.isArray(prefetchedListRows)
+    ? prefetchedListRows
+    : await reportViewService.buildInstanceListRows({
+      reqUser,
+      sessionFilter: cleanSessionId,
+      sessionDateFilter: sessionDate,
+      classIds: [cleanClassId],
+      prefetchedStudents,
+      prefetchedClass
+    });
+  return mapSessionReportInstanceRowsFromList({
+    listRows: allRows,
+    classId: cleanClassId,
+    sessionId: cleanSessionId,
+    sessionDate,
+    viewerContext: resolvedViewerContext,
+    prefetchedStudents,
+    prefetchedClass
+  });
 }
 
 async function listUnsubmittedSessionReports({
@@ -499,8 +626,10 @@ module.exports = {
   formatInstanceStatusBadgeClass,
   canViewerSeeSessionReportRow,
   buildSessionReportViewerContext,
+  buildSessionReportManageBundle,
   buildSessionReportInstanceRows,
   buildSessionRosterReconciliation,
+  mapSessionReportInstanceRowsFromList,
   mapRowToDto,
   resolveSessionFillReportsOpenHref,
   attachSessionFillReportsOpenMeta,

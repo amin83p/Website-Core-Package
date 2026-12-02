@@ -66,6 +66,17 @@ const REGISTRY_ENTRIES = [
     optional: true
   },
   {
+    key: 'MANAGE_SESSION_PERF',
+    group: 'School Manage Session',
+    description: 'Log Manage Session step timings and row counts to the server console when true/yes/1/on (also enabled automatically in non-production).',
+    consumers: [
+      'packages/school/MVC/controllers/school/classController.js',
+      'packages/school/MVC/services/school/manageSessionPerfService.js'
+    ],
+    secretRecommended: false,
+    optional: true
+  },
+  {
     key: 'MICROSOFT_AUTH_ENABLED',
     group: 'Microsoft OAuth',
     description: 'Enable Microsoft sign-in (true/yes/1/on).',

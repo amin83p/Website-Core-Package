@@ -1832,9 +1832,12 @@ async function loadReportListSourceData(reqUser, instanceFilters = {}, options =
     if (templateId) templateIdSet.add(templateId);
   });
 
-  const allTemplatesRaw = await listAllReportTemplates(reqUser);
-  const allTemplates = templateIdSet.size
-    ? (Array.isArray(allTemplatesRaw) ? allTemplatesRaw : []).filter((row) => templateIdSet.has(toPublicId(row?.id)))
+  const templateIds = [...templateIdSet];
+  const allTemplates = templateIds.length
+    ? (await Promise.all(templateIds.map(async (templateId) => {
+      const row = await schoolDataService.getDataById('reportTemplates', templateId, reqUser).catch(() => null);
+      return row ? withResolvedReportTemplateFields(row) : null;
+    }))).filter(Boolean)
     : [];
 
   const teacherIdSet = new Set();
@@ -1847,13 +1850,13 @@ async function loadReportListSourceData(reqUser, instanceFilters = {}, options =
     (Array.isArray(row?.teacherIds) ? row.teacherIds : []).forEach(collectTeacherId);
   });
 
-  const allTeachersRaw = await schoolDataService.fetchAllData('teachers', {}, reqUser);
-  const allTeachers = teacherIdSet.size
-    ? (Array.isArray(allTeachersRaw) ? allTeachersRaw : []).filter((row) => {
-      const teacherId = toPublicId(row?.id);
-      const personId = toPublicId(row?.personId);
-      return teacherIdSet.has(teacherId) || teacherIdSet.has(personId);
-    })
+  const teacherIdList = [...teacherIdSet];
+  const allTeachers = teacherIdList.length
+    ? await schoolDataService.fetchData('teachers', {
+      id__in: teacherIdList.join(','),
+      page: 1,
+      limit: Math.max(teacherIdList.length, 1)
+    }, reqUser)
     : [];
 
   return {
@@ -1883,7 +1886,8 @@ async function buildInstanceListRows({
   status = '',
   q = '',
   prefetchedStudents = null,
-  prefetchedClass = null
+  prefetchedClass = null,
+  prefetchedLoaded = null
 } = {}) {
   const instanceFilters = buildInstanceScheduleFilters({
     assignmentFilter,
@@ -1900,10 +1904,12 @@ async function buildInstanceListRows({
     dueDateEnd,
     status
   });
-  const loaded = await loadReportListSourceData(reqUser, instanceFilters, {
-    prefetchedStudents,
-    prefetchedClass
-  });
+  const loaded = prefetchedLoaded && typeof prefetchedLoaded === 'object'
+    ? prefetchedLoaded
+    : await loadReportListSourceData(reqUser, instanceFilters, {
+      prefetchedStudents,
+      prefetchedClass
+    });
   const allInstances = loaded.allInstances;
   const allAssignments = loaded.allAssignments;
   const allTemplates = loaded.allTemplates;

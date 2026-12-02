@@ -355,6 +355,20 @@ async function getSessionBookCoveringSummary(classData, session, reqUser, access
   return buildReportSummary(report, reqUser, accessContext);
 }
 
+async function getSessionBookCoveringNavHint(classData, session, reqUser, accessContext = {}) {
+  const report = await findReportForSession({ classData, session, reqUser, accessContext });
+  if (!report) {
+    return { hasReport: false, status: '', submitted: false };
+  }
+  const status = clean(report?.status || REPORT_STATUSES.DRAFT).toLowerCase();
+  const submitted = status === REPORT_STATUSES.SUBMITTED;
+  return {
+    hasReport: true,
+    status,
+    submitted
+  };
+}
+
 async function validateEntriesAgainstBooks(entries, orgId, reqUser, accessContext = {}) {
   for (const entry of entries) {
     const book = await bookAssignmentService.assertBookInOrg(entry.bookId, orgId, reqUser);
@@ -738,6 +752,7 @@ module.exports = {
   findReportForSessionFromOrgRows,
   hasSubmittedBookReportForSession,
   getSessionBookCoveringSummary,
+  getSessionBookCoveringNavHint,
   buildReportSummary,
   formatEntryCoverageBrief,
   listAssignedBooksForSession,

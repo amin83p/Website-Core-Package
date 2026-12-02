@@ -1421,6 +1421,39 @@
     .session-manager-nav-item .session-nav-badge-group .session-nav-badge {
         margin-left: 0;
     }
+    .session-manager-nav-item .session-nav-loading {
+        margin-left: auto;
+        width: 0.85rem;
+        height: 0.85rem;
+        flex-shrink: 0;
+    }
+    .session-manager-nav-item .session-nav-loading.d-none {
+        display: none !important;
+    }
+    .session-manager-sidebar.collapsed .session-manager-nav-item .session-nav-loading {
+        position: absolute;
+        right: 0.15rem;
+        bottom: 0.15rem;
+        margin-left: 0;
+    }
+    .session-panel-lazy-placeholder {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.5rem;
+        min-height: 6rem;
+        padding: 1.5rem;
+        color: #64748b;
+        font-size: 0.9rem;
+    }
+    .session-panel-lazy-placeholder.d-none {
+        display: none !important;
+    }
+    .session-panel.session-panel-is-loading > .card,
+    .session-panel.session-panel-is-loading > .session-panel-cta-zone {
+        opacity: 0.45;
+        pointer-events: none;
+    }
     .session-manager-nav-item .session-nav-badge.session-nav-badge--dot {
         min-width: 0.65rem;
         width: 0.65rem;
@@ -2975,6 +3008,7 @@
                 <% if (canViewClassConductPanelFlag) { %>
                 <button type="button" class="session-manager-nav-item" data-session-panel="conduct" role="tab" aria-selected="false" <%= isInstructionalInactive ? 'disabled title="Inactive original session"' : '' %>>
                     <i class="bi bi-emoji-smile fs-5"></i><span class="session-manager-nav-label">Class Conduct</span>
+                    <span class="spinner-border spinner-border-sm text-primary session-nav-loading d-none" role="status" aria-hidden="true" data-session-nav-loading="conduct"></span>
                 </button>
                 <% } %>
                 <button type="button" class="session-manager-nav-item" data-session-panel="session" role="tab" aria-selected="false" <%= isInstructionalInactive ? 'disabled title="Inactive original session"' : '' %>>
@@ -2984,6 +3018,7 @@
                 </button>
                 <button type="button" class="session-manager-nav-item" data-session-panel="curriculum" role="tab" aria-selected="false" <%= isInstructionalInactive ? 'disabled title="Inactive original session"' : '' %>>
                     <i class="bi bi-book fs-5"></i><span class="session-manager-nav-label">Curriculum</span>
+                    <span class="spinner-border spinner-border-sm text-primary session-nav-loading d-none" role="status" aria-hidden="true" data-session-nav-loading="curriculum"></span>
                 </button>
                 <% if (canViewClassConductPanelFlag) { %>
                 <button type="button" class="session-manager-nav-item" data-session-panel="content" title="<%= isInstructionalInactive ? 'Inactive original session' : 'Coming soon' %>" <%= isInstructionalInactive ? 'disabled' : '' %>>
@@ -2993,10 +3028,19 @@
                 <button type="button" class="session-manager-nav-item" data-session-panel="assignments" <%= reportsNavDisabled ? 'disabled title="Inactive original session"' : (reportsPanelEnabledWhenMakeupLocked ? 'title="Session reports stay on this original session while make-up is required"' : '') %>>
                     <i class="bi bi-clipboard-check fs-5"></i><span class="session-manager-nav-label">Reports</span>
                     <%
-                      const reportNavInstanceCount = sessionReportRowsInitial.length;
-                      const reportNavConductOnly = sessionHasConductRequiredReportsResolved && reportNavInstanceCount === 0;
-                      const reportNavConductComplete = conductReadyForReports === true;
+                      const sessionReportNavResolved = (typeof sessionReportNavSummary !== 'undefined' && sessionReportNavSummary)
+                        ? sessionReportNavSummary
+                        : {
+                            instanceCount: sessionReportRowsInitial.length,
+                            hasAssignments: hasSessionReportsAssignedFlag,
+                            sessionHasConductRequiredReports: sessionHasConductRequiredReportsResolved,
+                            conductReadyForReports: conductReadyForReports === true
+                          };
+                      const reportNavInstanceCount = Number(sessionReportNavResolved.instanceCount || 0);
+                      const reportNavConductOnly = Boolean(sessionReportNavResolved.sessionHasConductRequiredReports) && reportNavInstanceCount === 0;
+                      const reportNavConductComplete = sessionReportNavResolved.conductReadyForReports === true;
                     %>
+                    <span class="spinner-border spinner-border-sm text-primary session-nav-loading d-none" role="status" aria-hidden="true" data-session-nav-loading="assignments"></span>
                     <span id="sessionReportsNavBadge"
                       class="badge rounded-pill session-nav-badge<%= reportNavInstanceCount > 0 ? '' : (reportNavConductOnly ? ' session-nav-badge--dot ' + (reportNavConductComplete ? 'bg-success' : 'bg-danger') : ' d-none') %>"
                       aria-hidden="<%= (reportNavInstanceCount > 0 || reportNavConductOnly) ? 'false' : 'true' %>"
@@ -3005,13 +3049,22 @@
                 <% if (canViewBookCoveringReport && isInstructionalInactive !== true) { %>
                 <button type="button" class="session-manager-nav-item" data-session-panel="book-covering" role="tab" aria-selected="false">
                     <i class="bi bi-journal-richtext fs-5"></i><span class="session-manager-nav-label">Book coverage</span>
-                    <span id="sessionBookCoveringNavBadge" class="badge rounded-pill session-nav-badge <%= sessionBookCoveringSummary?.status === 'submitted' ? 'bg-success' : 'bg-danger' %><%= hasSessionBookCoveringReport ? '' : ' d-none' %>" aria-hidden="<%= hasSessionBookCoveringReport ? 'false' : 'true' %>" title="<%= sessionBookCoveringSummary?.status === 'submitted' ? 'Book coverage report submitted' : (hasSessionBookCoveringReport ? 'Book coverage report draft' : 'Book coverage report') %>"><%= hasSessionBookCoveringReport ? 'BR' : '' %></span>
+                    <%
+                      const bookCoveringNavHintResolved = (typeof sessionBookCoveringNavHint !== 'undefined' && sessionBookCoveringNavHint)
+                        ? sessionBookCoveringNavHint
+                        : { hasReport: Boolean(sessionBookCoveringSummary?.id), submitted: sessionBookCoveringSummary?.status === 'submitted' };
+                      const bookCoveringNavHasReport = Boolean(bookCoveringNavHintResolved.hasReport);
+                      const bookCoveringNavSubmitted = Boolean(bookCoveringNavHintResolved.submitted);
+                    %>
+                    <span class="spinner-border spinner-border-sm text-primary session-nav-loading d-none" role="status" aria-hidden="true" data-session-nav-loading="book-covering"></span>
+                    <span id="sessionBookCoveringNavBadge" class="badge rounded-pill session-nav-badge <%= bookCoveringNavSubmitted ? 'bg-success' : 'bg-danger' %><%= bookCoveringNavHasReport ? '' : ' d-none' %>" aria-hidden="<%= bookCoveringNavHasReport ? 'false' : 'true' %>" title="<%= bookCoveringNavSubmitted ? 'Book coverage report submitted' : (bookCoveringNavHasReport ? 'Book coverage report draft' : 'Book coverage report') %>"><%= bookCoveringNavHasReport ? 'BR' : '' %></span>
                 </button>
                 <% } %>
                 <% if (typeof studentCaseCapabilities !== 'undefined' && studentCaseCapabilities && studentCaseCapabilities.canRead) { %>
                 <% const studentCaseNavSummary = (typeof canViewStudentCaseFields !== 'undefined' && canViewStudentCaseFields && typeof sessionStudentCaseSummary !== 'undefined' && sessionStudentCaseSummary) ? sessionStudentCaseSummary : { hasCases: false, activeCount: 0, resolvedCount: 0 }; %>
                 <button type="button" class="session-manager-nav-item" data-session-panel="student-cases" <%= isInstructionalInactive ? 'disabled title="Inactive original session"' : '' %>>
                     <i class="bi bi-folder-check fs-5"></i><span class="session-manager-nav-label">Student Cases</span>
+                    <span class="spinner-border spinner-border-sm text-primary session-nav-loading d-none" role="status" aria-hidden="true" data-session-nav-loading="student-cases"></span>
                     <span id="sessionStudentCasesNavBadges" class="session-nav-badge-group<%= studentCaseNavSummary.hasCases ? '' : ' d-none' %>" aria-hidden="<%= studentCaseNavSummary.hasCases ? 'false' : 'true' %>" title="<%= studentCaseNavSummary.hasCases ? [studentCaseNavSummary.activeCount ? `${studentCaseNavSummary.activeCount} unresolved` : '', studentCaseNavSummary.resolvedCount ? `${studentCaseNavSummary.resolvedCount} resolved` : ''].filter(Boolean).join(', ') : 'Student cases' %>">
                         <span id="sessionStudentCasesActiveNavBadge" class="badge rounded-pill session-nav-badge bg-danger<%= studentCaseNavSummary.activeCount ? '' : ' d-none' %>" aria-hidden="<%= studentCaseNavSummary.activeCount ? 'false' : 'true' %>"><%= studentCaseNavSummary.activeCount || '' %></span>
                         <span id="sessionStudentCasesResolvedNavBadge" class="badge rounded-pill session-nav-badge bg-success<%= studentCaseNavSummary.resolvedCount ? '' : ' d-none' %>" aria-hidden="<%= studentCaseNavSummary.resolvedCount ? 'false' : 'true' %>"><%= studentCaseNavSummary.resolvedCount || '' %></span>
@@ -3020,6 +3073,11 @@
                 <% } %>
                 <button type="button" class="session-manager-nav-item" data-session-panel="gradebook" title="<%= isInstructionalInactive ? 'Inactive original session' : 'Coming soon' %>" <%= isInstructionalInactive ? 'disabled' : '' %>>
                     <i class="bi bi-journal-bookmark fs-5"></i><span class="session-manager-nav-label">Grade book</span>
+                    <%
+                      const gradebookNavActivityCount = Number(typeof sessionGradebookActivityCount !== 'undefined' ? sessionGradebookActivityCount : 0);
+                    %>
+                    <span class="spinner-border spinner-border-sm text-primary session-nav-loading d-none" role="status" aria-hidden="true" data-session-nav-loading="gradebook"></span>
+                    <span id="sessionGradebookNavBadge" class="badge rounded-pill session-nav-badge bg-primary<%= gradebookNavActivityCount > 0 ? '' : ' d-none' %>" aria-hidden="<%= gradebookNavActivityCount > 0 ? 'false' : 'true' %>" title="<%= gradebookNavActivityCount > 0 ? (gradebookNavActivityCount + ' gradebook activit' + (gradebookNavActivityCount === 1 ? 'y' : 'ies')) : 'Gradebook activities' %>"><%= gradebookNavActivityCount > 0 ? gradebookNavActivityCount : '' %></span>
                 </button>
             </nav>
         </aside>
@@ -3312,6 +3370,10 @@
 
             <% if (canViewClassConductPanelFlag) { %>
             <div class="session-panel" id="session-panel-conduct" role="tabpanel">
+                <div class="session-panel-lazy-placeholder d-none" data-lazy-placeholder="conduct" aria-live="polite">
+                    <span class="spinner-border spinner-border-sm text-primary" role="status" aria-hidden="true"></span>
+                    <span>Loading conduct prefill…</span>
+                </div>
                 <div class="card border-0 shadow-sm mb-3" id="sessionOptionalConductStep">
                     <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between align-items-start flex-wrap gap-2">
                         <div>
@@ -3395,6 +3457,10 @@
             </div>
 
             <div class="session-panel" id="session-panel-curriculum" role="tabpanel">
+                <div class="session-panel-lazy-placeholder d-none" data-lazy-placeholder="curriculum" aria-live="polite">
+                    <span class="spinner-border spinner-border-sm text-primary" role="status" aria-hidden="true"></span>
+                    <span>Loading curriculum outline…</span>
+                </div>
                 <div class="card border-0 shadow-sm mb-3">
                     <div class="card-header bg-white border-bottom py-3">
                         <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
@@ -3583,6 +3649,10 @@
             </div>
             <% } %>
             <div class="session-panel" id="session-panel-assignments" role="tabpanel">
+                <div class="session-panel-lazy-placeholder d-none" data-lazy-placeholder="assignments" aria-live="polite">
+                    <span class="spinner-border spinner-border-sm text-primary" role="status" aria-hidden="true"></span>
+                    <span>Loading reports…</span>
+                </div>
                 <div class="card border-0 shadow-sm mb-3" id="sessionReportsPanelCard">
                     <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between align-items-start flex-wrap gap-2">
                         <div>
@@ -3728,6 +3798,10 @@
             </div>
 
             <div class="session-panel" id="session-panel-book-covering" role="tabpanel">
+                <div class="session-panel-lazy-placeholder d-none" data-lazy-placeholder="book-covering" aria-live="polite">
+                    <span class="spinner-border spinner-border-sm text-primary" role="status" aria-hidden="true"></span>
+                    <span>Loading book coverage…</span>
+                </div>
                 <% if (canViewBookCoveringReport && isInstructionalInactive !== true) { %>
                 <div class="card border-0 shadow-sm mb-3" id="sessionBookCoveringCard">
                     <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
@@ -3795,6 +3869,10 @@
             </div>
 
             <div class="session-panel" id="session-panel-student-cases" role="tabpanel">
+                <div class="session-panel-lazy-placeholder d-none" data-lazy-placeholder="student-cases" aria-live="polite">
+                    <span class="spinner-border spinner-border-sm text-primary" role="status" aria-hidden="true"></span>
+                    <span>Loading student cases…</span>
+                </div>
                 <div class="card border-0 shadow-sm">
                     <div class="card-header bg-white border-bottom py-3">
                         <h5 class="m-0 fw-bold text-primary"><i class="bi bi-folder-check me-2"></i>Student Cases</h5>
@@ -3834,6 +3912,10 @@
                     </div>
                 </div>
             </div>            <div class="session-panel" id="session-panel-gradebook" role="tabpanel">
+                <div class="session-panel-lazy-placeholder d-none" data-lazy-placeholder="gradebook" aria-live="polite">
+                    <span class="spinner-border spinner-border-sm text-primary" role="status" aria-hidden="true"></span>
+                    <span>Loading gradebook…</span>
+                </div>
                 <div class="card border-0 shadow-sm mb-3">
                     <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
                         <h5 class="m-0 fw-bold text-primary"><i class="bi bi-journal-bookmark me-2"></i>Session gradebook</h5>
@@ -7250,6 +7332,19 @@ document.addEventListener('DOMContentLoaded', () => {
     updateConductModalFooterForContext();
     updateSessionConductStepStatusUi();
 
+    const deferSessionStudentCasesLoad = <%- jsonForScript(typeof deferSessionStudentCasesLoad !== 'undefined' && deferSessionStudentCasesLoad === true) %>;
+    const deferSessionBookCoveringSummary = <%- jsonForScript(typeof deferSessionBookCoveringSummary !== 'undefined' && deferSessionBookCoveringSummary === true) %>;
+    const deferSessionConductPrefill = <%- jsonForScript(typeof deferSessionConductPrefill !== 'undefined' && deferSessionConductPrefill === true) %>;
+    const deferSessionReportsPanelLoad = <%- jsonForScript(typeof deferSessionReportsPanelLoad !== 'undefined' && deferSessionReportsPanelLoad === true) %>;
+    const sessionReportNavSummaryInitial = <%- jsonForScript(typeof sessionReportNavSummary !== 'undefined' && sessionReportNavSummary ? sessionReportNavSummary : null) %>;
+    const sessionReportPanelBootstrap = <%- jsonForScript(typeof sessionReportPanelBootstrap !== 'undefined' && sessionReportPanelBootstrap ? sessionReportPanelBootstrap : null) %>;
+    const sessionBookCoveringNavHintInitial = <%- jsonForScript(typeof sessionBookCoveringNavHint !== 'undefined' && sessionBookCoveringNavHint ? sessionBookCoveringNavHint : null) %>;
+    const sessionGradebookActivityCountInitial = Number(<%- jsonForScript(typeof sessionGradebookActivityCount !== 'undefined' ? sessionGradebookActivityCount : 0) %>);
+    let studentCasesHydrated = !deferSessionStudentCasesLoad;
+    let sessionBookCoveringSummaryHydrated = !deferSessionBookCoveringSummary;
+    let sessionConductPrefillHydrated = !deferSessionConductPrefill;
+    let sessionReportsPanelHydrated = !deferSessionReportsPanelLoad;
+    let sessionGradebookSkillCoverageHydrated = false;
     let studentCasesState = <%- jsonForScript(Array.isArray(sessionStudentCases) ? sessionStudentCases : []) %>;
     const studentCaseCapabilities = <%- jsonForScript(typeof studentCaseCapabilities !== 'undefined' && studentCaseCapabilities ? studentCaseCapabilities : {}) %>;
     const sessionStudentCasesSectionReadOnly = <%- jsonForScript(Boolean(studentCasesSectionReadOnly)) %>;
@@ -7261,8 +7356,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const canViewStudentCases = Boolean(typeof canViewStudentCaseFields !== 'undefined' ? canViewStudentCaseFields : studentCaseCapabilities.canReadAll);
     const canOverrideLockedStudentCases = Boolean(studentCaseCapabilities.canOverrideLockedCaseEdit);
     const canOverrideLockedStudentCaseDelete = Boolean(studentCaseCapabilities.canOverrideLockedCaseDelete);
-    let sessionReportInstancesState = <%- jsonForScript(Array.isArray(sessionReportInstanceRows) ? sessionReportInstanceRows : []) %>;
-    let sessionRosterReconciliationState = <%- jsonForScript(Array.isArray(sessionRosterReconciliation) ? sessionRosterReconciliation : []) %>;
+    let sessionReportInstancesState = deferSessionReportsPanelLoad
+        ? []
+        : <%- jsonForScript(Array.isArray(sessionReportInstanceRows) ? sessionReportInstanceRows : []) %>;
+    let sessionRosterReconciliationState = deferSessionReportsPanelLoad
+        ? []
+        : <%- jsonForScript(Array.isArray(sessionRosterReconciliation) ? sessionRosterReconciliation : []) %>;
     const dismissedRosterReconciliationKeys = new Set();
     const requestedStudentCaseId = new URLSearchParams(window.location.search || '').get('caseId') || '';
     let requestedStudentCaseHandled = false;
@@ -7573,6 +7672,53 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (isReportSkillCoverageLocked()) return 'skills';
         return '';
+    }
+
+    const conductPrefillValueKeyToDimension = {
+        classEffortPercent: 'classEffort',
+        classParticipationPercent: 'classParticipation',
+        respectsTeachersPercent: 'respectsTeachers',
+        respectsStudentsPercent: 'respectsStudents'
+    };
+
+    function applyConductPrefillToTable(prefillByPersonId = {}) {
+        const map = prefillByPersonId && typeof prefillByPersonId === 'object' ? prefillByPersonId : {};
+        Object.entries(map).forEach(([personId, prefill]) => {
+            const row = document.querySelector(`#conductTable .conduct-row[data-personid="${CSS.escape(String(personId || ''))}"]`);
+            if (!row || !prefill) return;
+            Object.entries(conductPrefillValueKeyToDimension).forEach(([valueKey, dimKey]) => {
+                if (!Object.prototype.hasOwnProperty.call(prefill, valueKey)) return;
+                const cell = row.querySelector(`.conduct-rating-cell[data-dimension="${CSS.escape(dimKey)}"]`);
+                const input = cell?.querySelector('.conduct-percent-input');
+                if (!input || String(input.value || '').trim() !== '') return;
+                const next = Number(prefill[valueKey]);
+                if (!Number.isFinite(next)) return;
+                input.value = String(next);
+                if (cell) applyConductPercent(cell, next);
+            });
+        });
+    }
+
+    async function ensureSessionConductPrefill() {
+        const sessionDateToken = String(document.getElementById('sessionDate')?.value || sessionDefaultDate || '').trim();
+        const querySuffix = sessionDateToken
+            ? `?sessionDate=${encodeURIComponent(sessionDateToken)}`
+            : '';
+        const res = await fetch(`/school/classes/${encodeURIComponent(String(sessionManagerClassId))}/sessions/${encodeURIComponent(String(sessionManagerSessionId))}/conduct-prefill${querySuffix}`, {
+            headers: { 'x-ajax-request': 'true', Accept: 'application/json' }
+        });
+        const result = await res.json().catch(() => ({}));
+        if (!res.ok || result.status !== 'success') {
+            throw new Error(result.message || 'Unable to load conduct prefill.');
+        }
+        applyConductPrefillToTable(result.conductPrefillByPersonId || {});
+        if (result.sessionHasConductRequiredReports && Array.isArray(result.reportConductRoster)) {
+            syncSessionReportConductAfterAssignment({
+                sessionHasConductRequiredReports: result.sessionHasConductRequiredReports,
+                reportConductRoster: result.reportConductRoster
+            });
+        }
+        return result;
     }
 
     async function fetchSessionGradebookSkillCoverage({ renderAlert = true } = {}) {
@@ -7910,15 +8056,50 @@ document.addEventListener('DOMContentLoaded', () => {
         renderSessionRosterReconciliation();
     }
 
-    async function refreshSessionReportInstances() {
+    function hydrateSessionReportsFromBootstrap() {
+        if (sessionReportsPanelHydrated) return true;
+        if (Array.isArray(sessionReportInstancesState) && sessionReportInstancesState.length > 0) {
+            sessionReportsPanelHydrated = true;
+            renderSessionReportInstances();
+            renderSessionStatusButtons();
+            syncSessionReportsNavBadge();
+            syncReportWorkflowStepUi();
+            return true;
+        }
+        const boot = sessionReportPanelBootstrap && typeof sessionReportPanelBootstrap === 'object'
+            ? sessionReportPanelBootstrap
+            : null;
+        if (!boot) return false;
+        sessionReportInstancesState = Array.isArray(boot.rows) ? boot.rows : [];
+        sessionRosterReconciliationState = Array.isArray(boot.rosterReconciliation) ? boot.rosterReconciliation : [];
+        sessionReportsPanelHydrated = true;
+        renderSessionReportInstances();
+        renderSessionStatusButtons();
+        syncSessionReportsNavBadge();
+        syncReportWorkflowStepUi();
+        return true;
+    }
+
+    async function refreshSessionReportInstances({
+        showGlobalLoading = true,
+        includeSkillCoverage = 0
+    } = {}) {
         const btn = document.getElementById('btnRefreshSessionReportInstances');
         if (btn) btn.disabled = true;
-        if (typeof window.showLoading === 'function') window.showLoading('Refreshing report instances...');
+        let loadingToken = null;
+        if (showGlobalLoading && typeof window.showLoading === 'function') {
+            loadingToken = window.showLoading({
+                title: 'Session reports',
+                note: 'Refreshing report instances...',
+                operation: 'Refresh reports'
+            });
+        }
         try {
             const sessionDateToken = String(document.getElementById('sessionDate')?.value || sessionDefaultDate || '').trim();
-            const querySuffix = sessionDateToken
-                ? `?sessionDate=${encodeURIComponent(sessionDateToken)}`
-                : '';
+            const params = new URLSearchParams();
+            if (sessionDateToken) params.set('sessionDate', sessionDateToken);
+            if (includeSkillCoverage) params.set('includeSkillCoverage', '1');
+            const querySuffix = params.toString() ? `?${params.toString()}` : '';
             const res = await fetch(`/school/classes/${encodeURIComponent(String(sessionManagerClassId))}/sessions/${encodeURIComponent(String(sessionManagerSessionId))}/report-instances${querySuffix}`, {
                 headers: { 'x-ajax-request': 'true', 'Accept': 'application/json' }
             });
@@ -7926,13 +8107,24 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!res.ok || result.status !== 'success') throw new Error(result.message || 'Failed to load report instances.');
             sessionReportInstancesState = result.rows || [];
             sessionRosterReconciliationState = result.rosterReconciliation || [];
-            applySessionGradebookSkillCoverageSummary(result);
+            if (includeSkillCoverage
+                || Array.isArray(result.missingSkills)
+                || result.skillCoverageGateActive != null
+                || result.skillCoverageReady != null) {
+                applySessionGradebookSkillCoverageSummary(result);
+                sessionGradebookSkillCoverageHydrated = true;
+            }
+            sessionReportsPanelHydrated = true;
             renderSessionReportInstances();
             renderSessionStatusButtons();
-            if (typeof gbRenderList === 'function') gbRenderList();
+            syncSessionReportsNavBadge();
+            syncReportWorkflowStepUi();
         } finally {
             if (btn) btn.disabled = false;
-            if (typeof window.hideLoading === 'function') window.hideLoading({ force: true });
+            if (typeof window.hideLoading === 'function') {
+                if (loadingToken) window.hideLoading(loadingToken);
+                else if (showGlobalLoading) window.hideLoading({ force: true });
+            }
         }
     }
 
@@ -7972,7 +8164,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     revealSessionReportsAssignedPanel();
                     sessionReportInstancesState = result.rows;
                     syncSessionReportConductAfterAssignment(result.conduct);
+                    sessionReportsPanelHydrated = true;
+                    renderSessionReportInstances();
                     renderSessionStatusButtons();
+                    syncSessionReportsNavBadge();
+                    syncReportWorkflowStepUi();
                 } else {
                     await refreshSessionReportInstances();
                 }
@@ -8133,14 +8329,26 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         }
     });
-    renderStudentCases();
+    if (!deferSessionStudentCasesLoad) {
+        renderStudentCases();
+    }
     syncReportWorkflowStepUi();
-    renderSessionReportInstances();
-    if (hasSessionReportsAssigned) {
-        void fetchSessionGradebookSkillCoverage({ renderAlert: false }).catch(() => {});
+    if (!deferSessionReportsPanelLoad) {
+        renderSessionReportInstances();
+    } else {
+        syncSessionReportsNavBadge();
+    }
+    syncSessionGradebookNavBadge(sessionGradebookActivityCountInitial);
+    if (sessionBookCoveringNavHintInitial) {
+        syncSessionBookCoveringNavBadge(sessionBookCoveringNavHintInitial);
     }
     document.getElementById('btnRefreshSessionReportInstances')?.addEventListener('click', () => {
-        refreshSessionReportInstances().catch((error) => showStudentCaseMessage('Refresh Failed', error.message, 'error'));
+        void runLazyPanelLoad('assignments', () => refreshSessionReportInstances({
+            showGlobalLoading: false,
+            includeSkillCoverage: 0
+        }), { title: 'Session reports', message: 'Refreshing report instances…' }).catch((error) => {
+            showStudentCaseMessage('Refresh Failed', error.message, 'error');
+        });
     });
     document.getElementById('sessionReportInstancesBody')?.addEventListener('click', (event) => {
         const deleteBtn = event.target.closest('.js-delete-session-report-instance');
@@ -8193,14 +8401,15 @@ document.addEventListener('DOMContentLoaded', () => {
     function syncSessionBookCoveringNavBadge(summary) {
         const badge = document.getElementById('sessionBookCoveringNavBadge');
         if (!badge) return;
-        const hasReport = Boolean(summary && summary.id);
+        const hasReport = Boolean(summary && (summary.id || summary.hasReport));
         if (!hasReport) {
             badge.classList.add('d-none');
             badge.textContent = '';
             badge.setAttribute('aria-hidden', 'true');
             return;
         }
-        const submitted = String(summary.status || '').trim().toLowerCase() === 'submitted';
+        const submitted = summary.submitted === true
+            || String(summary.status || '').trim().toLowerCase() === 'submitted';
         badge.classList.remove('d-none', 'bg-danger', 'bg-success', 'bg-secondary');
         badge.classList.add(submitted ? 'bg-success' : 'bg-danger');
         badge.textContent = 'BR';
@@ -8465,10 +8674,16 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         }
     }
-    if (sessionCanViewBookCoveringReport && sessionBookCoveringSummaryInitial) {
-        applySessionBookCoveringSummary(sessionBookCoveringSummaryInitial);
-    } else if (sessionCanViewBookCoveringReport) {
-        applySessionBookCoveringSummary(null);
+    if (sessionCanViewBookCoveringReport && !deferSessionBookCoveringSummary) {
+        if (sessionBookCoveringSummaryInitial) {
+            applySessionBookCoveringSummary(sessionBookCoveringSummaryInitial);
+        } else {
+            applySessionBookCoveringSummary(null);
+        }
+    } else if (sessionCanViewBookCoveringReport && deferSessionBookCoveringSummary) {
+        if (sessionBookCoveringNavHintInitial) {
+            syncSessionBookCoveringNavBadge(sessionBookCoveringNavHintInitial);
+        }
     }
     if (sessionCanDeleteBookCoveringReport) {
         document.getElementById('btnDeleteSessionBookCoveringReport')?.addEventListener('click', () => {
@@ -8476,8 +8691,7 @@ document.addEventListener('DOMContentLoaded', () => {
             deleteSessionBookCoveringReport(reportId).catch((error) => showStudentCaseMessage('Delete Failed', error.message, 'error'));
         });
     }
-    if (sessionCanViewBookCoveringReport) {
-        applySessionBookCoveringSummary(sessionBookCoveringSummaryInitial);
+    if (sessionCanViewBookCoveringReport && !deferSessionBookCoveringSummary) {
         window.addEventListener('focus', () => {
             refreshSessionBookCoveringSummary().catch(() => {});
         });
@@ -8743,6 +8957,65 @@ document.addEventListener('DOMContentLoaded', () => {
         mainEl.classList.toggle('session-reports-panel-active', panelId === 'assignments');
     }
 
+    function setSessionNavLoading(panelId, loading) {
+        document.querySelectorAll(`[data-session-nav-loading="${CSS.escape(String(panelId || ''))}"]`).forEach((el) => {
+            el.classList.toggle('d-none', !loading);
+            el.setAttribute('aria-hidden', loading ? 'false' : 'true');
+        });
+    }
+
+    function setSessionPanelLoading(panelId, loading) {
+        const panel = document.getElementById(`session-panel-${panelId}`);
+        const placeholder = panel?.querySelector(`[data-lazy-placeholder="${panelId}"]`)
+            || document.querySelector(`[data-lazy-placeholder="${panelId}"]`);
+        if (placeholder) {
+            placeholder.classList.toggle('d-none', !loading);
+        }
+        panel?.querySelectorAll(':scope > .card, :scope > .session-panel-cta-zone').forEach((el) => {
+            if (loading) el.classList.add('session-panel-content-busy');
+            else el.classList.remove('session-panel-content-busy');
+        });
+        if (panel) {
+            panel.classList.toggle('session-panel-is-loading', Boolean(loading));
+        }
+    }
+
+    const SESSION_LAZY_PANEL_LOAD_MESSAGES = {
+        assignments: 'Loading session reports…',
+        'student-cases': 'Loading student cases…',
+        'book-covering': 'Loading book coverage…',
+        conduct: 'Loading conduct prefill…',
+        gradebook: 'Loading gradebook…',
+        curriculum: 'Loading curriculum outline…'
+    };
+
+    async function runLazyPanelLoad(panelId, loader, loadOpts = {}) {
+        const note = loadOpts.message
+            || SESSION_LAZY_PANEL_LOAD_MESSAGES[panelId]
+            || 'Loading…';
+        const useGlobalLoading = loadOpts.useGlobalLoading !== false;
+        setSessionNavLoading(panelId, true);
+        setSessionPanelLoading(panelId, true);
+        let loadingToken = null;
+        if (useGlobalLoading && typeof window.showLoading === 'function') {
+            loadingToken = window.showLoading({
+                title: loadOpts.title || 'Please wait',
+                note,
+                operation: loadOpts.operation || String(panelId || 'session-panel')
+            });
+        }
+        try {
+            await loader();
+        } finally {
+            setSessionNavLoading(panelId, false);
+            setSessionPanelLoading(panelId, false);
+            if (typeof window.hideLoading === 'function') {
+                if (loadingToken) window.hideLoading(loadingToken);
+                else if (useGlobalLoading) window.hideLoading({ force: true });
+            }
+        }
+    }
+
     function setActivePanel(panelId) {
         document.querySelectorAll('.session-manager-nav-item[data-session-panel]').forEach((btn) => {
             const id = btn.getAttribute('data-session-panel');
@@ -8762,20 +9035,52 @@ document.addEventListener('DOMContentLoaded', () => {
             const id = btn.getAttribute('data-session-panel');
             if (id) setActivePanel(id);
             if (id === 'gradebook') {
-                gbCollapseAllActivities();
-                gbRenderList();
-                void gbLoadMakeupActivitiesIfNeeded();
+                void runLazyPanelLoad('gradebook', async () => {
+                    gbCollapseAllActivities();
+                    gbRenderList();
+                    await gbLoadMakeupActivitiesIfNeeded();
+                }, { title: 'Grade book' }).catch(() => {});
             }
-            if (id === 'assignments') {
-                refreshSessionReportInstances().catch(() => {});
+            if (id === 'curriculum') {
+                void runLazyPanelLoad('curriculum', () => ensureTeachingOutlineContext(), { title: 'Curriculum' }).catch(() => {});
+            }
+            if (id === 'student-cases' && deferSessionStudentCasesLoad && !studentCasesHydrated) {
+                studentCasesHydrated = true;
+                void runLazyPanelLoad('student-cases', () => refreshStudentCases(), { title: 'Student cases' }).catch((error) => {
+                    showStudentCaseMessage('Load Failed', error.message, 'error');
+                });
+            }
+            if (id === 'assignments' && deferSessionReportsPanelLoad && !sessionReportsPanelHydrated) {
+                void runLazyPanelLoad('assignments', async () => {
+                    if (!hydrateSessionReportsFromBootstrap()) {
+                        await refreshSessionReportInstances({ showGlobalLoading: false, includeSkillCoverage: 0 });
+                    }
+                }, { title: 'Session reports' }).catch(() => {});
+            }
+            if (id === 'book-covering' && deferSessionBookCoveringSummary && !sessionBookCoveringSummaryHydrated) {
+                sessionBookCoveringSummaryHydrated = true;
+                void runLazyPanelLoad('book-covering', () => refreshSessionBookCoveringSummary(), { title: 'Book coverage' }).catch(() => {});
+            }
+            if (id === 'conduct' && deferSessionConductPrefill && !sessionConductPrefillHydrated) {
+                sessionConductPrefillHydrated = true;
+                void runLazyPanelLoad('conduct', () => ensureSessionConductPrefill(), { title: 'Class conduct' }).catch(() => {});
             }
         });
     });
 
-    function openRequestedStudentCaseFromUrl() {
+    async function openRequestedStudentCaseFromUrl() {
         const caseId = String(requestedStudentCaseId || '').trim();
         if (!caseId || requestedStudentCaseHandled) return;
         requestedStudentCaseHandled = true;
+        if (deferSessionStudentCasesLoad && !studentCasesHydrated) {
+            studentCasesHydrated = true;
+            try {
+                await runLazyPanelLoad('student-cases', () => refreshStudentCases(), { title: 'Student cases' });
+            } catch (error) {
+                showStudentCaseMessage('Load Failed', error.message, 'error');
+                return;
+            }
+        }
         setActivePanel('student-cases');
         const row = getStudentCaseById(caseId);
         if (row && typeof window.SessionStudentCaseModal?.openRemote === 'function') {
@@ -8785,7 +9090,7 @@ document.addEventListener('DOMContentLoaded', () => {
         showStudentCaseMessage('Case Not Found', 'The requested student case was not found for this session.', 'warning');
     }
 
-    openRequestedStudentCaseFromUrl();
+    void openRequestedStudentCaseFromUrl();
 
     async function confirmSessionNavigation(title, message, confirmButtonText) {
         const msg = message || 'You may lose unsaved changes unless you save first. Continue?';
@@ -8937,11 +9242,34 @@ document.addEventListener('DOMContentLoaded', () => {
             html: true
         });
     }
+    function syncSessionGradebookNavBadge(activityCount) {
+        const badge = document.getElementById('sessionGradebookNavBadge');
+        if (!badge) return;
+        const total = Math.max(0, Number(activityCount));
+        if (!total) {
+            badge.classList.add('d-none');
+            badge.textContent = '';
+            badge.setAttribute('aria-hidden', 'true');
+            badge.removeAttribute('title');
+            return;
+        }
+        badge.classList.remove('d-none');
+        badge.textContent = String(total);
+        badge.setAttribute('aria-hidden', 'false');
+        const title = `${total} gradebook activit${total === 1 ? 'y' : 'ies'}`;
+        badge.setAttribute('title', title);
+        badge.title = title;
+    }
+
     function syncSessionReportsNavBadge() {
         const badge = document.getElementById('sessionReportsNavBadge');
         if (!badge) return;
         const rows = Array.isArray(sessionReportInstancesState) ? sessionReportInstancesState : [];
-        const total = rows.length;
+        let total = rows.length;
+        const navFallback = !sessionReportsPanelHydrated && sessionReportNavSummaryInitial;
+        if (!total && navFallback) {
+            total = Number(sessionReportNavSummaryInitial.instanceCount || 0);
+        }
 
         if (total > 0) {
             const pending = getUnsubmittedSessionReports().length;
@@ -8960,8 +9288,11 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
-        if (sessionHasConductRequiredReports) {
-            const conductComplete = sessionConductReadyForReports === true;
+        const conductRequired = sessionHasConductRequiredReports
+            || (navFallback && Boolean(sessionReportNavSummaryInitial.sessionHasConductRequiredReports));
+        if (conductRequired) {
+            const conductComplete = sessionConductReadyForReports === true
+                || (navFallback && sessionReportNavSummaryInitial.conductReadyForReports === true);
             badge.classList.remove('d-none', 'bg-danger', 'bg-success');
             badge.classList.add('session-nav-badge--dot', conductComplete ? 'bg-success' : 'bg-danger');
             badge.innerHTML = '&nbsp;';
@@ -10237,15 +10568,54 @@ document.addEventListener('DOMContentLoaded', () => {
             .filter((skill) => skill.kind === 'clb' || skill.supportsTeachingOutline === true)
             .map((skill) => skill.id)
     );
-    const teachingOutlineCtx = <%- jsonForScript(teachingOutlineContext || null) %>;
-    const outlineLevels = Array.isArray(teachingOutlineCtx?.levels) ? teachingOutlineCtx.levels : [];
-    const outlineItemsAll = Array.isArray(teachingOutlineCtx?.items) ? teachingOutlineCtx.items : [];
-    const outlineTemplatesBySkill = teachingOutlineCtx?.templatesBySkill || {};
-    const outlineSuggestionsBySkill = teachingOutlineCtx?.suggestionsBySkill || {};
-    const levelTitleById = new Map(outlineLevels.map((l) => [String(l.id), l.title || l.code]));
-    const levelCodeById = new Map(outlineLevels.map((l) => [String(l.id), l.code]));
-    const outlineLevelById = new Map(outlineLevels.map((level) => [String(level.id), level]));
-    const outlineCatalogById = new Map(outlineItemsAll.map((item) => [String(item.id), item]));
+    const teachingOutlineSkillIdsDeferred = <%- jsonForScript(Array.isArray(teachingOutlineSkillIds) ? teachingOutlineSkillIds : []) %>;
+    let teachingOutlineCtx = <%- jsonForScript(teachingOutlineContext || null) %>;
+    let outlineLevels = Array.isArray(teachingOutlineCtx?.levels) ? teachingOutlineCtx.levels : [];
+    let outlineItemsAll = Array.isArray(teachingOutlineCtx?.items) ? teachingOutlineCtx.items : [];
+    let outlineTemplatesBySkill = teachingOutlineCtx?.templatesBySkill || {};
+    let outlineSuggestionsBySkill = teachingOutlineCtx?.suggestionsBySkill || {};
+    const levelTitleById = new Map();
+    const levelCodeById = new Map();
+    const outlineLevelById = new Map();
+    const outlineCatalogById = new Map();
+    function syncOutlineLookupMaps() {
+        levelTitleById.clear();
+        levelCodeById.clear();
+        outlineLevelById.clear();
+        outlineCatalogById.clear();
+        outlineLevels.forEach((l) => {
+            levelTitleById.set(String(l.id), l.title || l.code);
+            levelCodeById.set(String(l.id), l.code);
+            outlineLevelById.set(String(l.id), l);
+        });
+        outlineItemsAll.forEach((item) => outlineCatalogById.set(String(item.id), item));
+    }
+    syncOutlineLookupMaps();
+    function applyTeachingOutlineContext(ctx) {
+        teachingOutlineCtx = ctx || null;
+        outlineLevels = Array.isArray(ctx?.levels) ? ctx.levels : [];
+        outlineItemsAll = Array.isArray(ctx?.items) ? ctx.items : [];
+        outlineTemplatesBySkill = ctx?.templatesBySkill || {};
+        outlineSuggestionsBySkill = ctx?.suggestionsBySkill || {};
+        syncOutlineLookupMaps();
+        const hasOutline = outlineLevels.length > 0 || Object.keys(outlineSuggestionsBySkill || {}).length > 0;
+        document.getElementById('btnOpenOutlineSuggestions')?.classList.toggle('d-none', !hasOutline);
+    }
+    let outlineContextLoadPromise = null;
+    async function ensureTeachingOutlineContext() {
+        if (teachingOutlineCtx || !teachingOutlineSkillIdsDeferred.length) return teachingOutlineCtx;
+        if (outlineContextLoadPromise) return outlineContextLoadPromise;
+        const querySuffix = sessionDefaultDate ? `?sessionDate=${encodeURIComponent(sessionDefaultDate)}` : '';
+        outlineContextLoadPromise = fetch(`/school/classes/${encodeURIComponent(String(sessionManagerClassId))}/sessions/${encodeURIComponent(String(sessionManagerSessionId))}/teaching-outline-context${querySuffix}`, {
+            headers: { Accept: 'application/json', 'x-ajax-request': 'true' }
+        }).then(async (res) => {
+            const result = await res.json().catch(() => ({}));
+            if (!res.ok || result.status !== 'success') throw new Error(result.message || 'Failed to load teaching outline.');
+            if (result.context) applyTeachingOutlineContext(result.context);
+            return teachingOutlineCtx;
+        }).finally(() => { outlineContextLoadPromise = null; });
+        return outlineContextLoadPromise;
+    }
     const outlinePlanUtils = window.OutlineSessionPlanUtils || {};
     const skillsCoveredInitial = <%- jsonForScript(session.skillsCovered || []) %>;
     let skillsCoveredCollapsedIds = new Set(
@@ -12056,6 +12426,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 gbOpenPeriodLogAddStudentModal(gid);
             });
         });
+        const gradebookActivityCount = (Array.isArray(gradebooksState) ? gradebooksState : []).length;
+        if (typeof syncSessionGradebookNavBadge === 'function') {
+            syncSessionGradebookNavBadge(gradebookActivityCount);
+        }
     }
 
     function gbApplyCollapseDom(gbId) {
@@ -12861,7 +13235,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     gbCollapseAllActivities();
-    gbRenderList();
 
     if (!contentReadOnly) {
         document.querySelectorAll('.roster-row').forEach((row) => {

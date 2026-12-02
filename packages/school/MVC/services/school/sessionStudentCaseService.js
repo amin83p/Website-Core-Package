@@ -357,10 +357,24 @@ async function enrichActor(event, reqUser) {
 }
 
 async function listCasesForSession({ classId, sessionId, reqUser }) {
-  const rows = await schoolRepositories.sessionStudentCases.list(normalizeScope(reqUser, { classId, sessionId }));
+  const rows = await schoolRepositories.sessionStudentCases.list(normalizeScope(reqUser, {
+    classId__eq: classId,
+    sessionId__eq: sessionId,
+    page: 1,
+    limit: 500
+  }));
   return (Array.isArray(rows) ? rows : [])
     .filter((row) => idsEqual(row?.classId, classId) && idsEqual(row?.sessionId, sessionId))
     .sort((a, b) => String(b?.audit?.lastUpdateDateTime || b?.audit?.createDateTime || '').localeCompare(String(a?.audit?.lastUpdateDateTime || a?.audit?.createDateTime || '')));
+}
+
+async function summarizeCasesForSession({ classId, sessionId, reqUser }) {
+  const rows = await listCasesForSession({ classId, sessionId, reqUser });
+  const minimal = (Array.isArray(rows) ? rows : []).map((row) => ({
+    status: row?.status,
+    severity: row?.severity
+  }));
+  return summarizeSessionCases(minimal);
 }
 
 async function listSessionCaseSummaries({ sessionRefs = [], reqUser }) {
@@ -681,6 +695,7 @@ async function deleteCase({ classId, sessionId, caseId, reqUser, capabilities = 
 
 module.exports = {
   listCasesForSession,
+  summarizeCasesForSession,
   listSessionCaseSummaries,
   getSessionCaseSummaryKey,
   summarizeSessionCases,

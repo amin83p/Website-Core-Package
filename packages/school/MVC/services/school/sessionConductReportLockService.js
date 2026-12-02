@@ -28,40 +28,80 @@ function isRosterConductLockedByReport(row = {}) {
   return Boolean(String(row?.conductLockedByReportAt || '').trim());
 }
 
+function buildStudentIdToPersonIdMap(students = []) {
+  return new Map(
+    (Array.isArray(students) ? students : [])
+      .map((row) => [toPublicId(row?.id), personKey(row?.personId)])
+      .filter(([studentId, personId]) => Boolean(studentId && personId))
+  );
+}
+
+async function resolvePersonIdForInstanceStudentWithMap(studentId = '', {
+  reqUser = null,
+  studentIdToPersonId = null
+} = {}) {
+  const token = personKey(studentId);
+  if (!token) return '';
+  if (studentIdToPersonId instanceof Map) {
+    const mapped = personKey(studentIdToPersonId.get(token));
+    if (mapped) return mapped;
+  }
+  return resolvePersonIdForInstanceStudent(studentId, reqUser);
+}
+
 async function buildSubmittedConductLockPersonIdSet({
   classId = '',
   sessionId = '',
-  reqUser = null
+  reqUser = null,
+  prefetchedInstances = null,
+  prefetchedAssignments = null,
+  prefetchedStudents = null
 } = {}) {
   const cleanClassId = toPublicId(classId);
   const cleanSessionId = String(sessionId || '').trim();
   if (!cleanClassId || !cleanSessionId) return new Set();
 
-  const [instances, assignments] = await Promise.all([
-    schoolDataService.fetchData('reportInstances', {
-      classId__eq: cleanClassId,
-      sessionId__eq: cleanSessionId,
-      page: 1,
-      limit: 10000
-    }, reqUser),
-    schoolDataService.fetchData('reportAssignments', {
-      classId__eq: cleanClassId,
-      page: 1,
-      limit: 10000
-    }, reqUser)
-  ]);
-  const assignmentMap = new Map(
-    (Array.isArray(assignments) ? assignments : [])
-      .map((row) => [toPublicId(row?.id), row])
-      .filter(([id]) => Boolean(id))
-  );
+  let instances = Array.isArray(prefetchedInstances) ? prefetchedInstances : null;
+  let assignments = prefetchedAssignments;
+  if (!instances || !assignments) {
+    const [fetchedInstances, fetchedAssignments] = await Promise.all([
+      instances ? Promise.resolve(instances) : schoolDataService.fetchData('reportInstances', {
+        classId__eq: cleanClassId,
+        sessionId__eq: cleanSessionId,
+        page: 1,
+        limit: 10000
+      }, reqUser),
+      assignments ? Promise.resolve(assignments) : schoolDataService.fetchData('reportAssignments', {
+        classId__eq: cleanClassId,
+        page: 1,
+        limit: 10000
+      }, reqUser)
+    ]);
+    instances = fetchedInstances;
+    assignments = fetchedAssignments;
+  }
+  const assignmentRows = Array.isArray(assignments)
+    ? assignments
+    : (assignments instanceof Map ? [...assignments.values()] : []);
+  const assignmentMap = assignments instanceof Map
+    ? assignments
+    : new Map(
+      assignmentRows
+        .map((row) => [toPublicId(row?.id), row])
+        .filter(([id]) => Boolean(id))
+    );
+  const studentIdToPersonId = buildStudentIdToPersonIdMap(prefetchedStudents);
   const lockedPersonIds = new Set();
   for (const instance of Array.isArray(instances) ? instances : []) {
     const status = String(instance?.status || '').trim().toLowerCase();
     if (status !== 'submitted') continue;
     const assignment = assignmentMap.get(toPublicId(instance?.assignmentId));
     if (!assignment || !instanceLinksConductForLock(assignment, instance)) continue;
-    const personId = await resolvePersonIdForInstanceStudent(instance?.studentId, reqUser);
+    // eslint-disable-next-line no-await-in-loop
+    const personId = await resolvePersonIdForInstanceStudentWithMap(instance?.studentId, {
+      reqUser,
+      studentIdToPersonId
+    });
     if (personId) lockedPersonIds.add(personKey(personId));
   }
   return lockedPersonIds;

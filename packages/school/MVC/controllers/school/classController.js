@@ -1424,7 +1424,8 @@ async function resolveSessionRosterPersonIds({
     students = [],
     prefetchedSessions = null,
     prefetchedPeriodRows = null,
-    prefetchedNaVisibility = null
+    prefetchedNaVisibility = null,
+    prefetchedStatusMap = null
 } = {}) {
     const activeOrgId = String(reqUser?.activeOrgId || classData?.orgId || '').trim();
     const sessionDate = normalizeDateOnlyValue(session?.date);
@@ -1446,7 +1447,8 @@ async function resolveSessionRosterPersonIds({
             ? prefetchedSessions
             : await schoolDataService.getClassSessions(classData?.id, reqUser);
         const effectiveSessions = Array.isArray(allSessions) && allSessions.length ? allSessions : [session];
-        const statusMapForApplicability = await sessionStatusPolicyService.getStatusMap(classData?.orgId || activeOrgId, { includeInactive: true });
+        const statusMapForApplicability = prefetchedStatusMap
+            || await sessionStatusPolicyService.getStatusMap(classData?.orgId || activeOrgId, { includeInactive: true });
         const naVisibility = prefetchedNaVisibility
             || await sessionAccessPolicyModel.getPolicyForOrg(classData?.orgId || activeOrgId)
                 .then((policy) => policy?.naAttendanceVisibility || {});
@@ -1631,21 +1633,162 @@ function resolveSessionDateFromRequest(req) {
     );
 }
 
+async function loadPersonRecordsForSessionManage(personIds = [], reqUser) {
+    const ids = [...new Set((Array.isArray(personIds) ? personIds : [])
+        .map((id) => cleanPersonId(id))
+        .filter(Boolean))];
+    if (!ids.length) {
+        return { persons: [], personFetchPath: 'none', personIdsRequested: 0 };
+    }
+    const personRepository = requireCoreModule('MVC/repositories/personRepository');
+    const rows = await Promise.all(ids.map((id) => personRepository.getById(id, {
+        enrichment: { includeSchoolRoles: false }
+    }).catch(() => null)));
+    const persons = rows.filter(Boolean);
+    if (persons.length) {
+        return {
+            persons,
+            personFetchPath: 'targeted',
+            personIdsRequested: ids.length
+        };
+    }
+    const wanted = new Set(ids);
+    const payload = await schoolIdentityLookupService.listSchoolPersonRecords({
+        reqUser,
+        requireSchoolRole: false,
+        query: { limit: Math.min(Math.max(ids.length, 1), 500) }
+    });
+    const allRows = payload.allRows || payload.rows || [];
+    const filtered = allRows.filter((row) => wanted.has(cleanPersonId(row?.id || row?.personId)));
+    return {
+        persons: filtered,
+        personFetchPath: filtered.length ? 'filtered_fallback' : 'none',
+        personIdsRequested: ids.length
+    };
+}
+
+async function loadCurriculumSubjectsForClass(classData, reqUser) {
+    const subjectIds = [...new Set(
+        (Array.isArray(classData?.curriculum?.subjects) ? classData.curriculum.subjects : [])
+            .map((row) => toPublicId(row?.subjectId))
+            .filter(Boolean)
+    )];
+    if (!subjectIds.length) return [];
+    const rows = await schoolDataService.fetchData('subjects', {
+        id__in: subjectIds.join(','),
+        page: 1,
+        limit: Math.max(subjectIds.length, 1)
+    }, reqUser);
+    return Array.isArray(rows) ? rows : [];
+}
+
 /**
  * Same effective roster Manage Session shows (enrollment + persisted roster + gradebook scores).
  */
-async function loadSessionRosterIdentityData(reqUser) {
-    const [persons, students] = await Promise.all([
-        schoolIdentityLookupService.listSchoolPersonRecords({
+async function loadSessionRosterIdentityData(reqUser, {
+    classData = null,
+    session = null,
+    prefetchedPeriodRows = null
+} = {}) {
+    if (!classData || !session) {
+        const [persons, students] = await Promise.all([
+            schoolIdentityLookupService.listSchoolPersonRecords({
+                reqUser,
+                requireSchoolRole: false,
+                query: { limit: 2000 }
+            }).then((payload) => payload.allRows || payload.rows || []),
+            schoolDataService.fetchAllData('students', {}, reqUser)
+        ]);
+        return {
+            persons: Array.isArray(persons) ? persons : [],
+            students: Array.isArray(students) ? students : []
+        };
+    }
+
+    const activeOrgId = String(classData?.orgId || reqUser?.activeOrgId || '').trim();
+    const sessionDate = normalizeDateOnlyValue(session?.date);
+    const rosterPersonIds = new Set(
+        (Array.isArray(session?.roster) ? session.roster : [])
+            .map((row) => cleanPersonId(row?.personId))
+            .filter(Boolean)
+    );
+    const studentIdSet = new Set();
+    const periodRows = Array.isArray(prefetchedPeriodRows) ? prefetchedPeriodRows : [];
+    const isRolling = getClassRegistrationModeKey(classData) === 'rolling';
+
+    if (isRolling && periodRows.length) {
+        periodRows.forEach((period) => {
+            const sid = toPublicId(period?.studentId);
+            if (sid) studentIdSet.add(sid);
+        });
+    } else if (sessionDate) {
+        const enrollmentSnapshot = await classEnrollmentReadService.listActiveStudentIdsForClass({
+            classId: classData?.id,
+            classItem: classData,
             reqUser,
-            requireSchoolRole: false,
-            query: { limit: 2000 }
-        }).then((payload) => payload.allRows || payload.rows || []),
-        schoolDataService.fetchAllData('students', {}, reqUser)
-    ]);
+            activeOrgId,
+            sessionDates: [sessionDate],
+            startDate: sessionDate,
+            endDate: sessionDate,
+            canonicalStatuses: isRolling
+                ? classEnrollmentReadService.HISTORICAL_ROLLING_ROSTER_STATUSES
+                : ['active']
+        });
+        const snapshotIds = enrollmentSnapshot?.studentIds instanceof Set
+            ? enrollmentSnapshot.studentIds
+            : new Set();
+        snapshotIds.forEach((id) => {
+            const sid = toPublicId(id);
+            if (sid) studentIdSet.add(sid);
+        });
+    }
+
+    let students = [];
+    const studentIds = [...studentIdSet];
+    if (studentIds.length) {
+        students = await schoolDataService.fetchData('students', {
+            id__in: studentIds.join(','),
+            page: 1,
+            limit: Math.max(studentIds.length, 1)
+        }, reqUser);
+    }
+    (Array.isArray(students) ? students : []).forEach((row) => {
+        const pid = cleanPersonId(row?.personId);
+        if (pid) rosterPersonIds.add(pid);
+    });
+
+    const personIdList = [...rosterPersonIds];
+    if (personIdList.length) {
+        const byPerson = await schoolDataService.fetchData('students', {
+            personId__in: personIdList.join(','),
+            page: 1,
+            limit: Math.max(personIdList.length, 1)
+        }, reqUser).catch(() => []);
+        const seen = new Set((Array.isArray(students) ? students : []).map((row) => toPublicId(row?.id)));
+        (Array.isArray(byPerson) ? byPerson : []).forEach((row) => {
+            const id = toPublicId(row?.id);
+            if (id && !seen.has(id)) {
+                students.push(row);
+                seen.add(id);
+            }
+        });
+    }
+
+    if (isRolling && !(Array.isArray(students) ? students : []).length) {
+        students = await schoolDataService.fetchAllData('students', {}, reqUser);
+    }
+
+    const personIdsForLookup = [...new Set([
+        ...rosterPersonIds,
+        ...(Array.isArray(students) ? students : []).map((row) => cleanPersonId(row?.personId)).filter(Boolean)
+    ])];
+    const personLoad = await loadPersonRecordsForSessionManage(personIdsForLookup, reqUser);
+
     return {
-        persons: Array.isArray(persons) ? persons : [],
-        students: Array.isArray(students) ? students : []
+        persons: personLoad.persons,
+        students: Array.isArray(students) ? students : [],
+        personFetchPath: personLoad.personFetchPath,
+        personIdsRequested: personLoad.personIdsRequested
     };
 }
 
@@ -1694,6 +1837,7 @@ async function buildEnrichedSessionRosterForMutation({
     prefetchedSessions = null,
     prefetchedPeriodRows = null,
     prefetchedNaVisibility = null,
+    prefetchedStatusMap = null,
     enrollmentFinishAlertPolicy = null
 } = {}) {
     const hasPrefetch = Array.isArray(prefetchedPersons) && Array.isArray(prefetchedStudents);
@@ -1718,7 +1862,8 @@ async function buildEnrichedSessionRosterForMutation({
         students,
         prefetchedSessions,
         prefetchedPeriodRows,
-        prefetchedNaVisibility: naVisibility
+        prefetchedNaVisibility: naVisibility,
+        prefetchedStatusMap
     });
     const activePersonIds = rosterResolution?.personIds instanceof Set ? rosterResolution.personIds : new Set();
     const activeApplicabilityByPersonId = rosterResolution?.applicabilityByPersonId instanceof Map ? rosterResolution.applicabilityByPersonId : new Map();
@@ -4387,11 +4532,15 @@ async function saveSession1(req, res) {
 
 // --- SESSION EXECUTION & ATTENDANCE ---
 
-function logManageSessionStep(req, label, startMs) {
-    if (process.env.NODE_ENV === 'production') return;
+function logManageSessionStep(req, label, startMs, meta = null) {
+    const manageSessionPerfService = require('../../services/school/manageSessionPerfService');
+    if (!manageSessionPerfService.isManageSessionPerfEnabled()) return;
     const requestId = String(req?.requestId || '').trim();
     const elapsedMs = Date.now() - Number(startMs || 0);
-    console.log(`[manageSession][${requestId || 'no-id'}] ${label}: ${elapsedMs}ms`);
+    const suffix = meta && typeof meta === 'object' && Object.keys(meta).length
+        ? ` ${JSON.stringify(meta)}`
+        : '';
+    console.log(`[manageSession][${requestId || 'no-id'}] ${label}: ${elapsedMs}ms${suffix}`);
 }
 
 async function manageSession(req, res) {
@@ -4631,20 +4780,34 @@ async function manageSession(req, res) {
         const timesheetDeletionLockActive = isTimesheetSessionLock;
         const isReadOnly = !canEditSession || (isAdministrativeSessionLock && !canOverride);
 
-        // 2. Prefetch identity, subjects, and enrollment periods once; reuse across roster, reports, outline, and locks.
+        // 2. Prefetch enrollment periods, then scoped identity + curriculum subjects.
         const prefetchStart = Date.now();
-        const [allSubjects, rosterIdentityData, enrollmentPeriodRows, enrollmentFinishAlertPolicy] = await Promise.all([
-            schoolDataService.fetchAllData('subjects', {}, req.user),
-            loadSessionRosterIdentityData(req.user),
+        const [enrollmentPeriodRows, enrollmentFinishAlertPolicy] = await Promise.all([
             isRollingClass
                 ? schoolDataService.getClassEnrollmentPeriodsByClassId(classId, req.user)
                 : Promise.resolve(null),
             enrollmentFinishAlertPolicyModel.getPolicyForOrg(orgIdForPolicies)
         ]);
-        logManageSessionStep(req, 'prefetch', prefetchStart);
+        const [allSubjects, rosterIdentityData] = await Promise.all([
+            loadCurriculumSubjectsForClass(classData, req.user),
+            loadSessionRosterIdentityData(req.user, {
+                classData,
+                session,
+                prefetchedPeriodRows: enrollmentPeriodRows
+            })
+        ]);
+        logManageSessionStep(req, 'prefetch', prefetchStart, {
+            subjectCount: Array.isArray(allSubjects) ? allSubjects.length : 0,
+            studentCount: Array.isArray(rosterIdentityData?.students) ? rosterIdentityData.students.length : 0,
+            personCount: Array.isArray(rosterIdentityData?.persons) ? rosterIdentityData.persons.length : 0,
+            personIdsRequested: rosterIdentityData?.personIdsRequested || 0,
+            personFetchPath: rosterIdentityData?.personFetchPath || ''
+        });
 
         // 3. Resolve effective session roster (same rules as Manage Session display)
         const rosterStart = Date.now();
+        const sessionAccessPolicyForRoster = await sessionAccessPolicyModel.getPolicyForOrg(orgIdForPolicies);
+        const prefetchedNaVisibilityForRoster = sessionAccessPolicyForRoster?.naAttendanceVisibility || {};
         const persistedSessionRoster = (Array.isArray(session?.roster) ? session.roster : [])
             .map((row) => ({ ...row }));
         session.roster = await buildEnrichedSessionRosterForMutation({
@@ -4655,6 +4818,8 @@ async function manageSession(req, res) {
             prefetchedStudents: rosterIdentityData.students,
             prefetchedSessions: sessions,
             prefetchedPeriodRows: enrollmentPeriodRows,
+            prefetchedNaVisibility: prefetchedNaVisibilityForRoster,
+            prefetchedStatusMap: completedSessionStatusMap,
             enrollmentFinishAlertPolicy
         });
         const attendanceRosterNicknamesForClass = classAttendanceRosterOrderService.normalizeAttendanceRosterNicknames(
@@ -4675,7 +4840,10 @@ async function manageSession(req, res) {
                 { applyDisplayName: true }
             );
         });
-        logManageSessionStep(req, 'roster', rosterStart);
+        logManageSessionStep(req, 'roster', rosterStart, {
+            rosterCount: Array.isArray(session?.roster) ? session.roster.length : 0,
+            rollingClass: isRollingClass
+        });
 
         // 4. Build curriculum subjects for class curriculum panel
         const classSubjects = (classData.curriculum?.subjects || []).map(subMap => {
@@ -4703,7 +4871,7 @@ async function manageSession(req, res) {
             canViewSchoolSettings,
             conductRatingScaleResolved,
             autosavePolicyResolved,
-            sessionStudentCases,
+            sessionStudentCaseNavSummary,
             sessionSkillPolicy,
             reportAssignmentCreateAccess,
             bookCoveringCreateAccess,
@@ -4723,11 +4891,7 @@ async function manageSession(req, res) {
             userCanViewSchoolSettings(req.user, req.ip),
             conductRatingScalePolicyModel.getPolicyForOrg(orgIdForPolicies),
             autosavePolicyModel.getPolicyForOrg(orgIdForPolicies),
-            sessionStudentCaseService.listCasesForSession({
-                classId,
-                sessionId,
-                reqUser: req.user
-            }),
+            sessionStudentCaseService.summarizeCasesForSession({ classId, sessionId, reqUser: req.user }),
             loadSessionSkillPolicy(classData, session, req.user),
             accessService.evaluateAccess({
                 user: req.user,
@@ -4768,64 +4932,61 @@ async function manageSession(req, res) {
             studentCaseCapabilities?.canRead
             && !studentCaseCapabilities?.canReadAll
         );
-        const visibleSessionStudentCases = canViewStudentCaseFields
-            ? (Array.isArray(sessionStudentCases) ? sessionStudentCases : [])
-            : [];
+        const emptyStudentCaseSummary = sessionStudentCaseService.summarizeSessionCases([]);
+        const sessionStudentCaseSummaryResolved = canViewStudentCaseFields
+            ? (sessionStudentCaseNavSummary || emptyStudentCaseSummary)
+            : emptyStudentCaseSummary;
+        const visibleSessionStudentCases = [];
+        const deferSessionReportsPanelLoad = true;
 
         const assignedOutlineSkillIds = sessionSkillPolicy.selectable
             .filter((skill) => skill.supportsTeachingOutline === true)
             .map((skill) => skill.id);
-        const outlinePromise = assignedOutlineSkillIds.length
-            ? teachingOutlineSuggestionService.loadSessionOutlineContext(req.user, {
-                classId,
-                sessionId,
-                roster: session.roster || [],
-                skillIds: assignedOutlineSkillIds,
-                prefetchedSessions: sessions
-            }).catch(() => null)
-            : Promise.resolve(null);
+        const teachingOutlineContext = null;
 
         const reportsStart = Date.now();
-        const [sessionReportInstanceRows, sessionRosterReconciliation, teachingOutlineContext] = await Promise.all([
-            sessionReportInstanceService.buildSessionReportInstanceRows({
-                classId,
-                sessionId,
-                sessionDate: session?.date,
-                reqUser: req.user,
-                viewerContext: sessionReportViewerContext,
-                sessionRoster: session.roster,
-                prefetchedStudents: rosterIdentityData.students,
-                prefetchedClass: classData
-            }),
-            sessionReportInstanceService.buildSessionRosterReconciliation({
-                classId,
-                sessionId,
-                sessionDate: session?.date,
-                sessionRoster: session.roster,
-                reqUser: req.user,
-                prefetchedStudents: rosterIdentityData.students,
-                prefetchedClass: classData
-            }),
-            outlinePromise
-        ]);
-        logManageSessionStep(req, 'reports_outline', reportsStart);
+        const reportBundle = await sessionReportInstanceService.buildSessionReportManageBundle({
+            classId,
+            sessionId,
+            sessionDate: session?.date,
+            reqUser: req.user,
+            viewerContext: sessionReportViewerContext,
+            sessionRoster: session.roster,
+            prefetchedStudents: rosterIdentityData.students,
+            prefetchedClass: classData,
+            isReportAdminViewer,
+            onPerfStep: (label, startMs) => logManageSessionStep(req, `reports_${label}`, startMs)
+        });
+        const sessionReportInstanceRows = reportBundle.sessionReportInstanceRows;
+        const sessionRosterReconciliation = reportBundle.sessionRosterReconciliation;
+        logManageSessionStep(req, 'reports_outline', reportsStart, {
+            reportRowCount: Array.isArray(sessionReportInstanceRows) ? sessionReportInstanceRows.length : 0,
+            reportInstanceSourceCount: Array.isArray(reportBundle?.loadedSource?.allInstances)
+                ? reportBundle.loadedSource.allInstances.length
+                : 0,
+            reconciliationCount: Array.isArray(sessionRosterReconciliation) ? sessionRosterReconciliation.length : 0,
+            outlineDeferred: assignedOutlineSkillIds.length > 0
+        });
+        const conductBookStart = Date.now();
         const canViewBookCoveringReport = Boolean(
             bookCoveringReadAccess?.allowed
             || bookCoveringReadAllAccess?.allowed
             || bookCoveringCreateAccess?.allowed
         );
+        const deferSessionBookCoveringSummary = true;
         let sessionBookCoveringSummary = null;
+        let sessionBookCoveringNavHint = { hasReport: false, status: '', submitted: false };
         if (canViewBookCoveringReport) {
             try {
                 const bookCoveringAccessContext = bookCoveringAccessService.buildRouteAccessContext(req);
-                sessionBookCoveringSummary = await bookCoveringReportService.getSessionBookCoveringSummary(
+                sessionBookCoveringNavHint = await bookCoveringReportService.getSessionBookCoveringNavHint(
                     classData,
                     session,
                     req.user,
                     bookCoveringAccessContext
                 );
             } catch (_) {
-                sessionBookCoveringSummary = null;
+                sessionBookCoveringNavHint = { hasReport: false, status: '', submitted: false };
             }
         }
         const sessionContext = {
@@ -4862,17 +5023,25 @@ async function manageSession(req, res) {
             sessionHasConductRequiredByAssignment
         );
         const reportAssignmentCreateAccessResolved = reportAssignmentCreateAccess;
+        const sessionConductReadyForReportsNav = sessionConductService.isSessionConductReady(session);
+        const sessionReportNavSummary = {
+            instanceCount: Array.isArray(sessionReportInstanceRows) ? sessionReportInstanceRows.length : 0,
+            hasAssignments: hasSessionReportsAssigned,
+            sessionHasConductRequiredReports,
+            conductReadyForReports: sessionConductReadyForReportsNav
+        };
 
         const sessionConductReportPeriod = sessionConductService.resolveReportPeriodForSession(
             sessionReportViewerContext.assignmentMap,
             sessionContext
         );
+        const deferSessionConductPrefill = true;
         let reportConductPersonIds = sessionConductService.resolveSessionReportConductPersonIds({
             assignments: sessionMatchedAssignments,
             sessionContext,
             sessionRoster: session.roster
         });
-        if (!sessionHasConductRequiredByAssignment && conductReportStepEnabled) {
+        if (!sessionHasConductRequiredByAssignment && conductReportStepEnabled && !deferSessionConductPrefill) {
             reportConductPersonIds = await sessionConductService.resolveVoluntaryConductPersonIds({
                 reqUser: req.user,
                 classData,
@@ -4880,29 +5049,27 @@ async function manageSession(req, res) {
                 session
             });
         }
-        const reportConductRoster = sessionConductService.buildReportConductRoster({
-            personIds: reportConductPersonIds,
-            sessionRoster: session.roster,
-            prefetchedStudents: rosterIdentityData.students,
-            prefetchedPersons: rosterIdentityData.persons,
-            attendanceRosterPersonOrder: classAttendanceRosterOrderService.normalizeAttendanceRosterPersonOrder(
-                classData?.attendanceRosterPersonOrder
-            ),
-            attendanceRosterNicknames: attendanceRosterNicknamesForClass
-        });
-        const conductPrefillByPersonId = Object.fromEntries(
-            sessionConductService.buildConductPrefillMap({
-                roster: reportConductRoster,
-                currentSession: {
-                    ...(sessions.find((row) => idsEqual(row?.sessionId, sessionId)) || session),
-                    roster: persistedSessionRoster
-                },
-                allSessions: sessions,
-                periodStart: sessionConductReportPeriod.startDate,
-                periodDue: sessionConductReportPeriod.dueDate
+        const reportConductRoster = sessionHasConductRequiredByAssignment || !deferSessionConductPrefill
+            ? sessionConductService.buildReportConductRoster({
+                personIds: reportConductPersonIds,
+                sessionRoster: session.roster,
+                prefetchedStudents: rosterIdentityData.students,
+                prefetchedPersons: rosterIdentityData.persons,
+                attendanceRosterPersonOrder: classAttendanceRosterOrderService.normalizeAttendanceRosterPersonOrder(
+                    classData?.attendanceRosterPersonOrder
+                ),
+                attendanceRosterNicknames: attendanceRosterNicknamesForClass
             })
-        );
+            : [];
+        const conductPrefillByPersonId = {};
 
+        logManageSessionStep(req, 'conduct_book', conductBookStart, {
+            bookCoveringDeferred: Boolean(canViewBookCoveringReport && deferSessionBookCoveringSummary),
+            conductPrefillDeferred: deferSessionConductPrefill,
+            reportConductCount: reportConductRoster.length
+        });
+
+        const renderPrepStart = Date.now();
         const periodGradebookOtherWeightTotal = sumPeriodGradebookWeightsExcludingSession(
             sessions,
             sessionId,
@@ -4956,7 +5123,6 @@ async function manageSession(req, res) {
             });
         }
 
-        logManageSessionStep(req, 'total', manageSessionStart);
         const sessionCapacityMode = await resolveSessionCapacityModeForClassSession({
             classData,
             session,
@@ -4980,6 +5146,9 @@ async function manageSession(req, res) {
         const { inline: sessionGradebooksInline } = sessionGradebookMakeupService.partitionGradebooksForSessionManagerClient(
             session.gradebooks
         );
+        const sessionGradebookActivityCount = Array.isArray(sessionGradebooksInline)
+            ? sessionGradebooksInline.length
+            : (Array.isArray(session.gradebooks) ? session.gradebooks : []).length;
         const canonicalSessionTeacher = await schoolPersonAccessService.applyCanonicalTeacherNamesToClassSessions({
             classData,
             sessions: [session],
@@ -5016,12 +5185,22 @@ async function manageSession(req, res) {
         const submittedConductLockPersonIdSet = await sessionConductReportLockService.buildSubmittedConductLockPersonIdSet({
             classId,
             sessionId,
-            reqUser: req.user
+            reqUser: req.user,
+            prefetchedInstances: reportBundle?.loadedSource?.allInstances,
+            prefetchedAssignments: reportBundle?.loadedSource?.allAssignments,
+            prefetchedStudents: rosterIdentityData.students
         });
         const submittedConductLockPersonIds = [...submittedConductLockPersonIdSet];
         const hasReportLinkedConductLocked = submittedConductLockPersonIdSet.size > 0
             || (Array.isArray(session?.roster) ? session.roster : [])
                 .some((row) => sessionConductReportLockService.isRosterConductLockedByReport(row));
+        logManageSessionStep(req, 'render_prep', renderPrepStart, {
+            enrollmentNaLockCount: enrollmentLockedAttendancePersonIds.length,
+            conductLockPersonCount: submittedConductLockPersonIdSet.size
+        });
+        logManageSessionStep(req, 'total', manageSessionStart, {
+            rosterCount: Array.isArray(session?.roster) ? session.roster.length : 0
+        });
         res.render('school/class/sessionManager', {
             title: `Manage Session: ${session.date}`,
             classData,
@@ -5038,8 +5217,19 @@ async function manageSession(req, res) {
             canCreateBookCoveringReport: Boolean(bookCoveringCreateAccess?.allowed),
             canViewBookCoveringReport,
             canDeleteBookCoveringReport: Boolean(bookCoveringDeleteAccess?.allowed),
-            hasSessionBookCoveringReport: Boolean(sessionBookCoveringSummary?.id),
+            hasSessionBookCoveringReport: Boolean(sessionBookCoveringNavHint?.hasReport),
+            sessionBookCoveringNavHint,
             sessionBookCoveringSummary,
+            sessionReportNavSummary,
+            sessionGradebookActivityCount,
+            deferSessionReportsPanelLoad,
+            sessionReportPanelBootstrap: deferSessionReportsPanelLoad
+                ? {
+                    rows: sessionReportInstanceRows,
+                    rosterReconciliation: sessionRosterReconciliation,
+                    refreshedAt: new Date().toISOString()
+                }
+                : null,
             conductPrefillByPersonId,
             reportConductRoster,
             sessionConductReportPeriod,
@@ -5106,11 +5296,15 @@ async function manageSession(req, res) {
             conductRatingScaleResolved,
             autosavePolicyResolved,
             sessionStudentCases: visibleSessionStudentCases,
-            sessionStudentCaseSummary: sessionStudentCaseService.summarizeSessionCases(visibleSessionStudentCases),
+            sessionStudentCaseSummary: sessionStudentCaseSummaryResolved,
             studentCaseDetailPresets: getPresetConfig(),
             gradebookSkills: sessionSkillPolicy.renderCatalog,
             sessionGradebooksInline,
             teachingOutlineContext,
+            teachingOutlineSkillIds: assignedOutlineSkillIds,
+            deferSessionStudentCasesLoad: true,
+            deferSessionBookCoveringSummary,
+            deferSessionConductPrefill,
             enrollmentLockedAttendancePersonIds,
             canOverrideEnrollmentNaLock: Boolean(canOverrideAttendanceEdit),
             periodGradebookOtherWeightTotal,
@@ -5621,7 +5815,7 @@ async function deleteSessionReportInstance(req, res) {
     }
 }
 
-async function listSessionReportInstances(req, res) {
+async function getSessionTeachingOutlineContext(req, res) {
     try {
         const { id: classId, sessionId } = req.params;
         const sessionDate = resolveSessionDateFromRequest(req);
@@ -5631,52 +5825,124 @@ async function listSessionReportInstances(req, res) {
         });
         const { session } = findSessionInList(sessions, sessionId, sessionDate);
         if (!session) throw new Error('Session not found.');
-
         assertSessionScopeForRequest(req, classData, session);
-
+        const isRollingClass = getClassRegistrationModeKey(classData) === 'rolling';
+        const enrollmentPeriodRows = isRollingClass
+            ? await schoolDataService.getClassEnrollmentPeriodsByClassId(classId, req.user)
+            : null;
+        const rosterIdentityData = await loadSessionRosterIdentityData(req.user, {
+            classData,
+            session,
+            prefetchedPeriodRows: enrollmentPeriodRows
+        });
         const enrichedRoster = await buildEnrichedSessionRosterForMutation({
             classData,
             session,
-            reqUser: req.user
+            reqUser: req.user,
+            prefetchedPersons: rosterIdentityData.persons,
+            prefetchedStudents: rosterIdentityData.students,
+            prefetchedSessions: sessions,
+            prefetchedPeriodRows: enrollmentPeriodRows
+        });
+        const sessionSkillPolicy = await loadSessionSkillPolicy(classData, session, req.user);
+        const assignedOutlineSkillIds = sessionSkillPolicy.selectable
+            .filter((skill) => skill.supportsTeachingOutline === true)
+            .map((skill) => skill.id);
+        if (!assignedOutlineSkillIds.length) {
+            return res.json({ status: 'success', context: null });
+        }
+        const context = await teachingOutlineSuggestionService.loadSessionOutlineContext(req.user, {
+            classId,
+            sessionId,
+            roster: enrichedRoster || [],
+            skillIds: assignedOutlineSkillIds,
+            prefetchedSessions: sessions
+        });
+        return res.json({ status: 'success', context });
+    } catch (error) {
+        return res.status(400).json({ status: 'error', message: error.message });
+    }
+}
+
+function parseIncludeSkillCoverageFromRequest(req) {
+    const raw = String(req.query?.includeSkillCoverage ?? '0').trim().toLowerCase();
+    return raw === '1' || raw === 'true' || raw === 'yes';
+}
+
+async function listSessionReportInstances(req, res) {
+    try {
+        const { id: classId, sessionId } = req.params;
+        const sessionDate = resolveSessionDateFromRequest(req);
+        const includeSkillCoverage = parseIncludeSkillCoverageFromRequest(req);
+        const { classData, sessions } = await loadSessionManageScope(classId, req, {
+            sessionId,
+            sessionDate
+        });
+        const { session } = findSessionInList(sessions, sessionId, sessionDate);
+        if (!session) throw new Error('Session not found.');
+
+        assertSessionScopeForRequest(req, classData, session);
+
+        const isRollingClass = getClassRegistrationModeKey(classData) === 'rolling';
+        const orgIdForPolicies = classData?.orgId || req.user?.activeOrgId || '';
+        const completedSessionStatusMap = await sessionStatusPolicyService.getStatusMap(orgIdForPolicies, { includeInactive: true });
+        const enrollmentPeriodRows = isRollingClass
+            ? await schoolDataService.getClassEnrollmentPeriodsByClassId(classId, req.user)
+            : null;
+        const rosterIdentityData = await loadSessionRosterIdentityData(req.user, {
+            classData,
+            session,
+            prefetchedPeriodRows: enrollmentPeriodRows
+        });
+        const sessionAccessPolicyForRoster = await sessionAccessPolicyModel.getPolicyForOrg(orgIdForPolicies);
+        const prefetchedNaVisibilityForRoster = sessionAccessPolicyForRoster?.naAttendanceVisibility || {};
+        const enrichedRoster = await buildEnrichedSessionRosterForMutation({
+            classData,
+            session,
+            reqUser: req.user,
+            prefetchedPersons: rosterIdentityData.persons,
+            prefetchedStudents: rosterIdentityData.students,
+            prefetchedSessions: sessions,
+            prefetchedPeriodRows: enrollmentPeriodRows,
+            prefetchedNaVisibility: prefetchedNaVisibilityForRoster,
+            prefetchedStatusMap: completedSessionStatusMap
         });
 
         const isReportAdminViewer = isSchoolRequestAdmin(req.user, SECTIONS.SCHOOL_REPORTS_INSTANCES, OPERATIONS.READ_ALL);
-        const viewerContext = await sessionReportInstanceService.buildSessionReportViewerContext({
+        const reportBundle = await sessionReportInstanceService.buildSessionReportManageBundle({
             classId,
-            sessionRoster: enrichedRoster,
+            sessionId,
+            sessionDate: session?.date,
             reqUser: req.user,
+            sessionRoster: enrichedRoster,
+            prefetchedStudents: rosterIdentityData.students,
+            prefetchedClass: classData,
             isReportAdminViewer
         });
-        const rows = await sessionReportInstanceService.buildSessionReportInstanceRows({
-            classId,
-            sessionId,
-            sessionDate: session?.date,
-            reqUser: req.user,
-            viewerContext,
-            sessionRoster: enrichedRoster
-        });
-        const rosterReconciliation = await sessionReportInstanceService.buildSessionRosterReconciliation({
-            classId,
-            sessionId,
-            sessionDate: session?.date,
-            sessionRoster: enrichedRoster,
-            reqUser: req.user
-        });
-        const skillCoverage = await buildSessionReportGradebookSkillCoveragePayload(req, {
-            classId,
-            sessionId,
-            session,
-            sessions,
-            viewerContext,
-            instanceRows: rows
-        });
+        const rows = reportBundle.sessionReportInstanceRows;
+        const rosterReconciliation = reportBundle.sessionRosterReconciliation;
+        const viewerContext = reportBundle.viewerContext;
+        let skillCoverage = null;
+        if (includeSkillCoverage) {
+            skillCoverage = await buildSessionReportGradebookSkillCoveragePayload(req, {
+                classId,
+                sessionId,
+                session,
+                sessions,
+                viewerContext,
+                instanceRows: rows
+            });
+        }
         return res.json({
             status: 'success',
             rows,
             rosterReconciliation,
-            skillCoverageReady: skillCoverage.ready !== false,
-            skillCoverageGateActive: Boolean(skillCoverage.gateActive),
-            skillCoverageMissingCount: Array.isArray(skillCoverage.missingSkills) ? skillCoverage.missingSkills.length : 0,
+            ...(skillCoverage || {}),
+            skillCoverageReady: skillCoverage ? skillCoverage.ready !== false : undefined,
+            skillCoverageGateActive: skillCoverage ? Boolean(skillCoverage.gateActive) : undefined,
+            skillCoverageMissingCount: skillCoverage && Array.isArray(skillCoverage.missingSkills)
+                ? skillCoverage.missingSkills.length
+                : undefined,
             refreshedAt: new Date().toISOString()
         });
     } catch (error) {
@@ -5696,37 +5962,187 @@ async function getSessionReportGradebookSkillCoverage(req, res) {
         if (!session) throw new Error('Session not found.');
         assertSessionScopeForRequest(req, classData, session);
 
+        const isRollingClass = getClassRegistrationModeKey(classData) === 'rolling';
+        const orgIdForPolicies = classData?.orgId || req.user?.activeOrgId || '';
+        const completedSessionStatusMap = await sessionStatusPolicyService.getStatusMap(orgIdForPolicies, { includeInactive: true });
+        const enrollmentPeriodRows = isRollingClass
+            ? await schoolDataService.getClassEnrollmentPeriodsByClassId(classId, req.user)
+            : null;
+        const rosterIdentityData = await loadSessionRosterIdentityData(req.user, {
+            classData,
+            session,
+            prefetchedPeriodRows: enrollmentPeriodRows
+        });
+        const sessionAccessPolicyForRoster = await sessionAccessPolicyModel.getPolicyForOrg(orgIdForPolicies);
+        const prefetchedNaVisibilityForRoster = sessionAccessPolicyForRoster?.naAttendanceVisibility || {};
         const enrichedRoster = await buildEnrichedSessionRosterForMutation({
             classData,
             session,
-            reqUser: req.user
+            reqUser: req.user,
+            prefetchedPersons: rosterIdentityData.persons,
+            prefetchedStudents: rosterIdentityData.students,
+            prefetchedSessions: sessions,
+            prefetchedPeriodRows: enrollmentPeriodRows,
+            prefetchedNaVisibility: prefetchedNaVisibilityForRoster,
+            prefetchedStatusMap: completedSessionStatusMap
         });
         const isReportAdminViewer = isSchoolRequestAdmin(req.user, SECTIONS.SCHOOL_REPORTS_INSTANCES, OPERATIONS.READ_ALL);
-        const viewerContext = await sessionReportInstanceService.buildSessionReportViewerContext({
-            classId,
-            sessionRoster: enrichedRoster,
-            reqUser: req.user,
-            isReportAdminViewer
-        });
-        const rows = await sessionReportInstanceService.buildSessionReportInstanceRows({
+        const reportBundle = await sessionReportInstanceService.buildSessionReportManageBundle({
             classId,
             sessionId,
             sessionDate: session?.date,
             reqUser: req.user,
-            viewerContext,
-            sessionRoster: enrichedRoster
+            sessionRoster: enrichedRoster,
+            prefetchedStudents: rosterIdentityData.students,
+            prefetchedClass: classData,
+            isReportAdminViewer
         });
         const skillCoverage = await buildSessionReportGradebookSkillCoveragePayload(req, {
             classId,
             sessionId,
             session,
             sessions,
-            viewerContext,
-            instanceRows: rows
+            viewerContext: reportBundle.viewerContext,
+            instanceRows: reportBundle.sessionReportInstanceRows
         });
         return res.json({
             status: 'success',
             ...skillCoverage
+        });
+    } catch (error) {
+        return res.status(400).json({ status: 'error', message: error.message });
+    }
+}
+
+async function getSessionConductPrefill(req, res) {
+    try {
+        const { id: classId, sessionId } = req.params;
+        const sessionDate = resolveSessionDateFromRequest(req);
+        const { classData, sessions } = await loadSessionManageScope(classId, req, {
+            sessionId,
+            sessionDate
+        });
+        const { session } = findSessionInList(sessions, sessionId, sessionDate);
+        if (!session) throw new Error('Session not found.');
+        assertSessionScopeForRequest(req, classData, session);
+
+        const isRollingClass = getClassRegistrationModeKey(classData) === 'rolling';
+        const orgIdForPolicies = classData?.orgId || req.user?.activeOrgId || '';
+        const completedSessionStatusMap = await sessionStatusPolicyService.getStatusMap(orgIdForPolicies, { includeInactive: true });
+        const enrollmentPeriodRows = isRollingClass
+            ? await schoolDataService.getClassEnrollmentPeriodsByClassId(classId, req.user)
+            : null;
+        const rosterIdentityData = await loadSessionRosterIdentityData(req.user, {
+            classData,
+            session,
+            prefetchedPeriodRows: enrollmentPeriodRows
+        });
+        const sessionAccessPolicyForRoster = await sessionAccessPolicyModel.getPolicyForOrg(orgIdForPolicies);
+        const prefetchedNaVisibilityForRoster = sessionAccessPolicyForRoster?.naAttendanceVisibility || {};
+        const enrichedRoster = await buildEnrichedSessionRosterForMutation({
+            classData,
+            session,
+            reqUser: req.user,
+            prefetchedPersons: rosterIdentityData.persons,
+            prefetchedStudents: rosterIdentityData.students,
+            prefetchedSessions: sessions,
+            prefetchedPeriodRows: enrollmentPeriodRows,
+            prefetchedNaVisibility: prefetchedNaVisibilityForRoster,
+            prefetchedStatusMap: completedSessionStatusMap
+        });
+        const isReportAdminViewer = isSchoolRequestAdmin(req.user, SECTIONS.SCHOOL_REPORTS_INSTANCES, OPERATIONS.READ_ALL);
+        const reportBundle = await sessionReportInstanceService.buildSessionReportManageBundle({
+            classId,
+            sessionId,
+            sessionDate: session?.date,
+            reqUser: req.user,
+            sessionRoster: enrichedRoster,
+            prefetchedStudents: rosterIdentityData.students,
+            prefetchedClass: classData,
+            isReportAdminViewer
+        });
+        const viewerContext = reportBundle.viewerContext;
+        const sessionContext = {
+            classId,
+            sessionId,
+            sessionDate: session?.date
+        };
+        const sessionMatchedAssignments = [...(viewerContext?.assignmentMap || new Map()).values()]
+            .filter((assignment) => reportAssignmentSessionUtils.reportAssignmentMatchesSession(assignment, sessionContext));
+        const sessionHasConductRequiredByAssignment = (Array.isArray(reportBundle.sessionReportInstanceRows)
+            ? reportBundle.sessionReportInstanceRows
+            : [])
+            .some((row) => row?.conductRequiredBeforeFill)
+            || sessionMatchedAssignments.some((assignment) => {
+                const activeRows = reportAssignmentSessionUtils.getEffectiveTargetRows(assignment)
+                    .filter((row) => String(row?.status || 'active').trim().toLowerCase() === 'active');
+                if (!activeRows.length) {
+                    return sessionConductService.assignmentRequiresConductBeforeFill(assignment);
+                }
+                return activeRows.some((targetRow) => {
+                    const rowAssignment = reportAssignmentSessionUtils.applyTargetRow(assignment, targetRow);
+                    if (!reportAssignmentSessionUtils.reportAssignmentMatchesSession(rowAssignment, sessionContext)) {
+                        return false;
+                    }
+                    return sessionConductService.assignmentRequiresConductBeforeFill(
+                        assignment,
+                        { assignmentRowId: targetRow?.rowId }
+                    );
+                });
+            });
+        const conductReportStepEnabled = sessionConductService.parseConductReportStepEnabled(session);
+        const sessionConductReportPeriod = sessionConductService.resolveReportPeriodForSession(
+            viewerContext?.assignmentMap,
+            sessionContext
+        );
+        let reportConductPersonIds = sessionConductService.resolveSessionReportConductPersonIds({
+            assignments: sessionMatchedAssignments,
+            sessionContext,
+            sessionRoster: enrichedRoster
+        });
+        if (!sessionHasConductRequiredByAssignment && conductReportStepEnabled) {
+            reportConductPersonIds = await sessionConductService.resolveVoluntaryConductPersonIds({
+                reqUser: req.user,
+                classData,
+                classId,
+                session
+            });
+        }
+        const attendanceRosterNicknamesForClass = classAttendanceRosterOrderService.normalizeAttendanceRosterNicknames(
+            classData?.attendanceRosterNicknames
+        );
+        const reportConductRoster = sessionConductService.buildReportConductRoster({
+            personIds: reportConductPersonIds,
+            sessionRoster: enrichedRoster,
+            prefetchedStudents: rosterIdentityData.students,
+            prefetchedPersons: rosterIdentityData.persons,
+            attendanceRosterPersonOrder: classAttendanceRosterOrderService.normalizeAttendanceRosterPersonOrder(
+                classData?.attendanceRosterPersonOrder
+            ),
+            attendanceRosterNicknames: attendanceRosterNicknamesForClass
+        });
+        const persistedSessionRoster = (Array.isArray(session?.roster) ? session.roster : [])
+            .map((row) => ({ ...row }));
+        const conductPrefillByPersonId = Object.fromEntries(
+            sessionConductService.buildConductPrefillMap({
+                roster: Array.isArray(enrichedRoster) ? enrichedRoster : [],
+                currentSession: {
+                    ...(sessions.find((row) => idsEqual(row?.sessionId, sessionId)) || session),
+                    roster: persistedSessionRoster
+                },
+                allSessions: sessions,
+                periodStart: sessionConductReportPeriod.startDate,
+                periodDue: sessionConductReportPeriod.dueDate
+            })
+        );
+        return res.json({
+            status: 'success',
+            conductPrefillByPersonId,
+            reportConductRoster,
+            sessionHasConductRequiredReports: sessionConductService.sessionShowsReportConductStep(
+                session,
+                sessionHasConductRequiredByAssignment
+            )
         });
     } catch (error) {
         return res.status(400).json({ status: 'error', message: error.message });
@@ -8102,7 +8518,7 @@ module.exports = {
   getClassTemplate,
   checkConflicts,
   previewTeacherAssignmentImpact,
-  saveSession, saveSessionGradebooks, getGradebookMakeupSources, getGradebookMakeupActivities, postGradebookMakeupFrom, manageSession, showAttendanceRosterOrderEditor, saveAttendanceRosterOrder, resetAttendanceRosterOrder, previewClassSessionDelete, uploadSessionFile, createMakeupSession, deleteLinkedMakeupSession, listMergeEligibleTeachers, previewSessionMerge, executeSessionMerge, unmergeSession, prepareSessionReportAssignment, assignReportToSession, getBookCoveringSummaryForSession, createBookCoveringForSession, deleteBookCoveringForSession, listSessionBookCoveringAssignedBooks, getSessionBookCoveringAssignedBookDetail, upsertSessionBookCoveringEntry, deleteSessionBookCoveringEntry, listSessionReportInstances, deleteSessionReportInstance, getSessionReportGradebookSkillCoverage, listSessionStudentCases, saveSessionStudentCase, updateSessionStudentCaseStatus, deleteSessionStudentCase, deleteClassSession,
+  saveSession, saveSessionGradebooks, getGradebookMakeupSources, getGradebookMakeupActivities, postGradebookMakeupFrom, manageSession, showAttendanceRosterOrderEditor, saveAttendanceRosterOrder, resetAttendanceRosterOrder, previewClassSessionDelete, uploadSessionFile, createMakeupSession, deleteLinkedMakeupSession, listMergeEligibleTeachers, previewSessionMerge, executeSessionMerge, unmergeSession, prepareSessionReportAssignment, assignReportToSession, getBookCoveringSummaryForSession, createBookCoveringForSession, deleteBookCoveringForSession, listSessionBookCoveringAssignedBooks, getSessionBookCoveringAssignedBookDetail, upsertSessionBookCoveringEntry, deleteSessionBookCoveringEntry, getSessionTeachingOutlineContext, listSessionReportInstances, deleteSessionReportInstance, getSessionReportGradebookSkillCoverage, getSessionConductPrefill, listSessionStudentCases, saveSessionStudentCase, updateSessionStudentCaseStatus, deleteSessionStudentCase, deleteClassSession,
   saveSessionConduct,
   setSessionLock,
   showFinalGradesPage,
