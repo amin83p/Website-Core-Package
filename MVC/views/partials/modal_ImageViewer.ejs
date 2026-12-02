@@ -33,10 +33,15 @@
     flex-shrink: 0;
   }
   #imageViewerModal .image-viewer-download-btn {
+    align-items: center;
     border-radius: 999px;
+    display: inline-flex;
     font-weight: 600;
-    font-size: 0.82rem;
-    padding: 0.35rem 0.85rem;
+    font-size: 0.95rem;
+    height: 2.15rem;
+    justify-content: center;
+    padding: 0;
+    width: 2.15rem;
     background: rgba(255, 255, 255, 0.08);
     border: 1px solid rgba(148, 163, 184, 0.35);
     color: #e2e8f0;
@@ -118,6 +123,34 @@
   #imageViewerModal .image-viewer-toolbar .vr {
     opacity: 0.35;
   }
+  #imageViewerModal .image-viewer-download-btn .bi,
+  #imageViewerModal .image-viewer-toolbar .btn .bi,
+  #imageViewerModal .image-viewer-nav-btn .bi {
+    display: block;
+    line-height: 1;
+    margin: 0;
+    pointer-events: none;
+  }
+  #imageViewerModal .image-viewer-download-btn .bi {
+    font-size: 1rem;
+  }
+  #imageViewerModal .image-viewer-toolbar .btn .bi {
+    font-size: 1.05rem;
+  }
+  #imageViewerModal .image-viewer-nav-btn {
+    align-items: center;
+    display: inline-flex;
+    justify-content: center;
+    padding: 0;
+  }
+  #imageViewerModal .image-viewer-nav-btn .bi {
+    font-size: 1.25rem;
+  }
+  #imageViewerModal .image-viewer-title-icon .bi {
+    display: block;
+    font-size: 1.05rem;
+    line-height: 1;
+  }
 </style>
 
 <div class="modal fade" id="imageViewerModal" tabindex="-1" aria-hidden="true">
@@ -126,13 +159,13 @@
       <div class="modal-header image-viewer-modal-header align-items-center">
         <h5 class="modal-title image-viewer-modal-title d-flex align-items-center gap-2 text-truncate mb-0">
           <span class="image-viewer-title-icon" aria-hidden="true"><i class="bi bi-image"></i></span>
-          <span id="imgViewerTitle">Image preview</span>
+          <span id="imgViewerTitle">.jpg</span>
         </h5>
 
         <div class="ms-auto d-flex align-items-center gap-2">
-          <a href="#" id="imgViewerDownload" class="btn btn-sm image-viewer-download-btn" download>
-            <i class="bi bi-download me-1"></i>Download
-          </a>
+          <button type="button" id="imgViewerDownload" class="btn btn-sm image-viewer-download-btn" aria-label="Download image" title="Download">
+            <i class="bi bi-download" aria-hidden="true"></i>
+          </button>
           <button type="button" class="btn-close ms-1" data-bs-dismiss="modal" aria-label="Close"></button>
         </div>
       </div>
@@ -146,7 +179,7 @@
                 class="btn image-viewer-nav-btn position-absolute top-50 start-0 translate-middle-y ms-3 d-none"
                 onclick="ImageViewer.prev()"
                 title="Previous image">
-          <i class="bi bi-chevron-left fs-5"></i>
+          <i class="bi bi-chevron-left" aria-hidden="true"></i>
         </button>
 
         <button type="button"
@@ -155,7 +188,7 @@
                 class="btn image-viewer-nav-btn position-absolute top-50 end-0 translate-middle-y me-3 d-none"
                 onclick="ImageViewer.next()"
                 title="Next image">
-          <i class="bi bi-chevron-right fs-5"></i>
+          <i class="bi bi-chevron-right" aria-hidden="true"></i>
         </button>
 
         <div id="imgViewerCounter"
@@ -199,9 +232,192 @@ window.ImageViewer = (() => {
   const IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.bmp', '.ico', '.tiff'];
   const AUDIO_EXTENSIONS = ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.webm', '.flac'];
   const INTERACTIVE_SELECTOR = 'button, a, .btn';
+  const MIME_TO_EXT = {
+    'image/jpeg': 'jpeg',
+    'image/jpg': 'jpeg',
+    'image/png': 'png',
+    'image/gif': 'gif',
+    'image/webp': 'webp',
+    'image/svg+xml': 'svg',
+    'image/bmp': 'bmp',
+    'image/x-icon': 'ico',
+    'image/vnd.microsoft.icon': 'ico',
+    'image/tiff': 'tiff'
+  };
+
+  function padTwo(value) {
+    return String(value).padStart(2, '0');
+  }
+
+  function resolveFileExtension(filename, url, mimeType) {
+    const cleanName = String(filename || '').trim();
+    const nameMatch = cleanName.match(/\.([a-zA-Z0-9]{1,12})$/);
+    if (nameMatch) return nameMatch[1].toLowerCase();
+
+    const cleanUrl = String(url || '').split('?')[0].split('#')[0].toLowerCase();
+    const extFromUrl = IMAGE_EXTENSIONS.find((ext) => cleanUrl.endsWith(ext));
+    if (extFromUrl) return extFromUrl.slice(1);
+
+    const mime = String(mimeType || '').trim().toLowerCase();
+    if (mime && MIME_TO_EXT[mime]) return MIME_TO_EXT[mime];
+    if (mime.startsWith('image/')) {
+      const tail = mime.slice('image/'.length).split('+')[0].split(';')[0].trim();
+      if (tail) return tail === 'jpg' ? 'jpeg' : tail;
+    }
+    return 'jpg';
+  }
+
+  function formatTitleExtension(ext) {
+    const clean = String(ext || 'jpg').replace(/^\./, '').toLowerCase() || 'jpg';
+    return `.${clean}`;
+  }
+
+  function formatTimestampDownloadName(ext) {
+    const now = new Date();
+    const stamp = [
+      now.getFullYear(),
+      padTwo(now.getMonth() + 1),
+      padTwo(now.getDate()),
+      padTwo(now.getHours()),
+      padTwo(now.getMinutes()),
+      padTwo(now.getSeconds())
+    ].join('');
+    const cleanExt = String(ext || 'jpg').replace(/^\./, '').toLowerCase() || 'jpg';
+    return `${stamp}.${cleanExt}`;
+  }
+
+  function mimeFromExtension(ext) {
+    const map = {
+      jpeg: 'image/jpeg',
+      jpg: 'image/jpeg',
+      png: 'image/png',
+      gif: 'image/gif',
+      webp: 'image/webp',
+      svg: 'image/svg+xml',
+      bmp: 'image/bmp',
+      ico: 'image/x-icon',
+      tiff: 'image/tiff'
+    };
+    return map[String(ext || 'jpg').replace(/^\./, '').toLowerCase()] || 'image/jpeg';
+  }
+
+  function uploadsRefFromPublicUrl(url = '') {
+    const token = String(url || '').trim();
+    if (!token) return '';
+    if (/^\/uploads\//i.test(token)) return token.split(/[?#]/)[0];
+    try {
+      const parsed = new URL(token, window.location.origin);
+      if (parsed.origin === window.location.origin && /^\/uploads\//i.test(parsed.pathname)) {
+        return parsed.pathname;
+      }
+    } catch (_err) {
+      /* ignore */
+    }
+    const match = token.match(/(\/uploads\/[^\s?#]+)/i);
+    return match ? match[1] : '';
+  }
+
+  function buildPublicImageDownloadUrl(uploadRef, filename) {
+    const ref = String(uploadRef || '').trim();
+    if (!ref) return '';
+    const name = String(filename || 'image.jpg').trim() || 'image.jpg';
+    return `/api/public-image-download?ref=${encodeURIComponent(ref)}&name=${encodeURIComponent(name)}`;
+  }
+
+  function saveBlobAsDownload(blob, filename) {
+    if (!blob) return false;
+    const blobUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = blobUrl;
+    anchor.download = filename;
+    anchor.rel = 'noopener';
+    anchor.style.display = 'none';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 0);
+    return true;
+  }
+
+  async function triggerImageDownload() {
+    if (!downloadBtn) return;
+    const url = String(downloadBtn.getAttribute('data-file-url') || imgEl?.src || '').trim();
+    const ext = downloadBtn.getAttribute('data-file-ext') || 'jpg';
+    const filename = formatTimestampDownloadName(ext);
+    if (!url) return;
+
+    const uploadRef = uploadsRefFromPublicUrl(url);
+    const proxyUrl = uploadRef ? buildPublicImageDownloadUrl(uploadRef, filename) : '';
+
+    if (proxyUrl) {
+      try {
+        const response = await fetch(proxyUrl, { credentials: 'same-origin' });
+        if (!response.ok) throw new Error(`proxy status ${response.status}`);
+        const blob = await response.blob();
+        if (blob && blob.size > 0 && saveBlobAsDownload(blob, filename)) return;
+        throw new Error('proxy empty blob');
+      } catch (_proxyErr) {
+        /* fall through */
+      }
+    }
+
+    try {
+      const absoluteUrl = (() => {
+        try { return new URL(url, window.location.origin).href; } catch (_e) { return url; }
+      })();
+      const response = await fetch(absoluteUrl, { credentials: 'include' });
+      if (!response.ok) throw new Error(`direct status ${response.status}`);
+      const blob = await response.blob();
+      if (saveBlobAsDownload(blob, filename)) return;
+    } catch (_directErr) {
+      /* fall through */
+    }
+
+    if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = imgEl.naturalWidth;
+        canvas.height = imgEl.naturalHeight;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('no canvas context');
+        ctx.drawImage(imgEl, 0, 0);
+        const mime = mimeFromExtension(ext);
+        await new Promise((resolve, reject) => {
+          canvas.toBlob((blob) => {
+            if (!blob) {
+              reject(new Error('blob empty'));
+              return;
+            }
+            saveBlobAsDownload(blob, filename);
+            resolve();
+          }, mime, mime === 'image/jpeg' ? 0.92 : undefined);
+        });
+        return;
+      } catch (_canvasErr) {
+        /* fall through */
+      }
+    }
+
+    if (typeof showMessageModal === 'function') {
+      await showMessageModal({
+        title: 'Download failed',
+        message: 'Could not download this image.',
+        icon: 'warning',
+        buttons: [{ text: 'OK', class: 'btn-primary' }]
+      });
+    }
+  }
 
   function init() {
     if (!modalEl) return;
+
+    if (downloadBtn) {
+      downloadBtn.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        void triggerImageDownload();
+      });
+    }
 
     modalEl.addEventListener('hidden.bs.modal', () => {
       imgEl.src = '';
@@ -326,10 +542,14 @@ window.ImageViewer = (() => {
     if (galleryIndex < 0 || galleryIndex >= galleryItems.length) return;
     const item = galleryItems[galleryIndex];
     if (!keepTransform) resetState();
+    const fileExt = resolveFileExtension(item.name, item.url, item.mimeType);
     imgEl.src = item.url;
-    titleEl.textContent = item.name;
-    downloadBtn.href = item.url;
-    downloadBtn.download = item.name;
+    imgEl.alt = `Image ${formatTitleExtension(fileExt)}`;
+    if (titleEl) titleEl.textContent = formatTitleExtension(fileExt);
+    if (downloadBtn) {
+      downloadBtn.setAttribute('data-file-url', item.url);
+      downloadBtn.setAttribute('data-file-ext', fileExt);
+    }
     updateGalleryUi();
   }
 

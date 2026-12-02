@@ -363,6 +363,35 @@ app.get('/site.webmanifest', (req, res) => {
   return res.json(appBrandingService.getManifest());
 });
 
+function sanitizePublicImageDownloadFilename(name = '') {
+  const base = String(name || 'image.jpg').trim();
+  const cleaned = base.replace(/[^\w.\-]/g, '_').slice(0, 120);
+  return cleaned || 'image.jpg';
+}
+
+app.get('/api/public-image-download', async (req, res) => {
+  try {
+    const refRaw = String(req.query.ref || '').trim();
+    const ref = /^\/uploads\//i.test(refRaw) ? refRaw.split(/[?#]/)[0] : '';
+    if (!ref) {
+      return res.status(400).json({ status: 'error', message: 'Invalid upload reference.' });
+    }
+    if (chatAttachmentAccessService.isProtectedChatUploadPath(ref)) {
+      return res.status(404).json({ status: 'error', message: 'Not found.' });
+    }
+    const filename = sanitizePublicImageDownloadFilename(req.query.name);
+    const normalized = uploadStorageService.normalizeReference(ref);
+    const payload = await uploadStorageService.readBuffer(normalized);
+    const mimeType = String(payload?.mimeType || '').trim() || 'application/octet-stream';
+    res.setHeader('Content-Type', mimeType);
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.send(payload.buffer);
+  } catch (error) {
+    return res.status(404).json({ status: 'error', message: 'Image not found.' });
+  }
+});
+
 app.use(createAppStaticMiddleware(path.join(__dirname, 'public')));
 const uploadsStaticContext = {
   root: '',
