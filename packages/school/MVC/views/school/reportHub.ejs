@@ -12,7 +12,7 @@
   ).trim();
   const hubPrintBrand = (typeof appBrand !== 'undefined' && appBrand && typeof appBrand === 'object') ? appBrand : {};
   const hubPrintLogoUrl = String(hubPrintBrand.logoUrl || '/uploads/GLOBAL/logo/Logo1.png').trim();
-  const hubReportSectionCount = 5 + (typeof canOpenAttendanceMatrix !== 'undefined' && canOpenAttendanceMatrix ? 1 : 0);
+  const hubReportSectionCount = 6 + (typeof canOpenAttendanceMatrix !== 'undefined' && canOpenAttendanceMatrix ? 1 : 0);
 %>
 
 <style>
@@ -2243,6 +2243,26 @@
     line-height: 1.3;
   }
 
+  .school-master-hub .hub-student-contact-table-wrap {
+    width: 100%;
+  }
+
+  .school-master-hub .hub-student-contact-data-table {
+    table-layout: fixed;
+    width: 100%;
+  }
+
+  .school-master-hub .hub-student-contact-data-table .col-sc-first { width: 14%; }
+  .school-master-hub .hub-student-contact-data-table .col-sc-last { width: 14%; }
+  .school-master-hub .hub-student-contact-data-table .col-sc-emails { width: 36%; }
+  .school-master-hub .hub-student-contact-data-table .col-sc-addresses { width: 36%; }
+
+  .school-master-hub .hub-student-contact-labeled {
+    white-space: normal;
+    word-break: break-word;
+    line-height: 1.3;
+  }
+
   .school-master-hub .hub-weekly-reports-drilldown-modal .hub-weekly-reports-drill-status {
     font-size: 0.75rem;
   }
@@ -3551,6 +3571,9 @@
       <button type="button" class="hub-section-segment" data-hub-workspace-section="enrollment-completions">
         <span><i class="bi bi-calendar-check-fill me-1"></i> Enrollment</span>
       </button>
+      <button type="button" class="hub-section-segment" data-hub-workspace-section="student-contact-info">
+        <span><i class="bi bi-person-lines-fill me-1"></i> Contacts</span>
+      </button>
     </div>
   </div>
 
@@ -3903,6 +3926,12 @@
       endpoint: '/school/report-hub/api/workspace/enrollment-completions',
       sourceUrl: '/school/report-hub',
       icon: 'bi bi-calendar-check'
+    },
+    'student-contact-info': {
+      label: 'Student Contact Info',
+      endpoint: '/school/report-hub/api/workspace/student-contact-info',
+      sourceUrl: '/school/report-hub',
+      icon: 'bi bi-person-lines-fill'
     }
   };
 
@@ -15359,6 +15388,593 @@
     void ensureEnrollmentCompletionsFilterOptionsLoaded();
   }
 
+  const HUB_STUDENT_CONTACT_LABEL = 'Student Contact Info';
+
+  let hubStudentContactGenderOptions = [];
+  let hubStudentContactFunderOptions = [];
+  let hubStudentContactProgramOptions = [];
+  let hubStudentContactTeacherOptions = [];
+  let hubStudentContactFeeCategoryOptions = [];
+  let hubStudentContactLoading = false;
+  let hubStudentContactPayload = null;
+  let hubStudentContactFilterOptionsAttempted = false;
+
+  function mapHubStudentContactFilterOptions(rows, fallbackLabel) {
+    return (Array.isArray(rows) ? rows : []).map(function (row) {
+      const id = String(row.id || '').trim();
+      const name = String(row.label || row.name || row.id || fallbackLabel || 'Option').trim();
+      return { id: id, name: name };
+    }).filter(function (row) { return row.id; });
+  }
+
+  function studentContactInfoResultsEl() {
+    return document.getElementById('hubStudentContactResults');
+  }
+
+  function renderStudentContactWaitingState() {
+    return [
+      '<div class="hub-empty">',
+      '<div class="text-center text-muted">',
+      '<i class="bi bi-person-lines-fill display-6 d-block mb-3"></i>',
+      '<div class="fw-semibold text-dark">' + escapeHtml(HUB_STUDENT_CONTACT_LABEL) + '</div>',
+      '<p class="mb-0 small mt-1">Set filters (optional) and choose <strong>Generate</strong> to list student contact information.</p>',
+      '</div>',
+      '</div>'
+    ].join('');
+  }
+
+  function renderStudentContactLabeledListHtml(items) {
+    const list = Array.isArray(items) ? items : [];
+    if (!list.length) return '<span class="text-muted">—</span>';
+    return list.map(function (item) {
+      const label = escapeHtml(String(item.label || 'Contact'));
+      const value = escapeHtml(String(item.value || ''));
+      return '<div class="small lh-sm hub-student-contact-labeled"><span class="text-muted">' + label + ':</span> ' + value + '</div>';
+    }).join('');
+  }
+
+  function buildStudentContactTableColgroup() {
+    return [
+      '<colgroup>',
+      '<col class="col-sc-first">',
+      '<col class="col-sc-last">',
+      '<col class="col-sc-emails">',
+      '<col class="col-sc-addresses">',
+      '</colgroup>'
+    ].join('');
+  }
+
+  function formatStudentContactLabeledExport(items) {
+    return (Array.isArray(items) ? items : []).map(function (item) {
+      return String(item.label || 'Contact') + ': ' + String(item.value || '');
+    }).join('; ');
+  }
+
+  function hubCsvEscape(value) {
+    const text = String(value == null ? '' : value);
+    if (/[",\r\n]/.test(text)) return '"' + text.replace(/"/g, '""') + '"';
+    return text;
+  }
+
+  function hubDownloadTextFile(filename, text, mimeType) {
+    const blob = new Blob([text], { type: mimeType || 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function refreshStudentContactFilterSelects() {
+    renderEnrollmentCompletionsMultiSelect(
+      'hubStudentContactGenderIds',
+      'Genders (optional)',
+      hubStudentContactGenderOptions,
+      readHubMultiSelectValues('hubStudentContactGenderIds')
+    );
+    renderEnrollmentCompletionsMultiSelect(
+      'hubStudentContactFunderIds',
+      'Funders (optional)',
+      hubStudentContactFunderOptions,
+      readHubMultiSelectValues('hubStudentContactFunderIds')
+    );
+    renderEnrollmentCompletionsMultiSelect(
+      'hubStudentContactProgramIds',
+      'Programs (optional)',
+      hubStudentContactProgramOptions,
+      readHubMultiSelectValues('hubStudentContactProgramIds')
+    );
+    renderEnrollmentCompletionsMultiSelect(
+      'hubStudentContactTeacherIds',
+      'Teachers (optional)',
+      hubStudentContactTeacherOptions,
+      readHubMultiSelectValues('hubStudentContactTeacherIds')
+    );
+    renderEnrollmentCompletionsMultiSelect(
+      'hubStudentContactFeeCategoryIds',
+      'Category fee (optional)',
+      hubStudentContactFeeCategoryOptions,
+      readHubMultiSelectValues('hubStudentContactFeeCategoryIds')
+    );
+  }
+
+  function cacheStudentContactFilterOptions(payload) {
+    const genderRows = payload && Array.isArray(payload.genderOptions) ? payload.genderOptions : [];
+    if (genderRows.length) {
+      hubStudentContactGenderOptions = mapHubStudentContactFilterOptions(genderRows, 'Gender');
+    }
+    const funderRows = payload && Array.isArray(payload.funderOptions) ? payload.funderOptions : [];
+    if (funderRows.length) {
+      hubStudentContactFunderOptions = mapHubStudentContactFilterOptions(funderRows, 'Funder');
+    }
+    const programRows = payload && Array.isArray(payload.programOptions) ? payload.programOptions : [];
+    if (programRows.length) {
+      hubStudentContactProgramOptions = mapHubStudentContactFilterOptions(programRows, 'Program');
+    }
+    const teacherRows = payload && Array.isArray(payload.teacherOptions) ? payload.teacherOptions : [];
+    if (teacherRows.length) {
+      hubStudentContactTeacherOptions = mapHubStudentContactFilterOptions(teacherRows, 'Teacher');
+    }
+    const feeRows = payload && Array.isArray(payload.feeCategoryOptions) ? payload.feeCategoryOptions : [];
+    if (feeRows.length) {
+      hubStudentContactFeeCategoryOptions = mapHubStudentContactFilterOptions(feeRows, 'Category');
+    }
+    refreshStudentContactFilterSelects();
+  }
+
+  async function ensureStudentContactInfoFilterOptionsLoaded() {
+    if (hubStudentContactFilterOptionsAttempted) {
+      refreshStudentContactFilterSelects();
+      return;
+    }
+    try {
+      const requestQuery = new URLSearchParams();
+      requestQuery.set('filterOptionsOnly', '1');
+      const response = await fetch('/school/report-hub/api/workspace/student-contact-info?' + requestQuery.toString(), {
+        headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+        credentials: 'same-origin'
+      });
+      const payload = await response.json().catch(function () { return { status: 'error' }; });
+      if (response.ok && payload.status === 'success') {
+        hubStudentContactFilterOptionsAttempted = true;
+        cacheStudentContactFilterOptions(payload);
+      }
+    } catch (error) {
+      // Options remain empty until a successful load.
+    }
+  }
+
+  function hubStudentContactActiveFilterSummary() {
+    const parts = [];
+    const genderIds = readHubMultiSelectValues('hubStudentContactGenderIds');
+    if (genderIds.length) {
+      const labels = hubStudentContactGenderOptions.filter(function (row) { return genderIds.includes(row.id); }).map(function (row) { return row.name; });
+      parts.push('Gender: ' + (labels.length ? labels.join(', ') : genderIds.join(', ')));
+    }
+    const funderIds = readHubMultiSelectValues('hubStudentContactFunderIds');
+    if (funderIds.length) {
+      const labels = hubStudentContactFunderOptions.filter(function (row) { return funderIds.includes(row.id); }).map(function (row) { return row.name; });
+      parts.push('Funders: ' + (labels.length ? labels.join(', ') : funderIds.join(', ')));
+    }
+    const programIds = readHubMultiSelectValues('hubStudentContactProgramIds');
+    if (programIds.length) {
+      const labels = hubStudentContactProgramOptions.filter(function (row) { return programIds.includes(row.id); }).map(function (row) { return row.name; });
+      parts.push('Programs: ' + (labels.length ? labels.join(', ') : programIds.join(', ')));
+    }
+    const teacherIds = readHubMultiSelectValues('hubStudentContactTeacherIds');
+    if (teacherIds.length) {
+      const labels = hubStudentContactTeacherOptions.filter(function (row) { return teacherIds.includes(row.id); }).map(function (row) { return row.name; });
+      parts.push('Teachers: ' + (labels.length ? labels.join(', ') : teacherIds.join(', ')));
+    }
+    const feeIds = readHubMultiSelectValues('hubStudentContactFeeCategoryIds');
+    if (feeIds.length) {
+      parts.push('Category fee: ' + feeIds.join(', '));
+    }
+    const cities = hubInputValue('hubStudentContactCities');
+    if (cities) parts.push('City: ' + cities);
+    return parts.length ? parts.join(' · ') : 'All active students (no filters selected)';
+  }
+
+  function renderStudentContactInfoTable(rows) {
+    const list = Array.isArray(rows) ? rows : [];
+    if (!list.length) {
+      return [
+        '<div class="hub-empty">',
+        '<div class="text-center text-muted py-2">',
+        '<i class="bi bi-inbox display-6 d-block mb-2"></i>',
+        '<div class="fw-semibold text-dark">No students found</div>',
+        '<p class="mb-0 small">Try clearing filters or broaden your selection.</p>',
+        '</div>',
+        '</div>'
+      ].join('');
+    }
+    const body = list.map(function (row) {
+      return [
+        '<tr>',
+        '<td class="ps-3 align-middle">', escapeHtml(row.firstName || '—'), '</td>',
+        '<td class="align-middle">', escapeHtml(row.lastName || '—'), '</td>',
+        '<td class="small align-middle">', renderStudentContactLabeledListHtml(row.emails), '</td>',
+        '<td class="small align-middle pe-3">', renderStudentContactLabeledListHtml(row.addresses), '</td>',
+        '</tr>'
+      ].join('');
+    }).join('');
+    const summary = '<div class="hub-weekly-reports-drilldown-summary px-3 pt-3">' + escapeHtml(String(list.length)) + ' student' + (list.length === 1 ? '' : 's') + '</div>';
+    return [
+      summary,
+      '<div class="hub-table-wrap border rounded hub-student-contact-table-wrap">',
+      '<table class="table table-sm table-striped table-hover hub-weekly-reports-data-table align-middle mb-0 hub-student-contact-data-table">',
+      buildStudentContactTableColgroup(),
+      '<thead class="table-light"><tr>',
+      '<th class="ps-3">First name</th>',
+      '<th>Last name</th>',
+      '<th>Emails</th>',
+      '<th class="pe-3">Addresses</th>',
+      '</tr></thead>',
+      '<tbody>', body, '</tbody>',
+      '</table></div>'
+    ].join('');
+  }
+
+  function renderStudentContactInfoResults(payload) {
+    const rows = payload && Array.isArray(payload.rows) ? payload.rows : [];
+    const total = payload && payload.total != null ? Number(payload.total) : rows.length;
+    const statsLine = [
+      '<span class="fw-semibold text-dark">' + escapeHtml(String(total)) + '</span> student' + (total === 1 ? '' : 's')
+    ].join('');
+    const toolbar = [
+      '<div class="hub-weekly-reports-toolbar hub-no-print">',
+      '<div class="small text-muted d-flex align-items-center flex-wrap gap-1">', statsLine, '</div>',
+      '<div class="d-flex align-items-center gap-2 flex-wrap">',
+      '<button type="button" class="btn btn-outline-secondary btn-sm" id="hubStudentContactPrint"><i class="bi bi-printer me-1"></i> Print</button>',
+      '<button type="button" class="btn btn-outline-secondary btn-sm" id="hubStudentContactExportCsv"><i class="bi bi-filetype-csv me-1"></i> Export CSV</button>',
+      '</div>',
+      '</div>'
+    ].join('');
+    return toolbar + renderStudentContactInfoTable(rows);
+  }
+
+  function renderStudentContactPrintTable(rows) {
+    const list = Array.isArray(rows) ? rows : [];
+    if (!list.length) {
+      return '<p class="empty-msg">No students match the current filters.</p>';
+    }
+    const body = list.map(function (row) {
+      const emails = formatStudentContactLabeledExport(row.emails);
+      const addresses = formatStudentContactLabeledExport(row.addresses);
+      return [
+        '<tr>',
+        '<td>', escapeHtml(row.firstName || '—'), '</td>',
+        '<td>', escapeHtml(row.lastName || '—'), '</td>',
+        '<td>', escapeHtml(emails || '—'), '</td>',
+        '<td>', escapeHtml(addresses || '—'), '</td>',
+        '</tr>'
+      ].join('');
+    }).join('');
+    return [
+      '<table class="matrix student-contact-print-table">',
+      '<thead><tr>',
+      '<th>First name</th><th>Last name</th><th>Emails</th><th>Addresses</th>',
+      '</tr></thead>',
+      '<tbody>', body, '</tbody>',
+      '</table>'
+    ].join('');
+  }
+
+  function buildStudentContactPrintHtmlDocument(options) {
+    const opts = options || {};
+    const payload = opts.payload || hubStudentContactPayload || {};
+    const rows = Array.isArray(opts.rows) ? opts.rows : (payload.rows || []);
+    const fallbackSettings = {
+      includeOrg: true,
+      orgName: resolveHubPrintOrgName(),
+      orientation: 'portrait',
+      density: 'compact',
+      logoUrl: resolveHubPrintBrandLogoUrl()
+    };
+    const settings = window.AppPrintManager && typeof window.AppPrintManager.normalizeSettings === 'function'
+      ? window.AppPrintManager.normalizeSettings(Object.assign({}, fallbackSettings, opts.printSettings || {}))
+      : Object.assign({}, fallbackSettings, opts.printSettings || {});
+    const orgName = String(settings.orgName || resolveHubPrintOrgName() || '').trim();
+    const logoUrl = String(settings.logoUrl || resolveHubPrintBrandLogoUrl() || '').trim();
+    const density = String(settings.density || 'compact');
+    const orientation = String(settings.orientation || 'portrait');
+    const filterSummary = String(opts.filterSummary || hubStudentContactActiveFilterSummary() || '');
+    const prepared = formatHubInstant(new Date());
+    const total = rows.length;
+    const orgHtml = orgName ? '<div class="org-name">' + escapeHtml(orgName) + '</div>' : '';
+    const logoHtml = logoUrl
+      ? '<img class="print-logo" src="' + escapeHtml(logoUrl) + '" alt="Organization logo" onerror="this.style.display=\'none\'">'
+      : '';
+    const identityHtml = [
+      '<div class="identity-block">',
+      '<div class="identity-copy">',
+      '<header class="doc-header">',
+      orgHtml,
+      '<h1>', escapeHtml(HUB_STUDENT_CONTACT_LABEL), '</h1>',
+      '<div class="meta-row">',
+      '<span><strong>Students:</strong> ' + escapeHtml(String(total)) + '</span>',
+      '<span><strong>Printed:</strong> ' + escapeHtml(prepared) + '</span>',
+      '</div>',
+      '</header>',
+      '</div>',
+      logoHtml,
+      '</div>'
+    ].join('');
+    const printNoteHtml = filterSummary
+      ? '<p class="print-note">' + escapeHtml(filterSummary) + '</p>'
+      : '';
+    const previewControlsHtml = window.AppPrintManager && typeof window.AppPrintManager.renderPreviewControls === 'function'
+      ? window.AppPrintManager.renderPreviewControls({ orientation: orientation })
+      : '';
+    const orientationScript = window.AppPrintManager && typeof window.AppPrintManager.renderOrientationScript === 'function'
+      ? window.AppPrintManager.renderOrientationScript()
+      : '';
+    const footerLabel = 'Report Hub · ' + escapeHtml(HUB_STUDENT_CONTACT_LABEL);
+    return [
+      '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">',
+      '<title>', escapeHtml(HUB_STUDENT_CONTACT_LABEL), '</title>',
+      '<style>',
+      'body { font-family: Arial, Helvetica, sans-serif; font-size: 11px; color: #111; margin: 12px; }',
+      '.identity-block { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 8px; }',
+      '.print-logo { max-height: 48px; max-width: 160px; object-fit: contain; }',
+      'h1 { font-size: 16px; margin: 0 0 4px 0; }',
+      '.org-name { font-size: 13px; font-weight: 700; margin: 0 0 4px 0; }',
+      '.print-note { margin: 0 0 8px; border: 1px solid #cfd7e3; background: #f4f7fb; padding: 6px 8px; color: #333; }',
+      '.meta-row { display: flex; flex-wrap: wrap; gap: 8px 18px; color: #333; margin-bottom: 6px; }',
+      'table.matrix { width: 100%; border-collapse: collapse; table-layout: fixed; }',
+      'table.matrix th, table.matrix td { border: 1px solid #bbb; padding: 3px 4px; vertical-align: top; word-break: break-word; }',
+      'table.matrix thead th { background: #eef1f4; font-weight: 700; text-align: left; }',
+      'table.matrix tbody tr:nth-child(even) td { background: #f8f9fa; }',
+      '.doc-footer { margin-top: 10px; padding-top: 4px; border-top: 1px solid #ddd; color: #666; font-size: 9px; }',
+      '@media print { body { margin: 0; } .no-print { display: none !important; } }',
+      '</style>',
+      '</head>',
+      '<body class="print-density-', density, '" data-print-orientation="', escapeHtml(orientation), '">',
+      previewControlsHtml,
+      '<div class="sheet">',
+      identityHtml,
+      printNoteHtml,
+      renderStudentContactPrintTable(rows),
+      '<footer class="doc-footer">', footerLabel, '</footer>',
+      '</div>',
+      orientationScript,
+      '</body></html>'
+    ].join('');
+  }
+
+  function printStudentContactInfoReport() {
+    if (!hubStudentContactPayload || !Array.isArray(hubStudentContactPayload.rows)) {
+      void showHubMessage({
+        title: HUB_STUDENT_CONTACT_LABEL,
+        icon: 'info',
+        message: 'Generate the report before printing.'
+      });
+      return;
+    }
+    const defaults = {
+      orgName: resolveHubPrintOrgName(),
+      orientation: 'portrait',
+      density: 'compact',
+      logoUrl: resolveHubPrintBrandLogoUrl()
+    };
+    const openPreview = function (settings, existingWindow) {
+      const html = buildStudentContactPrintHtmlDocument({
+        payload: hubStudentContactPayload,
+        rows: hubStudentContactPayload.rows,
+        printSettings: settings,
+        filterSummary: hubStudentContactActiveFilterSummary()
+      });
+      const previewWindow = window.AppPrintManager && typeof window.AppPrintManager.openHtmlPreview === 'function'
+        ? window.AppPrintManager.openHtmlPreview({
+          title: HUB_STUDENT_CONTACT_LABEL,
+          html: html,
+          settings: settings,
+          sourcePath: location.pathname,
+          view: 'student-contact-info',
+          autoPrint: false,
+          existingWindow: existingWindow
+        })
+        : null;
+      if (!previewWindow) {
+        void showHubMessage({
+          title: 'Print',
+          icon: 'warning',
+          message: 'Allow pop-ups for this site to open the print preview.'
+        });
+      }
+    };
+    if (window.AppPrintManager && typeof window.AppPrintManager.openSettings === 'function') {
+      window.AppPrintManager.openSettings({
+        mode: 'student-contact-info',
+        defaults: defaults,
+        onConfirm: openPreview
+      });
+    } else {
+      openPreview(defaults);
+    }
+  }
+
+  function exportStudentContactCsvReport() {
+    if (!hubStudentContactPayload || !Array.isArray(hubStudentContactPayload.rows)) {
+      void showHubMessage({
+        title: HUB_STUDENT_CONTACT_LABEL,
+        icon: 'info',
+        message: 'Generate the report before exporting.'
+      });
+      return;
+    }
+    const rows = hubStudentContactPayload.rows;
+    const header = ['First Name', 'Last Name', 'Emails', 'Addresses'].map(hubCsvEscape).join(',');
+    const lines = rows.map(function (row) {
+      return [
+        hubCsvEscape(row.firstName || ''),
+        hubCsvEscape(row.lastName || ''),
+        hubCsvEscape(formatStudentContactLabeledExport(row.emails)),
+        hubCsvEscape(formatStudentContactLabeledExport(row.addresses))
+      ].join(',');
+    });
+    const stamp = new Date().toISOString().slice(0, 10);
+    hubDownloadTextFile('student-contact-info-' + stamp + '.csv', [header].concat(lines).join('\r\n'), 'text/csv;charset=utf-8');
+  }
+
+  function bindStudentContactInfoControls() {
+    const runBtn = document.getElementById('hubStudentContactRun');
+    if (runBtn) runBtn.addEventListener('click', function () { void loadStudentContactInfoReport(); });
+    const resetBtn = document.getElementById('hubStudentContactReset');
+    if (resetBtn) resetBtn.addEventListener('click', function () {
+      renderEnrollmentCompletionsMultiSelect('hubStudentContactGenderIds', 'Genders (optional)', hubStudentContactGenderOptions, []);
+      renderEnrollmentCompletionsMultiSelect('hubStudentContactFunderIds', 'Funders (optional)', hubStudentContactFunderOptions, []);
+      renderEnrollmentCompletionsMultiSelect('hubStudentContactProgramIds', 'Programs (optional)', hubStudentContactProgramOptions, []);
+      renderEnrollmentCompletionsMultiSelect('hubStudentContactTeacherIds', 'Teachers (optional)', hubStudentContactTeacherOptions, []);
+      renderEnrollmentCompletionsMultiSelect('hubStudentContactFeeCategoryIds', 'Category fee (optional)', hubStudentContactFeeCategoryOptions, []);
+      const cityEl = document.getElementById('hubStudentContactCities');
+      if (cityEl) cityEl.value = '';
+      hubStudentContactPayload = null;
+      const target = studentContactInfoResultsEl();
+      if (target) target.innerHTML = renderStudentContactWaitingState();
+    });
+    const root = document.getElementById('hubStudentContactWorkspace');
+    if (root) {
+      root.addEventListener('click', function (event) {
+        const printBtn = event.target && event.target.closest ? event.target.closest('#hubStudentContactPrint') : null;
+        if (printBtn) {
+          event.preventDefault();
+          printStudentContactInfoReport();
+          return;
+        }
+        const csvBtn = event.target && event.target.closest ? event.target.closest('#hubStudentContactExportCsv') : null;
+        if (csvBtn) {
+          event.preventDefault();
+          exportStudentContactCsvReport();
+        }
+      });
+    }
+  }
+
+  async function loadStudentContactInfoReport() {
+    if (hubStudentContactLoading) return;
+    const genderIds = readHubMultiSelectValues('hubStudentContactGenderIds');
+    const funderIds = readHubMultiSelectValues('hubStudentContactFunderIds');
+    const programIds = readHubMultiSelectValues('hubStudentContactProgramIds');
+    const teacherIds = readHubMultiSelectValues('hubStudentContactTeacherIds');
+    const feeCategoryIds = readHubMultiSelectValues('hubStudentContactFeeCategoryIds');
+    const cities = hubInputValue('hubStudentContactCities');
+    const requestQuery = new URLSearchParams();
+    if (genderIds.length) requestQuery.set('genders', genderIds.join(','));
+    if (funderIds.length) requestQuery.set('funderIds', funderIds.join(','));
+    if (programIds.length) requestQuery.set('programIds', programIds.join(','));
+    if (teacherIds.length) requestQuery.set('teacherPersonIds', teacherIds.join(','));
+    if (feeCategoryIds.length) requestQuery.set('feeCategories', feeCategoryIds.join(','));
+    if (cities) requestQuery.set('cities', cities);
+
+    hubStudentContactLoading = true;
+    const resultsEl = studentContactInfoResultsEl();
+    if (typeof window.showLoading === 'function') {
+      window.showLoading('Building ' + HUB_STUDENT_CONTACT_LABEL + ' report...');
+    }
+    try {
+      const response = await fetch('/school/report-hub/api/workspace/student-contact-info?' + requestQuery.toString(), {
+        headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+        credentials: 'same-origin'
+      });
+      const payload = await response.json().catch(function () {
+        return { status: 'error', message: 'Unable to build this report.' };
+      });
+      if (!response.ok || payload.status !== 'success') {
+        throw new Error(payload.message || 'Unable to build this report.');
+      }
+      hubStudentContactPayload = payload;
+      hubStudentContactFilterOptionsAttempted = true;
+      cacheStudentContactFilterOptions(payload);
+      if (resultsEl) resultsEl.innerHTML = renderStudentContactInfoResults(payload);
+    } catch (error) {
+      if (resultsEl) {
+        resultsEl.innerHTML = [
+          '<div class="hub-empty text-danger"><div class="fw-semibold">',
+          escapeHtml(error.message || 'Unable to build this report.'),
+          '</div></div>'
+        ].join('');
+      }
+    } finally {
+      hubStudentContactLoading = false;
+      if (typeof window.hideLoading === 'function') {
+        window.hideLoading({ force: true });
+      }
+    }
+  }
+
+  function renderStudentContactInfoWorkspace(payload) {
+    const section = payload && payload.section ? payload.section : {
+      key: 'student-contact-info',
+      label: HUB_STUDENT_CONTACT_LABEL,
+      icon: 'bi bi-person-lines-fill',
+      sourceUrl: '/school/report-hub'
+    };
+    const sectionLabel = escapeHtml(section.label || HUB_STUDENT_CONTACT_LABEL);
+    els.workspace.innerHTML = [
+      '<section class="hub-workspace" id="hubStudentContactWorkspace">',
+      '<div class="hub-workspace-card">',
+      '<div class="hub-workspace-header d-flex justify-content-between align-items-start flex-wrap gap-3">',
+      '<div>',
+      '<div class="text-uppercase text-muted small fw-bold">Report Hub Section</div>',
+      '<h2 class="h5 mb-0"><i class="' + escapeHtml(section.icon || 'bi bi-person-lines-fill') + ' me-2"></i>' + sectionLabel + '</h2>',
+      '</div>',
+      '</div>',
+      '<div class="hub-workspace-toolbar hub-no-print">',
+      '<div class="hub-weekly-reports-filter-grid hub-weekly-reports-filter-grid--4 mb-3">',
+      '<div class="hub-weekly-reports-filter-field">',
+      '<label class="form-label fw-bold small" for="hubStudentContactGenderIds">Gender</label>',
+      '<select id="hubStudentContactGenderIds" class="form-select form-select-sm" multiple size="5" aria-label="Gender"></select>',
+      '<div class="form-text">Leave empty for all genders.</div>',
+      '</div>',
+      '<div class="hub-weekly-reports-filter-field">',
+      '<label class="form-label fw-bold small" for="hubStudentContactFunderIds">Funders</label>',
+      '<select id="hubStudentContactFunderIds" class="form-select form-select-sm" multiple size="5" aria-label="Funders"></select>',
+      '<div class="form-text">Leave empty for all funders.</div>',
+      '</div>',
+      '<div class="hub-weekly-reports-filter-field">',
+      '<label class="form-label fw-bold small" for="hubStudentContactProgramIds">Programs</label>',
+      '<select id="hubStudentContactProgramIds" class="form-select form-select-sm" multiple size="5" aria-label="Programs"></select>',
+      '<div class="form-text">Leave empty for all programs.</div>',
+      '</div>',
+      '<div class="hub-weekly-reports-filter-field">',
+      '<label class="form-label fw-bold small" for="hubStudentContactTeacherIds">Teachers</label>',
+      '<select id="hubStudentContactTeacherIds" class="form-select form-select-sm" multiple size="5" aria-label="Teachers"></select>',
+      '<div class="form-text">Leave empty for all teachers.</div>',
+      '</div>',
+      '<div class="hub-weekly-reports-filter-field">',
+      '<label class="form-label fw-bold small" for="hubStudentContactFeeCategoryIds">Category fee</label>',
+      '<select id="hubStudentContactFeeCategoryIds" class="form-select form-select-sm" multiple size="5" aria-label="Category fee"></select>',
+      '<div class="form-text">Leave empty for all fee categories.</div>',
+      '</div>',
+      '<div class="hub-weekly-reports-filter-field">',
+      '<label class="form-label fw-bold small" for="hubStudentContactCities">City</label>',
+      '<input type="text" id="hubStudentContactCities" class="form-control form-control-sm" placeholder="Calgary, Edmonton" autocomplete="off">',
+      '<div class="form-text">Comma-separated. Matches any address city (OR).</div>',
+      '</div>',
+      '</div>',
+      '<div class="row g-3 align-items-end">',
+      '<div class="col-12 d-flex gap-2 justify-content-end">',
+      '<button type="button" id="hubStudentContactRun" class="btn btn-primary btn-sm flex-fill flex-md-grow-0 fw-bold"><i class="bi bi-funnel-fill me-1"></i> Generate</button>',
+      '<button type="button" id="hubStudentContactReset" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-counterclockwise me-1"></i> Reset</button>',
+      '</div>',
+      '</div>',
+      '</div>',
+      '<div class="p-3" id="hubStudentContactResults">',
+      renderStudentContactWaitingState(),
+      '</div>',
+      '</div>',
+      '</section>'
+    ].join('');
+
+    cacheStudentContactFilterOptions(payload || {});
+    bindStudentContactInfoControls();
+    void ensureStudentContactInfoFilterOptionsLoaded();
+  }
+
   const hubWorkspaceNodeCache = new Map();
 
   function preserveCurrentHubWorkspace(nextKey) {
@@ -15573,6 +16189,19 @@
           key: 'enrollment-completions',
           label: HUB_ENROLLMENT_COMPLETION_LABEL,
           icon: 'bi bi-calendar-check',
+          sourceUrl: '/school/report-hub'
+        }
+      });
+      return;
+    }
+
+    if (key === 'student-contact-info') {
+      renderStudentContactInfoWorkspace({
+        status: 'success',
+        section: {
+          key: 'student-contact-info',
+          label: HUB_STUDENT_CONTACT_LABEL,
+          icon: 'bi bi-person-lines-fill',
           sourceUrl: '/school/report-hub'
         }
       });

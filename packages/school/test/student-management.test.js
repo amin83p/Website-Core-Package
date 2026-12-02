@@ -181,8 +181,10 @@ test('student management view and client expose workspace', () => {
 
 test('report hub no longer exposes Students segment', () => {
   assert.doesNotMatch(reportHubView, /data-hub-workspace-section="students"/);
-  assert.doesNotMatch(reportHubView, /const hubReportSectionCount = 6 \+/);
-  assert.match(reportHubView, /const hubReportSectionCount = 5 \+/);
+  assert.doesNotMatch(reportHubView, /const hubReportSectionCount = 5 \+/);
+  assert.match(reportHubView, /const hubReportSectionCount = 6 \+/);
+  assert.match(reportHubView, /data-hub-workspace-section="student-contact-info"/);
+  assert.match(reportHubService, /key === 'student-contact-info'/);
   assert.doesNotMatch(reportHubView, /HUB_STUDENTS_MIN_SEARCH/);
 });
 

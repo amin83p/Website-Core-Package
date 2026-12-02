@@ -7,6 +7,7 @@ const reportViewService = require('./reportViewService');
 const weeklyReportsHubService = require('./weeklyReportsHubService');
 const studentProgressReportService = require('./studentProgressReportService');
 const enrollmentCompletionsHubService = require('./enrollmentCompletionsHubService');
+const studentContactInfoHubService = require('./studentContactInfoHubService');
 const personDisplayNameService = require('./personDisplayNameService');
 const sessionStatusPolicyService = require('./sessionStatusPolicyService');
 const classSessionCapacityService = require('./classSessionCapacityService');
@@ -1332,6 +1333,59 @@ async function getWorkspaceSection(sectionKey, queryInput, req) {
       programOptions: filterOptions.programOptions,
       programCatalog: filterOptions.programCatalog,
       funderOptions: filterOptions.funderOptions,
+      refreshedAt: report.refreshedAt
+    };
+  }
+
+  if (key === 'student-contact-info') {
+    const access = await evaluateModuleAccess(req, {
+      label: 'Student Contact Info',
+      sectionId: SECTIONS.SCHOOL_STUDENTS
+    });
+    if (!access.allowed) {
+      const error = new Error('You do not have access to Student Contact Info.');
+      error.statusCode = 403;
+      throw error;
+    }
+    const filterOptionsOnly = ['1', 'true', 'yes'].includes(lower(queryInput?.filterOptionsOnly || ''));
+    if (filterOptionsOnly) {
+      const filterOptions = await studentContactInfoHubService.resolveFilterOptions(req.user);
+      return {
+        section: {
+          key: 'student-contact-info',
+          label: 'Student Contact Info',
+          icon: 'bi bi-person-lines-fill',
+          sourceUrl: '/school/report-hub'
+        },
+        rows: [],
+        total: 0,
+        genderOptions: filterOptions.genderOptions,
+        funderOptions: filterOptions.funderOptions,
+        programOptions: filterOptions.programOptions,
+        teacherOptions: filterOptions.teacherOptions,
+        feeCategoryOptions: filterOptions.feeCategoryOptions,
+        refreshedAt: new Date().toISOString()
+      };
+    }
+    const report = await studentContactInfoHubService.buildStudentContactInfoReport({
+      reqUser: req.user,
+      query: queryInput || {}
+    });
+    return {
+      section: {
+        key: 'student-contact-info',
+        label: 'Student Contact Info',
+        icon: 'bi bi-person-lines-fill',
+        sourceUrl: '/school/report-hub'
+      },
+      rows: report.rows,
+      total: report.total,
+      filters: report.filters,
+      genderOptions: report.genderOptions,
+      funderOptions: report.funderOptions,
+      programOptions: report.programOptions,
+      teacherOptions: report.teacherOptions,
+      feeCategoryOptions: report.feeCategoryOptions,
       refreshedAt: report.refreshedAt
     };
   }
