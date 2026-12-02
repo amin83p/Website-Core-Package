@@ -73,7 +73,7 @@
       <p class="text-muted mb-0"><%= pageErr %></p>
     </section>
   <% } else if (entry) { %>
-    <div class="wod-public-shell reveal">
+    <div class="wod-public-shell">
       <header class="wod-public-hero-band" aria-labelledby="wodPublicTitle">
         <%- include('../../packages/school/MVC/views/school/partials/dailyFeatureKicker', {
         dailyFeatureKickerLabel: 'Word of the Day',
@@ -119,8 +119,8 @@
               <p class="wod-public-meta-lines">Contributed by <strong><%= entry.authorName %></strong></p>
             <% } %>
             <% if (audioUrl) { %>
-              <div class="wod-hero-audio wod-stylish-audio-player wod-stylish-audio-player--editorial" data-wod-audio-player>
-                <audio class="wod-audio-element" preload="metadata" playsinline>
+              <div class="wod-hero-audio wod-stylish-audio-player wod-stylish-audio-player--editorial" data-wod-audio-player data-audio-autoplay="<%= typeof wordOfDayPublicAudioAutoplay !== 'undefined' && wordOfDayPublicAudioAutoplay === true ? 'true' : 'false' %>">
+                <audio class="wod-audio-element" preload="<%= typeof wordOfDayPublicAudioAutoplay !== 'undefined' && wordOfDayPublicAudioAutoplay === true ? 'auto' : 'metadata' %>" playsinline>
                   <source src="<%= audioUrl %>" type="<%= entry.audio.mimeType || 'audio/mpeg' %>">
                 </audio>
                 <div class="wod-audio-player-inner">
@@ -178,36 +178,36 @@
               <a href="<%= entry.videoUrl %>" class="btn btn-outline-primary wod-public-video-link" target="_blank" rel="noopener noreferrer"><i class="bi bi-play-btn me-1"></i>Watch video</a>
             </section>
           <% } %>
-
-          <section class="wod-public-section" id="wodReactionPanel" data-wod-reaction-panel
-            data-entry-id="<%= entry.id %>"
-            data-org-id="<%= orgId %>"
-            data-date-key="<%= effectiveDateKey %>"
-            data-my-vote="<%= summary.myVote || '' %>">
-            <h2 class="wod-public-section-label">Your feedback</h2>
-            <p class="wod-public-reactions-intro">Your ideas help us improve our word choices.<% if (!user) { %> You can vote without signing in.<% } %></p>
-            <div class="wod-public-reactions">
-              <button type="button" class="btn btn-outline-success btn-vote<%= summary.myVote === 'like' ? ' is-active-like' : '' %>" data-wod-vote="like">
-                <i class="bi bi-hand-thumbs-up me-1"></i>Like
-              </button>
-              <button type="button" class="btn btn-outline-danger btn-vote<%= summary.myVote === 'dislike' ? ' is-active-dislike' : '' %>" data-wod-vote="dislike">
-                <i class="bi bi-hand-thumbs-down me-1"></i>Dislike
-              </button>
-            </div>
-            <div id="wodDislikeFeedback" class="wod-dislike-feedback is-hidden" role="region" aria-labelledby="wodDislikeFeedbackTitle" hidden>
-              <p id="wodDislikeFeedbackTitle" class="mb-2 fw-semibold">Would you share why this word didn’t work for you?</p>
-              <p class="text-muted small mb-2">Your ideas help us improve our word choices. Your comment is saved without your name. We keep it for staff review only; it is not shown on this page.</p>
-              <label class="visually-hidden" for="wodDislikeComment">Optional reason</label>
-              <textarea id="wodDislikeComment" class="form-control" rows="3" maxlength="2000" placeholder="Optional — tell us what would have worked better"></textarea>
-              <div class="wod-dislike-feedback-actions">
-                <button type="button" class="btn btn-danger btn-sm" data-wod-dislike-submit>Submit dislike</button>
-                <button type="button" class="btn btn-outline-secondary btn-sm" data-wod-dislike-skip">Skip</button>
-                <button type="button" class="btn btn-link btn-sm text-decoration-none" data-wod-dislike-cancel>Cancel</button>
-              </div>
-            </div>
-          </section>
         </article>
       </div>
+
+      <footer class="wod-public-feedback-footer" id="wodReactionPanel" data-wod-reaction-panel
+        data-entry-id="<%= entry.id %>"
+        data-org-id="<%= orgId %>"
+        data-date-key="<%= effectiveDateKey %>"
+        data-my-vote="<%= summary.myVote || '' %>">
+        <h2 class="wod-public-section-label">Your feedback</h2>
+        <p class="wod-public-reactions-intro">Your ideas help us improve our word choices.<% if (!user) { %> You can vote without signing in.<% } %></p>
+        <div class="wod-public-reactions">
+          <button type="button" class="btn btn-outline-success btn-vote<%= summary.myVote === 'like' ? ' is-active-like' : '' %>" data-wod-vote="like">
+            <i class="bi bi-hand-thumbs-up me-1"></i>Like
+          </button>
+          <button type="button" class="btn btn-outline-danger btn-vote<%= summary.myVote === 'dislike' ? ' is-active-dislike' : '' %>" data-wod-vote="dislike">
+            <i class="bi bi-hand-thumbs-down me-1"></i>Dislike
+          </button>
+        </div>
+        <div id="wodDislikeFeedback" class="wod-dislike-feedback is-hidden" role="region" aria-labelledby="wodDislikeFeedbackTitle" hidden>
+          <p id="wodDislikeFeedbackTitle" class="mb-2 fw-semibold">Would you share why this word didn’t work for you?</p>
+          <p class="text-muted small mb-2">Your ideas help us improve our word choices. Your comment is saved without your name. We keep it for staff review only; it is not shown on this page.</p>
+          <label class="visually-hidden" for="wodDislikeComment">Optional reason</label>
+          <textarea id="wodDislikeComment" class="form-control" rows="3" maxlength="2000" placeholder="Optional — tell us what would have worked better"></textarea>
+          <div class="wod-dislike-feedback-actions">
+            <button type="button" class="btn btn-danger btn-sm" data-wod-dislike-submit>Submit dislike</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-wod-dislike-skip">Skip</button>
+            <button type="button" class="btn btn-link btn-sm text-decoration-none" data-wod-dislike-cancel>Cancel</button>
+          </div>
+        </div>
+      </footer>
     </div>
   <% } else { %>
     <section class="wod-public-empty-card reveal">

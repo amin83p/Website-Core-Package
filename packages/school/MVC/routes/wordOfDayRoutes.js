@@ -10,7 +10,8 @@ const {
 } = require('./schoolRouteDependencies');
 const {
   uploadWordOfDayMedia,
-  requireWordOfDayMediaUploadAccess
+  requireWordOfDayMediaUploadAccess,
+  requireWordOfDayMediaLibraryAccess
 } = require('../middleware/wordOfDayUploadMiddleware');
 const { attachWordOfDayAccess } = require('./wordOfDayRouteGuards');
 const SECTION = SECTIONS.SCHOOL_WORD_OF_DAY;
@@ -147,6 +148,11 @@ router.post('/api/:id/delete',
   requireAccess(SECTION, OPERATIONS.DELETE),
   trackActionState(SECTION, OPERATIONS.DELETE, { requireToken: false, keepActive: true }),
   ctrl.deleteEntry);
+
+router.get('/api/media/library',
+  requireWordOfDayMediaLibraryAccess,
+  trackActionState(SECTION, OPERATIONS.UPDATE, { requireToken: false, keepActive: true }),
+  ctrl.listMediaLibrary);
 
 router.post('/api/media/upload',
   requireWordOfDayMediaUploadAccess,

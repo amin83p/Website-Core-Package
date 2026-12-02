@@ -1060,6 +1060,7 @@ async function saveWisdomOfDayPolicy(req, res) {
       publicSourceOrgId: req.body?.publicSourceOrgId || activeOrgId,
       showAuthorOnDisplay: req.body?.showAuthorOnDisplay,
       showDifficultyOnDisplay: req.body?.showDifficultyOnDisplay,
+      publicPageAudioAutoplay: req.body?.publicPageAudioAutoplay,
       yearlyContributionLimitPerUser: req.body?.yearlyContributionLimitPerUser
     });
     const policy = await wisdomOfDayPolicyModel.savePolicyForOrg(
@@ -1098,6 +1099,7 @@ async function saveWordOfDayPolicy(req, res) {
       publicSourceOrgId: req.body?.publicSourceOrgId || activeOrgId,
       showAuthorOnDisplay: req.body?.showAuthorOnDisplay,
       showDifficultyOnDisplay: req.body?.showDifficultyOnDisplay,
+      publicPageAudioAutoplay: req.body?.publicPageAudioAutoplay,
       yearlyContributionLimitPerUser: req.body?.yearlyContributionLimitPerUser
     });
     const policy = await wordOfDayPolicyModel.savePolicyForOrg(

@@ -9,6 +9,7 @@ const DEFAULT_POLICY = Object.freeze({
   publicSourceOrgId: '',
   showAuthorOnDisplay: true,
   showDifficultyOnDisplay: true,
+  publicPageAudioAutoplay: false,
   yearlyContributionLimitPerUser: 0
 });
 
@@ -39,6 +40,7 @@ function normalizePolicyFromStored(raw = {}) {
     publicSourceOrgId: cleanOrgId(raw.publicSourceOrgId),
     showAuthorOnDisplay: cleanBool(raw.showAuthorOnDisplay, DEFAULT_POLICY.showAuthorOnDisplay),
     showDifficultyOnDisplay: cleanBool(raw.showDifficultyOnDisplay, DEFAULT_POLICY.showDifficultyOnDisplay),
+    publicPageAudioAutoplay: cleanBool(raw.publicPageAudioAutoplay, DEFAULT_POLICY.publicPageAudioAutoplay),
     yearlyContributionLimitPerUser: cleanNonNegativeInt(
       raw.yearlyContributionLimitPerUser,
       DEFAULT_POLICY.yearlyContributionLimitPerUser

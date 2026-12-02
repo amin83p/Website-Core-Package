@@ -9,6 +9,7 @@ const wordOfDayPageVisitService = require('../../services/school/wordOfDayPageVi
 const uploadLimitsPolicyService = require('../../services/school/uploadLimitsPolicyService');
 const wordOfDayPolicyModel = require('../../models/school/wordOfDayPolicyModel');
 const schoolFileService = require('../../services/school/schoolFileService');
+const schoolDailyFeatureMediaLibraryService = require('../../services/school/schoolDailyFeatureMediaLibraryService');
 const { requireCoreModule } = require('../../services/school/schoolCoreModuleResolver');
 const paginate = requireCoreModule('MVC/utils/paginationHelper');
 const { isAjax, buildDataServiceQuery } = requireCoreModule('MVC/utils/generalTools');
@@ -149,9 +150,8 @@ async function baseViewModel(req, res, extra = {}) {
   const wordOfDayPolicy = orgId ? await wordOfDayPolicyModel.getPolicyForOrg(orgId) : null;
   const contributionYear = wordOfDayService.currentCalendarYear();
   const contributionLimit = Number(wordOfDayPolicy?.yearlyContributionLimitPerUser || 0);
-  const authorUserId = String(req.user?.id || req.user?.userId || '').trim();
-  const currentYearContributionCount = (orgId && authorUserId)
-    ? await wordOfDayService.countAuthorContributionsForYear(orgId, authorUserId, contributionYear)
+  const currentYearContributionCount = orgId
+    ? await wordOfDayService.countAuthorContributionsForYear(orgId, req.user, contributionYear)
     : 0;
   const contributionQuotaExempt = wordOfDayService.isContributionQuotaExempt(access);
   const orgToday = resolveOrgTodayFromRequest(req);
@@ -631,9 +631,26 @@ async function uploadMedia(req, res) {
       url: normalized.url || normalized.path,
       fileName: normalized.originalName || normalized.name,
       mimeType: normalized.mimeType,
-      sizeBytes: normalized.size || normalized.sizeBytes || 0
+      sizeBytes: normalized.size || normalized.sizeBytes || 0,
+      source: 'upload'
     };
     return res.json({ status: 'success', kind, media: payload });
+  } catch (error) {
+    return sendError(req, res, error, statusCode(error, 400));
+  }
+}
+
+async function listMediaLibrary(req, res) {
+  try {
+    const kind = String(req.query?.kind || 'photo').toLowerCase();
+    const mediaKind = kind === 'audio' ? 'audio' : 'image';
+    const folder = req.query?.folder;
+    const payload = await schoolDailyFeatureMediaLibraryService.listDailyFeatureMediaLibrary({
+      user: req.user,
+      folder,
+      mediaKind
+    });
+    return res.json(payload);
   } catch (error) {
     return sendError(req, res, error, statusCode(error, 400));
   }
@@ -879,6 +896,7 @@ module.exports = {
   archiveEntry,
   deleteEntry,
   uploadMedia,
+  listMediaLibrary,
   getDailyWidgetPayload,
   getPublicDailyPayload,
   getDisplaySchedule,

@@ -8,6 +8,8 @@ const wisdomOfDayRejectionChatService = require('./wisdomOfDayRejectionChatServi
 const wisdomOfDayReviewFilter = require('./wisdomOfDayReviewFilter');
 const personDisplayNameService = require('./personDisplayNameService');
 const schoolFileService = require('./schoolFileService');
+const schoolDailyFeatureMediaRefService = require('./schoolDailyFeatureMediaRefService');
+const schoolDailyFeatureMediaLibraryService = require('./schoolDailyFeatureMediaLibraryService');
 const { SCOPE_MODES } = require('./schoolDataScopeBuilder');
 const { requireCoreModule } = require('./schoolCoreModuleResolver');
 const { toPublicId, idsEqual } = requireCoreModule('MVC/utils/idAdapter');
@@ -23,7 +25,7 @@ function enrichMediaRef(raw) {
   if (!raw || typeof raw !== 'object') return {};
   const normalized = schoolFileService.normalizeExistingAttachment(raw);
   if (!normalized?.url) return {};
-  return {
+  const out = {
     url: normalized.url,
     fileName: cleanString(raw.fileName || normalized.originalName || normalized.name, 260),
     mimeType: cleanString(raw.mimeType || normalized.mimeType, 120),
@@ -31,6 +33,9 @@ function enrichMediaRef(raw) {
       ? Math.max(0, Math.floor(Number(raw.sizeBytes)))
       : (Number.isFinite(Number(normalized.size)) ? Math.max(0, Math.floor(Number(normalized.size))) : 0)
   };
+  const source = cleanString(raw.source, 32).toLowerCase();
+  if (source === 'library' || source === 'upload') out.source = source;
+  return out;
 }
 
 function enrichEntryMedia(row) {
@@ -58,20 +63,41 @@ function shouldDeleteSupersededMedia(existingRef, nextRef) {
 
 async function deleteEntryMediaFiles(entry) {
   if (!entry || typeof entry !== 'object') return;
+  const orgId = cleanString(entry.orgId, 120);
   await Promise.all(MEDIA_KINDS.map(async (kind) => {
     const ref = entry[kind];
     if (mediaRefStorageKey(ref)) {
-      await schoolFileService.deleteAttachmentFile(ref).catch(() => {});
+      await schoolDailyFeatureMediaRefService.deleteAttachmentFileIfUnreferenced(ref, {
+        orgId,
+        excludeEntryId: entry.id
+      }).catch(() => {});
     }
   }));
 }
 
 async function deleteSupersededMediaKinds(existing, body, patch) {
+  const orgId = cleanString(existing?.orgId, 120);
   await Promise.all(MEDIA_KINDS.map(async (kind) => {
     if (body?.[kind] === undefined) return;
     if (!shouldDeleteSupersededMedia(existing?.[kind], patch?.[kind])) return;
-    await schoolFileService.deleteAttachmentFile(existing?.[kind]).catch(() => {});
+    await schoolDailyFeatureMediaRefService.deleteAttachmentFileIfUnreferenced(existing?.[kind], {
+      orgId,
+      excludeEntryId: existing?.id
+    }).catch(() => {});
   }));
+}
+
+function validateEntryMediaRefs(input = {}, orgId = '', existing = null) {
+  MEDIA_KINDS.forEach((kind) => {
+    const ref = input[kind];
+    if (!ref || typeof ref !== 'object' || !mediaRefStorageKey(ref)) return;
+    const existingRef = existing?.[kind];
+    if (existingRef && mediaRefStorageKey(existingRef) === mediaRefStorageKey(ref)) return;
+    const source = String(ref.source || '').trim().toLowerCase();
+    if (source === 'upload') return;
+    if (source !== 'library') return;
+    schoolDailyFeatureMediaLibraryService.assertLibraryMediaRefAllowed(ref, { kind, orgId });
+  });
 }
 
 function cleanString(value, max = 5000) {
@@ -288,17 +314,15 @@ function isContributionQuotaExempt(access) {
   return Boolean(access?.adminFlags?.create);
 }
 
-async function countAuthorContributionsForYear(orgId, authorUserId, year) {
-  const targetAuthor = toPublicId(authorUserId);
+async function countAuthorContributionsForYear(orgId, userOrAuthorId, year) {
+  const user = userOrAuthorId && typeof userOrAuthorId === 'object' ? userOrAuthorId : null;
+  const targetAuthor = user ? getActorId(user) : toPublicId(userOrAuthorId);
   const targetYear = String(year || '').trim();
   if (!targetAuthor || !targetYear) return 0;
   const rows = await listWisdomOfDayRepositoryRows({ orgId: String(orgId || '').trim() });
   const list = Array.isArray(rows) ? rows : (rows?.items || []);
-  return list.filter((row) => {
-    const aid = toPublicId(row?.authorUserId || row?.audit?.createdBy || '');
-    if (!idsEqual(aid, targetAuthor)) return false;
-    return yearFromAudit(row) === targetYear;
-  }).length;
+  const owned = list.filter((row) => wisdomOfDayAccessService.isOwnerRow(row, targetAuthor, user));
+  return owned.filter((row) => resolveEntryContributionYear(row, targetYear) === targetYear).length;
 }
 
 async function assertContributionQuota(reqUser, body, access) {
@@ -311,7 +335,7 @@ async function assertContributionQuota(reqUser, body, access) {
   const authorName = await getActorName(reqUser);
   const authorPayload = buildAuthorPayload(reqUser, authorName, body, access);
   const year = currentCalendarYear();
-  const count = await countAuthorContributionsForYear(orgId, authorPayload.authorUserId, year);
+  const count = await countAuthorContributionsForYear(orgId, reqUser, year);
   if (count >= limit) {
     const error = new Error(`You have reached the yearly contribution limit (${limit} entries in ${year}).`);
     error.code = 'WISDOM_OF_DAY_QUOTA_EXCEEDED';
@@ -359,6 +383,7 @@ async function createEntry(reqUser, body, { saveAs = 'saved', access = null } = 
       updatedBy: getActorId(reqUser)
     }
   }, { isUpdate: false });
+  validateEntryMediaRefs(payload, orgId);
   const created = await schoolRepositories.wisdomOfDay.create(payload, { orgId });
   return enrichEntryMedia(created);
 }
@@ -386,6 +411,7 @@ async function updateEntry(reqUser, id, body, { saveAs, access = null } = {}) {
     throw error;
   }
   const patch = wisdomOfDayModel.sanitizeWisdomOfDayInput({ ...existing, ...body }, { isUpdate: true });
+  validateEntryMediaRefs(patch, getActiveOrgId(reqUser), existing);
   if (access?.canChangeAuthorOnEdit && (body?.authorUserId !== undefined || body?.authorName !== undefined)) {
     const authorName = await getActorName(reqUser);
     const authorPayload = buildAuthorPayload(reqUser, authorName, body, access);
@@ -559,19 +585,40 @@ async function deleteEntry(reqUser, id, access = null, options = {}) {
   return true;
 }
 
+function firstYearFromTimestamps(row) {
+  const candidates = [
+    row?.audit?.createDateTime,
+    row?.workflow?.submittedAt,
+    row?.audit?.lastUpdateDateTime,
+    row?.workflow?.approvedAt
+  ];
+  for (const raw of candidates) {
+    const ts = String(raw || '').trim();
+    if (ts.length >= 4) return ts.slice(0, 4);
+  }
+  return '';
+}
+
 function yearFromAudit(row) {
-  const ts = String(row?.audit?.createDateTime || '').trim();
-  if (ts.length >= 4) return ts.slice(0, 4);
-  return 'Unknown';
+  const year = firstYearFromTimestamps(row);
+  return year || 'Unknown';
+}
+
+function resolveEntryContributionYear(row, quotaYear = '') {
+  const year = firstYearFromTimestamps(row);
+  if (year) return year;
+  const fallback = String(quotaYear || currentCalendarYear()).trim();
+  return fallback || currentCalendarYear();
 }
 
 async function summarizeAuthorStats(reqUser, access = null) {
   const rows = await listEntries(reqUser, {}, access);
   const authorId = getActorId(reqUser);
-  const mine = rows.filter((row) => wisdomOfDayAccessService.isOwnerRow(row, authorId));
+  const mine = rows.filter((row) => wisdomOfDayAccessService.isOwnerRow(row, authorId, reqUser));
   const byYear = {};
+  const quotaYear = currentCalendarYear();
   for (const row of mine) {
-    const year = yearFromAudit(row);
+    const year = resolveEntryContributionYear(row, quotaYear);
     if (!byYear[year]) {
       byYear[year] = { saved: 0, submitted: 0, approved: 0, rejected: 0, reopened: 0, on_hold: 0, archived: 0, total: 0 };
     }
@@ -758,5 +805,7 @@ module.exports = {
   validateUploadedFile,
   getActiveOrgId,
   getActorId,
-  currentCalendarYear
+  currentCalendarYear,
+  resolveEntryContributionYear,
+  yearFromAudit
 };

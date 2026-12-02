@@ -356,6 +356,55 @@
     return id || 'entry_unsaved';
   }
 
+  function applyLibraryMedia(kind, mediaRef) {
+    if (!mediaRef || !mediaRef.url) return;
+    const ref = {
+      url: mediaRef.url,
+      fileName: mediaRef.fileName || '',
+      mimeType: mediaRef.mimeType || '',
+      sizeBytes: mediaRef.sizeBytes || 0,
+      source: mediaRef.source || 'library'
+    };
+    if (kind === 'photo') {
+      photo = ref;
+      const input = qs('wodPhotoInput');
+      const fileInput = qs('wodPhotoFile');
+      if (input) input.value = JSON.stringify(photo);
+      if (fileInput) fileInput.value = '';
+      setMediaPreview('photo', photo);
+      return;
+    }
+    if (kind === 'audio') {
+      audio = ref;
+      const input = qs('wodAudioInput');
+      const fileInput = qs('wodAudioFile');
+      if (input) input.value = JSON.stringify(audio);
+      if (fileInput) fileInput.value = '';
+      setMediaPreview('audio', audio);
+    }
+  }
+
+  async function openMediaLibraryPicker(kind) {
+    const picker = global.SchoolDailyFeatureMediaPicker;
+    if (!picker || typeof picker.openDailyMediaPicker !== 'function') {
+      await showAlert('Media library', 'Media library is not available.', 'warning');
+      return;
+    }
+    try {
+      await picker.openDailyMediaPicker({
+        feature: 'wisdomOfDay',
+        kind,
+        entryId: resolveEntryIdForUpload(),
+        apiHeaders,
+        onSelected: async (ref) => {
+          applyLibraryMedia(kind, ref);
+        }
+      });
+    } catch (error) {
+      await showAlert('Media library', error.message || 'Unable to open media library.', 'error');
+    }
+  }
+
   function clearMedia(kind) {
     if (kind === 'photo') {
       photo = {};
@@ -386,7 +435,9 @@
     });
     const data = await readResponsePayload(res);
     if (!res.ok) throw new Error(data.message || 'Upload failed.');
-    return data.media || {};
+    const media = data.media || {};
+    if (!media.source) media.source = 'upload';
+    return media;
   }
 
   function buildDuplicateDetailsHtml(duplicate) {
@@ -767,6 +818,12 @@
 
     qs('wodClearPhotoBtn')?.addEventListener('click', () => clearMedia('photo'));
     qs('wodClearAudioBtn')?.addEventListener('click', () => clearMedia('audio'));
+    qs('wodPickPhotoLibraryBtn')?.addEventListener('click', () => {
+      openMediaLibraryPicker('photo').catch(() => {});
+    });
+    qs('wodPickAudioLibraryBtn')?.addEventListener('click', () => {
+      openMediaLibraryPicker('audio').catch(() => {});
+    });
 
     bindSaveButtons(form);
     bindAuthorPicker();

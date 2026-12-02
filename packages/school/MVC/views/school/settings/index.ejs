@@ -109,6 +109,7 @@
     : 'Not selected';
   const wordOfDayShowAuthorOnDisplay = (typeof wordOfDayPolicy !== 'undefined' && wordOfDayPolicy?.showAuthorOnDisplay !== false);
   const wordOfDayShowDifficultyOnDisplay = (typeof wordOfDayPolicy !== 'undefined' && wordOfDayPolicy?.showDifficultyOnDisplay !== false);
+  const wordOfDayPublicPageAudioAutoplay = (typeof wordOfDayPolicy !== 'undefined' && wordOfDayPolicy?.publicPageAudioAutoplay === true);
   const wordOfDayYearlyContributionLimit = (typeof wordOfDayPolicy !== 'undefined' && wordOfDayPolicy?.yearlyContributionLimitPerUser != null)
     ? Number(wordOfDayPolicy.yearlyContributionLimitPerUser)
     : 0;
@@ -131,6 +132,7 @@
       : wisdomOfDayPublicSourceOrgId)
     : 'Not selected';
   const wisdomOfDayShowAuthorOnDisplay = (typeof wisdomOfDayPolicy !== 'undefined' && wisdomOfDayPolicy?.showAuthorOnDisplay !== false);
+  const wisdomOfDayPublicPageAudioAutoplay = (typeof wisdomOfDayPolicy !== 'undefined' && wisdomOfDayPolicy?.publicPageAudioAutoplay === true);
   const wisdomOfDayYearlyContributionLimit = (typeof wisdomOfDayPolicy !== 'undefined' && wisdomOfDayPolicy?.yearlyContributionLimitPerUser != null)
     ? Number(wisdomOfDayPolicy.yearlyContributionLimitPerUser)
     : 0;
@@ -1374,6 +1376,11 @@
               <input class="form-check-input" type="checkbox" id="wordOfDayShowDifficultyOnDisplay" <%= wordOfDayShowDifficultyOnDisplay ? 'checked' : '' %> <%= canConfigureWordOfDayFlag ? '' : 'disabled' %>>
               <label class="form-check-label fw-semibold" for="wordOfDayShowDifficultyOnDisplay">Show difficulty on Word of the Day page and widgets</label>
             </div>
+            <div class="form-check form-switch mb-3">
+              <input class="form-check-input" type="checkbox" id="wordOfDayPublicPageAudioAutoplay" <%= wordOfDayPublicPageAudioAutoplay ? 'checked' : '' %> <%= canConfigureWordOfDayFlag ? '' : 'disabled' %>>
+              <label class="form-check-label fw-semibold" for="wordOfDayPublicPageAudioAutoplay">Play attached entry audio automatically on the public page (story, music, or other clip)</label>
+              <p class="small text-muted mb-0 mt-1">When off, visitors use the play control on the page. Browsers may still block autoplay until the visitor interacts with the site.</p>
+            </div>
             <div class="mb-3">
               <label class="form-label fw-semibold" for="wordOfDayYearlyContributionLimit">Yearly contribution limit per user</label>
               <input type="number" class="form-control" id="wordOfDayYearlyContributionLimit" min="0" step="1" value="<%= wordOfDayYearlyContributionLimit %>" <%= canConfigureWordOfDayFlag ? '' : 'readonly' %>>
@@ -1426,6 +1433,11 @@
             <div class="form-check form-switch mb-3">
               <input class="form-check-input" type="checkbox" id="wisdomOfDayShowAuthorOnDisplay" <%= wisdomOfDayShowAuthorOnDisplay ? 'checked' : '' %> <%= canConfigureWisdomOfDayFlag ? '' : 'disabled' %>>
               <label class="form-check-label fw-semibold" for="wisdomOfDayShowAuthorOnDisplay">Show contributor on Wisdom of the Day page and widgets</label>
+            </div>
+            <div class="form-check form-switch mb-3">
+              <input class="form-check-input" type="checkbox" id="wisdomOfDayPublicPageAudioAutoplay" <%= wisdomOfDayPublicPageAudioAutoplay ? 'checked' : '' %> <%= canConfigureWisdomOfDayFlag ? '' : 'disabled' %>>
+              <label class="form-check-label fw-semibold" for="wisdomOfDayPublicPageAudioAutoplay">Play attached entry audio automatically on the public page (story, music, or other clip)</label>
+              <p class="small text-muted mb-0 mt-1">When off, visitors use the play control on the page. Browsers may still block autoplay until the visitor interacts with the site.</p>
             </div>
             <div class="mb-3">
               <label class="form-label fw-semibold" for="wisdomOfDayYearlyContributionLimit">Yearly contribution limit per user</label>
@@ -3997,6 +4009,7 @@
       publicSourceOrgId: document.getElementById('wisdomOfDayPublicSourceOrgId')?.value || '',
       showAuthorOnDisplay: document.getElementById('wisdomOfDayShowAuthorOnDisplay')?.checked === true,
       showDifficultyOnDisplay: false,
+      publicPageAudioAutoplay: document.getElementById('wisdomOfDayPublicPageAudioAutoplay')?.checked === true,
       yearlyContributionLimitPerUser: Number(document.getElementById('wisdomOfDayYearlyContributionLimit')?.value || 0)
     }, button, 'wisdomOfDaySettingsError');
     if (!result) return;
@@ -4024,6 +4037,7 @@
       publicSourceOrgId: document.getElementById('wordOfDayPublicSourceOrgId')?.value || '',
       showAuthorOnDisplay: document.getElementById('wordOfDayShowAuthorOnDisplay')?.checked === true,
       showDifficultyOnDisplay: document.getElementById('wordOfDayShowDifficultyOnDisplay')?.checked === true,
+      publicPageAudioAutoplay: document.getElementById('wordOfDayPublicPageAudioAutoplay')?.checked === true,
       yearlyContributionLimitPerUser: Number(document.getElementById('wordOfDayYearlyContributionLimit')?.value || 0)
     }, button, 'wordOfDaySettingsError');
     if (!result) return;

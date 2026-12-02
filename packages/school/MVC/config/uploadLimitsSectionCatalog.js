@@ -22,6 +22,26 @@ const UPLOAD_LIMIT_SECTIONS = Object.freeze([
     order: 6
   }),
   Object.freeze({
+    key: 'wisdomOfDayPhoto',
+    title: 'Wisdom of Day — photo',
+    description: 'Illustration image for a Wisdom of Day entry.',
+    notes: 'Applies to photo uploads on the Wisdom of Day form.',
+    defaultMaxMb: 2,
+    minMb: 1,
+    adminMaxMb: 2,
+    order: 7
+  }),
+  Object.freeze({
+    key: 'wisdomOfDayAudio',
+    title: 'Wisdom of Day — audio',
+    description: 'Attached audio for a Wisdom of Day entry.',
+    notes: 'Applies to audio uploads on the Wisdom of Day form.',
+    defaultMaxMb: 3,
+    minMb: 1,
+    adminMaxMb: 3,
+    order: 8
+  }),
+  Object.freeze({
     key: 'bookPdf',
     title: 'Library — book PDF',
     description: 'Digital PDF attached to books in the school library catalog.',

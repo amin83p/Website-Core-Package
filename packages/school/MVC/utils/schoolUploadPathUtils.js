@@ -105,6 +105,13 @@ function buildWordOfDayCategory(context = {}) {
   });
 }
 
+function buildWisdomOfDayCategory(context = {}) {
+  return resolveUploadFolder('school.wisdomOfDay', {
+    entryId: sanitizeFolderToken(context.entryId, 'entry_unsaved'),
+    kind: sanitizeFolderToken(context.kind || 'media', 'media')
+  });
+}
+
 module.exports = {
   sanitizeFolderToken,
   joinUploadParts,
@@ -117,5 +124,6 @@ module.exports = {
   buildSubjectWorkspaceCategory,
   buildBookCoverCategory,
   buildBookPdfCategory,
-  buildWordOfDayCategory
+  buildWordOfDayCategory,
+  buildWisdomOfDayCategory
 };

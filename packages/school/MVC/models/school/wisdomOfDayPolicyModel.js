@@ -30,6 +30,7 @@ function pickStoredPolicyFields(row) {
     publicSourceOrgId: row.publicSourceOrgId,
     showAuthorOnDisplay: row.showAuthorOnDisplay,
     showDifficultyOnDisplay: row.showDifficultyOnDisplay,
+    publicPageAudioAutoplay: row.publicPageAudioAutoplay,
     yearlyContributionLimitPerUser: row.yearlyContributionLimitPerUser
   };
 }

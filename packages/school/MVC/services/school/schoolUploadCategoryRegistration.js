@@ -82,6 +82,16 @@ function registerSchoolUploadCategoryResolvers() {
       || 'entry_unsaved';
     return schoolUploadPathUtils.buildWordOfDayCategory({ entryId, kind: safeKind });
   });
+
+  uploadCategoryResolverService.registerUploadCategoryResolver('school.wisdomofday', ({ req = {} } = {}) => {
+    const kind = String(req.body?.kind || req.query?.kind || 'media').toLowerCase();
+    const safeKind = kind === 'audio' ? 'audio' : (kind === 'photo' ? 'photo' : 'media');
+    const entryId = req.params?.id
+      || req.body?.entryId
+      || req.query?.entryId
+      || 'entry_unsaved';
+    return schoolUploadPathUtils.buildWisdomOfDayCategory({ entryId, kind: safeKind });
+  });
 }
 
 module.exports = {

@@ -23,7 +23,9 @@ function testPublicViewQuoteFields() {
 
 function testHomeIntegration() {
   const homeCtrl = fs.readFileSync(path.join(repoRoot, 'MVC', 'controllers', 'homeController.js'), 'utf8');
-  assert.match(homeCtrl, /wisdomOfDayPublic/);
+  assert.match(homeCtrl, /wisdomOfDayController\.getPublicDailyPayload/);
+  assert.match(homeCtrl, /wordOfDayController\.getPublicDailyPayload/);
+  assert.doesNotMatch(homeCtrl, /wordOfDayPublicSourceOrgId[\s\S]{0,120}wisdomHomeOrgId/);
   const index = fs.readFileSync(path.join(repoRoot, 'MVC', 'views', 'index.ejs'), 'utf8');
   assert.match(index, /wisdomOfDay\/partials\/widget/);
   assert.match(index, /home-daily-widgets/);

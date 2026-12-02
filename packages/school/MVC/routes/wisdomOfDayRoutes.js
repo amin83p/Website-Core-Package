@@ -10,7 +10,8 @@ const {
 } = require('./schoolRouteDependencies');
 const {
   uploadWisdomOfDayMedia,
-  requireWisdomOfDayMediaUploadAccess
+  requireWisdomOfDayMediaUploadAccess,
+  requireWisdomOfDayMediaLibraryAccess
 } = require('../middleware/wisdomOfDayUploadMiddleware');
 const { attachWisdomOfDayAccess } = require('./wisdomOfDayRouteGuards');
 const SECTION = SECTIONS.SCHOOL_WISDOM_OF_THE_DAY;
@@ -147,6 +148,11 @@ router.post('/api/:id/delete',
   requireAccess(SECTION, OPERATIONS.DELETE),
   trackActionState(SECTION, OPERATIONS.DELETE, { requireToken: false, keepActive: true }),
   ctrl.deleteEntry);
+
+router.get('/api/media/library',
+  requireWisdomOfDayMediaLibraryAccess,
+  trackActionState(SECTION, OPERATIONS.UPDATE, { requireToken: false, keepActive: true }),
+  ctrl.listMediaLibrary);
 
 router.post('/api/media/upload',
   requireWisdomOfDayMediaUploadAccess,

@@ -14,6 +14,7 @@ const { toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 const wordOfDayController = require('./wordOfDayController');
 const wordOfDayAccessService = require('../../services/school/wordOfDayAccessService');
 const uploadStorageService = requireCoreModule('MVC/services/uploadStorageService');
+const { resolveDailyFeaturePublicOrgId } = require('../../services/school/dailyFeaturePublicOrgResolver');
 
 const WORD_OF_DAY_PUBLIC_PAGE_CSS = 'wordOfDayPublicPage.css';
 const FUTURE_DATE_MESSAGE = 'Future words are not published yet. You can browse today and previous days.';
@@ -100,6 +101,7 @@ async function baseHtmlRenderLocals(req, extra = {}) {
     wordOfDaySectionIcon,
     pageCss: WORD_OF_DAY_PUBLIC_PAGE_CSS,
     pageScript: 'wordOfDayPublicClient.js',
+    extraPageScripts: ['dailyPublicPageAudioAutoplay.js', 'dailyPublicPageReveal.js'],
     ...extra
   };
 }
@@ -131,29 +133,7 @@ async function sendError(req, res, error, fallback = 500) {
 }
 
 async function resolvePublicOrgId(req) {
-  const queryOrg = toPublicId(String(req.query?.org || '').trim());
-  const globalPolicy = await wordOfDayPolicyModel.getGlobalPublicPolicy();
-
-  if (queryOrg) {
-    const orgPolicy = await wordOfDayPolicyModel.getPolicyForOrg(queryOrg);
-    const isPublicSource = globalPolicy.publicHomeEnabled && globalPolicy.publicSourceOrgId === queryOrg;
-    const dashboardEnabled = orgPolicy.schoolDashboardEnabled !== false;
-    if (isPublicSource || dashboardEnabled) return queryOrg;
-    return '';
-  }
-
-  if (globalPolicy.publicHomeEnabled && globalPolicy.publicSourceOrgId) {
-    return globalPolicy.publicSourceOrgId;
-  }
-
-  if (req.user) {
-    const activeOrgId = wordOfDayService.getActiveOrgId(req.user);
-    if (activeOrgId) {
-      const policy = await wordOfDayPolicyModel.getPolicyForOrg(activeOrgId);
-      if (policy.schoolDashboardEnabled !== false) return activeOrgId;
-    }
-  }
-  return '';
+  return resolveDailyFeaturePublicOrgId(req, wordOfDayPolicyModel, wordOfDayService.getActiveOrgId);
 }
 
 function resolveDateKeyParam(req, fallback = '') {
@@ -263,6 +243,12 @@ async function showByDate(req, res) {
         : NO_WORD_FOR_DATE_MESSAGE;
     }
 
+    let wordOfDayPublicAudioAutoplay = false;
+    if (detail?.orgId) {
+      const displayPolicy = await wordOfDayPolicyModel.getPolicyForOrg(detail.orgId);
+      wordOfDayPublicAudioAutoplay = displayPolicy.publicPageAudioAutoplay === true;
+    }
+
     const pageLocals = await baseHtmlRenderLocals(req, {
       title: detail?.entry?.word
         ? `${detail.entry.word} — Word of the Day`
@@ -278,6 +264,7 @@ async function showByDate(req, res) {
       wordOfDaySocialExportPhotoSrc: (canExportWordOfDaySocialImage && detail?.entry?.photo?.url)
         ? buildSocialExportImageProxyPath(detail.entry.photo.url)
         : '',
+      wordOfDayPublicAudioAutoplay,
       ...detailDateNav
     });
     return res.render('wordOfTheDay', pageLocals);

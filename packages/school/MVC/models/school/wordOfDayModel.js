@@ -146,12 +146,16 @@ function sanitizeExamples(raw) {
 
 function sanitizeMediaRef(raw = {}) {
   const src = raw && typeof raw === 'object' ? raw : {};
-  return {
+  const sourceRaw = cleanString(src.source, { max: 32, allowEmpty: true }).toLowerCase();
+  const source = sourceRaw === 'library' ? 'library' : (sourceRaw === 'upload' ? 'upload' : '');
+  const out = {
     url: cleanString(src.url || src.href || src.path, { max: 2000, allowEmpty: true }),
     fileName: cleanString(src.fileName || src.name, { max: 260, allowEmpty: true }),
     mimeType: cleanString(src.mimeType || src.type, { max: 120, allowEmpty: true }),
     sizeBytes: Number.isFinite(Number(src.sizeBytes)) ? Math.max(0, Math.floor(Number(src.sizeBytes))) : 0
   };
+  if (source) out.source = source;
+  return out;
 }
 
 function sanitizeVideoUrl(value) {
@@ -420,6 +424,7 @@ module.exports = {
   normalizeWordKey,
   sanitizeExamples,
   sanitizeDisplaySuggestion,
+  sanitizeMediaRef,
   getAllWordOfDayEntries,
   getWordOfDayById,
   getWordOfDayEntriesByOrg,

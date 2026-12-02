@@ -5,6 +5,7 @@ const wisdomOfDayOperationPolicyService = require('./wisdomOfDayOperationPolicyS
 const schoolAdminAccessService = require('./schoolAdminAccessService');
 const { SECTIONS, OPERATIONS } = require('../../../config/accessConstants');
 const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
+const personDisplayNameService = require('./personDisplayNameService');
 
 const accessService = requireCoreModule('MVC/services/security/index');
 
@@ -126,9 +127,27 @@ function entryYear(row) {
   return ts.length >= 4 ? ts.slice(0, 4) : '';
 }
 
-function isOwnerRow(row, actorId) {
+function authorFieldMatches(fieldValue, actorId, user = null) {
   const actor = toPublicId(actorId);
-  return idsEqual(row?.authorUserId, actor) || idsEqual(row?.audit?.createdBy, actor);
+  const field = toPublicId(fieldValue);
+  if (!field || !actor) return false;
+  if (idsEqual(field, actor)) return true;
+  if (user && typeof user === 'object') {
+    const personId = personDisplayNameService.getUserPersonId(user);
+    if (personId && idsEqual(field, personId)) return true;
+    const email = String(user.email || '').trim().toLowerCase();
+    const username = String(user.username || '').trim().toLowerCase();
+    const fieldLower = field.toLowerCase();
+    if (email && fieldLower === email) return true;
+    if (username && fieldLower === username) return true;
+  }
+  return false;
+}
+
+function isOwnerRow(row, actorId, user = null) {
+  return authorFieldMatches(row?.authorUserId, actorId, user)
+    || authorFieldMatches(row?.audit?.createdBy, actorId, user)
+    || authorFieldMatches(row?.workflow?.submittedBy, actorId, user);
 }
 
 function effectiveTier(access, operationKey) {

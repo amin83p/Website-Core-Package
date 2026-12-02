@@ -115,22 +115,19 @@ async function getHome(req, res) {
     }
   }
 
+  const dateKey = new Date().toISOString().slice(0, 10);
+  const wordOfDayUiConstants = require('../../packages/school/MVC/services/school/wordOfDayUiConstants');
+  const wisdomOfDayUiConstants = require('../../packages/school/MVC/services/school/wisdomOfDayUiConstants');
+  const wordOfDayController = require('../../packages/school/MVC/controllers/school/wordOfDayController');
+  const wisdomOfDayController = require('../../packages/school/MVC/controllers/school/wisdomOfDayController');
+
   let wordOfDayPublic = null;
   let wordOfDayPublicSourceOrgId = '';
-  const wordOfDayUiConstants = require('../../packages/school/MVC/services/school/wordOfDayUiConstants');
   try {
-    const wordOfDayPolicyModel = require('../../packages/school/MVC/models/school/wordOfDayPolicyModel');
-    const wordOfDayDisplayService = require('../../packages/school/MVC/services/school/wordOfDayDisplayService');
-    const policy = await wordOfDayPolicyModel.getGlobalPublicPolicy();
-    if (policy.publicHomeEnabled && policy.publicSourceOrgId) {
-      wordOfDayPublicSourceOrgId = policy.publicSourceOrgId;
-      const dateKey = new Date().toISOString().slice(0, 10);
-      wordOfDayPublic = await wordOfDayDisplayService.resolveDailyDisplay({
-        orgId: policy.publicSourceOrgId,
-        dateKey,
-        recordAnalytics: true,
-        policy
-      });
+    const wordResult = await wordOfDayController.getPublicDailyPayload('', dateKey);
+    if (wordResult.enabled && wordResult.entry) {
+      wordOfDayPublic = wordResult;
+      wordOfDayPublicSourceOrgId = String(wordResult.orgId || '').trim();
     }
   } catch (_err) {
     wordOfDayPublic = null;
@@ -140,26 +137,11 @@ async function getHome(req, res) {
 
   let wisdomOfDayPublic = null;
   let wisdomOfDayPublicSourceOrgId = '';
-  const wisdomOfDayUiConstants = require('../../packages/school/MVC/services/school/wisdomOfDayUiConstants');
   try {
-    const wisdomOfDayPolicyModel = require('../../packages/school/MVC/models/school/wisdomOfDayPolicyModel');
-    const wisdomOfDayDisplayService = require('../../packages/school/MVC/services/school/wisdomOfDayDisplayService');
-    const wisdomPolicy = await wisdomOfDayPolicyModel.getGlobalPublicPolicy();
-    let wisdomHomeOrgId = '';
-    if (wisdomPolicy.publicHomeEnabled && wisdomPolicy.publicSourceOrgId) {
-      wisdomHomeOrgId = wisdomPolicy.publicSourceOrgId;
-    } else if (wordOfDayPublicSourceOrgId) {
-      wisdomHomeOrgId = wordOfDayPublicSourceOrgId;
-    }
-    if (wisdomHomeOrgId) {
-      wisdomOfDayPublicSourceOrgId = wisdomHomeOrgId;
-      const dateKey = new Date().toISOString().slice(0, 10);
-      wisdomOfDayPublic = await wisdomOfDayDisplayService.resolveDailyDisplay({
-        orgId: wisdomHomeOrgId,
-        dateKey,
-        recordAnalytics: true,
-        policy: wisdomPolicy
-      });
+    const wisdomResult = await wisdomOfDayController.getPublicDailyPayload('', dateKey);
+    if (wisdomResult.enabled && wisdomResult.entry) {
+      wisdomOfDayPublic = wisdomResult;
+      wisdomOfDayPublicSourceOrgId = String(wisdomResult.orgId || '').trim();
     }
   } catch (_err) {
     wisdomOfDayPublic = null;

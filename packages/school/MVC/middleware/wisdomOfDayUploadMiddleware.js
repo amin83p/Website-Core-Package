@@ -51,21 +51,33 @@ async function uploadWisdomOfDayMedia(req, res, next) {
   }
 }
 
+function canAccessWisdomOfDayMedia(access) {
+  if (!access) return false;
+  if (access.adminFlags?.create || access.adminFlags?.update) return true;
+  return Boolean(access.canCreateWords || access.canUpdateWords);
+}
+
 function requireWisdomOfDayMediaUploadAccess(req, res, next) {
   const access = req._wisdomOfDayAccess;
   if (!access) {
     return res.status(403).json({ status: 'error', message: 'You do not have permission to upload media.' });
   }
-  const can = Boolean(access.canCreateWords || access.canUpdateWords);
+  const can = canAccessWisdomOfDayMedia(access);
   if (!can) {
     return res.status(403).json({ status: 'error', message: 'You do not have permission to upload Wisdom of Day media.' });
   }
   return next();
 }
 
+function requireWisdomOfDayMediaLibraryAccess(req, res, next) {
+  return requireWisdomOfDayMediaUploadAccess(req, res, next);
+}
+
 module.exports = {
   uploadWisdomOfDayMedia,
   requireWisdomOfDayMediaUploadAccess,
+  requireWisdomOfDayMediaLibraryAccess,
+  canAccessWisdomOfDayMedia,
   wisdomOfDayFileFilter,
   createUploader
 };

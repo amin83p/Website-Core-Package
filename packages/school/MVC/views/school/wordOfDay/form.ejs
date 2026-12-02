@@ -163,17 +163,17 @@ const wodStatusStatTone = Object.freeze({
 <span id="actionStateIdRef" data-id="<%= actionStateId || '' %>" hidden></span>
 <div class="sections-page word-of-day-form-page">
   <div class="d-flex align-items-center justify-content-between mb-4 flex-wrap gap-2">
-    <div class="d-flex align-items-center gap-2 flex-wrap">
-      <h1 class="page-heading size-md m-0">
-        <i class="bi bi-journal-richtext me-2"></i><%= title %>
-      </h1>
+    <h1 class="page-heading size-md m-0">
+      <i class="bi bi-journal-richtext me-2"></i><%= title %>
+    </h1>
+    <div class="d-flex flex-column align-items-end gap-1">
       <% if (isEdit && entry?.id) { %>
         <span class="badge bg-primary border font-monospace">ID: <%= entry.id %></span>
       <% } %>
+      <a href="/school/word-of-day" class="btn btn-outline-secondary btn-sm">
+        <i class="bi bi-arrow-left me-1"></i> Back to List
+      </a>
     </div>
-    <a href="/school/word-of-day" class="btn btn-outline-secondary btn-sm">
-      <i class="bi bi-arrow-left me-1"></i> Back to List
-    </a>
   </div>
 
   <section class="wod-contribution-hero mb-4" aria-labelledby="wodContributionHeading">
@@ -495,6 +495,9 @@ const wodStatusStatTone = Object.freeze({
             <div class="col-md-6">
               <label class="form-label fw-bold" for="wodPhotoFile">Photo (max 2 MB)</label>
               <input type="file" class="form-control size-md" id="wodPhotoFile" accept="image/*" <%= canEdit ? '' : 'disabled' %>>
+              <% if (canEdit) { %>
+                <button type="button" class="btn btn-sm btn-outline-primary mt-2" id="wodPickPhotoLibraryBtn"><i class="bi bi-collection me-1"></i>Choose from library</button>
+              <% } %>
               <div id="wodPhotoPreview" class="small mt-2"></div>
               <% if (canEdit) { %>
                 <button type="button" class="btn btn-sm btn-outline-secondary mt-2" id="wodClearPhotoBtn">Remove photo</button>
@@ -503,6 +506,9 @@ const wodStatusStatTone = Object.freeze({
             <div class="col-md-6">
               <label class="form-label fw-bold" for="wodAudioFile">Audio (max 3 MB)</label>
               <input type="file" class="form-control size-md" id="wodAudioFile" accept="audio/*" <%= canEdit ? '' : 'disabled' %>>
+              <% if (canEdit) { %>
+                <button type="button" class="btn btn-sm btn-outline-primary mt-2" id="wodPickAudioLibraryBtn"><i class="bi bi-collection me-1"></i>Choose from library</button>
+              <% } %>
               <div id="wodAudioPreview" class="small mt-2"></div>
               <% if (canEdit) { %>
                 <button type="button" class="btn btn-sm btn-outline-secondary mt-2" id="wodClearAudioBtn">Remove audio</button>
@@ -529,6 +535,9 @@ const wodStatusStatTone = Object.freeze({
 
 <%- include('partials/modal_GenericPicker') %>
 <%- include('school/wordOfDay/partials/wodOccasionCalendarModal') %>
+<%- include('../../../../../../MVC/views/partials/modal_MediaManager') %>
+<script src="/scripts/mediaManagerModal.js"></script>
+<script src="/scripts/schoolDailyFeatureMediaPicker.js"></script>
 <script src="/scripts/schoolMessageUi.js"></script>
 <script src="/scripts/schoolAiFormAutofill.js"></script>
 <script src="/scripts/holidayYearCalendarPicker.js"></script>

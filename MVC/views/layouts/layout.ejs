@@ -294,7 +294,11 @@
   <% if (typeof pageScript !== 'undefined' && pageScript) { %>
     <script src="<%= typeof staticAssetUrl === 'function' ? staticAssetUrl('/scripts/' + pageScript) : '/scripts/' + pageScript %>"></script>
   <% } %>
-  <% if (typeof extraPageScript !== 'undefined' && extraPageScript) { %>
+  <% if (typeof extraPageScripts !== 'undefined' && Array.isArray(extraPageScripts) && extraPageScripts.length) { %>
+    <% extraPageScripts.forEach(function (scriptName) { %>
+      <script src="<%= typeof staticAssetUrl === 'function' ? staticAssetUrl('/scripts/' + scriptName) : '/scripts/' + scriptName %>"></script>
+    <% }); %>
+  <% } else if (typeof extraPageScript !== 'undefined' && extraPageScript) { %>
     <script src="<%= typeof staticAssetUrl === 'function' ? staticAssetUrl('/scripts/' + extraPageScript) : '/scripts/' + extraPageScript %>"></script>
   <% } %>
 </body>

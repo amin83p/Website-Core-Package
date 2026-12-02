@@ -9,6 +9,7 @@ const wisdomOfDayPageVisitService = require('../../services/school/wisdomOfDayPa
 const uploadLimitsPolicyService = require('../../services/school/uploadLimitsPolicyService');
 const wisdomOfDayPolicyModel = require('../../models/school/wisdomOfDayPolicyModel');
 const schoolFileService = require('../../services/school/schoolFileService');
+const schoolDailyFeatureMediaLibraryService = require('../../services/school/schoolDailyFeatureMediaLibraryService');
 const { requireCoreModule } = require('../../services/school/schoolCoreModuleResolver');
 const paginate = requireCoreModule('MVC/utils/paginationHelper');
 const { isAjax, buildDataServiceQuery } = requireCoreModule('MVC/utils/generalTools');
@@ -26,7 +27,6 @@ const wisdomOfDayOccasionSuggestionService = require('../../services/school/wisd
 const holidayCopyYearService = require('../../services/school/holidayCopyYearService');
 const schoolAiUsageLimitService = require('../../services/school/schoolAiUsageLimitService');
 const { getFormBindingProfile } = require('../../config/schoolAiFormBindingProfiles');
-
 function wantsJson(req) {
   return isAjax(req) || String(req.headers.accept || '').includes('application/json');
 }
@@ -123,9 +123,8 @@ async function baseViewModel(req, res, extra = {}) {
   const wisdomOfDayPolicy = orgId ? await wisdomOfDayPolicyModel.getPolicyForOrg(orgId) : null;
   const contributionYear = wisdomOfDayService.currentCalendarYear();
   const contributionLimit = Number(wisdomOfDayPolicy?.yearlyContributionLimitPerUser || 0);
-  const authorUserId = String(req.user?.id || req.user?.userId || '').trim();
-  const currentYearContributionCount = (orgId && authorUserId)
-    ? await wisdomOfDayService.countAuthorContributionsForYear(orgId, authorUserId, contributionYear)
+  const currentYearContributionCount = orgId
+    ? await wisdomOfDayService.countAuthorContributionsForYear(orgId, req.user, contributionYear)
     : 0;
   const contributionQuotaExempt = wisdomOfDayService.isContributionQuotaExempt(access);
   const orgToday = resolveOrgTodayFromRequest(req);
@@ -601,9 +600,26 @@ async function uploadMedia(req, res) {
       url: normalized.url || normalized.path,
       fileName: normalized.originalName || normalized.name,
       mimeType: normalized.mimeType,
-      sizeBytes: normalized.size || normalized.sizeBytes || 0
+      sizeBytes: normalized.size || normalized.sizeBytes || 0,
+      source: 'upload'
     };
     return res.json({ status: 'success', kind, media: payload });
+  } catch (error) {
+    return sendError(req, res, error, statusCode(error, 400));
+  }
+}
+
+async function listMediaLibrary(req, res) {
+  try {
+    const kind = String(req.query?.kind || 'photo').toLowerCase();
+    const mediaKind = kind === 'audio' ? 'audio' : 'image';
+    const folder = req.query?.folder;
+    const payload = await schoolDailyFeatureMediaLibraryService.listDailyFeatureMediaLibrary({
+      user: req.user,
+      folder,
+      mediaKind
+    });
+    return res.json(payload);
   } catch (error) {
     return sendError(req, res, error, statusCode(error, 400));
   }
@@ -849,6 +865,7 @@ module.exports = {
   archiveEntry,
   deleteEntry,
   uploadMedia,
+  listMediaLibrary,
   getDailyWidgetPayload,
   getPublicDailyPayload,
   getDisplaySchedule,

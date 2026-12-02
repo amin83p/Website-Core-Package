@@ -51,21 +51,33 @@ async function uploadWordOfDayMedia(req, res, next) {
   }
 }
 
+function canAccessWordOfDayMedia(access) {
+  if (!access) return false;
+  if (access.adminFlags?.create || access.adminFlags?.update) return true;
+  return Boolean(access.canCreateWords || access.canUpdateWords);
+}
+
 function requireWordOfDayMediaUploadAccess(req, res, next) {
   const access = req._wordOfDayAccess;
   if (!access) {
     return res.status(403).json({ status: 'error', message: 'You do not have permission to upload media.' });
   }
-  const can = Boolean(access.canCreateWords || access.canUpdateWords);
+  const can = canAccessWordOfDayMedia(access);
   if (!can) {
     return res.status(403).json({ status: 'error', message: 'You do not have permission to upload Word of Day media.' });
   }
   return next();
 }
 
+function requireWordOfDayMediaLibraryAccess(req, res, next) {
+  return requireWordOfDayMediaUploadAccess(req, res, next);
+}
+
 module.exports = {
   uploadWordOfDayMedia,
   requireWordOfDayMediaUploadAccess,
+  requireWordOfDayMediaLibraryAccess,
+  canAccessWordOfDayMedia,
   wordOfDayFileFilter,
   createUploader
 };

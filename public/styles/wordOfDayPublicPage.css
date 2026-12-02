@@ -131,7 +131,17 @@
   background: var(--home-surface, #fff);
   border: 1px solid var(--home-border, #dbe3ee);
   border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - 12rem);
   overflow: hidden;
+}
+
+.wod-public-feedback-footer {
+  background: var(--home-soft, #f4f8fc);
+  border-top: 1px solid var(--home-border, #dbe3ee);
+  margin-top: auto;
+  padding: 1.25rem 1.5rem 1.5rem;
 }
 
 .wod-public-hero-band {
@@ -142,8 +152,10 @@
 
 .wod-public-layout {
   display: grid;
+  flex: 1 1 auto;
   gap: 0;
   grid-template-columns: 1fr;
+  min-width: 0;
 }
 
 .wod-public-layout-visual {
@@ -347,6 +359,21 @@
   height: 2rem;
   justify-content: center;
   width: 2rem;
+}
+
+.wod-stylish-audio-player.public-audio-autoplay-blocked .wod-audio-play-toggle {
+  animation: wod-public-audio-play-hint 1.35s ease-in-out infinite;
+  box-shadow: 0 0 0 2px rgba(10, 102, 194, 0.28);
+}
+
+@keyframes wod-public-audio-play-hint {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.06);
+  }
 }
 
 .wod-stylish-audio-player--editorial .wod-audio-player-main {

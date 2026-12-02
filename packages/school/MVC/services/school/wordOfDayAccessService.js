@@ -7,6 +7,7 @@ const { SECTIONS, OPERATIONS } = require('../../../config/accessConstants');
 const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 
 const accessService = requireCoreModule('MVC/services/security/index');
+const personDisplayNameService = require('./personDisplayNameService');
 
 const UPDATE_STATUSES_BY_TIER = Object.freeze({
   owner: new Set(['saved', 'reopened']),
@@ -126,9 +127,27 @@ function entryYear(row) {
   return ts.length >= 4 ? ts.slice(0, 4) : '';
 }
 
-function isOwnerRow(row, actorId) {
+function authorFieldMatches(fieldValue, actorId, user = null) {
   const actor = toPublicId(actorId);
-  return idsEqual(row?.authorUserId, actor) || idsEqual(row?.audit?.createdBy, actor);
+  const field = toPublicId(fieldValue);
+  if (!field || !actor) return false;
+  if (idsEqual(field, actor)) return true;
+  if (user && typeof user === 'object') {
+    const personId = personDisplayNameService.getUserPersonId(user);
+    if (personId && idsEqual(field, personId)) return true;
+    const email = String(user.email || '').trim().toLowerCase();
+    const username = String(user.username || '').trim().toLowerCase();
+    const fieldLower = field.toLowerCase();
+    if (email && fieldLower === email) return true;
+    if (username && fieldLower === username) return true;
+  }
+  return false;
+}
+
+function isOwnerRow(row, actorId, user = null) {
+  return authorFieldMatches(row?.authorUserId, actorId, user)
+    || authorFieldMatches(row?.audit?.createdBy, actorId, user)
+    || authorFieldMatches(row?.workflow?.submittedBy, actorId, user);
 }
 
 function effectiveTier(access, operationKey) {
@@ -149,7 +168,7 @@ function effectiveTier(access, operationKey) {
   return wordOfDayOperationPolicyService.normalizeScopeMode(scopeId) || '';
 }
 
-function rowVisibleInList(row, access, actorId, currentYear, view = 'active') {
+function rowVisibleInList(row, access, actorId, currentYear, view = 'active', user = null) {
   if (!access?.canViewEntries && !access?.adminFlags?.readAll) return false;
   if (access?.adminFlags?.readAll) {
     const status = String(row?.status || '').toLowerCase();
@@ -164,13 +183,13 @@ function rowVisibleInList(row, access, actorId, currentYear, view = 'active') {
   if (status === 'archived') return false;
   if (tier === 'organization' || tier === 'admin') return true;
   if (tier === 'department' || tier === 'division') return entryYear(row) === String(currentYear);
-  if (tier === 'owner') return isOwnerRow(row, actorId);
+  if (tier === 'owner') return isOwnerRow(row, actorId, user);
   return false;
 }
 
-function assertRowVisible(row, access, actorId, currentYear) {
+function assertRowVisible(row, access, actorId, currentYear, user = null) {
   const view = String(row?.status || '').toLowerCase() === 'archived' ? 'archived' : 'active';
-  if (!rowVisibleInList(row, access, actorId, currentYear, view)) {
+  if (!rowVisibleInList(row, access, actorId, currentYear, view, user)) {
     const error = new Error('Word of Day entry was not found.');
     error.statusCode = 404;
     throw error;
@@ -184,51 +203,51 @@ function statusAllowedForTier(status, tier, map) {
   return allowed.has(String(status || '').toLowerCase());
 }
 
-function canUpdateEntry(row, access, actorId, currentYear) {
+function canUpdateEntry(row, access, actorId, currentYear, user = null) {
   if (!access?.canUpdateWords && !access?.adminFlags?.update) return false;
-  if (!rowVisibleInList(row, access, actorId, currentYear, String(row?.status || '').toLowerCase() === 'archived' ? 'archived' : 'active')) return false;
+  if (!rowVisibleInList(row, access, actorId, currentYear, String(row?.status || '').toLowerCase() === 'archived' ? 'archived' : 'active', user)) return false;
   if (access?.adminFlags?.update) return true;
   const tier = effectiveTier(access, 'update');
   const status = String(row?.status || '').toLowerCase();
-  if (tier === 'owner' && !isOwnerRow(row, actorId)) return false;
+  if (tier === 'owner' && !isOwnerRow(row, actorId, user)) return false;
   if ((tier === 'department' || tier === 'division') && entryYear(row) !== String(currentYear)) return false;
   return statusAllowedForTier(status, tier, UPDATE_STATUSES_BY_TIER);
 }
 
-function canSubmitEntryViaSave(row, access, actorId, currentYear) {
-  if (!canUpdateEntry(row, access, actorId, currentYear)) return false;
+function canSubmitEntryViaSave(row, access, actorId, currentYear, user = null) {
+  if (!canUpdateEntry(row, access, actorId, currentYear, user)) return false;
   const status = String(row?.status || '').toLowerCase();
   if (status === 'archived') return false;
   const submitAllowedStatuses = SUBMIT_VIA_SAVE_STATUSES_BY_TIER.admin;
   if (!submitAllowedStatuses.has(status)) return false;
   if (access?.adminFlags?.update) return true;
   const tier = effectiveTier(access, 'update');
-  if (tier === 'owner' && !isOwnerRow(row, actorId)) return false;
+  if (tier === 'owner' && !isOwnerRow(row, actorId, user)) return false;
   if ((tier === 'department' || tier === 'division') && entryYear(row) !== String(currentYear)) return false;
   return statusAllowedForTier(status, tier, SUBMIT_VIA_SAVE_STATUSES_BY_TIER);
 }
 
-function canDeleteEntry(row, access, actorId, currentYear) {
+function canDeleteEntry(row, access, actorId, currentYear, user = null) {
   if (!access?.canDeleteWords && !access?.adminFlags?.delete) return false;
-  if (!rowVisibleInList(row, access, actorId, currentYear, 'active') && String(row?.status || '').toLowerCase() !== 'archived') return false;
+  if (!rowVisibleInList(row, access, actorId, currentYear, 'active', user) && String(row?.status || '').toLowerCase() !== 'archived') return false;
   if (access?.adminFlags?.delete) return true;
   const tier = effectiveTier(access, 'delete');
   const status = String(row?.status || '').toLowerCase();
-  if (tier === 'owner' && !isOwnerRow(row, actorId)) return false;
+  if (tier === 'owner' && !isOwnerRow(row, actorId, user)) return false;
   if ((tier === 'department' || tier === 'division') && entryYear(row) !== String(currentYear)) return false;
   return statusAllowedForTier(status, tier, DELETE_STATUSES_BY_TIER);
 }
 
-function canResolveTransition(row, targetStatus, access, actorId, currentYear) {
+function canResolveTransition(row, targetStatus, access, actorId, currentYear, user = null) {
   if (!access?.canResolveWords && !access?.adminFlags?.resolve) return false;
   if (!row) return false;
   const from = String(row?.status || '').toLowerCase();
   const to = String(targetStatus || '').toLowerCase();
   if (!from || !to || from === to) return false;
-  if (!rowVisibleInList(row, access, actorId, currentYear, from === 'archived' ? 'archived' : 'active')) return false;
+  if (!rowVisibleInList(row, access, actorId, currentYear, from === 'archived' ? 'archived' : 'active', user)) return false;
   if (access?.adminFlags?.resolve) return true;
   const tier = effectiveTier(access, 'resolve');
-  if (tier === 'owner' && !isOwnerRow(row, actorId)) return false;
+  if (tier === 'owner' && !isOwnerRow(row, actorId, user)) return false;
   if ((tier === 'department' || tier === 'division') && entryYear(row) !== String(currentYear)) return false;
   const table = RESOLVE_TRANSITIONS_BY_TIER[tier];
   if (!table) return false;

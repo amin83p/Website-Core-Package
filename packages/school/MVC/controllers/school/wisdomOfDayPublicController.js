@@ -13,6 +13,7 @@ const { toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 const wisdomOfDayController = require('./wisdomOfDayController');
 const wisdomOfDayAccessService = require('../../services/school/wisdomOfDayAccessService');
 const uploadStorageService = requireCoreModule('MVC/services/uploadStorageService');
+const { resolveDailyFeaturePublicOrgId } = require('../../services/school/dailyFeaturePublicOrgResolver');
 
 const WISDOM_OF_DAY_PUBLIC_PAGE_CSS = 'wisdomOfDayPublicPage.css';
 const FUTURE_DATE_MESSAGE = 'Future words are not published yet. You can browse today and previous days.';
@@ -97,6 +98,7 @@ async function baseHtmlRenderLocals(req, extra = {}) {
     wisdomOfDaySectionIcon,
     pageCss: WISDOM_OF_DAY_PUBLIC_PAGE_CSS,
     pageScript: 'wisdomOfDayPublicClient.js',
+    extraPageScripts: ['dailyPublicPageAudioAutoplay.js', 'dailyPublicPageReveal.js'],
     ...extra
   };
 }
@@ -128,29 +130,7 @@ async function sendError(req, res, error, fallback = 500) {
 }
 
 async function resolvePublicOrgId(req) {
-  const queryOrg = toPublicId(String(req.query?.org || '').trim());
-  const globalPolicy = await wisdomOfDayPolicyModel.getGlobalPublicPolicy();
-
-  if (queryOrg) {
-    const orgPolicy = await wisdomOfDayPolicyModel.getPolicyForOrg(queryOrg);
-    const isPublicSource = globalPolicy.publicHomeEnabled && globalPolicy.publicSourceOrgId === queryOrg;
-    const dashboardEnabled = orgPolicy.schoolDashboardEnabled !== false;
-    if (isPublicSource || dashboardEnabled) return queryOrg;
-    return '';
-  }
-
-  if (globalPolicy.publicHomeEnabled && globalPolicy.publicSourceOrgId) {
-    return globalPolicy.publicSourceOrgId;
-  }
-
-  if (req.user) {
-    const activeOrgId = wisdomOfDayService.getActiveOrgId(req.user);
-    if (activeOrgId) {
-      const policy = await wisdomOfDayPolicyModel.getPolicyForOrg(activeOrgId);
-      if (policy.schoolDashboardEnabled !== false) return activeOrgId;
-    }
-  }
-  return '';
+  return resolveDailyFeaturePublicOrgId(req, wisdomOfDayPolicyModel, wisdomOfDayService.getActiveOrgId);
 }
 
 function resolveDateKeyParam(req, fallback = '') {
@@ -260,6 +240,12 @@ async function showByDate(req, res) {
         : NO_WORD_FOR_DATE_MESSAGE;
     }
 
+    let wisdomOfDayPublicAudioAutoplay = false;
+    if (detail?.orgId) {
+      const displayPolicy = await wisdomOfDayPolicyModel.getPolicyForOrg(detail.orgId);
+      wisdomOfDayPublicAudioAutoplay = displayPolicy.publicPageAudioAutoplay === true;
+    }
+
     const pageLocals = await baseHtmlRenderLocals(req, {
       title: detail?.entry?.quoteText
         ? `${detail.entry.quoteText} — Wisdom of the Day`
@@ -275,6 +261,7 @@ async function showByDate(req, res) {
       wisdomOfDaySocialExportPhotoSrc: (canExportWisdomOfDaySocialImage && detail?.entry?.photo?.url)
         ? buildSocialExportImageProxyPath(detail.entry.photo.url)
         : '',
+      wisdomOfDayPublicAudioAutoplay,
       ...detailDateNav
     });
     return res.render('wisdomOfTheDay', pageLocals);
