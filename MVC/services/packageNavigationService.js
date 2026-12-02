@@ -5,6 +5,8 @@ const packageLoaderService = require('./packageLoaderService');
 const packageManifestService = require('./packageManifestService');
 const startupLogger = require('../utils/startupLogger');
 const { getPackageStorageRootAbsolute } = require('../utils/packageStoragePathUtils');
+const dataBackendRuntimeService = require('./dataBackendRuntimeService');
+const { getActiveDataBackendMode } = require('../infrastructure/runtime/dataBackendRuntime');
 
 const CACHE_TTL_MS = 60 * 1000;
 
@@ -315,7 +317,10 @@ async function refreshNavigationRegistry(options = {}) {
     const packageId = normalizePackageId(row?.packageId || row?.id || '');
     if (!packageId) continue;
     const compat = getCompatPackage(packageId);
-    const isEnabled = row?.enabled !== false;
+    const installStatus = cleanText(row?.installStatus, 80).toLowerCase();
+    const isEnabled = row?.enabled !== false
+      && installStatus !== 'disabled'
+      && installStatus !== 'removed';
 
     if (!isEnabled) {
       disabledPackageIds.add(packageId);
@@ -399,6 +404,35 @@ async function refreshNavigationRegistry(options = {}) {
     dashboardEntries
   });
 
+  try {
+    const { clearDashboardFilteredSectionsCache } = require('../cache/dashboardFilteredSectionsCacheService');
+    clearDashboardFilteredSectionsCache();
+  } catch (_) {
+    // optional cache module
+  }
+
+  return getNavigationSnapshot();
+}
+
+async function ensureNavigationRegistryFresh(options = {}) {
+  if (typeof dataBackendRuntimeService.syncActiveDataBackendForRepositoryAccess === 'function') {
+    await dataBackendRuntimeService.syncActiveDataBackendForRepositoryAccess();
+  }
+  const resolvedBackendMode = cleanText(options.backendMode, 30)
+    || cleanText(getActiveDataBackendMode(), 30)
+    || '';
+  const modeMismatch = Boolean(
+    cache.backendMode
+    && resolvedBackendMode
+    && cache.backendMode !== resolvedBackendMode
+  );
+  const stale = !cache.refreshedAt || Date.now() >= cache.expiresAt;
+  if (stale || modeMismatch || options.force === true) {
+    return refreshNavigationRegistry({
+      backendMode: resolvedBackendMode || undefined,
+      packageRootDir: options.packageRootDir
+    });
+  }
   return getNavigationSnapshot();
 }
 
@@ -568,6 +602,7 @@ function resetCache() {
 
 module.exports = {
   refreshNavigationRegistry,
+  ensureNavigationRegistryFresh,
   getNavigationSnapshot,
   isPackageEnabled,
   getDisabledMountPaths,

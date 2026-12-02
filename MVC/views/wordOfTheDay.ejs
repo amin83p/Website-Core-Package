@@ -62,7 +62,12 @@
 
   <% if (pageErr && !entry) { %>
     <section class="wod-public-empty-card reveal" aria-live="polite">
-      <p class="wod-public-kicker">Word of the Day</p>
+      <%- include('../../packages/school/MVC/views/school/partials/dailyFeatureKicker', {
+        dailyFeatureKickerLabel: 'Word of the Day',
+        dailyFeatureKickerClass: 'wod-public-kicker',
+        sectionIcon: typeof wordOfDaySectionIcon !== 'undefined' ? wordOfDaySectionIcon : null,
+        sectionIconFallback: 'bi-book-half'
+      }) %>
       <% if (wodFormattedDateLabel) { %><p class="wod-public-date-label mb-2"><%= wodFormattedDateLabel %></p><% } %>
       <h1 class="h4 mb-2"><%= (typeof scheduleExcluded !== 'undefined' && scheduleExcluded) ? 'No word today' : 'Unavailable' %></h1>
       <p class="text-muted mb-0"><%= pageErr %></p>
@@ -70,7 +75,12 @@
   <% } else if (entry) { %>
     <div class="wod-public-shell reveal">
       <header class="wod-public-hero-band" aria-labelledby="wodPublicTitle">
-        <p class="wod-public-kicker">Word of the Day</p>
+        <%- include('../../packages/school/MVC/views/school/partials/dailyFeatureKicker', {
+        dailyFeatureKickerLabel: 'Word of the Day',
+        dailyFeatureKickerClass: 'wod-public-kicker',
+        sectionIcon: typeof wordOfDaySectionIcon !== 'undefined' ? wordOfDaySectionIcon : null,
+        sectionIconFallback: 'bi-book-half'
+      }) %>
         <% if (wodFormattedDateLabel) { %>
           <p class="wod-public-date-label"><%= wodFormattedDateLabel %></p>
         <% } %>
@@ -201,7 +211,12 @@
     </div>
   <% } else { %>
     <section class="wod-public-empty-card reveal">
-      <p class="wod-public-kicker">Word of the Day</p>
+      <%- include('../../packages/school/MVC/views/school/partials/dailyFeatureKicker', {
+        dailyFeatureKickerLabel: 'Word of the Day',
+        dailyFeatureKickerClass: 'wod-public-kicker',
+        sectionIcon: typeof wordOfDaySectionIcon !== 'undefined' ? wordOfDaySectionIcon : null,
+        sectionIconFallback: 'bi-book-half'
+      }) %>
       <% if (wodFormattedDateLabel) { %><p class="wod-public-date-label mb-2"><%= wodFormattedDateLabel %></p><% } %>
       <h1 class="h4">No word yet</h1>
       <p class="text-muted mb-0">No approved word is scheduled for this day yet.</p>

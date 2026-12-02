@@ -1,0 +1,762 @@
+'use strict';
+
+const schoolRepositories = require('../../repositories/school');
+const wisdomOfDayModel = require('../../models/school/wisdomOfDayModel');
+const wisdomOfDayPolicyModel = require('../../models/school/wisdomOfDayPolicyModel');
+const wisdomOfDayAccessService = require('./wisdomOfDayAccessService');
+const wisdomOfDayRejectionChatService = require('./wisdomOfDayRejectionChatService');
+const wisdomOfDayReviewFilter = require('./wisdomOfDayReviewFilter');
+const personDisplayNameService = require('./personDisplayNameService');
+const schoolFileService = require('./schoolFileService');
+const { SCOPE_MODES } = require('./schoolDataScopeBuilder');
+const { requireCoreModule } = require('./schoolCoreModuleResolver');
+const { toPublicId, idsEqual } = requireCoreModule('MVC/utils/idAdapter');
+
+const MEDIA_LIMIT_BYTES = Object.freeze({
+  photo: 2 * 1024 * 1024,
+  audio: 3 * 1024 * 1024
+});
+
+const MEDIA_KINDS = Object.freeze(['photo', 'audio']);
+
+function enrichMediaRef(raw) {
+  if (!raw || typeof raw !== 'object') return {};
+  const normalized = schoolFileService.normalizeExistingAttachment(raw);
+  if (!normalized?.url) return {};
+  return {
+    url: normalized.url,
+    fileName: cleanString(raw.fileName || normalized.originalName || normalized.name, 260),
+    mimeType: cleanString(raw.mimeType || normalized.mimeType, 120),
+    sizeBytes: Number.isFinite(Number(raw.sizeBytes))
+      ? Math.max(0, Math.floor(Number(raw.sizeBytes)))
+      : (Number.isFinite(Number(normalized.size)) ? Math.max(0, Math.floor(Number(normalized.size))) : 0)
+  };
+}
+
+function enrichEntryMedia(row) {
+  if (!row || typeof row !== 'object') return row;
+  return {
+    ...row,
+    photo: enrichMediaRef(row.photo),
+    audio: enrichMediaRef(row.audio)
+  };
+}
+
+function mediaRefStorageKey(ref) {
+  if (!ref || typeof ref !== 'object') return '';
+  const normalized = schoolFileService.normalizeAttachmentDownloadRef(ref);
+  if (normalized) return normalized;
+  return cleanString(ref.url || ref.storagePath || ref.path, 2000);
+}
+
+function shouldDeleteSupersededMedia(existingRef, nextRef) {
+  const prevKey = mediaRefStorageKey(existingRef);
+  if (!prevKey) return false;
+  const nextKey = mediaRefStorageKey(nextRef);
+  return prevKey !== nextKey;
+}
+
+async function deleteEntryMediaFiles(entry) {
+  if (!entry || typeof entry !== 'object') return;
+  await Promise.all(MEDIA_KINDS.map(async (kind) => {
+    const ref = entry[kind];
+    if (mediaRefStorageKey(ref)) {
+      await schoolFileService.deleteAttachmentFile(ref).catch(() => {});
+    }
+  }));
+}
+
+async function deleteSupersededMediaKinds(existing, body, patch) {
+  await Promise.all(MEDIA_KINDS.map(async (kind) => {
+    if (body?.[kind] === undefined) return;
+    if (!shouldDeleteSupersededMedia(existing?.[kind], patch?.[kind])) return;
+    await schoolFileService.deleteAttachmentFile(existing?.[kind]).catch(() => {});
+  }));
+}
+
+function cleanString(value, max = 5000) {
+  if (value === undefined || value === null) return '';
+  const text = String(value).replace(/\0/g, '').trim();
+  return text.length > max ? text.slice(0, max) : text;
+}
+
+function getActiveOrgId(user) {
+  return toPublicId(user?.activeOrgId || user?.activeOrganization?.id || user?.primaryOrgId || '');
+}
+
+function getActorId(user) {
+  return toPublicId(user?.id || user?._id || user?.userId || user?.username || '');
+}
+
+/** Org-wide repository scope; row visibility is enforced in wisdomOfDayAccessService. */
+function buildWisdomOfDayRepositoryListScope(orgId) {
+  const activeOrgId = toPublicId(orgId);
+  if (!activeOrgId) {
+    return {
+      denyAll: true,
+      canViewAll: false,
+      activeOrgId: null,
+      scopeMode: SCOPE_MODES.USER
+    };
+  }
+  return {
+    denyAll: false,
+    canViewAll: false,
+    activeOrgId,
+    scopeMode: SCOPE_MODES.ORG_WIDE
+  };
+}
+
+async function listWisdomOfDayRepositoryRows({ orgId, query = {} } = {}) {
+  return schoolRepositories.wisdomOfDay.list({
+    query,
+    scope: buildWisdomOfDayRepositoryListScope(orgId)
+  });
+}
+
+async function getActorName(user) {
+  return personDisplayNameService.resolveUserDisplayName(user, {
+    fallback: getActorId(user) || 'System'
+  });
+}
+
+function withNormalizedAuthor(row) {
+  const next = enrichEntryMedia(row);
+  if (!next || typeof next !== 'object') return next;
+  const authorRaw = String(next.authorName || next.authorUserId || '').trim();
+  next.authorName = personDisplayNameService.normalizeActorDisplayLabel(authorRaw) || authorRaw;
+  return next;
+}
+
+function currentCalendarYear() {
+  return String(new Date().getFullYear());
+}
+
+function canManageAll(access) {
+  return Boolean(access?.isWisdomOfDayAdminViewer || access?.adminFlags?.resolve);
+}
+
+function assertCreateAllowed(access) {
+  if (!access?.canCreateWords) {
+    const error = new Error('You do not have permission to create Wisdom of Day entries.');
+    error.statusCode = 403;
+    throw error;
+  }
+}
+
+function assertUpdateAllowed(row, access, reqUser) {
+  const year = currentCalendarYear();
+  if (!wisdomOfDayAccessService.canUpdateEntry(row, access, getActorId(reqUser), year)) {
+    const error = new Error('You cannot edit this entry in its current status.');
+    error.statusCode = 403;
+    throw error;
+  }
+}
+
+async function listEntries(reqUser, query = {}, access = null) {
+  const orgId = getActiveOrgId(reqUser);
+  if (!access || !access.canViewEntries) return [];
+  const statusFilter = String(query?.status || '').trim().toLowerCase();
+  const repositoryQuery = statusFilter ? { status__eq: statusFilter } : {};
+  const rows = await listWisdomOfDayRepositoryRows({ orgId, query: repositoryQuery });
+  const list = Array.isArray(rows) ? rows : (rows?.items || []);
+  const viewRaw = String(query?.view || '').toLowerCase();
+  const view = viewRaw === 'archived' ? 'archived' : (viewRaw === 'review' ? 'review' : 'active');
+  const actorId = getActorId(reqUser);
+  const year = currentCalendarYear();
+  const visibilityView = view === 'archived' ? 'archived' : 'active';
+  return list.filter((row) => {
+    if (!wisdomOfDayAccessService.rowVisibleInList(row, access, actorId, year, visibilityView)) return false;
+    if (view === 'review') return String(row?.status || '').toLowerCase() === 'submitted';
+    if (statusFilter && String(row?.status || '').toLowerCase() !== statusFilter) return false;
+    return true;
+  }).map((row) => withNormalizedAuthor(row));
+}
+
+async function getEntry(reqUser, id, access = null) {
+  const orgId = getActiveOrgId(reqUser);
+  const row = await schoolRepositories.wisdomOfDay.getById(id, { orgId });
+  if (!row) return null;
+  if (access) {
+    wisdomOfDayAccessService.assertRowVisible(row, access, getActorId(reqUser), currentCalendarYear());
+  }
+  return withNormalizedAuthor(row);
+}
+
+function buildAuthorPayload(reqUser, authorName, body = {}, access = {}) {
+  let authorUserId = getActorId(reqUser);
+  let authorDisplay = authorName || authorUserId;
+  const requestedAuthor = toPublicId(body?.authorUserId || body?.createdBy);
+  const canAssignOtherAuthor = Boolean(
+    access?.canCreateAsOtherUser || access?.canChangeAuthorOnEdit
+  );
+  if (requestedAuthor && canAssignOtherAuthor && !idsEqual(requestedAuthor, authorUserId)) {
+    authorUserId = requestedAuthor;
+    authorDisplay = cleanString(body?.authorName, 160) || requestedAuthor;
+  }
+  return {
+    authorUserId,
+    authorName: authorDisplay
+  };
+}
+
+function formatTypeLabels(_row) {
+  return '';
+}
+
+function duplicateAccessFlags(row, context = {}) {
+  const { access, actorId, currentYear } = context;
+  if (!row || !access) {
+    return { canViewDetails: true, canOpen: Boolean(row?.id) };
+  }
+  if (access.adminFlags?.readAll) {
+    return { canViewDetails: true, canOpen: Boolean(row.id) };
+  }
+  const status = String(row?.status || '').toLowerCase();
+  const view = status === 'archived' ? 'archived' : 'active';
+  const visible = wisdomOfDayAccessService.rowVisibleInList(row, access, actorId, currentYear, view);
+  return { canViewDetails: visible, canOpen: visible && Boolean(row.id) };
+}
+
+function formatDuplicateSummary(row, context = {}) {
+  if (!row) return null;
+  const status = String(row.status || '').toLowerCase();
+  const { canViewDetails, canOpen } = duplicateAccessFlags(row, context);
+
+  if (!canViewDetails) {
+    const isAvailableInOrg = status === 'approved' || status === 'on_hold';
+    return {
+      word: row.quoteText,
+      limited: true,
+      canOpen: false,
+      notice: isAvailableInOrg
+        ? 'This quote is already available in your organization. Please choose a different quote.'
+        : 'This quote is already saved in your organization. Please choose a different quote.'
+    };
+  }
+
+  return {
+    id: row.id,
+    word: row.quoteText,
+    quoteText: row.quoteText,
+    limited: false,
+    canOpen,
+    attributionName: row.attributionName || '',
+    sourceTitle: row.sourceTitle || '',
+    contextNote: row.contextNote || '',
+    status: row.status,
+    authorName: personDisplayNameService.normalizeActorDisplayLabel(
+      row.authorName || row.authorUserId || ''
+    ) || row.authorUserId || '',
+    createdBy: row.audit?.createdBy || row.authorUserId || '',
+    createDateTime: row.audit?.createDateTime || '',
+    detailUrl: canOpen && row.id
+      ? `/school/wisdom-of-day?openEntry=${encodeURIComponent(row.id)}`
+      : ''
+  };
+}
+
+async function findDuplicateQuote(orgId, word, excludeId = '') {
+  const key = wisdomOfDayModel.normalizeQuoteKey(word);
+  if (!key || !orgId) return null;
+  const rows = await listWisdomOfDayRepositoryRows({ orgId: String(orgId).trim() });
+  const list = Array.isArray(rows) ? rows : (rows?.items || []);
+  return list.find((row) => {
+    if (excludeId && idsEqual(row?.id, excludeId)) return false;
+    return wisdomOfDayModel.normalizeQuoteKey(row?.quoteText) === key;
+  }) || null;
+}
+
+function assertNoDuplicateWord(orgId, word, excludeId = '', context = {}) {
+  return findDuplicateQuote(orgId, word, excludeId).then((duplicate) => {
+    if (!duplicate) return null;
+    const limited = duplicateAccessFlags(duplicate, context);
+    const message = limited.canViewDetails
+      ? 'This word is already saved in your organization.'
+      : (String(duplicate.status || '').toLowerCase() === 'approved' || String(duplicate.status || '').toLowerCase() === 'on_hold'
+        ? 'This word is already available in your organization.'
+        : 'This word is already saved in your organization.');
+    const error = new Error(message);
+    error.code = 'WISDOM_OF_DAY_DUPLICATE';
+    error.statusCode = 409;
+    error.duplicate = formatDuplicateSummary(duplicate, context);
+    throw error;
+  });
+}
+
+function isContributionQuotaExempt(access) {
+  return Boolean(access?.adminFlags?.create);
+}
+
+async function countAuthorContributionsForYear(orgId, authorUserId, year) {
+  const targetAuthor = toPublicId(authorUserId);
+  const targetYear = String(year || '').trim();
+  if (!targetAuthor || !targetYear) return 0;
+  const rows = await listWisdomOfDayRepositoryRows({ orgId: String(orgId || '').trim() });
+  const list = Array.isArray(rows) ? rows : (rows?.items || []);
+  return list.filter((row) => {
+    const aid = toPublicId(row?.authorUserId || row?.audit?.createdBy || '');
+    if (!idsEqual(aid, targetAuthor)) return false;
+    return yearFromAudit(row) === targetYear;
+  }).length;
+}
+
+async function assertContributionQuota(reqUser, body, access) {
+  if (isContributionQuotaExempt(access)) return;
+  const orgId = getActiveOrgId(reqUser);
+  if (!orgId) return;
+  const policy = await wisdomOfDayPolicyModel.getPolicyForOrg(orgId);
+  const limit = Number(policy?.yearlyContributionLimitPerUser || 0);
+  if (!limit) return;
+  const authorName = await getActorName(reqUser);
+  const authorPayload = buildAuthorPayload(reqUser, authorName, body, access);
+  const year = currentCalendarYear();
+  const count = await countAuthorContributionsForYear(orgId, authorPayload.authorUserId, year);
+  if (count >= limit) {
+    const error = new Error(`You have reached the yearly contribution limit (${limit} entries in ${year}).`);
+    error.code = 'WISDOM_OF_DAY_QUOTA_EXCEEDED';
+    error.statusCode = 403;
+    error.limit = limit;
+    error.count = count;
+    error.year = year;
+    throw error;
+  }
+}
+
+async function createEntry(reqUser, body, { saveAs = 'saved', access = null } = {}) {
+  assertCreateAllowed(access);
+  const orgId = getActiveOrgId(reqUser);
+  if (!orgId) {
+    const error = new Error('Select an active organization before creating a Wisdom of Day entry.');
+    error.statusCode = 400;
+    throw error;
+  }
+  await assertNoDuplicateWord(orgId, body?.quoteText ?? body?.word, '', {
+    access,
+    actorId: getActorId(reqUser),
+    currentYear: currentCalendarYear()
+  });
+  await assertContributionQuota(reqUser, body, access);
+  const authorName = await getActorName(reqUser);
+  const status = saveAs === 'submitted' ? 'submitted' : 'saved';
+  const now = new Date().toISOString();
+  const workflow = status === 'submitted'
+    ? {
+      submittedAt: now,
+      submittedBy: getActorId(reqUser),
+      submittedByName: authorName
+    }
+    : {};
+  const authorPayload = buildAuthorPayload(reqUser, authorName, body, access);
+  const payload = wisdomOfDayModel.sanitizeWisdomOfDayInput({
+    ...body,
+    orgId,
+    status,
+    workflow,
+    ...authorPayload,
+    audit: {
+      createdBy: authorPayload.authorUserId,
+      updatedBy: getActorId(reqUser)
+    }
+  }, { isUpdate: false });
+  const created = await schoolRepositories.wisdomOfDay.create(payload, { orgId });
+  return enrichEntryMedia(created);
+}
+
+async function updateEntry(reqUser, id, body, { saveAs, access = null } = {}) {
+  const existing = await getEntry(reqUser, id, access);
+  if (!existing) {
+    const error = new Error('Wisdom of Day entry was not found.');
+    error.statusCode = 404;
+    throw error;
+  }
+  assertUpdateAllowed(existing, access, reqUser);
+
+  if (body?.quoteText !== undefined || body?.word !== undefined) {
+    await assertNoDuplicateWord(getActiveOrgId(reqUser), body?.quoteText ?? body?.word, existing.id, {
+      access,
+      actorId: getActorId(reqUser),
+      currentYear: currentCalendarYear()
+    });
+  }
+
+  if (!body || typeof body !== 'object' || !Object.keys(body).length) {
+    const error = new Error('No form fields were received. Save was not applied.');
+    error.statusCode = 400;
+    throw error;
+  }
+  const patch = wisdomOfDayModel.sanitizeWisdomOfDayInput({ ...existing, ...body }, { isUpdate: true });
+  if (access?.canChangeAuthorOnEdit && (body?.authorUserId !== undefined || body?.authorName !== undefined)) {
+    const authorName = await getActorName(reqUser);
+    const authorPayload = buildAuthorPayload(reqUser, authorName, body, access);
+    Object.assign(patch, authorPayload);
+    const existingAudit = existing.audit && typeof existing.audit === 'object' ? existing.audit : {};
+    const nextAuthorId = toPublicId(authorPayload.authorUserId);
+    if (nextAuthorId && !idsEqual(nextAuthorId, existingAudit.createdBy)) {
+      patch.audit = {
+        ...existingAudit,
+        ...(patch.audit && typeof patch.audit === 'object' ? patch.audit : {}),
+        createdBy: nextAuthorId
+      };
+    }
+  }
+  const actorId = getActorId(reqUser);
+  const year = currentCalendarYear();
+  let nextStatus = existing.status;
+  if (saveAs === 'submitted') {
+    if (!wisdomOfDayAccessService.canSubmitEntryViaSave(existing, access, actorId, year)) {
+      const error = new Error('You cannot submit this entry from its current status.');
+      error.statusCode = 409;
+      throw error;
+    }
+    nextStatus = 'submitted';
+  } else if (saveAs === 'saved') {
+    nextStatus = String(existing.status || 'saved').toLowerCase();
+  }
+
+  const now = new Date().toISOString();
+  const workflow = { ...(existing.workflow || {}) };
+  if (body?.clearWorkflowNote === true) {
+    if (!access?.canClearWorkflowNote) {
+      const error = new Error('You do not have permission to remove the workflow note.');
+      error.statusCode = 403;
+      throw error;
+    }
+    workflow.reviewerNote = '';
+  }
+  if (saveAs === 'submitted') {
+    Object.assign(workflow, {
+      submittedAt: now,
+      submittedBy: getActorId(reqUser),
+      submittedByName: await getActorName(reqUser)
+    });
+  }
+  const existingAudit = existing.audit && typeof existing.audit === 'object' ? existing.audit : {};
+  const patchAudit = patch.audit && typeof patch.audit === 'object' ? patch.audit : {};
+  const updated = await schoolRepositories.wisdomOfDay.update(id, {
+    ...patch,
+    status: nextStatus,
+    workflow,
+    audit: {
+      ...existingAudit,
+      ...patchAudit,
+      updatedBy: getActorId(reqUser)
+    }
+  }, { orgId: getActiveOrgId(reqUser) });
+  await deleteSupersededMediaKinds(existing, body, patch);
+  return enrichEntryMedia(updated);
+}
+
+async function transitionEntry(reqUser, id, targetStatus, access, options = {}) {
+  const orgId = getActiveOrgId(reqUser);
+  const existing = await schoolRepositories.wisdomOfDay.getById(id, { orgId });
+  if (!existing) {
+    const error = new Error('Wisdom of Day entry was not found.');
+    error.statusCode = 404;
+    throw error;
+  }
+  const actorId = getActorId(reqUser);
+  const year = currentCalendarYear();
+  const to = String(targetStatus || '').toLowerCase();
+  if (!wisdomOfDayAccessService.canResolveTransition(existing, to, access, actorId, year)) {
+    const error = new Error('You cannot perform this status change on this entry.');
+    error.statusCode = 403;
+    throw error;
+  }
+  wisdomOfDayAccessService.assertDisplayRiskAcknowledged(existing, to, {
+    confirmDisplayRisk: options.confirmDisplayRisk === true
+  });
+  const now = new Date().toISOString();
+  const reviewerName = await getActorName(reqUser);
+  const workflow = { ...(existing.workflow || {}), reviewerNote: cleanString(options.note, 2000) };
+  if (to === 'approved') {
+    Object.assign(workflow, {
+      approvedAt: now,
+      approvedBy: actorId,
+      approvedByName: reviewerName
+    });
+  }
+  if (to === 'rejected') {
+    Object.assign(workflow, {
+      rejectedAt: now,
+      rejectedBy: actorId,
+      rejectedByName: reviewerName
+    });
+  }
+  if (to === 'submitted') {
+    Object.assign(workflow, {
+      submittedAt: now,
+      submittedBy: actorId,
+      submittedByName: reviewerName
+    });
+  }
+  const updated = await schoolRepositories.wisdomOfDay.update(id, {
+    status: to,
+    workflow,
+    audit: { updatedBy: actorId }
+  }, { orgId });
+  if (to === 'rejected') {
+    try {
+      await wisdomOfDayRejectionChatService.notifyAuthorWordRejected(updated, {
+        note: workflow.reviewerNote
+      });
+    } catch (chatErr) {
+      console.error('Wisdom of Day rejection chat notification failed:', chatErr?.message || chatErr);
+    }
+  }
+  return updated;
+}
+
+async function submitEntry(reqUser, id, access, options = {}) {
+  const existing = await getEntry(reqUser, id, access);
+  const from = String(existing?.status || '').toLowerCase();
+  if (['saved', 'reopened'].includes(from)) {
+    return updateEntry(reqUser, id, {}, { saveAs: 'submitted', access });
+  }
+  return transitionEntry(reqUser, id, 'submitted', access, options);
+}
+
+async function approveEntry(reqUser, id, note, access, options = {}) {
+  return transitionEntry(reqUser, id, 'approved', access, { ...options, note });
+}
+
+async function rejectEntry(reqUser, id, note, access, options = {}) {
+  return transitionEntry(reqUser, id, 'rejected', access, { ...options, note });
+}
+
+async function reopenEntry(reqUser, id, note, access, options = {}) {
+  return transitionEntry(reqUser, id, 'reopened', access, { ...options, note });
+}
+
+async function holdEntry(reqUser, id, note, access, options = {}) {
+  return transitionEntry(reqUser, id, 'on_hold', access, { ...options, note });
+}
+
+async function archiveEntry(reqUser, id, note, access, options = {}) {
+  return transitionEntry(reqUser, id, 'archived', access, { ...options, note });
+}
+
+async function deleteEntry(reqUser, id, access = null, options = {}) {
+  const existing = await getEntry(reqUser, id, access);
+  if (!existing) {
+    const error = new Error('Wisdom of Day entry was not found.');
+    error.statusCode = 404;
+    throw error;
+  }
+  const year = currentCalendarYear();
+  if (!wisdomOfDayAccessService.canDeleteEntry(existing, access, getActorId(reqUser), year)) {
+    const error = new Error('You cannot delete this entry.');
+    error.statusCode = 403;
+    throw error;
+  }
+  wisdomOfDayAccessService.assertDisplayRiskAcknowledged(existing, 'deleted', {
+    forDelete: true,
+    confirmDisplayRisk: options.confirmDisplayRisk === true
+  });
+  const orgId = getActiveOrgId(reqUser);
+  await schoolRepositories.wisdomOfDay.remove(id, { orgId });
+  await deleteEntryMediaFiles(existing);
+  return true;
+}
+
+function yearFromAudit(row) {
+  const ts = String(row?.audit?.createDateTime || '').trim();
+  if (ts.length >= 4) return ts.slice(0, 4);
+  return 'Unknown';
+}
+
+async function summarizeAuthorStats(reqUser, access = null) {
+  const rows = await listEntries(reqUser, {}, access);
+  const authorId = getActorId(reqUser);
+  const mine = rows.filter((row) => wisdomOfDayAccessService.isOwnerRow(row, authorId));
+  const byYear = {};
+  for (const row of mine) {
+    const year = yearFromAudit(row);
+    if (!byYear[year]) {
+      byYear[year] = { saved: 0, submitted: 0, approved: 0, rejected: 0, reopened: 0, on_hold: 0, archived: 0, total: 0 };
+    }
+    const status = String(row.status || 'saved').toLowerCase();
+    if (byYear[year][status] !== undefined) byYear[year][status] += 1;
+    byYear[year].total += 1;
+  }
+  return { authorUserId: authorId, byYear };
+}
+
+async function searchForReview(reqUser, filters = {}, access = null) {
+  if (!access?.canResolveWords && !access?.adminFlags?.resolve) {
+    const error = new Error('You do not have permission to review words.');
+    error.statusCode = 403;
+    throw error;
+  }
+  if (!access?.canViewEntries && !access?.adminFlags?.readAll) {
+    return [];
+  }
+  const orgId = getActiveOrgId(reqUser);
+  const rows = await listWisdomOfDayRepositoryRows({ orgId });
+  const list = Array.isArray(rows) ? rows : (rows?.items || []);
+  const actorId = getActorId(reqUser);
+  const year = currentCalendarYear();
+
+  const visible = list.filter((row) => {
+    const status = String(row?.status || '').toLowerCase();
+    const visibilityView = status === 'archived' ? 'archived' : 'active';
+    return wisdomOfDayAccessService.rowVisibleInList(row, access, actorId, year, visibilityView);
+  });
+
+  const filtered = wisdomOfDayReviewFilter.applyReviewFilters(visible, filters);
+
+  const sorted = [...filtered].sort((a, b) => {
+    const aMs = Date.parse(String(a?.audit?.lastUpdateDateTime || a?.audit?.createDateTime || '')) || 0;
+    const bMs = Date.parse(String(b?.audit?.lastUpdateDateTime || b?.audit?.createDateTime || '')) || 0;
+    return bMs - aMs;
+  });
+
+  return sorted.map((row) => {
+    const enriched = enrichEntryMedia(row);
+    return {
+      ...enriched,
+      capabilities: buildEntryCapabilities(enriched, access, reqUser)
+    };
+  });
+}
+
+function hasActiveDisplaySuggestion(entry) {
+  const ds = entry?.displaySuggestion;
+  if (!ds || typeof ds !== 'object') return false;
+  if (ds.reviewerCleared === true) return false;
+  return Boolean(String(ds.startDate || '').trim() && String(ds.endDate || '').trim());
+}
+
+function buildEntryCapabilities(entry, access, reqUser) {
+  const actorId = getActorId(reqUser);
+  const year = currentCalendarYear();
+  const status = String(entry?.status || '').toLowerCase();
+  return {
+    canEdit: wisdomOfDayAccessService.canUpdateEntry(entry, access, actorId, year),
+    canSubmit: wisdomOfDayAccessService.canSubmitEntryViaSave(entry, access, actorId, year),
+    canApprove: wisdomOfDayAccessService.canResolveTransition(entry, 'approved', access, actorId, year),
+    canReject: wisdomOfDayAccessService.canResolveTransition(entry, 'rejected', access, actorId, year),
+    canReopen: wisdomOfDayAccessService.canResolveTransition(entry, 'reopened', access, actorId, year),
+    canHold: wisdomOfDayAccessService.canResolveTransition(entry, 'on_hold', access, actorId, year),
+    canArchive: wisdomOfDayAccessService.canResolveTransition(entry, 'archived', access, actorId, year),
+    canDelete: wisdomOfDayAccessService.canDeleteEntry(entry, access, actorId, year),
+    hasDisplayHistory: wisdomOfDayAccessService.hasDisplayHistory(entry),
+    canClearWorkflowNote: Boolean(access?.canClearWorkflowNote),
+    hasWorkflowNote: Boolean(String(entry?.workflow?.reviewerNote || '').trim()),
+    canClearDisplaySuggestion: Boolean(access?.canResolveWords) && hasActiveDisplaySuggestion(entry),
+    hasDisplaySuggestion: hasActiveDisplaySuggestion(entry)
+  };
+}
+
+async function clearDisplaySuggestion(reqUser, id, access) {
+  if (!access?.canResolveWords) {
+    const error = new Error('You do not have permission to clear display suggestions.');
+    error.statusCode = 403;
+    throw error;
+  }
+  const orgId = getActiveOrgId(reqUser);
+  const existing = await schoolRepositories.wisdomOfDay.getById(id, { orgId });
+  if (!existing) {
+    const error = new Error('Wisdom of Day entry was not found.');
+    error.statusCode = 404;
+    throw error;
+  }
+  if (!hasActiveDisplaySuggestion(existing)) {
+    const error = new Error('This entry has no active display date suggestion to clear.');
+    error.statusCode = 409;
+    throw error;
+  }
+  const now = new Date().toISOString();
+  const reviewerName = await getActorName(reqUser);
+  const prev = existing.displaySuggestion && typeof existing.displaySuggestion === 'object'
+    ? existing.displaySuggestion
+    : {};
+  const displaySuggestion = wisdomOfDayModel.sanitizeDisplaySuggestion({
+    occasionInput: prev.occasionInput || '',
+    matchedTitle: prev.matchedTitle || '',
+    matchExact: prev.matchExact === true,
+    matchScore: prev.matchScore,
+    startDate: '',
+    endDate: '',
+    source: '',
+    linkedHolidayIds: [],
+    reviewerCleared: true,
+    reviewerClearedAt: now,
+    reviewerClearedBy: getActorId(reqUser),
+    reviewerClearedByName: reviewerName
+  }, {});
+  const updated = await schoolRepositories.wisdomOfDay.update(id, {
+    displaySuggestion,
+    audit: {
+      ...(existing.audit || {}),
+      updatedBy: getActorId(reqUser)
+    }
+  }, { orgId });
+  return enrichEntryMedia(updated);
+}
+
+function validateUploadedFile(file, kind, maxBytes) {
+  if (!file) {
+    const error = new Error('No file was uploaded.');
+    error.statusCode = 400;
+    throw error;
+  }
+  const fallback = MEDIA_LIMIT_BYTES[kind];
+  const limit = Number.isFinite(Number(maxBytes)) && Number(maxBytes) > 0
+    ? Number(maxBytes)
+    : fallback;
+  const size = Number(file.size || 0);
+  if (limit && size > limit) {
+    const limitMb = Math.max(1, Math.round(limit / (1024 * 1024)));
+    const error = new Error(`${kind === 'photo' ? 'Photo' : 'Audio'} must be ${limitMb} MB or smaller.`);
+    error.statusCode = 400;
+    throw error;
+  }
+  const mime = String(file.mimetype || '').toLowerCase();
+  if (kind === 'photo' && !mime.startsWith('image/')) {
+    const error = new Error('Photo must be an image file.');
+    error.statusCode = 400;
+    throw error;
+  }
+  if (kind === 'audio' && !mime.startsWith('audio/')) {
+    const error = new Error('Audio must be an audio file.');
+    error.statusCode = 400;
+    throw error;
+  }
+}
+
+module.exports = {
+  MEDIA_LIMIT_BYTES,
+  MEDIA_KINDS,
+  enrichMediaRef,
+  enrichEntryMedia,
+  mediaRefStorageKey,
+  shouldDeleteSupersededMedia,
+  canManageAll,
+  formatTypeLabels,
+  formatDuplicateSummary,
+  findDuplicateQuote,
+  assertNoDuplicateWord,
+  listEntries,
+  searchForReview,
+  getEntry,
+  createEntry,
+  updateEntry,
+  submitEntry,
+  approveEntry,
+  rejectEntry,
+  reopenEntry,
+  holdEntry,
+  archiveEntry,
+  deleteEntry,
+  summarizeAuthorStats,
+  countAuthorContributionsForYear,
+  isContributionQuotaExempt,
+  buildEntryCapabilities,
+  hasActiveDisplaySuggestion,
+  clearDisplaySuggestion,
+  validateUploadedFile,
+  getActiveOrgId,
+  getActorId,
+  currentCalendarYear
+};

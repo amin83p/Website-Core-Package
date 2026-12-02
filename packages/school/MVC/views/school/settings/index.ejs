@@ -1,6 +1,7 @@
 <%
   const canUpdateFlag = typeof canUpdate !== 'undefined' && canUpdate === true;
   const canConfigureWordOfDayFlag = typeof canConfigureWordOfDay !== 'undefined' && canConfigureWordOfDay === true;
+  const canConfigureWisdomOfDayFlag = typeof canConfigureWisdomOfDay !== 'undefined' && canConfigureWisdomOfDay === true;
   const conductLevelsJson = JSON.stringify(conductPolicy?.levels || []).replace(/</g, '\\u003c');
   const attendanceItemsJson = JSON.stringify(attendanceItems || []).replace(/</g, '\\u003c');
   const autosavePolicyJson = JSON.stringify(typeof autosavePolicy !== 'undefined' ? autosavePolicy : { defaultMinutes: 5, sections: {} }).replace(/</g, '\\u003c');
@@ -110,6 +111,28 @@
   const wordOfDayShowDifficultyOnDisplay = (typeof wordOfDayPolicy !== 'undefined' && wordOfDayPolicy?.showDifficultyOnDisplay !== false);
   const wordOfDayYearlyContributionLimit = (typeof wordOfDayPolicy !== 'undefined' && wordOfDayPolicy?.yearlyContributionLimitPerUser != null)
     ? Number(wordOfDayPolicy.yearlyContributionLimitPerUser)
+    : 0;
+  const wisdomOfDaySchoolDashboardEnabled = (typeof wisdomOfDayPolicy !== 'undefined' && wisdomOfDayPolicy?.schoolDashboardEnabled !== false);
+  const wisdomOfDayPublicHomeEnabled = (typeof wisdomOfDayPolicy !== 'undefined' && wisdomOfDayPolicy?.publicHomeEnabled === true);
+  const wisdomOfDayAllowedOrgs = (typeof wisdomOfDayUserAllowedOrganizations !== 'undefined' && Array.isArray(wisdomOfDayUserAllowedOrganizations))
+    ? wisdomOfDayUserAllowedOrganizations
+    : [];
+  const wisdomOfDaySingleOrgPicker = (typeof wisdomOfDayPublicSourceOrgSinglePicker !== 'undefined' && wisdomOfDayPublicSourceOrgSinglePicker === true)
+    || wisdomOfDayAllowedOrgs.length === 1;
+  const wisdomOfDayPublicSourceOrgId = (typeof wisdomOfDayPolicy !== 'undefined' && wisdomOfDayPolicy?.publicSourceOrgId)
+    ? String(wisdomOfDayPolicy.publicSourceOrgId)
+    : (wisdomOfDaySingleOrgPicker && wisdomOfDayAllowedOrgs[0] ? String(wisdomOfDayAllowedOrgs[0].id) : (typeof activeOrgId !== 'undefined' ? String(activeOrgId || '') : ''));
+  const wisdomOfDayPublicSourceOrgName = (typeof wisdomOfDayPublicSourceOrgLabel !== 'undefined' && String(wisdomOfDayPublicSourceOrgLabel || '').trim())
+    ? String(wisdomOfDayPublicSourceOrgLabel).trim()
+    : (wisdomOfDaySingleOrgPicker && wisdomOfDayAllowedOrgs[0]?.name ? String(wisdomOfDayAllowedOrgs[0].name).trim() : (typeof activeOrgName !== 'undefined' ? String(activeOrgName || '').trim() : ''));
+  const wisdomOfDayPublicSourceOrgSummary = wisdomOfDayPublicSourceOrgId
+    ? (wisdomOfDayPublicSourceOrgName
+      ? `${wisdomOfDayPublicSourceOrgName} (${wisdomOfDayPublicSourceOrgId})`
+      : wisdomOfDayPublicSourceOrgId)
+    : 'Not selected';
+  const wisdomOfDayShowAuthorOnDisplay = (typeof wisdomOfDayPolicy !== 'undefined' && wisdomOfDayPolicy?.showAuthorOnDisplay !== false);
+  const wisdomOfDayYearlyContributionLimit = (typeof wisdomOfDayPolicy !== 'undefined' && wisdomOfDayPolicy?.yearlyContributionLimitPerUser != null)
+    ? Number(wisdomOfDayPolicy.yearlyContributionLimitPerUser)
     : 0;
   const timesheetImportActivityOptionsList = Array.isArray(timesheetImportActivityOptions) ? timesheetImportActivityOptions : [];
   const statutoryHolidayPublicActivityOptionsList = (typeof statutoryHolidayPublicActivityOptions !== 'undefined' && Array.isArray(statutoryHolidayPublicActivityOptions))
@@ -1360,6 +1383,59 @@
               <button class="btn btn-primary" type="submit" id="btnSaveWordOfDaySettings"><i class="bi bi-save me-1"></i>Save Word of Day settings</button>
             <% } else { %>
               <p class="small text-muted mb-0">Word of Day display settings require CONFIGURE access on section 445588.</p>
+            <% } %>
+          </form>
+        </div>
+      </section>
+
+      <section class="school-settings-panel card border-0 shadow-sm" id="wisdom-of-day" role="tabpanel" aria-labelledby="settings-tab-wisdom-of-day" tabindex="0" hidden>
+        <header class="school-settings-panel-header card-header px-4 py-3">
+          <div class="d-flex align-items-center gap-3">
+            <span class="school-settings-nav-icon"><i class="bi bi-chat-quote" aria-hidden="true"></i></span>
+            <div>
+              <h2 class="h5 fw-bold mb-1">Wisdom of Day</h2>
+              <p class="small text-muted mb-0">Control where the daily approved wisdom quote appears for your organization.</p>
+            </div>
+          </div>
+        </header>
+        <div class="card-body p-4">
+          <div class="alert alert-danger d-none js-settings-error" id="wisdomOfDaySettingsError" role="alert"></div>
+          <form id="wisdomOfDaySettingsForm" novalidate>
+            <input type="hidden" name="actionStateId" value="<%= actionStateId || '' %>">
+            <div class="form-check form-switch mb-3">
+              <input class="form-check-input" type="checkbox" id="wisdomOfDaySchoolDashboardEnabled" <%= wisdomOfDaySchoolDashboardEnabled ? 'checked' : '' %> <%= canConfigureWisdomOfDayFlag ? '' : 'disabled' %>>
+              <label class="form-check-label fw-semibold" for="wisdomOfDaySchoolDashboardEnabled">Show on School dashboard</label>
+            </div>
+            <div class="form-check form-switch mb-3">
+              <input class="form-check-input" type="checkbox" id="wisdomOfDayPublicHomeEnabled" <%= wisdomOfDayPublicHomeEnabled ? 'checked' : '' %> <%= canConfigureWisdomOfDayFlag ? '' : 'disabled' %>>
+              <label class="form-check-label fw-semibold" for="wisdomOfDayPublicHomeEnabled">Show on public home page</label>
+            </div>
+            <div class="mb-3">
+              <label class="form-label fw-semibold" for="wisdomOfDayPublicSourceOrgLabel">Public home source organization</label>
+              <input type="hidden" id="wisdomOfDayPublicSourceOrgId" name="publicSourceOrgId" value="<%= wisdomOfDayPublicSourceOrgId %>">
+              <div class="input-group">
+                <input type="text" class="form-control bg-white" id="wisdomOfDayPublicSourceOrgLabel" value="<%= wisdomOfDayPublicSourceOrgSummary %>" placeholder="Select organization" readonly aria-describedby="wisdomOfDayPublicSourceOrgHelp">
+                <% if (canConfigureWisdomOfDayFlag && !wisdomOfDaySingleOrgPicker) { %>
+                  <button type="button" class="btn btn-outline-primary" id="btnPickWisdomOfDayPublicSourceOrg" title="Pick organization"><i class="bi bi-building"></i></button>
+                <% } %>
+              </div>
+              <p class="small text-muted mb-0 mt-1" id="wisdomOfDayPublicSourceOrgHelp">Approved quotes are chosen from this organization when the public home widget is enabled.<% if (wisdomOfDaySingleOrgPicker) { %> Your account is limited to one organization, so this value is fixed.<% } %></p>
+            </div>
+            <hr class="my-4">
+            <h6 class="fw-bold text-primary mb-3"><i class="bi bi-eye me-2"></i>Public display options</h6>
+            <div class="form-check form-switch mb-3">
+              <input class="form-check-input" type="checkbox" id="wisdomOfDayShowAuthorOnDisplay" <%= wisdomOfDayShowAuthorOnDisplay ? 'checked' : '' %> <%= canConfigureWisdomOfDayFlag ? '' : 'disabled' %>>
+              <label class="form-check-label fw-semibold" for="wisdomOfDayShowAuthorOnDisplay">Show contributor on Wisdom of the Day page and widgets</label>
+            </div>
+            <div class="mb-3">
+              <label class="form-label fw-semibold" for="wisdomOfDayYearlyContributionLimit">Yearly contribution limit per user</label>
+              <input type="number" class="form-control" id="wisdomOfDayYearlyContributionLimit" min="0" step="1" value="<%= wisdomOfDayYearlyContributionLimit %>" <%= canConfigureWisdomOfDayFlag ? '' : 'readonly' %>>
+              <p class="small text-muted mb-0 mt-1">Maximum entries each user may create per calendar year (all statuses). Use <strong>0</strong> for unlimited. Section admins are exempt. Per-day quote assignments use <strong>Configure Display</strong> on the Wisdom of Day list.</p>
+            </div>
+            <% if (canConfigureWisdomOfDayFlag) { %>
+              <button class="btn btn-primary" type="submit" id="btnSaveWisdomOfDaySettings"><i class="bi bi-save me-1"></i>Save Wisdom of Day settings</button>
+            <% } else { %>
+              <p class="small text-muted mb-0">Wisdom of Day display settings require CONFIGURE access on section 445589.</p>
             <% } %>
           </form>
         </div>
@@ -3876,6 +3952,65 @@
         setWordOfDayPublicSourceOrgSelection(orgId, orgName);
       }
     }));
+  });
+
+  function formatWisdomOfDayPublicSourceOrgSummary(orgId, orgName) {
+    const id = String(orgId || '').trim();
+    const name = String(orgName || '').trim();
+    if (!id) return 'Not selected';
+    return name ? `${name} (${id})` : id;
+  }
+
+  function setWisdomOfDayPublicSourceOrgSelection(orgId, orgName) {
+    const idInput = document.getElementById('wisdomOfDayPublicSourceOrgId');
+    const labelInput = document.getElementById('wisdomOfDayPublicSourceOrgLabel');
+    if (idInput) idInput.value = String(orgId || '').trim();
+    if (labelInput) labelInput.value = formatWisdomOfDayPublicSourceOrgSummary(orgId, orgName);
+  }
+
+  document.getElementById('btnPickWisdomOfDayPublicSourceOrg')?.addEventListener('click', () => {
+    if (!window.GenericPicker || !window.GenericPickerPresets?.organization) return;
+    const context = window.GenericPickerContexts?.activeOrganizationScope
+      ? window.GenericPickerContexts.activeOrganizationScope({ label: 'Active Organization' })
+      : undefined;
+    window.GenericPicker.open(window.GenericPickerPresets.organization({
+      title: 'Select public home source organization',
+      icon: 'bi-building',
+      placeholder: 'Search organizations...',
+      context,
+      onSelect: (item) => {
+        const orgId = String(item?.id || item?.orgId || '').trim();
+        const orgName = String(item?.name || item?.identity?.displayName || item?.title || '').trim();
+        setWisdomOfDayPublicSourceOrgSelection(orgId, orgName);
+      }
+    }));
+  });
+
+  document.getElementById('wisdomOfDaySettingsForm')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!canUpdate) return;
+    const button = event.submitter || document.getElementById('btnSaveWisdomOfDaySettings');
+    const result = await postSettings('/school/settings/wisdom-of-day', {
+      actionStateId: event.currentTarget.elements.actionStateId?.value || '',
+      schoolDashboardEnabled: document.getElementById('wisdomOfDaySchoolDashboardEnabled')?.checked === true,
+      publicHomeEnabled: document.getElementById('wisdomOfDayPublicHomeEnabled')?.checked === true,
+      publicSourceOrgId: document.getElementById('wisdomOfDayPublicSourceOrgId')?.value || '',
+      showAuthorOnDisplay: document.getElementById('wisdomOfDayShowAuthorOnDisplay')?.checked === true,
+      showDifficultyOnDisplay: false,
+      yearlyContributionLimitPerUser: Number(document.getElementById('wisdomOfDayYearlyContributionLimit')?.value || 0)
+    }, button, 'wisdomOfDaySettingsError');
+    if (!result) return;
+    if (result.policy?.publicSourceOrgId) {
+      setWisdomOfDayPublicSourceOrgSelection(
+        result.policy.publicSourceOrgId,
+        result.publicSourceOrgLabel || ''
+      );
+    }
+    await showSettingsMessage({
+      title: 'Settings Saved',
+      message: result.message || 'Wisdom of Day display settings were updated.',
+      icon: 'success'
+    });
   });
 
   document.getElementById('wordOfDaySettingsForm')?.addEventListener('submit', async (event) => {

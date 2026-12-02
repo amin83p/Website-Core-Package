@@ -95,12 +95,30 @@
 }
 
 .wod-public-kicker {
+  align-items: center;
   color: var(--home-muted, #5c687d);
+  display: inline-flex;
   font-size: 0.68rem;
   font-weight: 700;
+  gap: 0.45rem;
   letter-spacing: 0.14em;
   margin: 0 0 0.35rem;
   text-transform: uppercase;
+}
+
+.wod-public-kicker-icon {
+  align-items: center;
+  color: var(--home-primary, #0a66c2);
+  display: inline-flex;
+  font-size: 0.95rem;
+  justify-content: center;
+  line-height: 1;
+}
+
+.wod-public-kicker-icon img {
+  height: 0.95rem;
+  object-fit: contain;
+  width: 0.95rem;
 }
 
 .wod-public-date-label {

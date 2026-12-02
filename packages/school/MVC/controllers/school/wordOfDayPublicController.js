@@ -9,6 +9,7 @@ const wordOfDayPageVisitService = require('../../services/school/wordOfDayPageVi
 const wordOfDayService = require('../../services/school/wordOfDayService');
 const wordOfDayModel = require('../../models/school/wordOfDayModel');
 const wordOfDayUiConstants = require('../../services/school/wordOfDayUiConstants');
+const schoolSectionSymbolService = require('../../services/school/schoolSectionSymbolService');
 const { toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 const wordOfDayController = require('./wordOfDayController');
 const wordOfDayAccessService = require('../../services/school/wordOfDayAccessService');
@@ -86,7 +87,8 @@ function buildDateNavigation(dateKey, orgQuerySuffix = '', todayKey = '') {
   };
 }
 
-function baseHtmlRenderLocals(req, extra = {}) {
+async function baseHtmlRenderLocals(req, extra = {}) {
+  const wordOfDaySectionIcon = await schoolSectionSymbolService.resolveWordOfDaySectionSymbol();
   return {
     htmlClass: 'pte-public-root home-public-root',
     bodyClass: 'pte-public-body home-public-body public-zoom-centered-body',
@@ -95,13 +97,14 @@ function baseHtmlRenderLocals(req, extra = {}) {
     wordTypeLabels: wordOfDayModel.WORD_TYPE_LABELS,
     difficultyLabels: wordOfDayModel.DIFFICULTY_LABELS,
     wordOfDayUiConstants,
+    wordOfDaySectionIcon,
     pageCss: WORD_OF_DAY_PUBLIC_PAGE_CSS,
     pageScript: 'wordOfDayPublicClient.js',
     ...extra
   };
 }
 
-function sendError(req, res, error, fallback = 500) {
+async function sendError(req, res, error, fallback = 500) {
   const status = Number(error?.statusCode || error?.status || fallback) || fallback;
   const message = String(error?.message || 'Request failed.');
   if (req.accepts('html') && !req.xhr && req.method === 'GET') {
@@ -113,7 +116,7 @@ function sendError(req, res, error, fallback = 500) {
       ? `?org=${encodeURIComponent(toPublicId(String(req.query.org).trim()))}`
       : '';
     const dateNav = buildDateNavigation(dateKey, orgSuffix);
-    return res.status(status).render('wordOfTheDay', baseHtmlRenderLocals(req, {
+    const locals = await baseHtmlRenderLocals(req, {
       title: `Word of the Day - ${appBrandingService.getBrand().appName}`,
       pageError: message,
       wordOfDayDetail: dateKey ? { dateKey, orgId: '', entry: null } : null,
@@ -121,7 +124,8 @@ function sendError(req, res, error, fallback = 500) {
       includeModal: false,
       ...dateNav,
       orgQuerySuffix: orgSuffix
-    }));
+    });
+    return res.status(status).render('wordOfTheDay', locals);
   }
   return res.status(status).json({ status: 'error', message });
 }
@@ -227,7 +231,7 @@ async function showByDate(req, res) {
     const dateNav = buildDateNavigation(dateKey, orgQuerySuffix, todayKey);
 
     if (dateKey > todayKey) {
-      return res.status(200).render('wordOfTheDay', baseHtmlRenderLocals(req, {
+      const futureLocals = await baseHtmlRenderLocals(req, {
         title: `Word of the Day - ${appBrandingService.getBrand().appName}`,
         wordOfDayDetail: { orgId, dateKey, entry: null },
         reactionSummary: { likes: 0, dislikes: 0, myVote: null },
@@ -235,7 +239,8 @@ async function showByDate(req, res) {
         includeModal: false,
         pageError: FUTURE_DATE_MESSAGE,
         ...dateNav
-      }));
+      });
+      return res.status(200).render('wordOfTheDay', futureLocals);
     }
 
     const detail = await loadDailyDetail(req, dateKey);
@@ -258,7 +263,7 @@ async function showByDate(req, res) {
         : NO_WORD_FOR_DATE_MESSAGE;
     }
 
-    return res.render('wordOfTheDay', baseHtmlRenderLocals(req, {
+    const pageLocals = await baseHtmlRenderLocals(req, {
       title: detail?.entry?.word
         ? `${detail.entry.word} — Word of the Day`
         : `Word of the Day - ${appBrandingService.getBrand().appName}`,
@@ -274,7 +279,8 @@ async function showByDate(req, res) {
         ? buildSocialExportImageProxyPath(detail.entry.photo.url)
         : '',
       ...detailDateNav
-    }));
+    });
+    return res.render('wordOfTheDay', pageLocals);
   } catch (error) {
     return sendError(req, res, error, error.statusCode || 500);
   }

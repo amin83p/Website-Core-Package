@@ -106,6 +106,7 @@
 </div>
 
 <%- include('school/aiAssist/partials/aiAssistMessageHelpers') %>
+<script src="/scripts/schoolAiProviderErrorFormat.js"></script>
 <script>
   (function () {
     const form = document.getElementById(<%- JSON.stringify(formId) %>);
@@ -119,6 +120,14 @@
     const runUrl = form.getAttribute('data-run-url') || '';
     const btn = form.querySelector('.js-school-ai-service-run-btn');
     let hasCompletedRun = false;
+
+    function formatRunError(value) {
+      if (window.SchoolAiAssistErrorFormat && typeof window.SchoolAiAssistErrorFormat.format === 'function') {
+        return window.SchoolAiAssistErrorFormat.format(value);
+      }
+      if (value instanceof Error) return value.message || 'Run failed.';
+      return String(value ?? 'Run failed.');
+    }
 
     function showAssistMessage({ title, icon, message }) {
       const options = {
@@ -168,7 +177,7 @@
         });
         const payload = await response.json().catch(() => ({}));
         if (!response.ok || payload.status !== 'success') {
-          throw new Error(payload.message || 'Run failed.');
+          throw new Error(formatRunError(payload.message || 'Run failed.'));
         }
         const result = payload.result || {};
         hasCompletedRun = true;
@@ -176,7 +185,11 @@
           statusEl.textContent = result.traceId ? ('Trace: ' + result.traceId) : 'Done';
         }
         if (result.ok === false && result.error) {
-          await showAssistMessage({ title: 'Test run failed', icon: 'error', message: result.error });
+          await showAssistMessage({
+            title: 'Test run failed',
+            icon: 'error',
+            message: formatRunError(result.error)
+          });
           if (outputWrap) outputWrap.classList.add('d-none');
           return;
         }
@@ -193,7 +206,11 @@
       } catch (err) {
         if (statusEl) statusEl.textContent = '';
         if (outputWrap) outputWrap.classList.add('d-none');
-        await showAssistMessage({ title: 'Test run failed', icon: 'error', message: err.message || 'Run failed.' });
+        await showAssistMessage({
+          title: 'Test run failed',
+          icon: 'error',
+          message: formatRunError(err.message || err || 'Run failed.')
+        });
       } finally {
         releaseRunButton();
       }

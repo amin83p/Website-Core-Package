@@ -116,12 +116,14 @@ function normalizeFormPayload(serviceKey, payload = {}, requestingUser) {
     outputs = outputsFromFormUiAndReportUi(jsonSchema);
   }
   validatePromptTemplateReferences(prompt, inputs.map((row) => row.id));
+  const invokeOptions = isPlainObject(payload.invokeOptions) ? { ...payload.invokeOptions } : undefined;
   return {
     serviceKey,
     inputs,
     outputs,
     prompt,
     output,
+    invokeOptions,
     isActive: payload.isActive !== false && String(payload.isActive || '').toLowerCase() !== 'false',
     notes: cleanString(payload.notes, { max: 4000, allowEmpty: true }) || '',
     lastUpdateUser: String(requestingUser?.id || 'SYSTEM')

@@ -30,6 +30,13 @@ const SCHOOL_AI_SERVICES = Object.freeze([
     category: 'word_of_day'
   }),
   Object.freeze({
+    serviceKey: 'school.wisdom_of_day_autofill',
+    label: 'Wisdom of the Day Autofill',
+    description: 'Research and propose a quote, attribution, source fields, and learner context from a short idea using optional Gemini search grounding.',
+    status: 'implemented',
+    category: 'wisdom_of_day'
+  }),
+  Object.freeze({
     serviceKey: 'school.holiday_cultural_observances',
     label: 'Holiday Cultural Observances',
     description: 'Resolve comma-separated cultural or religious occasion names to dated ranges for informational school-open observances.',

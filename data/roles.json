@@ -551,5 +551,33 @@
       "lastUpdateUser": "SYSTEM",
       "lastUpdateDateTime": "2026-08-10T03:35:09.712Z"
     }
+  },
+  {
+    "id": "ROL1008",
+    "key": "school_referral",
+    "label": "School Referral",
+    "description": "School-scoped referral contact role alias for audience targeting.",
+    "domain": "school",
+    "packageName": "SCHOOL",
+    "aliases": [
+      "schoolreferral",
+      "school-referral",
+      "schoolreferrals",
+      "school-referrals",
+      "school_referrals"
+    ],
+    "active": true,
+    "system": true,
+    "packageId": "school",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    },
+    "audit": {
+      "createUser": "SYSTEM",
+      "createDateTime": "2026-12-02T16:00:12.962Z",
+      "lastUpdateUser": "SYSTEM",
+      "lastUpdateDateTime": "2026-12-02T16:00:12.962Z"
+    }
   }
 ]

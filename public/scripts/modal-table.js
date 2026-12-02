@@ -380,15 +380,20 @@ async function initTableSettings(tableElement, tableId, userId) {
         'x-ajax-request': 'true'
       }
     });
-    if (!res.ok){
-      throw new Error('Table settings data could not be retrieved.');
-    }
+    if (!res.ok) {
+      if (res.status === 404) {
+        // No saved column settings for this table yet — keep defaults.
+      } else {
+        throw new Error('Table settings data could not be retrieved.');
+      }
+    } else {
     const data = await res.json();
     // Validate data format
     if (!data.data || typeof data.data !== "object" || !data.data.settings){
       throw new Error('Table settings data is not valid.');
     }
     settings = normalizeSettingsForTable(tableElement, data.data.settings, defaultSettings);
+    }
   } catch (err){
     // await showMessageModal({
     //   title: 'Error',

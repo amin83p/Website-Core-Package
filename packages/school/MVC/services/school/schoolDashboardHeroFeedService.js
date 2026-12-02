@@ -1,8 +1,11 @@
 'use strict';
 
 const wordOfDayDashboardWidgetService = require('./wordOfDayDashboardWidgetService');
+const wisdomOfDayDashboardWidgetService = require('./wisdomOfDayDashboardWidgetService');
+const schoolSectionSymbolService = require('./schoolSectionSymbolService');
 
 const WOD_WIDGET_PARTIAL = '../../../../packages/school/MVC/views/school/wordOfDay/partials/widget';
+const WOTD_WIDGET_PARTIAL = '../../../../packages/school/MVC/views/school/wisdomOfDay/partials/widget';
 
 /**
  * Package-owned dashboard hero items for unified dashboard pages.
@@ -10,6 +13,10 @@ const WOD_WIDGET_PARTIAL = '../../../../packages/school/MVC/views/school/wordOfD
  */
 async function buildDashboardHeroFeeds(req) {
   const feeds = [];
+  const [wordOfDaySectionIcon, wisdomOfDaySectionIcon] = await Promise.all([
+    schoolSectionSymbolService.resolveWordOfDaySectionSymbol(),
+    schoolSectionSymbolService.resolveWisdomOfDaySectionSymbol()
+  ]);
   const wordOfDayPayload = await wordOfDayDashboardWidgetService.resolveWordOfDayDashboardPayload(req);
   if (wordOfDayPayload?.entry) {
     feeds.push({
@@ -19,7 +26,22 @@ async function buildDashboardHeroFeeds(req) {
       locals: {
         wordOfDayPayload,
         wordOfDayUiConstants: wordOfDayDashboardWidgetService.getWordOfDayUiConstants(),
-        wordOfDayOpenInNewTab: true
+        wordOfDayOpenInNewTab: true,
+        wordOfDaySectionIcon
+      }
+    });
+  }
+  const wisdomOfDayPayload = await wisdomOfDayDashboardWidgetService.resolveWisdomOfDayDashboardPayload(req);
+  if (wisdomOfDayPayload?.entry) {
+    feeds.push({
+      id: 'wisdomOfDay',
+      partial: WOTD_WIDGET_PARTIAL,
+      show: true,
+      locals: {
+        wisdomOfDayPayload,
+        wisdomOfDayUiConstants: wisdomOfDayDashboardWidgetService.getWisdomOfDayUiConstants(),
+        wisdomOfDayOpenInNewTab: true,
+        wisdomOfDaySectionIcon
       }
     });
   }
@@ -28,5 +50,6 @@ async function buildDashboardHeroFeeds(req) {
 
 module.exports = {
   buildDashboardHeroFeeds,
-  WOD_WIDGET_PARTIAL
+  WOD_WIDGET_PARTIAL,
+  WOTD_WIDGET_PARTIAL
 };

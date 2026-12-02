@@ -28,6 +28,9 @@ if (entry) {
 const openInNewTab = !isBanner || Boolean(typeof wordOfDayOpenInNewTab !== 'undefined' && wordOfDayOpenInNewTab);
 const photoUrl = entry && entry.photo && entry.photo.url ? String(entry.photo.url) : '';
 const hasBannerPhoto = isBanner && photoUrl;
+const wodSectionIcon = (typeof wordOfDaySectionIcon !== 'undefined' && wordOfDaySectionIcon)
+  ? wordOfDaySectionIcon
+  : null;
 %>
 <% if (entry) { %>
 <style>
@@ -82,11 +85,13 @@ const hasBannerPhoto = isBanner && photoUrl;
     outline-offset: 2px;
   }
   .wod-home-pte-banner .wod-widget-inner,
-  .wod-home-pte-banner .wod-widget-body,
-  .wod-home-pte-banner .wod-widget-photo-tile {
+  .wod-home-pte-banner .wod-widget-body {
     pointer-events: none;
     position: relative;
-    z-index: 0;
+    z-index: 2;
+  }
+  .wod-home-pte-banner .wod-widget-photo-tile {
+    pointer-events: none;
   }
   .wod-home-pte-banner .wod-widget-row-word {
     align-items: flex-start;
@@ -121,7 +126,7 @@ const hasBannerPhoto = isBanner && photoUrl;
     pointer-events: auto;
     position: relative;
     width: 2.1rem;
-    z-index: 2;
+    z-index: 3;
   }
   .wod-home-pte-banner .wod-speak-btn:hover,
   .wod-home-pte-banner .wod-speak-btn:focus-visible {
@@ -228,6 +233,13 @@ const hasBannerPhoto = isBanner && photoUrl;
     flex-wrap: wrap;
     gap: 0.45rem;
     min-width: 0;
+  }
+  .word-of-day-widget .wod-widget-icon img,
+  .word-of-day-widget .wod-dash-watermark img {
+    display: block;
+    height: 1rem;
+    object-fit: contain;
+    width: 1rem;
   }
   .word-of-day-widget .wod-widget-icon {
     width: 2rem;
@@ -339,40 +351,44 @@ const hasBannerPhoto = isBanner && photoUrl;
   .wod-home-pte-banner .wod-widget-inner {
     padding: 1rem 1.15rem 1.05rem 1.25rem;
   }
-  .word-of-day-widget--banner.wod-home-pte-banner--with-photo {
-    width: min(50%, 34rem);
+  .wod-home-pte-banner--with-photo {
+    isolation: isolate;
   }
-  .wod-home-pte-banner--with-photo .wod-widget-inner--with-photo {
-    align-items: stretch;
-    display: flex;
-    gap: 0;
-    padding: 0;
-  }
-  .wod-home-pte-banner--with-photo .wod-widget-body {
-    flex: 1 1 auto;
-    min-width: 0;
-    padding: 1rem 1.15rem 1.05rem 1.25rem;
-  }
-  .wod-home-pte-banner .wod-widget-photo-tile {
-    align-self: stretch;
-    border-left: 1px solid rgba(202, 219, 232, 0.88);
-    flex: 0 0 clamp(5.75rem, 26%, 9.5rem);
-    max-height: none;
+  .wod-home-pte-banner--with-photo .wod-widget-photo-tile {
+    border: 0;
+    inset: 0;
     overflow: hidden;
+    pointer-events: none;
+    position: absolute;
+    z-index: 0;
   }
-  .wod-home-pte-banner .wod-widget-photo-tile img {
+  .wod-home-pte-banner--with-photo .wod-widget-photo-tile img {
     display: block;
     height: 100%;
-    min-height: 100%;
     object-fit: cover;
+    object-position: center;
+    opacity: 0.55;
     width: 100%;
+  }
+  .wod-home-pte-banner--with-photo .wod-widget-inner {
+    background: linear-gradient(
+      148deg,
+      rgba(255, 255, 255, 0.86) 0%,
+      rgba(246, 250, 253, 0.8) 55%,
+      rgba(255, 255, 255, 0.84) 100%
+    );
+    min-height: 100%;
+    position: relative;
+    z-index: 2;
+  }
+  .wod-home-pte-banner--with-photo .wod-widget-body {
+    padding: 1rem 1.15rem 1.05rem 1.25rem;
+    position: relative;
+    z-index: 1;
   }
   @media (max-width: 991.98px) {
     .word-of-day-widget--banner.wod-home-pte-banner,
     .word-of-day-widget--dashboard.wod-school-dash-card {
-      width: 100%;
-    }
-    .word-of-day-widget--banner.wod-home-pte-banner--with-photo {
       width: 100%;
     }
   }
@@ -405,12 +421,17 @@ const hasBannerPhoto = isBanner && photoUrl;
   <% } else { %>
   <a href="<%= detailHref %>" class="word-of-day-widget word-of-day-widget--dashboard wod-school-dash-card wod-widget-card-link" aria-label="Word of the day: <%= entry.word %>. Open full details."<% if (openInNewTab) { %> target="_blank" rel="noopener noreferrer"<% } %>>
   <% } %>
-    <div class="wod-widget-inner<%= hasBannerPhoto ? ' wod-widget-inner--with-photo' : '' %>">
-      <% if (!isBanner) { %><span class="wod-dash-watermark" aria-hidden="true"><i class="bi bi-book-half"></i></span><% } %>
+    <% if (hasBannerPhoto) { %>
+      <div class="wod-widget-photo-tile" aria-hidden="true">
+        <img src="<%= photoUrl %>" alt="" loading="lazy" decoding="async">
+      </div>
+    <% } %>
+    <div class="wod-widget-inner">
+      <% if (!isBanner) { %><span class="wod-dash-watermark" aria-hidden="true"><%- include('../../partials/sectionSymbolIcon', { sectionIcon: wodSectionIcon, sectionIconFallback: 'bi-book-half' }) %></span><% } %>
       <div class="wod-widget-body">
       <div class="wod-widget-row-top">
         <div class="wod-widget-meta-left">
-          <span class="wod-widget-icon" aria-hidden="true"><i class="bi bi-book-half"></i></span>
+          <span class="wod-widget-icon" aria-hidden="true"><%- include('../../partials/sectionSymbolIcon', { sectionIcon: wodSectionIcon, sectionIconFallback: 'bi-book-half' }) %></span>
           <p class="wod-widget-kicker mb-0">Word of the Day</p>
           <% if (wordTypeKeys.length || entry.difficulty) { %>
             <div class="wod-widget-chips" aria-hidden="true">
@@ -437,18 +458,13 @@ const hasBannerPhoto = isBanner && photoUrl;
             <p class="wod-widget-phonetics" lang="en"><%= entry.pronunciation %></p>
           <% } %>
         <% } else { %>
-          <h2 class="wod-widget-word"><%= entry.word %></h2>
+          <h2 class="wod-widget-word" title="<%= entry.word %>"><%= entry.word %></h2>
           <% if (entry.pronunciation) { %>
             <p class="wod-widget-phonetics" lang="en"><%= entry.pronunciation %></p>
           <% } %>
         <% } %>
       </div>
       </div>
-      <% if (hasBannerPhoto) { %>
-        <div class="wod-widget-photo-tile" aria-hidden="true">
-          <img src="<%= photoUrl %>" alt="" loading="lazy" decoding="async">
-        </div>
-      <% } %>
     </div>
   <% if (isBanner) { %>
     <a href="<%= detailHref %>" class="wod-widget-banner-stretch-link" aria-label="Word of the day: <%= entry.word %>. Open full details."<% if (openInNewTab) { %> target="_blank" rel="noopener noreferrer"<% } %>><span class="visually-hidden">Open Word of the Day</span></a>

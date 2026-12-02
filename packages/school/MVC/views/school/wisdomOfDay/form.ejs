@@ -1,0 +1,523 @@
+<% const isEdit = mode === 'edit' && entry;
+const wodFormAccess = typeof wisdomOfDayAccess !== 'undefined' ? wisdomOfDayAccess : {};
+const editCaps = typeof entryCapabilities !== 'undefined' ? entryCapabilities : {};
+const canEdit = isEdit ? Boolean(editCaps.canEdit) : Boolean(wodFormAccess.canCreateWords);
+const years = authorStats && authorStats.byYear ? Object.keys(authorStats.byYear).sort().reverse() : [];
+const wodContributionLimit = typeof wisdomOfDayContributionLimit !== 'undefined' ? Number(wisdomOfDayContributionLimit) : 0;
+const wodContributionYear = typeof wisdomOfDayContributionYear !== 'undefined' ? String(wisdomOfDayContributionYear) : '';
+const wodCurrentYearCount = typeof wisdomOfDayCurrentYearContributionCount !== 'undefined' ? Number(wisdomOfDayCurrentYearContributionCount) : 0;
+const wodQuotaExempt = typeof wisdomOfDayContributionQuotaExempt !== 'undefined' && wisdomOfDayContributionQuotaExempt;
+const wodQuotaBlocked = !isEdit && wodContributionLimit > 0 && !wodQuotaExempt && wodCurrentYearCount >= wodContributionLimit;
+const wodStatsYearSet = new Set(years);
+if (wodContributionYear) wodStatsYearSet.add(wodContributionYear);
+const wodStatsTableYears = Array.from(wodStatsYearSet).sort().reverse();
+const canPickAuthor = (!isEdit && wodFormAccess.canCreateAsOtherUser) || (isEdit && wodFormAccess.canChangeAuthorOnEdit);
+const authorUserIdValue = isEdit ? (entry.authorUserId || entry.audit?.createdBy || '') : '';
+const authorNameValue = isEdit ? (entry.authorName || '') : '';
+const activeUserId = String(user?.id || user?.userId || '').trim();
+const activeUserLabel = String(user?.name || user?.username || user?.email || activeUserId).trim();
+const wodReviewerNote = isEdit ? String(entry?.workflow?.reviewerNote || '').trim() : '';
+const wodEntryStatusLabel = isEdit ? String(entry?.status || '').replace(/_/g, ' ') : '';
+const canClearWotdWorkflowNote = Boolean(isEdit && wodFormAccess.canClearWorkflowNote);
+const wodEntryStatusLower = isEdit ? String(entry.status || 'saved').toLowerCase() : '';
+const wodIsPreSubmitStatus = !isEdit || wodEntryStatusLower === 'saved' || wodEntryStatusLower === 'reopened';
+const showSaveAndSubmit = wodIsPreSubmitStatus && (isEdit ? Boolean(editCaps.canSubmit) : Boolean(wodFormAccess.canCreateWords));
+const wodSaveButtonLabel = wodIsPreSubmitStatus ? 'Save draft' : 'Save';
+const wotdAiAssistAccess = typeof wisdomOfDayAiAssistAccess !== 'undefined' && wisdomOfDayAiAssistAccess ? wisdomOfDayAiAssistAccess : {};
+const wodDisplaySuggestion = (isEdit && entry && entry.displaySuggestion && typeof entry.displaySuggestion === 'object')
+  ? entry.displaySuggestion
+  : {};
+const wodOccasionInput = String(wodDisplaySuggestion.occasionInput || '');
+const wotdAiAssignmentOk = wotdAiAssistAccess.serviceAssignmentConfigured !== false;
+const wotdAiAssignmentMsg = String(wotdAiAssistAccess.serviceAssignmentMessage || '').trim();
+const canShowWotdAiAutofill = Boolean(canEdit && (wotdAiAssistAccess.allowed || wotdAiAssistAccess.hasAssignedLimit || wotdAiAssistAccess.superAdminBypass));
+const canUseWotdAiAutofill = Boolean(canShowWotdAiAutofill && wotdAiAssistAccess.allowed && wotdAiAssignmentOk);
+const wotdAiQuotaBlocked = canShowWotdAiAutofill && wotdAiAssistAccess.hasAssignedLimit && !wotdAiAssistAccess.allowed;
+const wotdAiAutofillHint = wotdAiAssistAccess.message || 'You have reached your allocated School AI limit. Contact your administrator for more credit.';
+const wodCurrentYearBucket = (authorStats && authorStats.byYear && wodContributionYear && authorStats.byYear[wodContributionYear])
+  ? authorStats.byYear[wodContributionYear]
+  : {};
+const wodRemainingContributions = (wodContributionLimit > 0 && !wodQuotaExempt)
+  ? Math.max(0, wodContributionLimit - wodCurrentYearCount)
+  : null;
+const wodContributionUsagePct = (wodContributionLimit > 0 && !wodQuotaExempt)
+  ? Math.min(100, Math.round((wodCurrentYearCount / wodContributionLimit) * 100))
+  : 0;
+const wodContributionProgressClass = wodQuotaBlocked
+  ? 'bg-danger'
+  : (wodContributionUsagePct >= 85 ? 'bg-warning' : 'bg-primary');
+const wodStatusStatTone = Object.freeze({
+  saved: 'secondary',
+  submitted: 'warning',
+  approved: 'success',
+  rejected: 'danger'
+});
+%>
+
+<style>
+  .wisdom-of-day-form-page .wotd-type-toggle .btn { min-width: 5.5rem; }
+  .wisdom-of-day-form-page .wotd-difficulty .btn-check:checked + .btn-outline-success { background-color: var(--bs-success); color: #fff; border-color: var(--bs-success); }
+  .wisdom-of-day-form-page .wotd-difficulty .btn-check:checked + .btn-outline-warning { background-color: var(--bs-warning); color: #000; border-color: var(--bs-warning); }
+  .wisdom-of-day-form-page .wotd-difficulty .btn-check:checked + .btn-outline-danger { background-color: var(--bs-danger); color: #fff; border-color: var(--bs-danger); }
+  .wisdom-of-day-form-page #wotdExamplesList .list-group-item { align-items: center; }
+  .wisdom-of-day-form-page #wotdExamplesList .wotd-example-text { flex: 1 1 auto; }
+  .wisdom-of-day-form-page .wotd-year-stats-toggle {
+    cursor: pointer;
+    user-select: none;
+  }
+  .wisdom-of-day-form-page .wotd-year-stats-toggle .wotd-year-stats-chevron {
+    transition: transform 0.2s ease;
+  }
+  .wisdom-of-day-form-page .wotd-year-stats-toggle[aria-expanded="false"] .wotd-year-stats-chevron {
+    transform: rotate(-90deg);
+  }
+  .wisdom-of-day-form-page #wotdAuthorStatsTable th,
+  .wisdom-of-day-form-page #wotdAuthorStatsTable td {
+    font-size: 0.85rem;
+    vertical-align: middle;
+  }
+  .wisdom-of-day-form-page #wotdAuthorStatsTable .wotd-year-col {
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .wisdom-of-day-form-page .wotd-contribution-card {
+    border-left: 4px solid var(--bs-primary);
+  }
+  .wisdom-of-day-form-page .wotd-contribution-kicker {
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+  .wisdom-of-day-form-page .wotd-contribution-stat {
+    align-items: center;
+    border-radius: 0.5rem;
+    border-width: 1px;
+    border-style: solid;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    justify-content: center;
+    min-height: 4.75rem;
+    padding: 0.85rem 0.75rem;
+    text-align: center;
+  }
+  .wisdom-of-day-form-page .wotd-contribution-stat .wotd-stat-value {
+    display: block;
+    font-size: 1.35rem;
+    font-weight: 700;
+    line-height: 1.1;
+  }
+  .wisdom-of-day-form-page .wotd-contribution-stat .wotd-stat-label {
+    color: var(--bs-secondary-color);
+    display: block;
+    font-size: 0.72rem;
+    font-weight: 600;
+    margin-top: 0.2rem;
+    text-transform: uppercase;
+  }
+  .wisdom-of-day-form-page .wotd-contribution-metrics {
+    display: grid;
+    gap: 0.75rem;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wisdom-of-day-form-page .wotd-contribution-quota-panel {
+    border-radius: 0.5rem;
+    height: 100%;
+    min-height: 100%;
+  }
+  .wisdom-of-day-form-page .wotd-contribution-breakdown-wrap {
+    display: grid;
+    grid-template-rows: auto minmax(5.5rem, 1fr);
+    min-height: 100%;
+  }
+  .wisdom-of-day-form-page .wotd-contribution-status-grid {
+    display: grid;
+    gap: 0.5rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(5.5rem, 1fr);
+    height: 100%;
+    min-height: 0;
+  }
+  @media (min-width: 576px) {
+    .wisdom-of-day-form-page .wotd-contribution-status-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+  @media (min-width: 992px) {
+    .wisdom-of-day-form-page .wotd-contribution-metrics {
+      align-items: stretch;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    }
+    .wisdom-of-day-form-page .wotd-contribution-stat .wotd-stat-value {
+      font-size: clamp(1.5rem, 3vw, 2rem);
+    }
+  }
+</style>
+
+<span id="actionStateIdRef" data-id="<%= actionStateId || '' %>" hidden></span>
+<div class="sections-page wisdom-of-day-form-page">
+  <div class="d-flex align-items-center justify-content-between mb-4 flex-wrap gap-2">
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+      <h1 class="page-heading size-md m-0">
+        <i class="bi bi-journal-richtext me-2"></i><%= title %>
+      </h1>
+      <% if (isEdit && entry?.id) { %>
+        <span class="badge bg-primary border font-monospace">ID: <%= entry.id %></span>
+      <% } %>
+    </div>
+    <a href="/school/wisdom-of-day" class="btn btn-outline-secondary btn-sm">
+      <i class="bi bi-arrow-left me-1"></i> Back to List
+    </a>
+  </div>
+
+  <section class="wotd-contribution-hero mb-4" aria-labelledby="wodContributionHeading">
+    <div class="card border-0 shadow-sm wotd-contribution-card">
+      <div class="card-body p-3 p-md-4">
+        <div class="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-3">
+          <div>
+            <p class="wotd-contribution-kicker text-muted mb-1">Your contribution status</p>
+            <h2 id="wodContributionHeading" class="h5 fw-bold mb-0">
+              <i class="bi bi-calendar3-event me-2 text-primary" aria-hidden="true"></i>
+              <%= wodContributionYear || 'Current year' %>
+            </h2>
+          </div>
+          <% if (wodQuotaBlocked) { %>
+            <span class="badge rounded-pill bg-danger-subtle text-danger border border-danger px-3 py-2">Yearly limit reached</span>
+          <% } else if (wodQuotaExempt) { %>
+            <span class="badge rounded-pill bg-info-subtle text-info border border-info px-3 py-2">Quota exempt</span>
+          <% } %>
+        </div>
+
+        <div class="wotd-contribution-metrics">
+          <div class="wotd-contribution-quota-panel p-3 border bg-white">
+              <% if (wodQuotaExempt) { %>
+                <p class="text-muted small mb-1">Organization limit</p>
+                <p class="h3 fw-bold text-primary mb-1">No cap</p>
+                <p class="text-muted small mb-2">Your account is exempt from the yearly contribution limit.</p>
+                <p class="small mb-0"><strong><%= wodCurrentYearCount %></strong> quote<%= wodCurrentYearCount === 1 ? '' : 's' %> created in <%= wodContributionYear %>.</p>
+              <% } else if (wodContributionLimit > 0) { %>
+                <p class="text-muted small mb-1">Used this year</p>
+                <div class="d-flex align-items-baseline gap-2 flex-wrap mb-2">
+                  <span class="display-6 fw-bold <%= wodQuotaBlocked ? 'text-danger' : 'text-primary' %>"><%= wodCurrentYearCount %></span>
+                  <span class="fs-4 text-muted">/ <%= wodContributionLimit %></span>
+                </div>
+                <div class="progress mb-2" role="progressbar" aria-valuenow="<%= wodContributionUsagePct %>" aria-valuemin="0" aria-valuemax="100" aria-label="Contribution quota used">
+                  <div class="progress-bar <%= wodContributionProgressClass %>" style="width: <%= wodContributionUsagePct %>%"></div>
+                </div>
+                <% if (wodQuotaBlocked) { %>
+                  <p class="small text-danger mb-0 fw-semibold">You cannot create another quote until <%= Number(wodContributionYear) + 1 %> or an administrator raises the limit.</p>
+                <% } else { %>
+                  <p class="small text-muted mb-0"><strong class="text-body"><%= wodRemainingContributions %></strong> contribution<%= wodRemainingContributions === 1 ? '' : 's' %> remaining this year.</p>
+                <% } %>
+                <p class="small text-muted mb-0 mt-2">Counts every entry you created in <%= wodContributionYear %> (all statuses).</p>
+              <% } else { %>
+                <p class="text-muted small mb-1">Used this year</p>
+                <p class="display-6 fw-bold text-primary mb-1"><%= wodCurrentYearCount %></p>
+                <p class="text-muted small mb-0">No yearly limit is configured. Unlimited contributions.</p>
+              <% } %>
+          </div>
+          <div class="wotd-contribution-breakdown-wrap">
+            <input type="hidden" id="wodQuotaBlockedFlag" value="<%= wodQuotaBlocked ? '1' : '0' %>">
+            <p class="text-muted small fw-semibold mb-2">Breakdown for <%= wodContributionYear %></p>
+            <div class="wotd-contribution-status-grid">
+              <% [
+                ['Saved', 'saved', wodCurrentYearBucket.saved || 0],
+                ['Submitted', 'submitted', wodCurrentYearBucket.submitted || 0],
+                ['Approved', 'approved', wodCurrentYearBucket.approved || 0],
+                ['Rejected', 'rejected', wodCurrentYearBucket.rejected || 0]
+              ].forEach(([label, statusKey, count]) => {
+                const tone = wodStatusStatTone[statusKey] || 'secondary';
+                const darkText = statusKey === 'submitted' ? ' text-dark' : '';
+              %>
+                <div class="wotd-contribution-stat bg-<%= tone %>-subtle border-<%= tone %>-subtle<%= darkText %>">
+                  <span class="wotd-stat-value text-<%= tone %><%= darkText %>"><%= count %></span>
+                  <span class="wotd-stat-label<%= darkText %>"><%= label %></span>
+                </div>
+              <% }) %>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="form-container wide" style="max-width: 1400px;">
+    <div class="card border-0 shadow-sm mb-4">
+      <div class="card-header bg-white border-bottom p-0">
+        <button class="btn w-100 text-start d-flex align-items-center justify-content-between gap-2 py-3 px-4 border-0 rounded-0 shadow-none wotd-year-stats-toggle"
+          type="button"
+          id="wodAuthorStatsToggle"
+          data-bs-toggle="collapse"
+          data-bs-target="#wodAuthorStatsCollapse"
+          aria-expanded="false"
+          aria-controls="wodAuthorStatsCollapse">
+          <span class="fw-bold m-0 text-primary"><i class="bi bi-bar-chart me-2"></i>Contribution history by year</span>
+          <i class="bi bi-chevron-down wotd-year-stats-chevron text-muted" aria-hidden="true"></i>
+        </button>
+      </div>
+      <div id="wodAuthorStatsCollapse" class="collapse">
+        <div class="card-body p-4">
+          <% if (!wodStatsTableYears.length) { %>
+            <p class="text-muted mb-0 small">No entries yet.</p>
+          <% } else { %>
+            <div class="table-responsive border rounded">
+              <table class="table table-sm table-hover align-middle mb-0" id="wodAuthorStatsTable">
+                <thead class="table-light">
+                  <tr>
+                    <th class="ps-3 wotd-year-col">Year</th>
+                    <th class="text-center">Saved</th>
+                    <th class="text-center">Submitted</th>
+                    <th class="text-center">Approved</th>
+                    <th class="text-center">Rejected</th>
+                    <th class="text-center">Reopened</th>
+                    <th class="text-center">On hold</th>
+                    <th class="text-center">Archived</th>
+                    <th class="text-center">Total</th>
+                    <th class="text-end pe-3">Contributions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <% wodStatsTableYears.forEach((year) => {
+                    const bucket = (authorStats && authorStats.byYear && authorStats.byYear[year]) ? authorStats.byYear[year] : {};
+                    const total = Number(bucket.total) || 0;
+                    const isCurrentYear = wodContributionYear && String(year) === String(wodContributionYear);
+                    const rowClass = isCurrentYear ? 'table-primary' : '';
+                  %>
+                    <tr class="<%= rowClass %>">
+                      <td class="ps-3 wotd-year-col">
+                        <%= year %>
+                        <% if (isCurrentYear) { %><span class="badge bg-primary ms-1">Current</span><% } %>
+                      </td>
+                      <td class="text-center"><%= bucket.saved || 0 %></td>
+                      <td class="text-center"><%= bucket.submitted || 0 %></td>
+                      <td class="text-center"><%= bucket.approved || 0 %></td>
+                      <td class="text-center"><%= bucket.rejected || 0 %></td>
+                      <td class="text-center"><%= bucket.reopened || 0 %></td>
+                      <td class="text-center"><%= bucket.on_hold || 0 %></td>
+                      <td class="text-center"><%= bucket.archived || 0 %></td>
+                      <td class="text-center fw-semibold"><%= total %></td>
+                      <td class="text-end pe-3">
+                        <% if (wodQuotaExempt) { %>
+                          <span class="text-muted">Exempt</span>
+                        <% } else if (wodContributionLimit > 0) { %>
+                          <span class="<%= (isCurrentYear && wodQuotaBlocked) ? 'text-danger fw-semibold' : '' %>">
+                            <strong><%= isCurrentYear ? wodCurrentYearCount : total %></strong>
+                            <span class="text-muted">/</span>
+                            <%= wodContributionLimit %>
+                          </span>
+                        <% } else { %>
+                          <span class="text-muted">Unlimited</span>
+                          <span class="d-block small text-muted">(<%= total %> used)</span>
+                        <% } %>
+                      </td>
+                    </tr>
+                  <% }) %>
+                </tbody>
+              </table>
+            </div>
+            <p class="small text-muted mb-0 mt-2">
+              Contributions count every entry you created that calendar year (all statuses). The limit is the organization setting in School settings → Wisdom of Day.
+            </p>
+          <% } %>
+        </div>
+      </div>
+    </div>
+
+    <form id="wisdomOfDayForm" method="post" action="<%= formAction %>" data-entry-id="<%= typeof entryId !== 'undefined' ? entryId : '' %>">
+      <input type="hidden" name="_csrf" value="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
+      <input type="hidden" name="actionStateId" value="<%= actionStateId || '' %>">
+      <input type="hidden" name="photo" id="wodPhotoInput" value='<%- JSON.stringify(isEdit ? (entry.photo || {}) : {}) %>'>
+      <input type="hidden" name="audio" id="wodAudioInput" value='<%- JSON.stringify(isEdit ? (entry.audio || {}) : {}) %>'>
+      <input type="hidden" name="displaySuggestion" id="wodDisplaySuggestionInput" value='<%- JSON.stringify(wodDisplaySuggestion) %>'>
+      <input type="hidden" name="saveAction" id="wodSaveAction" value="saved">
+
+      <div class="card border-0 shadow-sm mb-4">
+        <div class="card-header bg-white border-bottom">
+          <h6 class="fw-bold m-0 text-primary"><i class="bi bi-pencil-square me-2"></i>Quote details</h6>
+        </div>
+        <div class="card-body p-4">
+        <% if (canPickAuthor) { %>
+          <input type="hidden" id="wodAuthorUserId" name="authorUserId" value="<%= authorUserIdValue %>">
+          <input type="hidden" id="wodAuthorName" name="authorName" value="<%= authorNameValue %>">
+          <input type="hidden" id="wodActiveAuthorMeta" value='<%- JSON.stringify({ userId: activeUserId, displayName: activeUserLabel }) %>'>
+          <div class="mb-3">
+            <span class="form-label fw-bold d-block">Author</span>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+              <button type="button" class="btn btn-outline-primary btn-sm" id="wodPickAuthorBtn" <%= canEdit ? '' : 'disabled' %>>
+                <i class="bi bi-person-check me-1"></i>Pick user
+              </button>
+              <button type="button" class="btn btn-outline-secondary btn-sm" id="wodAssignSelfAuthorBtn" <%= (canEdit && activeUserId) ? '' : 'disabled' %>>
+                <i class="bi bi-person-badge me-1"></i>Use me as author
+              </button>
+              <button type="button" class="btn btn-outline-secondary btn-sm<%= authorUserIdValue ? '' : ' d-none' %>" id="wodClearAuthorBtn" <%= canEdit ? '' : 'disabled' %>>Clear</button>
+              <span class="small">
+                <span id="wodAuthorChipLabel"><%= authorNameValue || authorUserIdValue || (isEdit ? (entry.authorName || entry.authorUserId || '—') : 'You (default)') %></span>
+                <span id="wodAuthorChipId" class="text-muted font-monospace<%= authorUserIdValue ? '' : ' d-none' %>"><%= authorUserIdValue ? '(' + authorUserIdValue + ')' : '' %></span>
+              </span>
+            </div>
+          </div>
+        <% } else if (isEdit) { %>
+          <div class="mb-3">
+            <label class="form-label fw-bold">Author</label>
+            <div class="text-muted"><%= entry.authorName || entry.authorUserId || '—' %></div>
+          </div>
+        <% } %>
+        <div class="mb-3">
+          <label class="form-label fw-bold" for="wotdAiIdea">AI idea <span class="text-muted fw-normal">(theme for Generate)</span></label>
+          <div class="input-group">
+            <input type="text" class="form-control size-md" id="wotdAiIdea" maxlength="500" placeholder="e.g. perseverance in daily life" <%= canEdit ? '' : 'readonly' %>>
+            <% if (canShowWotdAiAutofill) { %>
+              <button type="button" class="btn btn-outline-primary" id="btnWotdAiAutofill" title="Find a cited quote with author and source using AI">
+                <i class="bi bi-stars me-1"></i>Generate with AI
+              </button>
+            <% } %>
+          </div>
+          <% if (canUseWotdAiAutofill) { %>
+            <div class="form-text">AI fill uses your org’s assigned model under AI Assist → Service assignments and counts against your usage limit.</div>
+          <% } else if (canShowWotdAiAutofill && !wotdAiAssignmentOk && wotdAiAssignmentMsg) { %>
+            <div class="form-text text-warning"><%= wotdAiAssignmentMsg %></div>
+          <% } else if (canEdit && !canShowWotdAiAutofill && wotdAiAssistAccess.message) { %>
+            <div class="form-text text-muted"><%= wotdAiAssistAccess.message %></div>
+          <% } %>
+        </div>
+        <div class="mb-3">
+          <label class="form-label fw-bold" for="wotdQuoteText">Quote <span class="text-danger">*</span></label>
+          <textarea class="form-control size-md" id="wotdQuoteText" name="quoteText" required rows="3" maxlength="4000" <%= canEdit ? '' : 'readonly' %>><%= isEdit ? (entry.quoteText || '') : '' %></textarea>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label fw-bold" for="wotdAttributionName">Attribution</label>
+          <input type="text" class="form-control size-md" id="wotdAttributionName" name="attributionName" maxlength="300" value="<%= isEdit ? (entry.attributionName || '') : '' %>" <%= canEdit ? '' : 'readonly' %>>
+        </div>
+        <div class="mb-3">
+          <label class="form-label fw-bold" for="wotdSourceTitle">Source title</label>
+          <input type="text" class="form-control size-md" id="wotdSourceTitle" name="sourceTitle" maxlength="500" value="<%= isEdit ? (entry.sourceTitle || '') : '' %>" <%= canEdit ? '' : 'readonly' %>>
+        </div>
+        <div class="mb-3">
+          <label class="form-label fw-bold" for="wotdSourceUrl">Source URL</label>
+          <input type="url" class="form-control size-md" id="wotdSourceUrl" name="sourceUrl" maxlength="2000" placeholder="https://..." value="<%= isEdit ? (entry.sourceUrl || '') : '' %>" <%= canEdit ? '' : 'readonly' %>>
+        </div>
+        <div class="mb-3">
+          <label class="form-label fw-bold" for="wotdSourceCitation">Source citation</label>
+          <textarea class="form-control size-md" id="wotdSourceCitation" name="sourceCitation" rows="2" maxlength="2000" <%= canEdit ? '' : 'readonly' %>><%= isEdit ? (entry.sourceCitation || '') : '' %></textarea>
+        </div>
+        <div class="mb-3">
+          <label class="form-label fw-bold" for="wotdContextNote">Context note</label>
+          <textarea class="form-control size-md" id="wotdContextNote" name="contextNote" rows="3" maxlength="8000" <%= canEdit ? '' : 'readonly' %>><%= isEdit ? (entry.contextNote || '') : '' %></textarea>
+        </div>
+        <div class="mb-0">
+            <label class="form-label fw-bold" for="wodVideoUrl">Video URL</label>
+            <input type="url" class="form-control size-md" id="wodVideoUrl" name="videoUrl" placeholder="https://..." value="<%= isEdit ? (entry.videoUrl || '') : '' %>" <%= canEdit ? '' : 'readonly' %>>
+          </div>
+        </div>
+      </div>
+
+      <div class="card border-0 shadow-sm mb-4">
+        <div class="card-header bg-white border-bottom">
+          <h6 class="fw-bold m-0 text-primary"><i class="bi bi-calendar-event me-2"></i>Calendar link (optional)</h6>
+        </div>
+        <div class="card-body p-4">
+          <p class="small text-muted">Link this quote to a school-calendar occasion and suggest when it could be shown. Reviewers can clear the dates if they disagree.</p>
+          <div class="mb-3">
+            <label class="form-label fw-bold" for="wodOccasionInput">Occasion / event</label>
+            <input type="text" class="form-control size-md" id="wodOccasionInput" maxlength="200" placeholder="e.g. Ramadan, Lunar New Year" value="<%= wodOccasionInput %>" <%= canEdit ? '' : 'readonly' %>>
+          </div>
+          <% if (canEdit) { %>
+            <div class="d-flex flex-wrap gap-2 mb-3">
+              <button type="button" class="btn btn-outline-primary btn-sm" id="wodPickOccasionSuggestionsBtn">
+                <i class="bi bi-search me-1"></i>Pick date range suggestion
+              </button>
+              <button type="button" class="btn btn-outline-secondary btn-sm" id="wodOpenOccasionCalendarBtn">
+                <i class="bi bi-calendar3 me-1"></i>Pick dates on calendar
+              </button>
+              <button type="button" class="btn btn-outline-secondary btn-sm" id="wodClearDisplaySuggestionBtn">Clear dates</button>
+            </div>
+          <% } %>
+          <div id="wodOccasionSuggestionsList" class="mb-2"></div>
+          <div class="small border rounded bg-light px-3 py-2" id="wodDisplaySuggestionSummary">No display dates selected.</div>
+        </div>
+      </div>
+
+      <% if (isEdit && wodReviewerNote) { %>
+      <div class="card border-0 shadow-sm mb-4">
+        <div class="card-header bg-white border-bottom d-flex flex-wrap align-items-center justify-content-between gap-2">
+          <h6 class="fw-bold m-0 text-primary"><i class="bi bi-chat-left-text me-2"></i>Workflow note</h6>
+          <% if (wodEntryStatusLabel) { %>
+            <span class="badge bg-light text-dark border text-capitalize"><%= wodEntryStatusLabel %></span>
+          <% } %>
+        </div>
+        <div class="card-body p-4">
+          <p class="text-muted small mb-2">Note from the latest status change on this entry.</p>
+          <div class="border rounded bg-light p-3 mb-0" style="white-space: pre-wrap;"><%= wodReviewerNote %></div>
+          <% if (canClearWotdWorkflowNote && canEdit) { %>
+            <div class="form-check mt-3 mb-0">
+              <input class="form-check-input" type="checkbox" value="1" id="wodClearWorkflowNote" name="clearWorkflowNote">
+              <label class="form-check-label" for="wodClearWorkflowNote">Remove this note when you save</label>
+            </div>
+          <% } %>
+        </div>
+      </div>
+      <% } %>
+
+      <div class="card border-0 shadow-sm mb-4">
+        <div class="card-header bg-white border-bottom">
+          <h6 class="fw-bold m-0 text-primary"><i class="bi bi-images me-2"></i>Media</h6>
+        </div>
+        <div class="card-body p-4">
+          <div class="row g-3">
+            <div class="col-md-6">
+              <label class="form-label fw-bold" for="wodPhotoFile">Photo (max 2 MB)</label>
+              <input type="file" class="form-control size-md" id="wodPhotoFile" accept="image/*" <%= canEdit ? '' : 'disabled' %>>
+              <div id="wodPhotoPreview" class="small mt-2"></div>
+              <% if (canEdit) { %>
+                <button type="button" class="btn btn-sm btn-outline-secondary mt-2" id="wodClearPhotoBtn">Remove photo</button>
+              <% } %>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label fw-bold" for="wodAudioFile">Audio (max 3 MB)</label>
+              <input type="file" class="form-control size-md" id="wodAudioFile" accept="audio/*" <%= canEdit ? '' : 'disabled' %>>
+              <div id="wodAudioPreview" class="small mt-2"></div>
+              <% if (canEdit) { %>
+                <button type="button" class="btn btn-sm btn-outline-secondary mt-2" id="wodClearAudioBtn">Remove audio</button>
+              <% } %>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <% if (canEdit || showSaveAndSubmit) { %>
+        <div class="d-flex flex-wrap gap-2">
+          <% if (canEdit) { %>
+            <button type="button" class="btn btn-outline-secondary" data-wotd-save="saved"<%= (!isEdit && wodQuotaBlocked) ? ' disabled' : '' %>><%= wodSaveButtonLabel %></button>
+          <% } %>
+          <% if (showSaveAndSubmit) { %>
+            <button type="button" class="btn btn-filled btn-primary" data-wotd-save="submit"<%= (!isEdit && wodQuotaBlocked) ? ' disabled' : '' %>>Save &amp; submit</button>
+          <% } %>
+        </div>
+      <% } %>
+    </form>
+  </div>
+
+</div>
+
+<%- include('partials/modal_GenericPicker') %>
+<%- include('school/wisdomOfDay/partials/wodOccasionCalendarModal') %>
+<script src="/scripts/schoolMessageUi.js"></script>
+<script src="/scripts/schoolAiFormAutofill.js"></script>
+<script src="/scripts/holidayYearCalendarPicker.js"></script>
+<script src="/scripts/wisdomOfDayForm.js"></script>
+<script>
+  if (window.WisdomOfDayForm) {
+    window.WisdomOfDayForm.init({
+      csrfToken: document.querySelector('#wisdomOfDayForm input[name="_csrf"]')?.value || '',
+      aiAutofill: {
+        usageAllowed: <%= wotdAiAssistAccess.allowed ? 'true' : 'false' %>,
+        serviceAssignmentConfigured: <%= wotdAiAssignmentOk ? 'true' : 'false' %>,
+        serviceAssignmentMessage: <%- JSON.stringify(wotdAiAssignmentMsg || 'Assign a provider key and model under AI Assist → Service assignments.') %>,
+        blockedMessage: <%- JSON.stringify(wotdAiQuotaBlocked ? wotdAiAutofillHint : '') %>,
+        bindings: <%- JSON.stringify(typeof wotdAiFormOutputBindings !== 'undefined' ? wotdAiFormOutputBindings : []) %>
+      }
+    });
+  }
+</script>

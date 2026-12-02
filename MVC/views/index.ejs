@@ -13,15 +13,36 @@
     const homeFinalCta = homePageContent.finalCta || {};
     const homeSlides = (typeof homeShowcaseItems !== 'undefined' && Array.isArray(homeShowcaseItems)) ? homeShowcaseItems : [];
   %>
-  <section class="pte-hero-intro home-hero reveal<%= (typeof wordOfDayPublic !== 'undefined' && wordOfDayPublic && wordOfDayPublic.entry) ? ' home-hero--with-wod' : '' %>" aria-labelledby="homeLandingTitle">
-    <% if (typeof wordOfDayPublic !== 'undefined' && wordOfDayPublic && wordOfDayPublic.entry) { %>
-      <div class="home-wod-lead">
-        <%- include('../../packages/school/MVC/views/school/wordOfDay/partials/widget', {
-          wordOfDayPayload: wordOfDayPublic,
-          wordOfDayWidgetVariant: 'banner',
-          wordOfDayUiConstants: typeof wordOfDayUiConstants !== 'undefined' ? wordOfDayUiConstants : null,
-          wordOfDayPublicSourceOrgId: typeof wordOfDayPublicSourceOrgId !== 'undefined' ? wordOfDayPublicSourceOrgId : ''
-        }) %>
+  <%
+    const homeHasWordOfDayCard = typeof wordOfDayPublic !== 'undefined' && wordOfDayPublic && wordOfDayPublic.entry;
+    const homeHasWisdomOfDayCard = typeof wisdomOfDayPublic !== 'undefined' && wisdomOfDayPublic && wisdomOfDayPublic.entry;
+    const homeDailyWidgetCount = (homeHasWordOfDayCard ? 1 : 0) + (homeHasWisdomOfDayCard ? 1 : 0);
+  %>
+  <section class="pte-hero-intro home-hero reveal<%= homeDailyWidgetCount ? ' home-hero--with-wod' : '' %><%= homeDailyWidgetCount > 1 ? ' home-hero--dual-daily' : '' %>" aria-labelledby="homeLandingTitle">
+    <% if (homeDailyWidgetCount) { %>
+      <div class="home-daily-widgets<%= homeDailyWidgetCount > 1 ? ' home-daily-widgets--pair' : '' %>" aria-label="Daily learning highlights">
+        <% if (homeHasWordOfDayCard) { %>
+          <div class="home-daily-widget home-wod-lead">
+            <%- include('../../packages/school/MVC/views/school/wordOfDay/partials/widget', {
+              wordOfDayPayload: wordOfDayPublic,
+              wordOfDayWidgetVariant: 'banner',
+              wordOfDayUiConstants: typeof wordOfDayUiConstants !== 'undefined' ? wordOfDayUiConstants : null,
+              wordOfDayPublicSourceOrgId: typeof wordOfDayPublicSourceOrgId !== 'undefined' ? wordOfDayPublicSourceOrgId : '',
+              wordOfDaySectionIcon: typeof wordOfDaySectionIcon !== 'undefined' ? wordOfDaySectionIcon : null
+            }) %>
+          </div>
+        <% } %>
+        <% if (homeHasWisdomOfDayCard) { %>
+          <div class="home-daily-widget home-wotd-lead">
+            <%- include('../../packages/school/MVC/views/school/wisdomOfDay/partials/widget', {
+              wisdomOfDayPayload: wisdomOfDayPublic,
+              wisdomOfDayWidgetVariant: 'banner',
+              wisdomOfDayUiConstants: typeof wisdomOfDayUiConstants !== 'undefined' ? wisdomOfDayUiConstants : null,
+              wisdomOfDayPublicSourceOrgId: typeof wisdomOfDayPublicSourceOrgId !== 'undefined' ? wisdomOfDayPublicSourceOrgId : '',
+              wisdomOfDaySectionIcon: typeof wisdomOfDaySectionIcon !== 'undefined' ? wisdomOfDaySectionIcon : null
+            }) %>
+          </div>
+        <% } %>
       </div>
     <% } %>
     <div class="pte-hero-orbit" aria-hidden="true">
@@ -335,15 +356,158 @@ main.home-public-main {
   padding-top: clamp(1rem, 2.2vw, 1.75rem);
 }
 
-.home-pro .home-wod-lead {
+/* Daily cards sit in a 3-column mental model: two cards use 2/3 width (1/3 each). */
+.home-pro .home-daily-widgets {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: clamp(0.55rem, 1.1vw, 0.85rem);
   margin-bottom: clamp(1.1rem, 2.4vw, 1.65rem);
   position: relative;
   z-index: 2;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
-.home-pro .home-wod-lead .wod-home-pte-banner {
+.home-pro .home-daily-widget {
+  position: relative;
+  z-index: 2;
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 100%;
+  display: flex;
+}
+
+.home-pro .home-daily-widgets .wod-home-pte-banner,
+.home-pro .home-daily-widgets .wotd-home-pte-banner {
   margin-top: 0;
   margin-bottom: 0;
+}
+
+/* One daily card ≈ one column (1/3 of hero row) on large screens */
+@media (min-width: 992px) {
+  .home-pro .home-daily-widgets:not(.home-daily-widgets--pair) {
+    width: 33.3333%;
+    max-width: 33.3333%;
+    flex: 0 0 33.3333%;
+  }
+
+  .home-pro .home-daily-widgets:not(.home-daily-widgets--pair) .wod-home-pte-banner,
+  .home-pro .home-daily-widgets:not(.home-daily-widgets--pair) .wotd-home-pte-banner {
+    width: 100%;
+    max-width: 100%;
+  }
+}
+
+/* Pair = two equal cards sharing 2/3 of the row (each 1/3 of total width) */
+.home-pro .home-daily-widgets--pair {
+  flex-wrap: nowrap;
+  align-items: stretch;
+}
+
+@media (min-width: 992px) {
+  .home-pro .home-daily-widgets--pair {
+    width: 66.6667%;
+    max-width: 66.6667%;
+    flex: 0 0 66.6667%;
+  }
+}
+
+.home-pro .home-daily-widgets--pair .home-daily-widget {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: none;
+}
+
+.home-pro .home-daily-widgets--pair .wod-home-pte-banner,
+.home-pro .home-daily-widgets--pair .wotd-home-pte-banner {
+  width: 100%;
+  max-width: 100%;
+  min-height: 100%;
+  flex: 1 1 auto;
+}
+
+.home-pro .home-daily-widgets--pair .wod-widget-word-inline,
+.home-pro .home-daily-widgets--pair .wotd-widget-word-inline {
+  display: flex;
+  align-items: flex-start;
+  width: 100%;
+  min-width: 0;
+  gap: 0.45rem;
+}
+
+.home-pro .home-daily-widgets--pair .wod-widget-word-inline .wod-widget-word,
+.home-pro .home-daily-widgets--pair .wotd-widget-word-inline .wotd-widget-word {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.home-pro .home-daily-widgets--pair .wod-widget-phonetics,
+.home-pro .home-daily-widgets--pair .wotd-widget-phonetics {
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: normal;
+}
+
+/* Tablet: full width row; two cards side by side when both exist */
+@media (max-width: 991.98px) and (min-width: 576px) {
+  .home-pro .home-daily-widgets--pair {
+    width: 100%;
+    max-width: 100%;
+    flex-wrap: nowrap;
+  }
+
+  .home-pro .home-daily-widgets--pair .home-daily-widget {
+    flex: 1 1 calc(50% - 0.35rem);
+    max-width: calc(50% - 0.35rem);
+  }
+
+  .home-pro .home-daily-widgets:not(.home-daily-widgets--pair) {
+    width: min(100%, 22rem);
+  }
+
+  .home-pro .home-daily-widgets:not(.home-daily-widgets--pair) .wod-home-pte-banner,
+  .home-pro .home-daily-widgets:not(.home-daily-widgets--pair) .wotd-home-pte-banner {
+    width: 100%;
+    max-width: 100%;
+  }
+}
+
+/* Small: one card per row, or two stacked; never squeeze below readable width */
+@media (max-width: 575.98px) {
+  .home-pro .home-daily-widgets--pair {
+    flex-wrap: wrap;
+    width: 100%;
+    max-width: min(100%, 22rem);
+  }
+
+  .home-pro .home-daily-widgets--pair .home-daily-widget {
+    flex: 1 1 100%;
+    max-width: 100%;
+  }
+
+  .home-pro .home-daily-widgets:not(.home-daily-widgets--pair) {
+    width: 100%;
+    max-width: min(100%, 22rem);
+  }
+
+  .home-pro .home-daily-widgets:not(.home-daily-widgets--pair) .wod-home-pte-banner,
+  .home-pro .home-daily-widgets:not(.home-daily-widgets--pair) .wotd-home-pte-banner,
+  .home-pro .home-daily-widgets--pair .wod-home-pte-banner,
+  .home-pro .home-daily-widgets--pair .wotd-home-pte-banner {
+    width: 100%;
+    max-width: 100%;
+  }
 }
 
 .home-pro .home-kicker {

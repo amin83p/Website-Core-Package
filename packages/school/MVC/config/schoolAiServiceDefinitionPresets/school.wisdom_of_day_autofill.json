@@ -1,0 +1,4 @@
+{
+  "storage": "mongodb",
+  "description": "Runtime definition: MongoDB collection schoolAiServiceDefinitions. Mongo sync seed: packages/school/scripts/maintenance/ai-service-definition-seeds/school.wisdom_of_day_autofill.json"
+}

@@ -1,0 +1,134 @@
+<% const wodAccess = typeof wisdomOfDayAccess !== 'undefined' ? wisdomOfDayAccess : {};
+const listViewMode = typeof listView !== 'undefined' ? listView : 'active';
+const listRows = (typeof data !== 'undefined' && Array.isArray(data)) ? data : (entries || []);
+const manageBtns = [];
+if (listViewMode === 'archived') {
+  manageBtns.push('<a href="/school/wisdom-of-day" class="btn btn-outline-primary btn-md mb-2"><i class="bi bi-journal-text me-1"></i> Active quotes</a>');
+} else {
+  manageBtns.push('<a href="/school/wisdom-of-day?view=archived" class="btn btn-outline-warning btn-md mb-2"><i class="bi bi-archive me-1"></i> Archived quotes</a>');
+}
+if (wodAccess.canResolveWords) {
+  manageBtns.push('<button type="button" class="btn btn-outline-primary btn-md mb-2" id="btnWisdomOfDayReview"><i class="bi bi-clipboard-check me-1"></i> Review quotes</button>');
+}
+if (wodAccess.canConfigureDisplay) {
+  manageBtns.push('<button type="button" class="btn btn-outline-success btn-md mb-2" id="btnWisdomOfDayConfigureDisplay"><i class="bi bi-sliders me-1"></i> Configure Display</button>');
+}
+%>
+<% if (wodAccess.canOpenList && !wodAccess.canViewEntries) { %>
+  <div class="alert alert-info mb-3">You can open Wisdom of the Day, but your profile does not grant list visibility (READ_ALL).</div>
+<% } %>
+<%- include('partials/tablePages-start', {
+  title,
+  newUrl: typeof newUrl !== 'undefined' ? newUrl : 'school/wisdom-of-day',
+  newLabel: typeof newLabel !== 'undefined' ? newLabel : null,
+  newHref: (wodAccess.canCreateWords && listViewMode !== 'archived') ? '/school/wisdom-of-day/new' : '',
+  user,
+  tableName: 'School_Wisdom_Of_The_Day',
+  btn_export: false,
+  print: typeof print !== 'undefined' ? print : false,
+  actionStateId: typeof actionStateId !== 'undefined' ? actionStateId : '',
+  headerManageBtns: [
+    '<a href="' + schoolSectionDashboardHref + '" class="school-navigator-dashboard btn btn-filled btn-secondary btn-md mb-2"><i class="bi bi-speedometer2 me-1"></i> School Dashboard</a>'
+  ],
+  manageBtns
+}) %>
+
+<%- include('partials/tablePages-search', {
+  placeholder: 'Search quotes…',
+  fields: listViewMode !== 'review' ? [
+    { name: 'status', label: 'Status', type: 'select', options: (statuses || []).map((s) => ({ value: s, label: s.replace(/_/g, ' ') })) }
+  ] : []
+}) %>
+
+<div class="table-scroll-wrapper" data-floating-row-actions="true">
+  <table class="table-responsive size-md" id="first-table">
+    <thead>
+      <tr>
+        <th class="draggable ps-4" data-column="quote">Quote</th>
+        <th class="draggable" data-column="attribution">Attribution</th>
+        <th class="draggable" data-column="sourceTitle">Source</th>
+        <th class="draggable" data-column="status">Status</th>
+        <th class="draggable" data-column="displayCount">Displays</th>
+        <th class="text-end pe-4">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% if (!listRows || listRows.length === 0) { %>
+        <tr><td colspan="6" class="text-center py-4 text-muted">No entries found.</td></tr>
+      <% } %>
+      <% listRows.forEach((row) => { %>
+        <% const status = String(row.status || '').toLowerCase();
+        const caps = row.capabilities || {};
+        let badge = 'bg-secondary';
+        if (status === 'approved') badge = 'bg-success';
+        if (status === 'submitted') badge = 'bg-warning text-dark';
+        if (status === 'rejected') badge = 'bg-danger';
+        if (status === 'on_hold') badge = 'bg-info text-dark';
+        if (status === 'archived') badge = 'bg-dark';
+        if (status === 'reopened') badge = 'bg-primary';
+        const attributionText = String(row.attributionName || '').trim() || '—';
+        const sourceTitleText = String(row.sourceTitle || '').trim() || '—';
+        const displayCount = Number(row.display && row.display.displayCount ? row.display.displayCount : 0);
+        %>
+        <tr data-entry-id="<%= row.id %>">
+          <td class="ps-4">
+            <button type="button" class="btn btn-link p-0 fw-bold text-decoration-none text-start" data-wotd-list-open data-entry-id="<%= row.id %>"><%= row.quoteText %></button>
+            <div class="small text-muted"><%= row.authorName || row.authorUserId || '—' %></div>
+          </td>
+          <td data-sort-value="<%= attributionText %>"><%= attributionText %></td>
+          <td data-sort-value="<%= sourceTitleText %>"><%= sourceTitleText %></td>
+          <td data-sort-value="<%= status %>"><span class="badge <%= badge %>" data-wotd-list-status><%= status.toUpperCase() %></span></td>
+          <td data-sort-value="<%= displayCount %>" data-wotd-list-displays><%= displayCount %></td>
+          <td class="table-actions text-end pe-4">
+            <div class="row-actions-wrap">
+              <button type="button" class="btn btn-secondary btn-sm btn-row-actions-toggle" data-row-actions-id="<%= row.id %>" title="Quote actions" aria-label="Quote actions">
+                <i class="bi bi-three-dots-vertical"></i>
+              </button>
+              <div class="row-actions-menu d-none" data-row-actions-id="<%= row.id %>">
+                <button type="button" class="btn btn-outline-primary btn-sm" data-wotd-list-open data-entry-id="<%= row.id %>"><i class="bi bi-box-arrow-up-right me-2"></i>Open</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-wotd-list-feedback data-entry-id="<%= row.id %>" data-word-label="<%= row.quoteText %>"><i class="bi bi-chat-heart me-2"></i>Public feedback</button>
+                <% if (caps.canEdit) { %>
+                  <a href="/school/wisdom-of-day/edit/<%= row.id %>" class="btn btn-outline-primary btn-sm" data-wotd-list-edit><i class="bi bi-pencil-square me-2"></i>Edit</a>
+                <% } %>
+                <% if (caps.canDelete) { %>
+                  <button type="button" class="btn btn-outline-danger btn-sm" data-wotd-list-delete data-entry-id="<%= row.id %>" data-word-label="<%= row.quoteText %>"><i class="bi bi-trash me-2"></i>Delete</button>
+                <% } %>
+              </div>
+            </div>
+          </td>
+        </tr>
+      <% }) %>
+    </tbody>
+  </table>
+</div>
+
+<% if (typeof pagination !== 'undefined' && pagination) { %>
+  <%- include('partials/pagination', {
+    pagination,
+    filters,
+    baseUrlPath: typeof newUrl !== 'undefined' ? newUrl : 'school/wisdom-of-day'
+  }) %>
+<% } %>
+
+<%- include('partials/tablePages-end') %>
+<%- include('school/wisdomOfDay/partials/entryModal') %>
+<%- include('school/wisdomOfDay/partials/rejectionReasonModal') %>
+<%- include('school/wisdomOfDay/partials/publicFeedbackModal') %>
+<%- include('partials/modal_ImageViewer') %>
+<%- include('school/wisdomOfDay/partials/reviewModal') %>
+<%- include('school/wisdomOfDay/partials/displayScheduleModal') %>
+<script type="application/json" id="wodListReviewBootstrap"><%- JSON.stringify({
+  openReview: Boolean(typeof openReviewModal !== 'undefined' && openReviewModal),
+  openEntryId: typeof openEntryId !== 'undefined' ? String(openEntryId || '') : '',
+  canResolve: Boolean(wodAccess.canResolveWords)
+}) %></script>
+<script src="/scripts/schoolModalStack.js"></script>
+<script src="/scripts/wisdomOfDayWorkflowClient.js"></script>
+<script src="/scripts/wisdomOfDayRejectionReasonModal.js"></script>
+<script src="/scripts/wisdomOfDayEntryDetailUi.js"></script>
+<script src="/scripts/wisdomOfDayListClient.js"></script>
+<script src="/scripts/schoolDateRangeShortcuts.js"></script>
+<script src="/scripts/wisdomOfDayReviewModal.js"></script>
+<% if (wodAccess.canConfigureDisplay) { %>
+<script src="/scripts/wisdomOfDayDisplayScheduleModal.js"></script>
+<% } %>

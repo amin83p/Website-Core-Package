@@ -25,7 +25,7 @@
     "defaultPageSize": 50,
     "searchDefaultKeyword": "aaa",
     "genericPickerSearchDebounceMs": 400,
-    "chatBackgroundPollIntervalSeconds": 60,
+    "chatBackgroundPollIntervalSeconds": 300,
     "chatRealtimeWhenModalClosed": false,
     "chatPolicy": {
       "attachmentsEnabled": true,
@@ -43,12 +43,22 @@
       "notifyEndDate": "",
       "categories": []
     },
+    "loginGreetingAudio": {
+      "enabled": true,
+      "audioUrl": "/uploads/ORG_900000/misc/ChristmasMusic.mp3",
+      "audioMaxSeconds": 60,
+      "inactivityHours": 3
+    },
     "requestCacheTtlSeconds": 900,
     "requestCacheMaxEntries": 500,
     "buildVersionOverride": "",
     "defaultTimezone": "UTC",
     "publicSiteUrl": "https://equportal.app",
     "uploadsPath": "/app/uploads",
+    "uploadStorageBackend": "railway_proxy",
+    "azureBlobContainer": "uploads",
+    "azureBlobPrefix": "",
+    "uploadRemoteReadMode": "",
     "uploadFolders": {
       "core.fileManager": "misc",
       "core.tasks": "tasks/{taskId}",
@@ -71,6 +81,7 @@
       "generated.benchpathReports": "benchpath/reports",
       "school.teachers": "teachers/{personId}",
       "school.staff": "staff/{personId}",
+      "school.wordOfDay": "school/word-of-day/{entryId}/{kind}",
       "pte.questionBank": "PTE/Question_Bank",
       "pte.students": "PTE/Students",
       "pte.studentItem": "PTE/Students/{itemId}",
@@ -85,10 +96,10 @@
       "appName": "EQU Portal",
       "appShortName": "EQU",
       "tagline": "Equilibrium Portal",
-      "logoUrl": "/uploads/GLOBAL/logo/Logo1.png",
-      "faviconUrl": "/uploads/GLOBAL/logo/tabLogo.png",
-      "iconSvgUrl": "/uploads/GLOBAL/logo/Logo.svg",
-      "appleTouchIconUrl": "/uploads/GLOBAL/logo/Logo1.png",
+      "logoUrl": "/uploads/GLOBAL/logo/Original/Logo1.png",
+      "faviconUrl": "/uploads/GLOBAL/logo/tabLogo.jfif",
+      "iconSvgUrl": "/uploads/GLOBAL/logo/Original/Logo.png",
+      "appleTouchIconUrl": "/uploads/GLOBAL/logo/Logo1.jfif",
       "themeColor": "#ffffff",
       "ownerDisplayName": "Equilibrium School",
       "footerAboutTitle": "About Equalizer App",
@@ -278,7 +289,7 @@
       {
         "key": "CANADA_POST_ADDRESS_API_KEY",
         "isSecret": true,
-        "valueEncrypted": "a9d428cc7320957cd5fc0bd8c61a1805:20bb45b719dcd11dd5db9fdc9d1e9f10",
+        "valueEncrypted": "f7a3a06dab0c32fe7b41c5fff68fec7d:057b59a1805864e47ecf5e0c7130fc73",
         "valueHint": "***in@@"
       },
       {
@@ -304,7 +315,7 @@
       {
         "key": "MICROSOFT_REDIRECT_URIS",
         "isSecret": false,
-        "value": "https://equalizer.up.railway.app/auth/microsoft/callback,https://equportal.app/auth/microsoft/callback"
+        "value": "https://equalizer.up.railway.app/auth/microsoft/callback,https://equportal.app/auth/microsoft/callback,http://localhost:3000/auth/microsoft/callback,http://localhost:3000/auth/microsoft/callback,http://localhost:3001/auth/microsoft/callback"
       },
       {
         "key": "MICROSOFT_REDIRECT_URI",
@@ -325,6 +336,21 @@
         "key": "SAR_EXPORT_ASYNC_MIN_TARGETS",
         "isSecret": false,
         "value": "12"
+      },
+      {
+        "key": "SCHEDULE_PERSON_BUILD_TIMING",
+        "isSecret": false,
+        "value": "1"
+      },
+      {
+        "key": "MICROSOFT_CLIENT_SECRET",
+        "isSecret": true,
+        "value": ""
+      },
+      {
+        "key": "MICROSOFT_CLIENT_ID",
+        "isSecret": false,
+        "value": "d709274c-3f5c-4139-a74c-ef0e3a8c877c"
       }
     ],
     "schoolCanonicalEnrollmentRead": false,
@@ -337,7 +363,7 @@
   },
   "audit": {
     "lastUpdateUser": "ROOT_001",
-    "lastUpdateDateTime": "2026-11-09T19:14:50.984Z"
+    "lastUpdateDateTime": "2026-12-01T17:17:18.365Z"
   },
   "logArchive": {}
 }

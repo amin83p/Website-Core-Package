@@ -396,6 +396,48 @@ function extractUsage(response) {
   };
 }
 
+function extractGroundingCitations(response) {
+  const meta = response?.candidates?.[0]?.groundingMetadata
+    || response?.groundingMetadata
+    || null;
+  if (!meta || typeof meta !== 'object') return [];
+  const chunks = Array.isArray(meta.groundingChunks) ? meta.groundingChunks : [];
+  const support = Array.isArray(meta.groundingSupports) ? meta.groundingSupports : [];
+  const fromChunks = chunks.map((chunk) => {
+    const web = chunk?.web && typeof chunk.web === 'object' ? chunk.web : {};
+    const title = s(web.title || chunk?.title);
+    const uri = s(web.uri || web.url || chunk?.uri);
+    if (!uri && !title) return null;
+    return { title, uri, source: 'google_search' };
+  }).filter(Boolean);
+  const fromSupport = support.map((row) => {
+    const indices = Array.isArray(row?.groundingChunkIndices) ? row.groundingChunkIndices : [];
+    const first = Number.isFinite(Number(indices[0])) ? chunks[Number(indices[0])] : null;
+    if (!first) return null;
+    const web = first?.web && typeof first.web === 'object' ? first.web : {};
+    const title = s(web.title || first?.title);
+    const uri = s(web.uri || web.url);
+    if (!uri && !title) return null;
+    return { title, uri, source: 'google_search' };
+  }).filter(Boolean);
+  const merged = [...fromChunks, ...fromSupport];
+  const seen = new Set();
+  return merged.filter((row) => {
+    const key = `${row.uri}|${row.title}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 20);
+}
+
+function shouldUseGeminiGrounding(options = {}) {
+  const invokeOptions = options?.invokeOptions && typeof options.invokeOptions === 'object'
+    ? options.invokeOptions
+    : {};
+  return invokeOptions.useGeminiGrounding === true
+    || String(invokeOptions.grounding || '').toLowerCase() === 'google_search';
+}
+
 function isModelNotFoundError(error) {
   const text = s(error?.message).toLowerCase();
   return text.includes('404') || text.includes('model not found') || text.includes('not found');
@@ -476,6 +518,9 @@ async function sendMessage(messages, options = {}) {
     if (normalizedPayload.systemInstruction) {
       chatConfig.systemInstruction = toGeminiSystemInstruction(normalizedPayload.systemInstruction);
     }
+    if (shouldUseGeminiGrounding(options)) {
+      chatConfig.tools = [{ googleSearch: {} }];
+    }
     if (requestHeaders) {
       chatConfig.httpOptions = { headers: requestHeaders };
     }
@@ -532,6 +577,7 @@ async function sendMessage(messages, options = {}) {
       text: String(text || ''),
       raw: response,
       usage: extractUsage(response),
+      groundingCitations: extractGroundingCitations(response),
       requestMeta: buildRequestMeta({
         requestLabel: options?.requestLabel,
         timeoutMs,

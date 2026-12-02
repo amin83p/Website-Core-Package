@@ -3241,5 +3241,312 @@
       "packageId": "school",
       "packageName": "SCHOOL"
     }
+  },
+  {
+    "id": "SYM_SYSTEM_208",
+    "name": "SCHOOL_ATTENDANCE_REPORT",
+    "type": "class",
+    "value": "bi bi-person-lines-fill",
+    "tags": [
+      "SCHOOL_ATTENDANCE_REPORT",
+      "778770"
+    ],
+    "orgId": "SYSTEM",
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "SYM_SYSTEM_209",
+    "name": "SCHOOL_SESSION_STUDENT_CASES",
+    "type": "class",
+    "value": "bi bi-clipboard2-pulse",
+    "tags": [
+      "SCHOOL_SESSION_STUDENT_CASES",
+      "778771"
+    ],
+    "orgId": "SYSTEM",
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "SYM_SYSTEM_210",
+    "name": "SCHOOL_SEMI_MONTHLY_REPORT",
+    "type": "class",
+    "value": "bi bi-calendar2-range",
+    "tags": [
+      "SCHOOL_SEMI_MONTHLY_REPORT",
+      "446108"
+    ],
+    "orgId": "SYSTEM",
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "SYM_SYSTEM_211",
+    "name": "SCHOOL_CLASS_TEMPLATES",
+    "type": "class",
+    "value": "bi bi-file-earmark-richtext",
+    "tags": [
+      "SCHOOL_CLASS_TEMPLATES",
+      "442041"
+    ],
+    "orgId": "SYSTEM",
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "SYM_SYSTEM_212",
+    "name": "SCHOOL_CLASS_CONDUCT_MATRIX",
+    "type": "class",
+    "value": "bi bi-emoji-smile",
+    "tags": [
+      "SCHOOL_CLASS_CONDUCT_MATRIX",
+      "778772"
+    ],
+    "orgId": "SYSTEM",
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "SYM_SYSTEM_213",
+    "name": "SCHOOL_CLASS_CONDUCT_REPORT",
+    "type": "class",
+    "value": "bi bi-clipboard2-data",
+    "tags": [
+      "SCHOOL_CLASS_CONDUCT_REPORT",
+      "778773"
+    ],
+    "orgId": "SYSTEM",
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "SYM_SYSTEM_214",
+    "name": "SCHOOL_LIBRARY",
+    "type": "class",
+    "value": "bi bi-book",
+    "tags": [
+      "SCHOOL_LIBRARY",
+      "446110"
+    ],
+    "orgId": "SYSTEM",
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "SYM_SYSTEM_215",
+    "name": "SCHOOL_LIBRARY_COPIES",
+    "type": "class",
+    "value": "bi bi-upc-scan",
+    "tags": [
+      "SCHOOL_LIBRARY_COPIES",
+      "446111"
+    ],
+    "orgId": "SYSTEM",
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "SYM_SYSTEM_216",
+    "name": "SCHOOL_LIBRARY_PATRONS",
+    "type": "class",
+    "value": "bi bi-person-vcard",
+    "tags": [
+      "SCHOOL_LIBRARY_PATRONS",
+      "446112"
+    ],
+    "orgId": "SYSTEM",
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "SYM_SYSTEM_217",
+    "name": "SCHOOL_LIBRARY_CIRCULATION",
+    "type": "class",
+    "value": "bi bi-arrow-left-right",
+    "tags": [
+      "SCHOOL_LIBRARY_CIRCULATION",
+      "446113"
+    ],
+    "orgId": "SYSTEM",
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "SYM_SYSTEM_218",
+    "name": "SCHOOL_LIBRARY_POLICIES",
+    "type": "class",
+    "value": "bi bi-sliders",
+    "tags": [
+      "SCHOOL_LIBRARY_POLICIES",
+      "446114"
+    ],
+    "orgId": "SYSTEM",
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "SYM_SYSTEM_219",
+    "name": "SCHOOL_LIBRARY_LOCATIONS",
+    "type": "class",
+    "value": "bi bi-geo-alt",
+    "tags": [
+      "SCHOOL_LIBRARY_LOCATIONS",
+      "446115"
+    ],
+    "orgId": "SYSTEM",
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "SYM_SYSTEM_220",
+    "name": "SCHOOL_ACTIVITIES",
+    "type": "class",
+    "value": "bi bi-calendar-event",
+    "tags": [
+      "SCHOOL_ACTIVITIES",
+      "555012"
+    ],
+    "orgId": "SYSTEM",
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "SYM_SYSTEM_221",
+    "name": "SCHOOL_WORK_SESSIONS",
+    "type": "class",
+    "value": "bi bi-journal-check",
+    "tags": [
+      "SCHOOL_WORK_SESSIONS",
+      "555013"
+    ],
+    "orgId": "SYSTEM",
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "SYM_SYSTEM_222",
+    "name": "SCHOOL_ROLLING_ENROLLMENT",
+    "type": "class",
+    "value": "bi bi-person-check",
+    "tags": [
+      "SCHOOL_ROLLING_ENROLLMENT",
+      "SCHOOL_CLASS_ENROLLMENT_PERIODS",
+      "445572"
+    ],
+    "orgId": "SYSTEM",
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "SYM_SYSTEM_223",
+    "name": "SCHOOL_STUDENT_MANAGEMENT",
+    "type": "class",
+    "value": "bi bi-person-vcard-fill",
+    "tags": [
+      "SCHOOL_STUDENT_MANAGEMENT",
+      "445587"
+    ],
+    "orgId": "SYSTEM",
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "SYM_SYSTEM_224",
+    "name": "SCHOOL_WORD_OF_DAY",
+    "type": "class",
+    "value": "bi bi-book-half",
+    "tags": [
+      "SCHOOL_WORD_OF_DAY",
+      "445588"
+    ],
+    "orgId": "SYSTEM",
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "SYM_SYSTEM_225",
+    "name": "SCHOOL_WISDOM_OF_THE_DAY",
+    "type": "class",
+    "value": "bi bi-quote",
+    "tags": [
+      "SCHOOL_WISDOM_OF_THE_DAY",
+      "445589"
+    ],
+    "orgId": "SYSTEM",
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
   }
 ]

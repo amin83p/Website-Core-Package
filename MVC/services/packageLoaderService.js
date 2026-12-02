@@ -274,6 +274,26 @@ function summarizeLocalCacheRows(rows = []) {
 async function loadEnabledPackages(options = {}) {
   const startedAt = new Date().toISOString();
   const backendMode = cleanText(options.backendMode, 30) || undefined;
+  const effectiveBackendMode = backendMode || (() => {
+    try {
+      const { getActiveDataBackendMode } = require('../infrastructure/runtime/dataBackendRuntime');
+      return cleanText(getActiveDataBackendMode(), 30);
+    } catch (_) {
+      return '';
+    }
+  })();
+  if (effectiveBackendMode === 'mongo') {
+    const dataBackendRuntimeService = require('./dataBackendRuntimeService');
+    const { getMongoDbOrNull, connectMongo } = require('../infrastructure/mongo/mongoConnection');
+    const { getActiveDataBackendConfig } = require('../infrastructure/runtime/dataBackendRuntime');
+    if (typeof dataBackendRuntimeService.syncActiveDataBackendForRepositoryAccess === 'function') {
+      await dataBackendRuntimeService.syncActiveDataBackendForRepositoryAccess();
+    }
+    if (!getMongoDbOrNull()) {
+      const uri = String(getActiveDataBackendConfig()?.mongo?.uri || '').trim();
+      if (uri) await connectMongo({ uri });
+    }
+  }
   const packageRootDir = getPackageStorageRootAbsolute({ packageRootDir: options.packageRootDir });
   const hooks = createLoaderHooks(options.hooks || {});
   const logger = options.logger || startupLogger;

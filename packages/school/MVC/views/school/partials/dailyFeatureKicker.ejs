@@ -1,0 +1,11 @@
+<% const kickerLabel = String(typeof dailyFeatureKickerLabel !== 'undefined' ? dailyFeatureKickerLabel : '').trim();
+const kickerIcon = (typeof sectionIcon !== 'undefined' && sectionIcon) ? sectionIcon : null;
+const kickerFallback = String(typeof sectionIconFallback !== 'undefined' ? sectionIconFallback : 'bi-grid-fill').trim() || 'bi-grid-fill';
+const kickerClass = String(typeof dailyFeatureKickerClass !== 'undefined' ? dailyFeatureKickerClass : 'daily-feature-kicker').trim() || 'daily-feature-kicker';
+%>
+<p class="<%= kickerClass %>">
+  <span class="<%= kickerClass %>-icon" aria-hidden="true">
+    <%- include('./sectionSymbolIcon', { sectionIcon: kickerIcon, sectionIconFallback: kickerFallback }) %>
+  </span>
+  <span><%= kickerLabel %></span>
+</p>

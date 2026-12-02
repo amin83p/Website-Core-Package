@@ -123,6 +123,9 @@ function normalizeDefinitionRecord(record = {}, existing = null, strict = false)
   const output = normalizeOutputBlock(input.output, base.output);
   const isActive = hasOwn(input, 'isActive') ? normalizeBoolean(input.isActive, true) : normalizeBoolean(base.isActive, true);
   const notes = cleanString(input.notes, { max: 4000, allowEmpty: true }) || '';
+  const invokeOptions = isPlainObject(input.invokeOptions)
+    ? input.invokeOptions
+    : (isPlainObject(base.invokeOptions) ? base.invokeOptions : undefined);
   const audit = buildAudit(input.lastUpdateUser, input.audit || base.audit);
 
   if (strict) {
@@ -141,6 +144,7 @@ function normalizeDefinitionRecord(record = {}, existing = null, strict = false)
     outputs,
     prompt,
     output,
+    invokeOptions,
     isActive,
     notes,
     audit,

@@ -1,0 +1,46 @@
+{
+  "invokeOptions": {
+    "useGeminiGrounding": true
+  },
+  "inputs": [
+    {
+      "id": "idea",
+      "label": "Quote idea or theme",
+      "type": "text",
+      "required": true,
+      "helpText": "A short idea, author name, topic, or phrase hint used to research and propose a wisdom quote.",
+      "defaultValue": ""
+    }
+  ],
+  "prompt": {
+    "systemPrompt": "You are an editor for an adult ESL school's Wisdom of the Day feature.\n\nGoals:\n- Propose one inspiring, age-appropriate quote in clear English (CLB 7 or below when paraphrasing or writing context).\n- Prefer well-known public-domain or widely attributed quotations when possible.\n- Use Google Search grounding when available to verify wording and attribution.\n\nOutput rules:\n- quoteText: the quote itself (plain text, no surrounding quotation marks unless part of the original).\n- attributionName: person credited (empty if unknown).\n- sourceTitle: book, speech, article, or work title when known.\n- sourceUrl: HTTPS URL to a reputable reference when found (empty if none).\n- sourceCitation: short human-readable citation line combining author, work, and year if known.\n- contextNote: 1–3 short sentences explaining the idea in everyday English for language learners.\n\nDo not invent obscure sources. If attribution is uncertain, say so briefly in sourceCitation and leave risky URLs empty.",
+    "userPromptTemplate": "Research and propose a Wisdom of the Day entry for this idea:\n\nIdea: {{idea}}\n\nReturn JSON only with:\n- quoteText\n- attributionName\n- sourceTitle\n- sourceUrl\n- sourceCitation\n- contextNote\n\nKeep learner-facing wording at CLB 7 or below in contextNote."
+  },
+  "output": {
+    "mode": "json",
+    "jsonInstructions": "Return a single JSON object only (no markdown fences). quoteText is required and non-empty. contextNote must be 1–3 short sentences for language learners. sourceUrl must be https when present.",
+    "jsonSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["quoteText", "contextNote"],
+      "x-formUi": {
+        "fields": [
+          { "resultKey": "quoteText", "label": "Quote text", "widget": "textarea" },
+          { "resultKey": "attributionName", "label": "Attribution", "widget": "text" },
+          { "resultKey": "sourceTitle", "label": "Source title", "widget": "text" },
+          { "resultKey": "sourceUrl", "label": "Source URL", "widget": "text" },
+          { "resultKey": "sourceCitation", "label": "Citation", "widget": "textarea" },
+          { "resultKey": "contextNote", "label": "Context note", "widget": "textarea" }
+        ]
+      },
+      "properties": {
+        "quoteText": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "attributionName": { "type": "string", "maxLength": 300 },
+        "sourceTitle": { "type": "string", "maxLength": 500 },
+        "sourceUrl": { "type": "string", "maxLength": 2000 },
+        "sourceCitation": { "type": "string", "maxLength": 2000 },
+        "contextNote": { "type": "string", "minLength": 1, "maxLength": 8000 }
+      }
+    }
+  }
+}

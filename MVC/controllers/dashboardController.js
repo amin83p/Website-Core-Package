@@ -263,8 +263,17 @@ function applyDashboardSectionSearchSort(rows = [], { q = '', sort = 'name_asc' 
   return list;
 }
 
+function buildDashboardAllSectionsCacheKeyWithPackages(user) {
+  const baseKey = buildDashboardAllSectionsCacheKey(user);
+  const snap = packageNavigationService.getNavigationSnapshot();
+  const disabled = Array.isArray(snap?.disabledPackageIds) ? snap.disabledPackageIds.slice().sort() : [];
+  const navStamp = Number(snap?.refreshedAt) || 0;
+  return `${baseKey}|nav:${navStamp}|off:${disabled.join(',')}`;
+}
+
 async function getAllAccessibleOperationalSectionsMapped(user) {
-  const cacheKey = buildDashboardAllSectionsCacheKey(user);
+  await packageNavigationService.ensureNavigationRegistryFresh();
+  const cacheKey = buildDashboardAllSectionsCacheKeyWithPackages(user);
   const cachedRows = readDashboardAllSectionsCache(cacheKey);
   if (cachedRows) return cachedRows;
 
@@ -275,6 +284,7 @@ async function getAllAccessibleOperationalSectionsMapped(user) {
 
   let accessibleSections = await filterAllAccessibleOperationalSections(user, allSections);
   accessibleSections = mapSymbolsToSections(accessibleSections, contextSymbols, user);
+  accessibleSections = packageNavigationService.filterSectionsExcludingDisabledPackages(accessibleSections);
 
   writeDashboardAllSectionsCache(cacheKey, accessibleSections);
   return Array.isArray(accessibleSections) ? accessibleSections.slice() : [];
@@ -325,6 +335,8 @@ async function showDashboard(req, res) {
         return res.redirect(302, packageHome);
       }
     }
+
+    await packageNavigationService.ensureNavigationRegistryFresh();
 
     // 1. Fetch Data
     const [allSections, contextSymbols, sectionCategories, firstRunBootstrap] = await Promise.all([

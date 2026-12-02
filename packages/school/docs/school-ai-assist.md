@@ -43,6 +43,7 @@ Registered keys live in `packages/school/MVC/config/schoolAiServiceRegistry.js`.
 - `school.bimpr_goals_checker` — Bi-MPR Goals Checker (`implemented`; default preset JSON below)
 - `school.nimpr_goals_suggestions` — Bi-MPR Goals Suggestion (`implemented`; suggest goals from coverage plan + CLB)
 - `school.word_of_day_autofill` — Word of the Day Autofill (`implemented`; vocabulary form AI fill)
+- `school.wisdom_of_day_autofill` — Wisdom of the Day Autofill (`implemented`; quote form AI fill with optional Gemini search grounding)
 - `school.holiday_cultural_observances` — Holiday Cultural Observances (`implemented`; resolve occasion names to dated informational observances)
 
 ### Local vs production (Mongo vs JSON file)
@@ -133,6 +134,7 @@ To add a new output field: extend the schema property, add a `x-formUi.fields` r
 | `school.bimpr_goals_checker` | `packages/school/scripts/maintenance/ai-service-definition-seeds/school.bimpr_goals_checker.json` |
 | `school.nimpr_goals_suggestions` | `packages/school/scripts/maintenance/ai-service-definition-seeds/school.nimpr_goals_suggestions.json` |
 | `school.word_of_day_autofill` | `packages/school/scripts/maintenance/ai-service-definition-seeds/school.word_of_day_autofill.json` |
+| `school.wisdom_of_day_autofill` | `packages/school/scripts/maintenance/ai-service-definition-seeds/school.wisdom_of_day_autofill.json` |
 | `school.holiday_cultural_observances` | `packages/school/scripts/maintenance/ai-service-definition-seeds/school.holiday_cultural_observances.json` |
 
 To configure the live service in the UI:
@@ -159,6 +161,12 @@ Bi-MPR Goals Suggestion (Mongo):
 Word of the Day autofill (Mongo only — does not update `data/school/schoolAiServiceDefinitions.json`):
 
 `node packages/school/scripts/maintenance/sync-word-of-day-ai-service-definition.js`
+
+Wisdom of the Day autofill (Mongo only):
+
+`node packages/school/scripts/maintenance/sync-wisdom-of-day-ai-service-definition.js`
+
+On package seed runs (`DATA_BACKEND=mongo`), seeder **`school-wisdom-of-day-ai-autofill`** upserts the same definition from the maintenance seed.
 
 Holiday cultural observances (Mongo):
 

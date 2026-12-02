@@ -505,7 +505,89 @@
         ]
       },
       {
+        "sectionId": "778771",
+        "adminAccess": false,
+        "operations": [
+          {
+            "operationId": "OP1001",
+            "scopeId": "SCP_ORG",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1002",
+            "scopeId": "SCP_ORG",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1003",
+            "scopeId": "SCP_ORG",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1004",
+            "scopeId": "SCP_ORG",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1005",
+            "scopeId": "SCP_ORG",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1006",
+            "scopeId": "SCP_ORG",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          }
+        ]
+      },
+      {
         "sectionId": "442039",
+        "adminAccess": false,
+        "operations": [
+          {
+            "operationId": "OP1001",
+            "scopeId": "SCP_OWNER",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1003",
+            "scopeId": "SCP_OWNER",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1004",
+            "scopeId": "SCP_OWNER",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1005",
+            "scopeId": "SCP_OWNER",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          }
+        ]
+      },
+      {
+        "sectionId": "442041",
         "adminAccess": false,
         "operations": [
           {
@@ -626,6 +708,26 @@
         ]
       },
       {
+        "sectionId": "778770",
+        "adminAccess": false,
+        "operations": [
+          {
+            "operationId": "OP1003",
+            "scopeId": "SCP_OWNER",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1005",
+            "scopeId": "SCP_OWNER",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          }
+        ]
+      },
+      {
         "sectionId": "445570",
         "adminAccess": false,
         "operations": [
@@ -713,6 +815,47 @@
           },
           {
             "operationId": "OP1005",
+            "scopeId": "SCP_ORG",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          }
+        ]
+      },
+      {
+        "sectionId": "445586",
+        "adminAccess": false,
+        "operations": [
+          {
+            "operationId": "OP1001",
+            "scopeId": "SCP_ORG",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1002",
+            "scopeId": "SCP_ORG",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1003",
+            "scopeId": "SCP_ORG",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1005",
+            "scopeId": "SCP_ORG",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1012",
             "scopeId": "SCP_ORG",
             "maxAttemptsPerSession": null,
             "maxSessionDurationMinutes": null,
@@ -1249,6 +1392,39 @@
         ]
       },
       {
+        "sectionId": "778772",
+        "adminAccess": false,
+        "operations": [
+          {
+            "operationId": "OP1003",
+            "scopeId": "SCP_OWNER",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          }
+        ]
+      },
+      {
+        "sectionId": "778773",
+        "adminAccess": false,
+        "operations": [
+          {
+            "operationId": "OP1003",
+            "scopeId": "SCP_OWNER",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1005",
+            "scopeId": "SCP_OWNER",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          }
+        ]
+      },
+      {
         "sectionId": "332227",
         "adminAccess": false,
         "operations": [
@@ -1692,7 +1868,53 @@
         ]
       },
       {
-        "sectionId": "445580",
+        "sectionId": "139382",
+        "adminAccess": false,
+        "operations": []
+      },
+      {
+        "sectionId": "555012",
+        "adminAccess": false,
+        "operations": [
+          {
+            "operationId": "OP1001",
+            "scopeId": "SCP_ORG",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1002",
+            "scopeId": "SCP_ORG",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1003",
+            "scopeId": "SCP_ORG",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1004",
+            "scopeId": "SCP_ORG",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1005",
+            "scopeId": "SCP_ORG",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          }
+        ]
+      },
+      {
+        "sectionId": "555013",
         "adminAccess": false,
         "operations": [
           {
@@ -1738,7 +1960,8 @@
     "package": {
       "packageId": "school",
       "packageName": "SCHOOL"
-    }
+    },
+    "audit": {}
   },
   {
     "id": "ACC841039",
@@ -1965,6 +2188,40 @@
         ]
       },
       {
+        "sectionId": "442041",
+        "adminAccess": false,
+        "operations": [
+          {
+            "operationId": "OP1001",
+            "scopeId": "SCP_OWNER",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1003",
+            "scopeId": "SCP_OWNER",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1004",
+            "scopeId": "SCP_OWNER",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1005",
+            "scopeId": "SCP_OWNER",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          }
+        ]
+      },
+      {
         "sectionId": "445572",
         "adminAccess": false,
         "operations": [
@@ -2033,6 +2290,26 @@
       },
       {
         "sectionId": "778768",
+        "adminAccess": false,
+        "operations": [
+          {
+            "operationId": "OP1003",
+            "scopeId": "SCP_OWNER",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1005",
+            "scopeId": "SCP_OWNER",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          }
+        ]
+      },
+      {
+        "sectionId": "778770",
         "adminAccess": false,
         "operations": [
           {
@@ -2139,6 +2416,47 @@
           },
           {
             "operationId": "OP1005",
+            "scopeId": "SCP_ORG",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          }
+        ]
+      },
+      {
+        "sectionId": "445586",
+        "adminAccess": false,
+        "operations": [
+          {
+            "operationId": "OP1001",
+            "scopeId": "SCP_ORG",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1002",
+            "scopeId": "SCP_ORG",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1003",
+            "scopeId": "SCP_ORG",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1005",
+            "scopeId": "SCP_ORG",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1012",
             "scopeId": "SCP_ORG",
             "maxAttemptsPerSession": null,
             "maxSessionDurationMinutes": null,
@@ -2641,6 +2959,39 @@
         ]
       },
       {
+        "sectionId": "778772",
+        "adminAccess": false,
+        "operations": [
+          {
+            "operationId": "OP1003",
+            "scopeId": "SCP_OWNER",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          }
+        ]
+      },
+      {
+        "sectionId": "778773",
+        "adminAccess": false,
+        "operations": [
+          {
+            "operationId": "OP1003",
+            "scopeId": "SCP_OWNER",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1005",
+            "scopeId": "SCP_OWNER",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          }
+        ]
+      },
+      {
         "sectionId": "332227",
         "adminAccess": false,
         "operations": [
@@ -3089,7 +3440,8 @@
     "package": {
       "packageId": "school",
       "packageName": "SCHOOL"
-    }
+    },
+    "audit": {}
   },
   {
     "id": "ACC266974",
@@ -3282,7 +3634,109 @@
         ]
       },
       {
+        "sectionId": "555013",
+        "adminAccess": false,
+        "operations": [
+          {
+            "operationId": "OP1002",
+            "scopeId": "SCP_DEPT",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1003",
+            "scopeId": "SCP_DEPT",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          }
+        ]
+      },
+      {
+        "sectionId": "778771",
+        "adminAccess": false,
+        "operations": [
+          {
+            "operationId": "OP1001",
+            "scopeId": "SCP_DEPT",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1002",
+            "scopeId": "SCP_DEPT",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1003",
+            "scopeId": "SCP_DEPT",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1004",
+            "scopeId": "SCP_DEPT",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1005",
+            "scopeId": "SCP_DEPT",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1014",
+            "scopeId": "SCP_DEPT",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          }
+        ]
+      },
+      {
         "sectionId": "442039",
+        "adminAccess": false,
+        "operations": [
+          {
+            "operationId": "OP1001",
+            "scopeId": "SCP_OWNER",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1003",
+            "scopeId": "SCP_OWNER",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1004",
+            "scopeId": "SCP_OWNER",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1005",
+            "scopeId": "SCP_OWNER",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          }
+        ]
+      },
+      {
+        "sectionId": "442041",
         "adminAccess": false,
         "operations": [
           {
@@ -3403,6 +3857,26 @@
         ]
       },
       {
+        "sectionId": "778770",
+        "adminAccess": false,
+        "operations": [
+          {
+            "operationId": "OP1003",
+            "scopeId": "SCP_OWNER",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1005",
+            "scopeId": "SCP_OWNER",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          }
+        ]
+      },
+      {
         "sectionId": "445570",
         "adminAccess": false,
         "operations": [
@@ -3490,6 +3964,47 @@
           },
           {
             "operationId": "OP1005",
+            "scopeId": "SCP_ORG",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          }
+        ]
+      },
+      {
+        "sectionId": "445586",
+        "adminAccess": false,
+        "operations": [
+          {
+            "operationId": "OP1001",
+            "scopeId": "SCP_ORG",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1002",
+            "scopeId": "SCP_ORG",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1003",
+            "scopeId": "SCP_ORG",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1005",
+            "scopeId": "SCP_ORG",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1012",
             "scopeId": "SCP_ORG",
             "maxAttemptsPerSession": null,
             "maxSessionDurationMinutes": null,
@@ -3992,6 +4507,39 @@
         ]
       },
       {
+        "sectionId": "778772",
+        "adminAccess": false,
+        "operations": [
+          {
+            "operationId": "OP1003",
+            "scopeId": "SCP_OWNER",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          }
+        ]
+      },
+      {
+        "sectionId": "778773",
+        "adminAccess": false,
+        "operations": [
+          {
+            "operationId": "OP1003",
+            "scopeId": "SCP_OWNER",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          },
+          {
+            "operationId": "OP1005",
+            "scopeId": "SCP_OWNER",
+            "maxAttemptsPerSession": null,
+            "maxSessionDurationMinutes": null,
+            "maxFetchUploadVolumeKB": null
+          }
+        ]
+      },
+      {
         "sectionId": "332227",
         "adminAccess": false,
         "operations": [
@@ -4440,7 +4988,8 @@
     "package": {
       "packageId": "school",
       "packageName": "SCHOOL"
-    }
+    },
+    "audit": {}
   },
   {
     "id": "ACC284488",

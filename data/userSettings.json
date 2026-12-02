@@ -1,1 +1,20 @@
-[]
+[
+  {
+    "id": "system",
+    "userId": "system",
+    "settings": {
+      "chat": {
+        "avatarColor": {
+          "background": "#f97316",
+          "foreground": "#ffffff"
+        }
+      }
+    },
+    "audit": {
+      "createUser": "system",
+      "createDateTime": "2026-11-26T16:42:11.842Z",
+      "lastUpdateUser": "system",
+      "lastUpdateDateTime": "2026-11-26T16:42:11.842Z"
+    }
+  }
+]

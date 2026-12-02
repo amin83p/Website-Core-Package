@@ -294,5 +294,8 @@
   <% if (typeof pageScript !== 'undefined' && pageScript) { %>
     <script src="<%= typeof staticAssetUrl === 'function' ? staticAssetUrl('/scripts/' + pageScript) : '/scripts/' + pageScript %>"></script>
   <% } %>
+  <% if (typeof extraPageScript !== 'undefined' && extraPageScript) { %>
+    <script src="<%= typeof staticAssetUrl === 'function' ? staticAssetUrl('/scripts/' + extraPageScript) : '/scripts/' + extraPageScript %>"></script>
+  <% } %>
 </body>
 </html>

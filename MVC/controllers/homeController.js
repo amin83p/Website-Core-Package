@@ -138,6 +138,54 @@ async function getHome(req, res) {
 
   const homeWordOfDayEntry = wordOfDayPublic && wordOfDayPublic.entry ? wordOfDayPublic.entry : null;
 
+  let wisdomOfDayPublic = null;
+  let wisdomOfDayPublicSourceOrgId = '';
+  const wisdomOfDayUiConstants = require('../../packages/school/MVC/services/school/wisdomOfDayUiConstants');
+  try {
+    const wisdomOfDayPolicyModel = require('../../packages/school/MVC/models/school/wisdomOfDayPolicyModel');
+    const wisdomOfDayDisplayService = require('../../packages/school/MVC/services/school/wisdomOfDayDisplayService');
+    const wisdomPolicy = await wisdomOfDayPolicyModel.getGlobalPublicPolicy();
+    let wisdomHomeOrgId = '';
+    if (wisdomPolicy.publicHomeEnabled && wisdomPolicy.publicSourceOrgId) {
+      wisdomHomeOrgId = wisdomPolicy.publicSourceOrgId;
+    } else if (wordOfDayPublicSourceOrgId) {
+      wisdomHomeOrgId = wordOfDayPublicSourceOrgId;
+    }
+    if (wisdomHomeOrgId) {
+      wisdomOfDayPublicSourceOrgId = wisdomHomeOrgId;
+      const dateKey = new Date().toISOString().slice(0, 10);
+      wisdomOfDayPublic = await wisdomOfDayDisplayService.resolveDailyDisplay({
+        orgId: wisdomHomeOrgId,
+        dateKey,
+        recordAnalytics: true,
+        policy: wisdomPolicy
+      });
+    }
+  } catch (_err) {
+    wisdomOfDayPublic = null;
+  }
+
+  const homeWisdomOfDayEntry = wisdomOfDayPublic && wisdomOfDayPublic.entry ? wisdomOfDayPublic.entry : null;
+
+  let wordOfDaySectionIcon = null;
+  let wisdomOfDaySectionIcon = null;
+  if (homeWordOfDayEntry || homeWisdomOfDayEntry) {
+    try {
+      const schoolSectionSymbolService = require('../../packages/school/MVC/services/school/schoolSectionSymbolService');
+      [wordOfDaySectionIcon, wisdomOfDaySectionIcon] = await Promise.all([
+        homeWordOfDayEntry ? schoolSectionSymbolService.resolveWordOfDaySectionSymbol() : null,
+        homeWisdomOfDayEntry ? schoolSectionSymbolService.resolveWisdomOfDaySectionSymbol() : null
+      ]);
+    } catch (_symbolErr) {
+      wordOfDaySectionIcon = null;
+      wisdomOfDaySectionIcon = null;
+    }
+  }
+
+  let homePageScript = '';
+  if (homeWordOfDayEntry) homePageScript = 'wordOfDayPublicClient.js';
+  else if (homeWisdomOfDayEntry) homePageScript = 'wisdomOfDayPublicClient.js';
+
   res.render('index', {
     title: `Home - ${appBrandingService.getBrand().appName}`,
     includeModal: true,
@@ -153,7 +201,15 @@ async function getHome(req, res) {
     wordOfDayPublic,
     wordOfDayPublicSourceOrgId,
     wordOfDayUiConstants,
-    pageScript: homeWordOfDayEntry ? 'wordOfDayPublicClient.js' : ''
+    wisdomOfDayPublic,
+    wisdomOfDayPublicSourceOrgId,
+    wisdomOfDayUiConstants,
+    homeWordOfDayEntry,
+    homeWisdomOfDayEntry,
+    wordOfDaySectionIcon,
+    wisdomOfDaySectionIcon,
+    pageScript: homePageScript,
+    extraPageScript: (homeWordOfDayEntry && homeWisdomOfDayEntry) ? 'wisdomOfDayPublicClient.js' : ''
   });
 }
 

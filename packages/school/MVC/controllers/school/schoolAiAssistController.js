@@ -620,9 +620,10 @@ exports.runSchoolAiService = async (req, res) => {
     });
     return res.json({ status: 'success', result });
   } catch (error) {
+    const { formatProviderErrorForUser } = require('../../services/school/schoolAiProviderErrorService');
     return res.status(400).json({
       status: 'error',
-      message: error.message,
+      message: formatProviderErrorForUser(error),
       validationErrors: error.validationErrors || undefined
     });
   }

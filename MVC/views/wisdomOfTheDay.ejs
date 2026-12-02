@@ -1,0 +1,352 @@
+<%- include('./partials/publicPageBackgroundStyles') %>
+<section class="pte-public-page home-pro home-pte-page wotd-public-page">
+  <%
+    const detail = (typeof wisdomOfDayDetail !== 'undefined' && wisdomOfDayDetail) ? wisdomOfDayDetail : null;
+    const entry = detail && detail.entry ? detail.entry : null;
+    const dateKey = detail && detail.dateKey ? String(detail.dateKey) : '';
+    const effectiveDateKey = detail && detail.effectiveDateKey
+      ? String(detail.effectiveDateKey)
+      : dateKey;
+    const orgId = detail && detail.orgId ? String(detail.orgId) : '';
+    const summary = (typeof reactionSummary !== 'undefined' && reactionSummary) ? reactionSummary : { likes: 0, dislikes: 0, myVote: null };
+    const pageErr = typeof pageError !== 'undefined' ? pageError : null;
+    const uiConstants = (typeof wisdomOfDayUiConstants !== 'undefined' && wisdomOfDayUiConstants)
+      ? wisdomOfDayUiConstants
+      : { wordTypeIcon: () => 'bi-tag', difficultyIcon: () => 'bi-speedometer2' };
+    const typeLabels = typeof wordTypeLabels !== 'undefined' ? wordTypeLabels : {};
+    const diffLabels = typeof difficultyLabels !== 'undefined' ? difficultyLabels : {};
+    const wordTypes = entry && Array.isArray(entry.wordTypes) ? entry.wordTypes : [];
+    const examples = entry && Array.isArray(entry.examples) ? entry.examples : [];
+    const photoUrl = entry && entry.photo && entry.photo.url ? String(entry.photo.url) : '';
+    const audioUrl = entry && entry.audio && entry.audio.url ? String(entry.audio.url) : '';
+    const wodFormattedDateLabel = (typeof formattedDateLabel !== 'undefined' && formattedDateLabel) ? String(formattedDateLabel) : '';
+    const wodPrevDateHref = (typeof prevDateHref !== 'undefined' && prevDateHref) ? String(prevDateHref) : '';
+    const wodNextDateHref = (typeof nextDateHref !== 'undefined' && nextDateHref) ? String(nextDateHref) : '';
+    const wodTodayHref = (typeof todayHref !== 'undefined' && todayHref) ? String(todayHref) : '';
+    const wodIsViewingToday = typeof isViewingToday !== 'undefined' && isViewingToday === true;
+    const wodCanGoNext = typeof canGoNext !== 'undefined' && canGoNext === true;
+    const wodShowTodayNav = typeof showTodayNav === 'undefined' ? true : Boolean(showTodayNav);
+    const showDateNav = Boolean(wodPrevDateHref && wodTodayHref);
+    const canExportWotdSocial = typeof canExportWisdomOfDaySocialImage !== 'undefined' && canExportWisdomOfDaySocialImage === true;
+    const wodBrandName = typeof wisdomOfDayBrandName !== 'undefined' ? String(wisdomOfDayBrandName || '').trim() : '';
+    const socialExportExamples = examples.slice(0, 2);
+    const wodSocialExportPhotoSrc = (typeof wisdomOfDaySocialExportPhotoSrc !== 'undefined' && wisdomOfDaySocialExportPhotoSrc)
+      ? String(wisdomOfDaySocialExportPhotoSrc)
+      : '';
+    const wodWordText = entry ? String(entry.quoteText || '').trim() : '';
+    const wodWordIsPhrase = /\s/.test(wodWordText);
+  %>
+
+  <div class="wotd-public-topbar reveal wotd-public-topbar--split">
+    <a href="/" class="wotd-public-back-link"><i class="bi bi-arrow-left" aria-hidden="true"></i>Back to home</a>
+    <% if (canExportWotdSocial && entry && wodIsViewingToday) { %>
+      <button type="button" class="btn btn-outline-primary btn-sm wotd-social-export-open" data-wotd-social-export-open>
+        <i class="bi bi-image me-1" aria-hidden="true"></i>Create social image
+      </button>
+    <% } %>
+  </div>
+
+  <% if (showDateNav) { %>
+    <nav class="wotd-public-date-nav reveal" aria-label="Browse other days">
+      <a href="<%= wodPrevDateHref %>" rel="prev"><i class="bi bi-chevron-left" aria-hidden="true"></i>Previous day</a>
+      <div class="wotd-date-nav-group">
+        <% if (wodShowTodayNav) { %>
+          <a href="<%= wodTodayHref %>" class="wotd-date-nav-today<%= wodIsViewingToday ? ' is-current' : '' %>">Today</a>
+        <% } %>
+        <% if (wodCanGoNext && wodNextDateHref) { %>
+          <a href="<%= wodNextDateHref %>" rel="next">Next day<i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+        <% } %>
+      </div>
+    </nav>
+  <% } %>
+
+  <% if (pageErr && !entry) { %>
+    <section class="wotd-public-empty-card reveal" aria-live="polite">
+      <%- include('../../packages/school/MVC/views/school/partials/dailyFeatureKicker', {
+        dailyFeatureKickerLabel: 'Wisdom of the Day',
+        dailyFeatureKickerClass: 'wotd-public-kicker',
+        sectionIcon: typeof wisdomOfDaySectionIcon !== 'undefined' ? wisdomOfDaySectionIcon : null,
+        sectionIconFallback: 'bi-quote'
+      }) %>
+      <% if (wodFormattedDateLabel) { %><p class="wotd-public-date-label mb-2"><%= wodFormattedDateLabel %></p><% } %>
+      <h1 class="h4 mb-2"><%= (typeof scheduleExcluded !== 'undefined' && scheduleExcluded) ? 'No word today' : 'Unavailable' %></h1>
+      <p class="text-muted mb-0"><%= pageErr %></p>
+    </section>
+  <% } else if (entry) { %>
+    <div class="wotd-public-shell reveal">
+      <header class="wotd-public-hero-band" aria-labelledby="wodPublicTitle">
+        <%- include('../../packages/school/MVC/views/school/partials/dailyFeatureKicker', {
+        dailyFeatureKickerLabel: 'Wisdom of the Day',
+        dailyFeatureKickerClass: 'wotd-public-kicker',
+        sectionIcon: typeof wisdomOfDaySectionIcon !== 'undefined' ? wisdomOfDaySectionIcon : null,
+        sectionIconFallback: 'bi-quote'
+      }) %>
+        <% if (wodFormattedDateLabel) { %>
+          <p class="wotd-public-date-label"><%= wodFormattedDateLabel %></p>
+        <% } %>
+      </header>
+
+      <div class="wotd-public-layout<%= photoUrl ? ' wotd-public-layout--with-photo' : '' %>">
+        <div class="wotd-public-layout-visual">
+          <% if (photoUrl) { %>
+            <figure class="wotd-public-hero-figure">
+              <button type="button" class="wotd-public-photo-btn" data-wotd-photo-open data-url="<%= photoUrl %>" data-filename="<%= entry.photo.fileName || entry.quoteText %>" data-mime="<%= entry.photo.mimeType || 'image/jpeg' %>" aria-label="Open illustration full size">
+                <img src="<%= photoUrl %>" alt="<%= entry.quoteText %> illustration">
+              </button>
+            </figure>
+          <% } %>
+
+          <div class="wotd-public-hero-main">
+            <div class="wotd-public-word-row">
+              <h1 id="wodPublicTitle" class="wotd-public-word<%= wodWordIsPhrase ? ' wotd-public-word--phrase' : ' wotd-public-word--single' %>" lang="en"><%= entry.quoteText %></h1>
+              <button type="button" class="wotd-speak-btn" data-wotd-speak data-speak-text="<%= entry.quoteText %>" aria-label="Read word aloud">
+                <i class="bi bi-volume-up-fill wotd-speak-icon-idle" aria-hidden="true"></i>
+                <i class="bi bi-stop-fill wotd-speak-icon-active d-none" aria-hidden="true"></i>
+              </button>
+            </div>
+            <% if (entry.attributionName) { %>
+              <p class="wotd-public-meta-lines wotd-public-attribution" lang="en">— <%= entry.attributionName %><% if (entry.sourceTitle) { %>, <em><%= entry.sourceTitle %></em><% } %></p>
+            <% } %>
+            <% if (entry.sourceCitation) { %>
+              <p class="wotd-public-meta-lines text-muted small mb-0"><%= entry.sourceCitation %></p>
+            <% } %>
+            <% if (entry.sourceUrl) { %>
+              <p class="wotd-public-meta-lines mb-0"><a href="<%= entry.sourceUrl %>" class="wotd-public-source-link" target="_blank" rel="noopener noreferrer">Source</a></p>
+            <% } %>
+            <% if (entry.authorName) { %>
+              <p class="wotd-public-meta-lines">Contributed by <strong><%= entry.authorName %></strong></p>
+            <% } %>
+            <% if (audioUrl) { %>
+              <div class="wotd-hero-audio wotd-stylish-audio-player wotd-stylish-audio-player--editorial" data-wotd-audio-player>
+                <audio class="wotd-audio-element" preload="metadata" playsinline>
+                  <source src="<%= audioUrl %>" type="<%= entry.audio.mimeType || 'audio/mpeg' %>">
+                </audio>
+                <div class="wotd-audio-player-inner">
+                  <button type="button" class="wotd-audio-play-toggle" data-wotd-audio-play aria-label="Play pronunciation">
+                    <i class="bi bi-play-fill wotd-audio-icon-play" aria-hidden="true"></i>
+                    <i class="bi bi-pause-fill wotd-audio-icon-pause d-none" aria-hidden="true"></i>
+                  </button>
+                  <div class="wotd-audio-player-main">
+                    <input type="range" class="form-range wotd-audio-seek" data-wotd-audio-seek min="0" max="100" value="0" step="0.1" aria-label="Seek pronunciation">
+                    <div class="wotd-audio-times">
+                      <span data-wotd-audio-current>0:00</span>
+                      <span data-wotd-audio-duration>0:00</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            <% } %>
+          </div>
+        </div>
+
+        <article class="wotd-public-article wotd-public-layout-reading">
+          <% if (entry.contextNote) { %>
+            <section class="wotd-public-section" aria-labelledby="wodMeaningHeading">
+              <div class="wotd-public-section-heading-row">
+                <h2 id="wodMeaningHeading" class="wotd-public-section-label">Context</h2>
+                <button type="button" class="wotd-speak-btn" data-wotd-speak data-speak-text="<%= entry.contextNote %>" aria-label="Read meaning aloud">
+                  <i class="bi bi-volume-up-fill wotd-speak-icon-idle" aria-hidden="true"></i>
+                  <i class="bi bi-stop-fill wotd-speak-icon-active d-none" aria-hidden="true"></i>
+                </button>
+              </div>
+              <p class="wotd-public-meaning"><%= entry.contextNote %></p>
+            </section>
+          <% } %>
+
+          <% if (examples.length) { %>
+            <section class="wotd-public-section" aria-labelledby="wodExamplesHeading">
+              <h2 id="wodExamplesHeading" class="wotd-public-section-label">In context</h2>
+              <ol class="wotd-public-examples">
+                <% examples.forEach((ex) => { %>
+                  <li class="wotd-public-example-row">
+                    <span class="wotd-public-example-text"><%= ex %></span>
+                    <button type="button" class="wotd-speak-btn" data-wotd-speak data-speak-text="<%= ex %>" aria-label="Read example aloud">
+                      <i class="bi bi-volume-up-fill wotd-speak-icon-idle" aria-hidden="true"></i>
+                      <i class="bi bi-stop-fill wotd-speak-icon-active d-none" aria-hidden="true"></i>
+                    </button>
+                  </li>
+                <% }) %>
+              </ol>
+            </section>
+          <% } %>
+
+          <% if (entry.videoUrl) { %>
+            <section class="wotd-public-section" aria-label="Video">
+              <h2 class="wotd-public-section-label">Video</h2>
+              <a href="<%= entry.videoUrl %>" class="btn btn-outline-primary wotd-public-video-link" target="_blank" rel="noopener noreferrer"><i class="bi bi-play-btn me-1"></i>Watch video</a>
+            </section>
+          <% } %>
+
+          <section class="wotd-public-section" id="wodReactionPanel" data-wotd-reaction-panel
+            data-entry-id="<%= entry.id %>"
+            data-org-id="<%= orgId %>"
+            data-date-key="<%= effectiveDateKey %>"
+            data-my-vote="<%= summary.myVote || '' %>">
+            <h2 class="wotd-public-section-label">Your feedback</h2>
+            <p class="wotd-public-reactions-intro">Your ideas help us improve our word choices.<% if (!user) { %> You can vote without signing in.<% } %></p>
+            <div class="wotd-public-reactions">
+              <button type="button" class="btn btn-outline-success btn-vote<%= summary.myVote === 'like' ? ' is-active-like' : '' %>" data-wotd-vote="like">
+                <i class="bi bi-hand-thumbs-up me-1"></i>Like
+              </button>
+              <button type="button" class="btn btn-outline-danger btn-vote<%= summary.myVote === 'dislike' ? ' is-active-dislike' : '' %>" data-wotd-vote="dislike">
+                <i class="bi bi-hand-thumbs-down me-1"></i>Dislike
+              </button>
+            </div>
+            <div id="wodDislikeFeedback" class="wotd-dislike-feedback is-hidden" role="region" aria-labelledby="wodDislikeFeedbackTitle" hidden>
+              <p id="wodDislikeFeedbackTitle" class="mb-2 fw-semibold">Would you share why this word didn’t work for you?</p>
+              <p class="text-muted small mb-2">Your ideas help us improve our word choices. Your comment is saved without your name. We keep it for staff review only; it is not shown on this page.</p>
+              <label class="visually-hidden" for="wodDislikeComment">Optional reason</label>
+              <textarea id="wodDislikeComment" class="form-control" rows="3" maxlength="2000" placeholder="Optional — tell us what would have worked better"></textarea>
+              <div class="wotd-dislike-feedback-actions">
+                <button type="button" class="btn btn-danger btn-sm" data-wotd-dislike-submit>Submit dislike</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-wotd-dislike-skip">Skip</button>
+                <button type="button" class="btn btn-link btn-sm text-decoration-none" data-wotd-dislike-cancel>Cancel</button>
+              </div>
+            </div>
+          </section>
+        </article>
+      </div>
+    </div>
+  <% } else { %>
+    <section class="wotd-public-empty-card reveal">
+      <%- include('../../packages/school/MVC/views/school/partials/dailyFeatureKicker', {
+        dailyFeatureKickerLabel: 'Wisdom of the Day',
+        dailyFeatureKickerClass: 'wotd-public-kicker',
+        sectionIcon: typeof wisdomOfDaySectionIcon !== 'undefined' ? wisdomOfDaySectionIcon : null,
+        sectionIconFallback: 'bi-quote'
+      }) %>
+      <% if (wodFormattedDateLabel) { %><p class="wotd-public-date-label mb-2"><%= wodFormattedDateLabel %></p><% } %>
+      <h1 class="h4">No word yet</h1>
+      <p class="text-muted mb-0">No approved word is scheduled for this day yet.</p>
+    </section>
+  <% } %>
+</section>
+
+<% if (canExportWotdSocial && entry && wodIsViewingToday) { %>
+  <div id="wodSocialExportStage" class="wotd-social-export-stage" aria-hidden="true">
+    <div id="wodSocialExportCard" class="wotd-social-export-card" data-wotd-social-export-card>
+      <style>
+        #wotdSocialExportCard,#wotdSocialExportCard *{box-sizing:border-box}
+        #wotdSocialExportCard{background:linear-gradient(160deg,#f8fafc 0%,#eef4fb 48%,#e8f1fa 100%);border:1px solid rgba(10,102,194,.15);border-radius:var(--wotd-ex-radius,24px);color:#0f172a;display:flex;flex-direction:column;font-family:Georgia,'Times New Roman',serif;height:100%;overflow:hidden;padding:var(--wotd-ex-pad,52px)}
+        #wotdSocialExportCard .wotd-social-export-card__inner{display:flex;flex:1;flex-direction:column;gap:var(--wotd-ex-block-gap,18px);height:100%;min-height:0;overflow:hidden}
+        #wotdSocialExportCard .wotd-social-export-block{display:flex;flex-direction:column;flex-shrink:0;gap:var(--wotd-ex-gap,14px);min-width:0}
+        #wotdSocialExportCard .wotd-social-export-block--head{gap:calc(var(--wotd-ex-gap,14px) * .55)}
+        #wotdSocialExportCard .wotd-social-export-kicker{color:#0a66c2;font-size:var(--wotd-ex-kicker,30px);font-weight:600;letter-spacing:.06em;line-height:1.15;margin:0;text-transform:uppercase}
+        #wotdSocialExportCard .wotd-social-export-date{color:#64748b;font-family:system-ui,sans-serif;font-size:var(--wotd-ex-date,24px);line-height:1.2;margin:0}
+        #wotdSocialExportCard .wotd-social-export-photo-wrap{border-radius:var(--wotd-ex-photo-radius,18px);flex-shrink:0;max-height:var(--wotd-ex-photo-max,320px);overflow:hidden}
+        #wotdSocialExportCard .wotd-social-export-photo{display:block;height:auto;max-height:var(--wotd-ex-photo-max,320px);object-fit:cover;width:100%}
+        #wotdSocialExportCard .wotd-social-export-word{font-size:var(--wotd-ex-word,88px);font-weight:500;line-height:1.08;margin:0;word-break:break-word}
+        #wotdSocialExportCard .wotd-social-export-pronunciation{color:#475569;font-family:system-ui,sans-serif;font-size:var(--wotd-ex-pron,28px);font-style:italic;line-height:1.25;margin:0}
+        #wotdSocialExportCard .wotd-social-export-chips{display:flex;flex-wrap:wrap;font-family:system-ui,sans-serif;gap:calc(var(--wotd-ex-gap,14px) * .65)}
+        #wotdSocialExportCard .wotd-social-export-chip{background:rgba(10,102,194,.1);border-radius:999px;color:#0a66c2;font-size:var(--wotd-ex-chip,22px);font-weight:600;line-height:1.2;padding:.3em .85em}
+        #wotdSocialExportCard .wotd-social-export-meaning{font-family:system-ui,sans-serif;font-size:var(--wotd-ex-meaning,30px);line-height:1.4;margin:0}
+        #wotdSocialExportCard .wotd-social-export-examples{font-family:system-ui,sans-serif;font-size:var(--wotd-ex-example,26px);line-height:1.45;margin:0;padding-left:1.25em}
+        #wotdSocialExportCard .wotd-social-export-examples li{margin:.15em 0}
+        #wotdSocialExportCard .wotd-social-export-brand{color:#64748b;font-family:system-ui,sans-serif;font-size:var(--wotd-ex-brand,22px);font-weight:600;line-height:1.2;margin:var(--wotd-ex-brand-margin,0);text-align:right}
+        #wotdSocialExportCard[data-wotd-export-layout="story"] .wotd-social-export-card__inner{justify-content:space-between}
+        #wotdSocialExportCard[data-wotd-export-layout="landscape"] .wotd-social-export-card__inner{column-gap:var(--wotd-ex-gap,14px);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);grid-template-rows:auto minmax(0,1fr) auto}
+        #wotdSocialExportCard[data-wotd-export-layout="landscape"] .wotd-social-export-block--head{grid-column:1/-1}
+        #wotdSocialExportCard[data-wotd-export-layout="landscape"] .wotd-social-export-block--visual{align-self:stretch;grid-column:1;grid-row:2}
+        #wotdSocialExportCard[data-wotd-export-layout="landscape"] .wotd-social-export-block--main{align-self:center;grid-column:2;grid-row:2}
+        #wotdSocialExportCard[data-wotd-export-layout="landscape"] .wotd-social-export-block--foot{grid-column:1/-1}
+        #wotdSocialExportCard[data-wotd-export-layout="landscape"] .wotd-social-export-photo-wrap,#wotdSocialExportCard[data-wotd-export-layout="landscape"] .wotd-social-export-photo{height:100%;max-height:100%;object-fit:cover}
+      </style>
+      <div class="wotd-social-export-card__inner">
+        <div class="wotd-social-export-block wotd-social-export-block--head">
+          <p class="wotd-social-export-kicker">Wisdom of the Day</p>
+          <% if (wodFormattedDateLabel) { %><p class="wotd-social-export-date"><%= wodFormattedDateLabel %></p><% } %>
+        </div>
+        <% if (photoUrl && wodSocialExportPhotoSrc) { %>
+          <div class="wotd-social-export-block wotd-social-export-block--visual">
+            <div class="wotd-social-export-photo-wrap">
+              <img class="wotd-social-export-photo" src="<%= wodSocialExportPhotoSrc %>" alt="" />
+            </div>
+          </div>
+        <% } %>
+        <div class="wotd-social-export-block wotd-social-export-block--main">
+          <h2 class="wotd-social-export-word" data-wotd-export-word><%= entry.quoteText %></h2>
+          <% if (entry.pronunciation) { %><p class="wotd-social-export-pronunciation"><%= entry.pronunciation %></p><% } %>
+          <% if (wordTypes.length || entry.difficulty) { %>
+            <div class="wotd-social-export-chips">
+              <% wordTypes.forEach((key) => { %>
+                <span class="wotd-social-export-chip"><%= typeLabels[key] || key %></span>
+              <% }) %>
+              <% if (entry.difficulty) { %>
+                <span class="wotd-social-export-chip"><%= diffLabels[entry.difficulty] || entry.difficulty %></span>
+              <% } %>
+            </div>
+          <% } %>
+          <% if (entry.contextNote) { %>
+            <p class="wotd-social-export-meaning"><%= entry.contextNote %></p>
+          <% } %>
+        </div>
+        <div class="wotd-social-export-block wotd-social-export-block--foot">
+          <% if (socialExportExamples.length) { %>
+            <ol class="wotd-social-export-examples">
+              <% socialExportExamples.forEach((ex) => { %>
+                <li><%= ex %></li>
+              <% }) %>
+            </ol>
+          <% } %>
+          <% if (wodBrandName) { %>
+            <p class="wotd-social-export-brand"><%= wodBrandName %></p>
+          <% } %>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal fade" id="wodSocialExportModal" tabindex="-1" aria-labelledby="wodSocialExportModalLabel" aria-hidden="true" data-wotd-social-export>
+    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2 class="modal-title h5" id="wodSocialExportModalLabel">Create social image</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <p class="text-muted small">Choose a preset or set custom width and height (600–1920 px) for Facebook or Instagram.</p>
+          <div class="d-flex flex-wrap gap-2 mb-3" role="group" aria-label="Size presets">
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-wotd-social-preset="1080x1080">Square post · 1080×1080</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-wotd-social-preset="1080x1920">Story · 1080×1920</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-wotd-social-preset="1200x630">Facebook link · 1200×630</button>
+          </div>
+          <div class="row g-2 mb-3">
+            <div class="col-6">
+              <label class="form-label small fw-semibold" for="wodSocialExportWidth">Width (px)</label>
+              <input type="number" class="form-control form-control-sm" id="wodSocialExportWidth" data-wotd-social-width min="600" max="1920" step="1" value="1080" />
+            </div>
+            <div class="col-6">
+              <label class="form-label small fw-semibold" for="wodSocialExportHeight">Height (px)</label>
+              <input type="number" class="form-control form-control-sm" id="wodSocialExportHeight" data-wotd-social-height min="600" max="1920" step="1" value="1080" />
+            </div>
+          </div>
+          <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" id="wodSocialExportAspectLock" data-wotd-social-aspect-lock checked />
+            <label class="form-check-label small" for="wodSocialExportAspectLock">Keep aspect ratio when resizing</label>
+          </div>
+          <div class="wotd-social-export-preview-wrap" data-wotd-social-preview-wrap>
+            <div class="wotd-social-export-preview-scaler" data-wotd-social-preview-scaler></div>
+          </div>
+          <p class="small text-danger d-none mb-0" data-wotd-social-export-error role="alert"></p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="button" class="btn btn-primary" data-wotd-social-download>
+            <i class="bi bi-download me-1" aria-hidden="true"></i>Download PNG
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="application/json" id="wodSocialExportPayload"><%- JSON.stringify({
+    dateKey,
+    word: entry.quoteText,
+    brandName: wodBrandName
+  }) %></script>
+  <script src="<%= typeof staticAssetUrl === 'function' ? staticAssetUrl('/scripts/vendor/html-to-image.js') : '/scripts/vendor/html-to-image.js' %>"></script>
+<% } %>
+
+<% if (entry && photoUrl) { %>
+  <%- include('./partials/modal_ImageViewer') %>
+<% } %>

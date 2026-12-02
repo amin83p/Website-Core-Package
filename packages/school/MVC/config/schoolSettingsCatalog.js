@@ -72,6 +72,13 @@ const SCHOOL_SETTINGS_GROUPS = Object.freeze([
     order: 41.5
   }),
   Object.freeze({
+    key: 'wisdom-of-day',
+    title: 'Wisdom of Day',
+    description: 'Show the daily approved wisdom quote on the school dashboard and optional public home page.',
+    icon: 'bi-chat-quote',
+    order: 41.6
+  }),
+  Object.freeze({
     key: 'timesheet-parameters',
     title: 'Timesheet Parameters',
     description: 'Configure how class sessions with no student enrollment appear on timesheets.',

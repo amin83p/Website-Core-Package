@@ -1,10 +1,18 @@
 {
   "id": "school",
   "name": "School",
-  "version": "0.1.2",
+  "version": "0.1.6",
   "mountPath": "/school",
   "enabledByDefault": false,
   "routes": [
+    {
+      "id": "school-wisdom-of-day-router",
+      "method": "USE",
+      "path": "/school/wisdom-of-day",
+      "router": "MVC/routes/wisdomOfDayRoutes.js",
+      "metadataOnly": false,
+      "active": true
+    },
     {
       "method": "USE",
       "path": "/school",
@@ -153,6 +161,9 @@
         },
         {
           "id": "445588"
+        },
+        {
+          "id": "445589"
         },
         {
           "id": "446106"
@@ -4818,6 +4829,68 @@
       "subsections": [],
       "related": [],
       "adoptExisting": true
+    },
+    {
+      "id": "445589",
+      "name": "SCHOOL_WISDOM_OF_THE_DAY",
+      "category": "SCHOOL",
+      "description": "Submit wisdom quotes for approval and display one approved quote per day on the school dashboard and public home.",
+      "active": true,
+      "trackState": true,
+      "minimumAccessRequirement": 7,
+      "dashboardDisplay": true,
+      "mainDashboardDisplay": false,
+      "navigatorSection": false,
+      "homeURL": "/school/wisdom-of-day",
+      "inactiveMessage": "",
+      "message": "",
+      "operations": [
+        {
+          "id": "OP1001",
+          "sessionAttempts": 10,
+          "sessionTime": 30,
+          "active": true
+        },
+        {
+          "id": "OP1002",
+          "sessionAttempts": 10,
+          "sessionTime": 30,
+          "active": true
+        },
+        {
+          "id": "OP1003",
+          "sessionAttempts": 10,
+          "sessionTime": 30,
+          "active": true
+        },
+        {
+          "id": "OP1004",
+          "sessionAttempts": 10,
+          "sessionTime": 30,
+          "active": true
+        },
+        {
+          "id": "OP1005",
+          "sessionAttempts": 10,
+          "sessionTime": 30,
+          "active": true
+        },
+        {
+          "id": "OP1006",
+          "sessionAttempts": 10,
+          "sessionTime": 30,
+          "active": true
+        },
+        {
+          "id": "OP1014",
+          "sessionAttempts": 10,
+          "sessionTime": 30,
+          "active": true
+        }
+      ],
+      "subsections": [],
+      "related": [],
+      "adoptExisting": true
     }
   ],
   "symbols": [
@@ -5734,6 +5807,18 @@
       "tags": [
         "SCHOOL_WORD_OF_DAY",
         "445588"
+      ],
+      "orgId": "SYSTEM",
+      "adoptExisting": true
+    },
+    {
+      "id": "SYM_SCHOOL_WISDOM_OF_THE_DAY_001",
+      "name": "SCHOOL_WISDOM_OF_THE_DAY",
+      "type": "class",
+      "value": "bi bi-quote",
+      "tags": [
+        "SCHOOL_WISDOM_OF_THE_DAY",
+        "445589"
       ],
       "orgId": "SYSTEM",
       "adoptExisting": true
@@ -10558,6 +10643,18 @@
       "applyDefault": true
     },
     {
+      "key": "school.wisdomOfDay",
+      "packageName": "SCHOOL",
+      "group": "School Uploads",
+      "label": "Wisdom of Day Media",
+      "defaultTemplate": "school/wisdom-of-day/{entryId}/{kind}",
+      "placeholders": [
+        "entryId",
+        "kind"
+      ],
+      "applyDefault": true
+    },
+    {
       "key": "school.bookPdf",
       "packageName": "SCHOOL",
       "group": "School Uploads",
@@ -11187,6 +11284,11 @@
       "collectionName": "schoolWordOfDay"
     },
     {
+      "entityType": "wisdomOfDay",
+      "label": "Wisdom of Day",
+      "collectionName": "schoolWisdomOfDay"
+    },
+    {
       "entityType": "tasks",
       "label": "Tasks",
       "collectionName": "schoolTasks"
@@ -11283,6 +11385,30 @@
         "mongo"
       ],
       "idempotencyKey": "school:section:school-word-of-day"
+    },
+    {
+      "id": "school-wisdom-of-day-section",
+      "version": "0.1.5",
+      "description": "Ensure SCHOOL_WISDOM_OF_THE_DAY section, symbol, School dashboard link, and SCHOOL_STAFF access are present in MongoDB.",
+      "run": "seeders/school-wisdom-of-day-section-run.js",
+      "revert": "seeders/school-wisdom-of-day-section-revert.js",
+      "mode": "upsert",
+      "backendModes": [
+        "mongo"
+      ],
+      "idempotencyKey": "school:section:school-wisdom-of-day"
+    },
+    {
+      "id": "school-wisdom-of-day-ai-autofill",
+      "version": "0.1.6",
+      "description": "Upsert school.wisdom_of_day_autofill in MongoDB schoolAiServiceDefinitions from the maintenance seed (prompts, schema, Gemini grounding).",
+      "run": "seeders/school-wisdom-of-day-ai-autofill-run.js",
+      "revert": "seeders/school-wisdom-of-day-ai-autofill-revert.js",
+      "mode": "upsert",
+      "backendModes": [
+        "mongo"
+      ],
+      "idempotencyKey": "school:ai-service-definition:school.wisdom_of_day_autofill"
     }
   ],
   "migrations": [],

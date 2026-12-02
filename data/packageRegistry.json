@@ -78,8 +78,8 @@
   {
     "packageId": "credit",
     "version": "0.1.0",
-    "enabled": true,
-    "installStatus": "enabled",
+    "enabled": false,
+    "installStatus": "disabled",
     "metadata": {
       "packageName": "Credit",
       "mountPath": "/credit",
@@ -117,8 +117,8 @@
   {
     "packageId": "ielts",
     "version": "0.1.0",
-    "enabled": true,
-    "installStatus": "enabled",
+    "enabled": false,
+    "installStatus": "disabled",
     "metadata": {
       "packageName": "IELTS",
       "mountPath": "/ielts",
@@ -156,8 +156,8 @@
   {
     "packageId": "benchpath",
     "version": "0.1.0",
-    "enabled": true,
-    "installStatus": "enabled",
+    "enabled": false,
+    "installStatus": "disabled",
     "metadata": {
       "packageName": "BenchPath",
       "mountPath": "/benchpath",

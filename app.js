@@ -767,6 +767,7 @@ function shouldRetryPackageFailure(row = {}) {
   if (code === 'PACKAGE_RUNTIME_ROUTE_MOUNT_FAILED') return true;
   if (/no manifest file found/i.test(message)) return true;
   if (/runtime route|route mount/i.test(message)) return true;
+  if (/mongodb is not connected yet/i.test(message)) return true;
   return false;
 }
 

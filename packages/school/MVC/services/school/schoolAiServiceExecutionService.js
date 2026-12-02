@@ -250,6 +250,14 @@ async function run({
     accessContext
   );
   const timeoutMs = resolveInvokeTimeoutMs(definition);
+  const invokeOptions = definition?.invokeOptions && typeof definition.invokeOptions === 'object'
+    ? definition.invokeOptions
+    : (definition?.output?.invokeOptions && typeof definition.output.invokeOptions === 'object'
+      ? definition.output.invokeOptions
+      : null);
+  const responseSchema = definition?.output?.mode === 'json' && definition?.output?.jsonSchema
+    ? definition.output.jsonSchema
+    : undefined;
   const llm = await schoolAiProviderInvokeService.sendTextPrompt({
     binding,
     prompt: userPrompt,
@@ -259,16 +267,21 @@ async function run({
     inputPayload: inputPayloadForRecord,
     accessContext,
     timeoutMs,
-    requestLabel: serviceKey
+    requestLabel: serviceKey,
+    invokeOptions,
+    responseMimeType: responseSchema ? 'application/json' : undefined,
+    responseSchema
   });
   const formatted = formatOutput(definition.output, llm.text, llm.traceId);
+  const groundingCitations = Array.isArray(llm.groundingCitations) ? llm.groundingCitations : [];
   return {
     ...formatted,
     serviceKey,
     modelId: llm.modelUsed || binding.modelId,
     traceId: llm.traceId || formatted.traceId,
     usageRecordId: llm.usageRecordId || null,
-    inputPayloadSnapshot: inputPayloadForRecord
+    inputPayloadSnapshot: inputPayloadForRecord,
+    groundingCitations
   };
 }
 

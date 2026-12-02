@@ -1,0 +1,413 @@
+<style>
+  #wisdomOfDayEntryModal .modal-content {
+    border: 0;
+    border-radius: 1rem;
+    overflow: hidden;
+    box-shadow: 0 1.25rem 3rem rgba(15, 23, 42, 0.18);
+  }
+  #wisdomOfDayEntryModal .wotd-entry-modal-header {
+    background: linear-gradient(135deg, #f8fafc 0%, #eef2ff 100%);
+    border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+    padding: 1.25rem 1.5rem;
+    gap: 1rem;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-header-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem 1.25rem;
+    width: 100%;
+    padding-right: 2.5rem;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-header-status {
+    flex-shrink: 0;
+    align-self: center;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.35rem;
+    text-align: right;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-header-status-chips {
+    justify-content: flex-end;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-header-status:empty {
+    display: none;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-header-status .badge {
+    font-size: 0.95rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    padding: 0.5rem 1rem;
+    border-radius: 2rem;
+    text-transform: capitalize;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-modal-title {
+    font-size: 1.75rem;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-modal-subtitle {
+    font-size: 1.05rem;
+    color: var(--bs-secondary-color);
+    margin-top: 0.4rem;
+    line-height: 1.35;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-header-phonetics {
+    display: inline-block;
+    font-size: 1.05rem;
+    color: #475569;
+    padding: 0.15rem 0;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-chip-row {
+    margin-top: 0.15rem;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-display-chip {
+    font-size: 0.85rem;
+    font-weight: 500;
+    padding: 0.45rem 0.75rem;
+    border-color: rgba(15, 23, 42, 0.12) !important;
+    background: #fff !important;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-details-toggle {
+    border-radius: 2rem;
+    font-weight: 600;
+    padding-inline: 0.85rem;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-meta-panel {
+    margin-bottom: 0.75rem;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-meta-panel .wotd-entry-meta-grid {
+    background: var(--bs-light, #f8f9fa);
+    border: 1px solid var(--bs-border-color);
+    border-radius: 0.65rem;
+    padding: 0.75rem 1rem;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-modal-body {
+    padding: 1.5rem 1.75rem 1.75rem;
+    font-size: 1.05rem;
+    line-height: 1.55;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-status-badge {
+    font-size: 0.9rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    padding: 0.45rem 0.85rem;
+    border-radius: 2rem;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-meaning-card {
+    background: var(--bs-light, #f8f9fa);
+    border: 1px solid var(--bs-border-color);
+    border-radius: 0.75rem;
+    padding: 1.15rem 1.35rem;
+    margin: 0.5rem 0 1.25rem;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-meaning-label {
+    font-size: 0.8rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--bs-secondary-color);
+    margin-bottom: 0.5rem;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-meaning-text {
+    font-size: 1.2rem;
+    font-weight: 500;
+    color: var(--bs-body-color);
+    margin: 0;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-meta-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+    gap: 1rem 1.25rem;
+    margin-top: 0.5rem;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-meta-item dt {
+    font-size: 0.8rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--bs-secondary-color);
+    margin-bottom: 0.25rem;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-meta-item dd {
+    font-size: 1.05rem;
+    font-weight: 600;
+    margin: 0;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-examples-title {
+    font-size: 1rem;
+    font-weight: 700;
+    margin: 1.5rem 0 0.75rem;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-examples-list {
+    font-size: 1.05rem;
+    padding-left: 1.35rem;
+    margin: 0;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-examples-list li {
+    margin-bottom: 0.65rem;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-media-modal {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-media-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1rem;
+    align-items: stretch;
+  }
+  @media (min-width: 768px) {
+    #wisdomOfDayEntryModal .wotd-entry-media-grid {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    }
+  }
+  #wisdomOfDayEntryModal .wotd-entry-photo-frame {
+    height: 200px;
+    min-height: 200px;
+    max-height: 200px;
+    border-radius: 0.85rem;
+    border: 1px dashed rgba(15, 23, 42, 0.14);
+    background: linear-gradient(145deg, #f8fafc 0%, #eef2ff 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    position: relative;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-photo-open {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    padding: 0;
+    margin: 0;
+    background: transparent;
+    position: relative;
+    cursor: zoom-in;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-photo-open .wotd-entry-media-img {
+    max-width: 100%;
+    max-height: 100%;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    display: block;
+    border-radius: 0.5rem;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-photo-zoom-hint {
+    position: absolute;
+    right: 0.5rem;
+    bottom: 0.5rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 0.25rem 0.55rem;
+    border-radius: 2rem;
+    background: rgba(15, 23, 42, 0.72);
+    color: #fff;
+    opacity: 0;
+    transition: opacity 0.2s ease;
+    pointer-events: none;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-photo-open:hover .wotd-entry-photo-zoom-hint,
+  #wisdomOfDayEntryModal .wotd-entry-photo-open:focus-visible .wotd-entry-photo-zoom-hint {
+    opacity: 1;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-photo-empty {
+    text-align: center;
+    color: var(--bs-secondary-color);
+    padding: 1rem;
+  }
+  #wisdomOfDayEntryModal .wotd-stylish-audio-player {
+    height: 200px;
+    border-radius: 0.85rem;
+    background: linear-gradient(135deg, #312e81 0%, #4f46e5 48%, #6366f1 100%);
+    box-shadow: 0 0.75rem 1.75rem rgba(79, 70, 229, 0.22);
+    padding: 1rem 1.1rem;
+    color: #fff;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  #wisdomOfDayEntryModal .wotd-audio-element {
+    display: none;
+  }
+  #wisdomOfDayEntryModal .wotd-audio-player-inner {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+  }
+  #wisdomOfDayEntryModal .wotd-audio-play-toggle {
+    width: 3.1rem;
+    height: 3.1rem;
+    border-radius: 50%;
+    border: 0;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: #fff;
+    color: #4f46e5;
+    font-size: 1.35rem;
+    box-shadow: 0 0.35rem 1rem rgba(15, 23, 42, 0.18);
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+  }
+  #wisdomOfDayEntryModal .wotd-audio-play-toggle:hover {
+    transform: scale(1.04);
+  }
+  #wisdomOfDayEntryModal .wotd-stylish-audio-player.is-playing .wotd-audio-play-toggle {
+    background: #e0e7ff;
+  }
+  #wisdomOfDayEntryModal .wotd-audio-player-main {
+    flex: 1;
+    min-width: 0;
+  }
+  #wisdomOfDayEntryModal .wotd-audio-player-label {
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    opacity: 0.9;
+    margin-bottom: 0.15rem;
+  }
+  #wisdomOfDayEntryModal .wotd-audio-player-title {
+    font-weight: 600;
+    font-size: 0.95rem;
+    margin-bottom: 0.65rem;
+    opacity: 0.98;
+  }
+  #wisdomOfDayEntryModal .wotd-audio-seek {
+    height: 0.35rem;
+    margin: 0 0 0.35rem;
+    accent-color: #fff;
+    cursor: pointer;
+  }
+  #wisdomOfDayEntryModal .wotd-audio-times {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.8rem;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.88;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-audio-slot-empty {
+    display: none;
+  }
+  @media (min-width: 768px) {
+    #wisdomOfDayEntryModal .wotd-entry-audio-slot-empty {
+      display: block;
+      height: 200px;
+    }
+  }
+  #wisdomOfDayEntryModal .wotd-entry-modal-footer {
+    background: #f8fafc;
+    border-top: 1px solid rgba(15, 23, 42, 0.08);
+    padding: 1.25rem 1.5rem 1.5rem;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-note-label {
+    font-size: 0.95rem;
+    font-weight: 600;
+    margin-bottom: 0.35rem;
+  }
+  #wisdomOfDayEntryModal #wotdListEntryWorkflowNote {
+    font-size: 1rem;
+    min-height: 4.5rem;
+    border-radius: 0.5rem;
+  }
+  #wisdomOfDayEntryModal .wotd-status-action-btn {
+    font-weight: 600;
+    border-radius: 2rem;
+    padding-inline: 0.95rem;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  }
+  #wisdomOfDayEntryModal #wotdListEntryActions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    justify-content: flex-end;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-display-alert {
+    font-size: 0.95rem;
+    border-radius: 0.5rem;
+    padding: 0.75rem 1rem;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-workflow-note-callout {
+    border: 1px solid rgba(220, 38, 38, 0.18);
+    border-left: 4px solid var(--bs-danger);
+    background: #fff5f5;
+    border-radius: 0.65rem;
+    padding: 0.85rem 1rem 0.9rem;
+    margin-bottom: 1rem;
+    cursor: pointer;
+    text-align: left;
+    width: 100%;
+    transition: box-shadow 0.15s ease, border-color 0.15s ease;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-workflow-note-callout:hover,
+  #wisdomOfDayEntryModal .wotd-entry-workflow-note-callout:focus-visible {
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+    border-color: rgba(220, 38, 38, 0.35);
+    outline: none;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-workflow-note-callout.status-on_hold {
+    border-left-color: var(--bs-info);
+    border-color: rgba(13, 202, 240, 0.25);
+    background: #f0fbff;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-workflow-note-callout.status-reopened {
+    border-left-color: var(--bs-primary);
+    border-color: rgba(13, 110, 253, 0.22);
+    background: #f5f8ff;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-workflow-note-callout.status-archived {
+    border-left-color: var(--bs-dark);
+    border-color: rgba(33, 37, 41, 0.22);
+    background: #f8f9fa;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-workflow-note-title {
+    font-size: 0.8rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #64748b;
+    margin-bottom: 0.35rem;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-workflow-note-text {
+    font-size: 1rem;
+    color: var(--bs-body-color);
+    margin: 0;
+    white-space: pre-wrap;
+  }
+  #wisdomOfDayEntryModal .wotd-entry-workflow-note-hint {
+    font-size: 0.8rem;
+    color: #64748b;
+    margin-top: 0.45rem;
+    margin-bottom: 0;
+  }
+</style>
+<div class="modal fade" id="wisdomOfDayEntryModal" tabindex="-1" aria-labelledby="wisdomOfDayEntryModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header wotd-entry-modal-header align-items-start flex-wrap position-relative">
+        <div class="wotd-entry-header-title-row flex-grow-1">
+          <div class="flex-grow-1 min-w-0">
+            <div class="modal-title wotd-entry-modal-title fw-bold mb-0 text-break" id="wisdomOfDayEntryModalLabel">Wisdom of the Day</div>
+            <div class="wotd-entry-modal-subtitle" id="wodListEntrySubtitle"></div>
+          </div>
+          <div class="wotd-entry-header-status" id="wodListEntryHeaderStatus" aria-live="polite"></div>
+        </div>
+        <button type="button" class="btn-close position-absolute top-0 end-0 mt-3 me-3" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body wotd-entry-modal-body" id="wodListEntryBody">
+        <div class="text-center text-muted py-5 fs-5"><span class="spinner-border me-2"></span>Loading…</div>
+      </div>
+      <div class="modal-footer wotd-entry-modal-footer flex-column align-items-stretch gap-3">
+        <div class="d-flex flex-wrap gap-2 justify-content-end w-100" id="wodListEntryActions"></div>
+      </div>
+    </div>
+  </div>
+</div>

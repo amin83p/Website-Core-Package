@@ -2,6 +2,7 @@
 
 const aiProviderService = require('./ai/aiProviderService');
 const schoolAiTokenUsageDataService = require('./schoolAiTokenUsageDataService');
+const { formatProviderErrorForUser } = require('./schoolAiProviderErrorService');
 
 function tokenSummary(response = {}) {
   const usage = response?.usage && typeof response.usage === 'object' ? response.usage : {};
@@ -10,6 +11,13 @@ function tokenSummary(response = {}) {
     completionTokenCount: usage.candidatesTokenCount ?? usage.completionTokenCount ?? null,
     totalTokenCount: usage.totalTokenCount ?? null
   };
+}
+
+function normalizeGroundingCitations(response = {}) {
+  const fromTop = Array.isArray(response.groundingCitations) ? response.groundingCitations : [];
+  if (fromTop.length) return fromTop;
+  const fromOutput = response?.outputPayload?.groundingCitations;
+  return Array.isArray(fromOutput) ? fromOutput : [];
 }
 
 async function sendTextPrompt({
@@ -21,7 +29,10 @@ async function sendTextPrompt({
   timeoutMs,
   usageMeta,
   inputPayload,
-  accessContext
+  accessContext,
+  invokeOptions,
+  responseMimeType,
+  responseSchema
 } = {}) {
   if (!binding) throw new Error('AI binding is required.');
   const started = Date.now();
@@ -36,9 +47,16 @@ async function sendTextPrompt({
       modelId: binding.modelId,
       credentials: binding.credentials,
       requestLabel: requestLabel || binding.serviceKey,
-      timeoutMs: effectiveTimeout
+      timeoutMs: effectiveTimeout,
+      invokeOptions,
+      responseMimeType,
+      responseSchema
     });
     const usage = tokenSummary(response);
+    const groundingCitations = normalizeGroundingCitations(response);
+    const outputPayload = groundingCitations.length
+      ? { groundingCitations }
+      : null;
     const usageRecord = await schoolAiTokenUsageDataService.recordCall({
       orgId: binding.orgId,
       userId: binding.userId,
@@ -53,10 +71,16 @@ async function sendTextPrompt({
       responseSummary: String(response?.text || '').slice(0, 500),
       usage,
       inputPayload,
+      outputPayload,
       accessContext,
       ...usageExtras
     }, requestingUser);
-    return { ...response, traceId, usageRecordId: usageRecord?.id || null };
+    return {
+      ...response,
+      traceId,
+      usageRecordId: usageRecord?.id || null,
+      groundingCitations: normalizeGroundingCitations(response)
+    };
   } catch (error) {
     const usageRecord = await schoolAiTokenUsageDataService.recordCall({
       orgId: binding.orgId,
@@ -76,6 +100,7 @@ async function sendTextPrompt({
     }, requestingUser);
     const failed = error instanceof Error ? error : new Error(String(error));
     failed.usageRecordId = usageRecord?.id || null;
+    failed.message = formatProviderErrorForUser(failed);
     throw failed;
   }
 }

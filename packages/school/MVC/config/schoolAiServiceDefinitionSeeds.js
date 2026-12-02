@@ -56,7 +56,10 @@ function getDefinitionSeed(serviceKey = '') {
       : [],
     outputs,
     prompt: preset.prompt && typeof preset.prompt === 'object' ? { ...preset.prompt } : {},
-    output
+    output,
+    invokeOptions: preset.invokeOptions && typeof preset.invokeOptions === 'object'
+      ? { ...preset.invokeOptions }
+      : undefined
   };
 }
 

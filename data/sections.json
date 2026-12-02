@@ -4375,10 +4375,18 @@
     "navigatorSection": true,
     "mainDashboardDisplay": false,
     "subsections": [
-      { "id": "446210" },
-      { "id": "446211" },
-      { "id": "446212" },
-      { "id": "446213" }
+      {
+        "id": "446210"
+      },
+      {
+        "id": "446211"
+      },
+      {
+        "id": "446212"
+      },
+      {
+        "id": "446213"
+      }
     ],
     "related": [],
     "operations": [],
@@ -4398,11 +4406,36 @@
     "navigatorSection": false,
     "subsections": [],
     "operations": [
-      { "id": "OP1001", "sessionAttempts": 10, "sessionTime": 30, "active": true },
-      { "id": "OP1002", "sessionAttempts": 10, "sessionTime": 30, "active": true },
-      { "id": "OP1003", "sessionAttempts": 10, "sessionTime": 30, "active": true },
-      { "id": "OP1004", "sessionAttempts": 10, "sessionTime": 30, "active": true },
-      { "id": "OP1005", "sessionAttempts": 10, "sessionTime": 30, "active": true }
+      {
+        "id": "OP1001",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1002",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1003",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1004",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1005",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      }
     ],
     "packageId": "school",
     "packageName": "SCHOOL"
@@ -4420,8 +4453,18 @@
     "navigatorSection": false,
     "subsections": [],
     "operations": [
-      { "id": "OP1001", "sessionAttempts": 10, "sessionTime": 30, "active": true },
-      { "id": "OP1003", "sessionAttempts": 10, "sessionTime": 30, "active": true }
+      {
+        "id": "OP1001",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1003",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      }
     ],
     "packageId": "school",
     "packageName": "SCHOOL"
@@ -4439,10 +4482,30 @@
     "navigatorSection": false,
     "subsections": [],
     "operations": [
-      { "id": "OP1001", "sessionAttempts": 10, "sessionTime": 30, "active": true },
-      { "id": "OP1003", "sessionAttempts": 10, "sessionTime": 30, "active": true },
-      { "id": "OP1004", "sessionAttempts": 10, "sessionTime": 30, "active": true },
-      { "id": "OP1005", "sessionAttempts": 10, "sessionTime": 30, "active": true }
+      {
+        "id": "OP1001",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1003",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1004",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1005",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      }
     ],
     "packageId": "school",
     "packageName": "SCHOOL"
@@ -4460,10 +4523,30 @@
     "navigatorSection": false,
     "subsections": [],
     "operations": [
-      { "id": "OP1001", "sessionAttempts": 10, "sessionTime": 30, "active": true },
-      { "id": "OP1003", "sessionAttempts": 10, "sessionTime": 30, "active": true },
-      { "id": "OP1004", "sessionAttempts": 10, "sessionTime": 30, "active": true },
-      { "id": "OP1005", "sessionAttempts": 10, "sessionTime": 30, "active": true }
+      {
+        "id": "OP1001",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1003",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1004",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1005",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      }
     ],
     "packageId": "school",
     "packageName": "SCHOOL"
@@ -8510,14 +8593,54 @@
     "subsections": [],
     "related": [],
     "operations": [
-      { "id": "OP1001", "sessionAttempts": 5, "sessionTime": 15, "active": true },
-      { "id": "OP1002", "sessionAttempts": 5, "sessionTime": 15, "active": true },
-      { "id": "OP1003", "sessionAttempts": 5, "sessionTime": 15, "active": true },
-      { "id": "OP1004", "sessionAttempts": 5, "sessionTime": 15, "active": true },
-      { "id": "OP1005", "sessionAttempts": 5, "sessionTime": 15, "active": true },
-      { "id": "OP1012", "sessionAttempts": 5, "sessionTime": 15, "active": true },
-      { "id": "OP1013", "sessionAttempts": 5, "sessionTime": 15, "active": true },
-      { "id": "OP1022", "sessionAttempts": 5, "sessionTime": 15, "active": true }
+      {
+        "id": "OP1001",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      },
+      {
+        "id": "OP1002",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      },
+      {
+        "id": "OP1003",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      },
+      {
+        "id": "OP1004",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      },
+      {
+        "id": "OP1005",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      },
+      {
+        "id": "OP1012",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      },
+      {
+        "id": "OP1013",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      },
+      {
+        "id": "OP1022",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      }
     ],
     "audit": {
       "createUser": "SYS_ROOT_001",
@@ -8541,9 +8664,15 @@
     "minimumAccessRequirement": 5,
     "navigatorSection": true,
     "subsections": [
-      { "id": "920221" },
-      { "id": "920222" },
-      { "id": "920223" }
+      {
+        "id": "920221"
+      },
+      {
+        "id": "920222"
+      },
+      {
+        "id": "920223"
+      }
     ],
     "related": [],
     "operations": [],
@@ -8571,15 +8700,60 @@
     "subsections": [],
     "related": [],
     "operations": [
-      { "id": "OP1001", "sessionAttempts": 5, "sessionTime": 15, "active": true },
-      { "id": "OP1002", "sessionAttempts": 5, "sessionTime": 15, "active": true },
-      { "id": "OP1003", "sessionAttempts": 5, "sessionTime": 15, "active": true },
-      { "id": "OP1004", "sessionAttempts": 5, "sessionTime": 15, "active": true },
-      { "id": "OP1005", "sessionAttempts": 5, "sessionTime": 15, "active": true },
-      { "id": "OP1012", "sessionAttempts": 5, "sessionTime": 15, "active": true },
-      { "id": "OP1013", "sessionAttempts": 5, "sessionTime": 15, "active": true },
-      { "id": "OP1022", "sessionAttempts": 5, "sessionTime": 15, "active": true },
-      { "id": "OP1024", "sessionAttempts": 5, "sessionTime": 15, "active": true }
+      {
+        "id": "OP1001",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      },
+      {
+        "id": "OP1002",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      },
+      {
+        "id": "OP1003",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      },
+      {
+        "id": "OP1004",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      },
+      {
+        "id": "OP1005",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      },
+      {
+        "id": "OP1012",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      },
+      {
+        "id": "OP1013",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      },
+      {
+        "id": "OP1022",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      },
+      {
+        "id": "OP1024",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      }
     ],
     "audit": {
       "createUser": "SYS_ROOT_001",
@@ -8605,15 +8779,60 @@
     "subsections": [],
     "related": [],
     "operations": [
-      { "id": "OP1001", "sessionAttempts": 5, "sessionTime": 15, "active": true },
-      { "id": "OP1002", "sessionAttempts": 5, "sessionTime": 15, "active": true },
-      { "id": "OP1003", "sessionAttempts": 5, "sessionTime": 15, "active": true },
-      { "id": "OP1004", "sessionAttempts": 5, "sessionTime": 15, "active": true },
-      { "id": "OP1005", "sessionAttempts": 5, "sessionTime": 15, "active": true },
-      { "id": "OP1012", "sessionAttempts": 5, "sessionTime": 15, "active": true },
-      { "id": "OP1013", "sessionAttempts": 5, "sessionTime": 15, "active": true },
-      { "id": "OP1022", "sessionAttempts": 5, "sessionTime": 15, "active": true },
-      { "id": "OP1024", "sessionAttempts": 5, "sessionTime": 15, "active": true }
+      {
+        "id": "OP1001",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      },
+      {
+        "id": "OP1002",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      },
+      {
+        "id": "OP1003",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      },
+      {
+        "id": "OP1004",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      },
+      {
+        "id": "OP1005",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      },
+      {
+        "id": "OP1012",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      },
+      {
+        "id": "OP1013",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      },
+      {
+        "id": "OP1022",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      },
+      {
+        "id": "OP1024",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      }
     ],
     "audit": {
       "createUser": "SYS_ROOT_001",
@@ -8639,15 +8858,60 @@
     "subsections": [],
     "related": [],
     "operations": [
-      { "id": "OP1001", "sessionAttempts": 5, "sessionTime": 15, "active": true },
-      { "id": "OP1002", "sessionAttempts": 5, "sessionTime": 15, "active": true },
-      { "id": "OP1003", "sessionAttempts": 5, "sessionTime": 15, "active": true },
-      { "id": "OP1004", "sessionAttempts": 5, "sessionTime": 15, "active": true },
-      { "id": "OP1005", "sessionAttempts": 5, "sessionTime": 15, "active": true },
-      { "id": "OP1012", "sessionAttempts": 5, "sessionTime": 15, "active": true },
-      { "id": "OP1013", "sessionAttempts": 5, "sessionTime": 15, "active": true },
-      { "id": "OP1022", "sessionAttempts": 5, "sessionTime": 15, "active": true },
-      { "id": "OP1024", "sessionAttempts": 5, "sessionTime": 15, "active": true }
+      {
+        "id": "OP1001",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      },
+      {
+        "id": "OP1002",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      },
+      {
+        "id": "OP1003",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      },
+      {
+        "id": "OP1004",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      },
+      {
+        "id": "OP1005",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      },
+      {
+        "id": "OP1012",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      },
+      {
+        "id": "OP1013",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      },
+      {
+        "id": "OP1022",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      },
+      {
+        "id": "OP1024",
+        "sessionAttempts": 5,
+        "sessionTime": 15,
+        "active": true
+      }
     ],
     "audit": {
       "createUser": "SYS_ROOT_001",
@@ -11362,6 +11626,1322 @@
         "id": "OP1005",
         "sessionAttempts": 5,
         "sessionTime": 15,
+        "active": true
+      }
+    ],
+    "subsections": [],
+    "related": [],
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "836953",
+    "name": "SCHOOL_ATTENDANCE_REPORT",
+    "category": "SCHOOL",
+    "description": "Student-centric attendance report across enrolled classes for a selected date range.",
+    "active": true,
+    "trackState": true,
+    "minimumAccessRequirement": 5,
+    "dashboardDisplay": true,
+    "mainDashboardDisplay": false,
+    "navigatorSection": false,
+    "homeURL": "/school/attendances/report",
+    "inactiveMessage": "",
+    "message": "",
+    "operations": [
+      {
+        "id": "OP1001",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1002",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1003",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1004",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1005",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1006",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1010",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1012",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1013",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1022",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      }
+    ],
+    "subsections": [],
+    "related": [
+      {
+        "id": "778768"
+      }
+    ],
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "901539",
+    "name": "SCHOOL_CLASS_TEMPLATES",
+    "category": "SCHOOL",
+    "description": "Manage reusable class definition templates for quick class creation.",
+    "active": true,
+    "trackState": true,
+    "minimumAccessRequirement": 5,
+    "dashboardDisplay": true,
+    "mainDashboardDisplay": false,
+    "navigatorSection": false,
+    "homeURL": "/school/class-templates",
+    "inactiveMessage": "",
+    "message": "",
+    "operations": [
+      {
+        "id": "OP1001",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1002",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1003",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1004",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1005",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1012",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      }
+    ],
+    "subsections": [],
+    "related": [
+      {
+        "id": "442039"
+      }
+    ],
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "287315",
+    "name": "SCHOOL_LIBRARY",
+    "category": "SCHOOL",
+    "description": "School library hub for catalog, copies, patrons, circulation, and lending policies.",
+    "active": true,
+    "trackState": false,
+    "minimumAccessRequirement": 1,
+    "dashboardDisplay": true,
+    "mainDashboardDisplay": false,
+    "navigatorSection": true,
+    "homeURL": "/dashboard/section-nav/SCHOOL_LIBRARY",
+    "inactiveMessage": "",
+    "message": "",
+    "operations": [],
+    "subsections": [
+      {
+        "id": "445585"
+      },
+      {
+        "id": "446111"
+      },
+      {
+        "id": "446112"
+      },
+      {
+        "id": "446113"
+      },
+      {
+        "id": "446114"
+      },
+      {
+        "id": "446115"
+      },
+      {
+        "id": "446116"
+      },
+      {
+        "id": "446117"
+      }
+    ],
+    "related": [],
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "850722",
+    "name": "SCHOOL_LIBRARY_COPIES",
+    "category": "SCHOOL",
+    "description": "Manage physical and digital library copies linked to catalog books.",
+    "active": true,
+    "trackState": true,
+    "minimumAccessRequirement": 1,
+    "dashboardDisplay": true,
+    "mainDashboardDisplay": false,
+    "navigatorSection": false,
+    "homeURL": "/school/library/copies",
+    "inactiveMessage": "",
+    "message": "",
+    "operations": [
+      {
+        "id": "OP1001",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1002",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1003",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1004",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1005",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      }
+    ],
+    "subsections": [],
+    "related": [],
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "712419",
+    "name": "SCHOOL_LIBRARY_PATRONS",
+    "category": "SCHOOL",
+    "description": "Register and manage library patrons from school people.",
+    "active": true,
+    "trackState": true,
+    "minimumAccessRequirement": 1,
+    "dashboardDisplay": true,
+    "mainDashboardDisplay": false,
+    "navigatorSection": false,
+    "homeURL": "/school/library/patrons",
+    "inactiveMessage": "",
+    "message": "",
+    "operations": [
+      {
+        "id": "OP1001",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1002",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1003",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1004",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1005",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      }
+    ],
+    "subsections": [],
+    "related": [],
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "132769",
+    "name": "SCHOOL_LIBRARY_CIRCULATION",
+    "category": "SCHOOL",
+    "description": "Checkout, return, renew, and track overdue library loans.",
+    "active": true,
+    "trackState": true,
+    "minimumAccessRequirement": 1,
+    "dashboardDisplay": true,
+    "mainDashboardDisplay": false,
+    "navigatorSection": false,
+    "homeURL": "/school/library/circulation",
+    "inactiveMessage": "",
+    "message": "",
+    "operations": [
+      {
+        "id": "OP1001",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1002",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1003",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1004",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1005",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      }
+    ],
+    "subsections": [],
+    "related": [],
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "505228",
+    "name": "SCHOOL_LIBRARY_POLICIES",
+    "category": "SCHOOL",
+    "description": "Configure lending limits and digital access rules by patron role.",
+    "active": true,
+    "trackState": true,
+    "minimumAccessRequirement": 1,
+    "dashboardDisplay": true,
+    "mainDashboardDisplay": false,
+    "navigatorSection": false,
+    "homeURL": "/school/library/policies",
+    "inactiveMessage": "",
+    "message": "",
+    "operations": [
+      {
+        "id": "OP1001",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1002",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1003",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1004",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1005",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      }
+    ],
+    "subsections": [],
+    "related": [],
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "480534",
+    "name": "SCHOOL_LIBRARY_LOCATIONS",
+    "category": "SCHOOL",
+    "description": "Manage library location hierarchy from buildings down to assignable shelf spots.",
+    "active": true,
+    "trackState": true,
+    "minimumAccessRequirement": 1,
+    "dashboardDisplay": true,
+    "mainDashboardDisplay": false,
+    "navigatorSection": false,
+    "homeURL": "/school/library/locations",
+    "inactiveMessage": "",
+    "message": "",
+    "operations": [
+      {
+        "id": "OP1001",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1002",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1003",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1004",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1005",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      }
+    ],
+    "subsections": [],
+    "related": [],
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "672787",
+    "name": "SCHOOL_LIBRARY_BOOK_ASSIGNMENTS",
+    "category": "SCHOOL",
+    "description": "Assign catalog books to classes for instructional book coverage reports.",
+    "active": true,
+    "trackState": true,
+    "minimumAccessRequirement": 1,
+    "dashboardDisplay": true,
+    "mainDashboardDisplay": false,
+    "navigatorSection": false,
+    "homeURL": "/school/library/book-assignments",
+    "inactiveMessage": "",
+    "message": "",
+    "operations": [
+      {
+        "id": "OP1001",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1002",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1003",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1004",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1005",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      }
+    ],
+    "subsections": [],
+    "related": [],
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "156307",
+    "name": "SCHOOL_LIBRARY_BOOK_COVERING",
+    "category": "SCHOOL",
+    "description": "Teacher book coverage reports for assigned class books by session or period.",
+    "active": true,
+    "trackState": true,
+    "minimumAccessRequirement": 1,
+    "dashboardDisplay": true,
+    "mainDashboardDisplay": false,
+    "navigatorSection": false,
+    "homeURL": "/school/library/book-covering",
+    "inactiveMessage": "",
+    "message": "",
+    "operations": [
+      {
+        "id": "OP1001",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1002",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1003",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1004",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1005",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      }
+    ],
+    "subsections": [],
+    "related": [],
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "592462",
+    "name": "SCHOOL_AI_SERVICE_DEFINITIONS",
+    "category": "SCHOOL",
+    "description": "Inputs, prompts, and output shaping for registered school AI services.",
+    "active": true,
+    "trackState": true,
+    "minimumAccessRequirement": 1,
+    "dashboardDisplay": true,
+    "mainDashboardDisplay": false,
+    "navigatorSection": false,
+    "homeURL": "/school/ai-assist/service-definitions",
+    "inactiveMessage": "",
+    "message": "",
+    "operations": [
+      {
+        "id": "OP1001",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1003",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      }
+    ],
+    "subsections": [],
+    "related": [],
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "841873",
+    "name": "SCHOOL_WORK_SESSIONS",
+    "category": "SCHOOL",
+    "description": "Browse and manage assigned work sessions across school activities.",
+    "active": true,
+    "trackState": true,
+    "minimumAccessRequirement": 5,
+    "dashboardDisplay": true,
+    "mainDashboardDisplay": false,
+    "navigatorSection": false,
+    "homeURL": "/school/work-sessions",
+    "inactiveMessage": "",
+    "message": "",
+    "operations": [
+      {
+        "id": "OP1001",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1002",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1003",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1004",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1005",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      }
+    ],
+    "subsections": [],
+    "related": [],
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "209163",
+    "name": "SCHOOL_CLASS_CONDUCT_MATRIX",
+    "category": "SCHOOL",
+    "description": "Class conduct matrix: view and enter session conduct ratings across students for a class.",
+    "active": true,
+    "trackState": true,
+    "minimumAccessRequirement": 5,
+    "dashboardDisplay": true,
+    "mainDashboardDisplay": false,
+    "navigatorSection": false,
+    "homeURL": "/school/conduct-matrix",
+    "inactiveMessage": "",
+    "message": "",
+    "operations": [
+      {
+        "id": "OP1001",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1002",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1003",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1004",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1005",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1006",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1010",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1012",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1013",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1022",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      }
+    ],
+    "subsections": [],
+    "related": [
+      {
+        "id": "358609"
+      },
+      {
+        "id": "778773"
+      }
+    ],
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "698009",
+    "name": "SCHOOL_CLASS_CONDUCT_REPORT",
+    "category": "SCHOOL",
+    "description": "Student-centric class conduct report across enrolled classes for a selected date range.",
+    "active": true,
+    "trackState": true,
+    "minimumAccessRequirement": 5,
+    "dashboardDisplay": true,
+    "mainDashboardDisplay": false,
+    "navigatorSection": false,
+    "homeURL": "/school/class-conduct-report",
+    "inactiveMessage": "",
+    "message": "",
+    "operations": [
+      {
+        "id": "OP1001",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1002",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1003",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1004",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1005",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1006",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1010",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1012",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1013",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1022",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      }
+    ],
+    "subsections": [],
+    "related": [
+      {
+        "id": "778772"
+      }
+    ],
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "838323",
+    "name": "SCHOOL_SEMI_MONTHLY_REPORT",
+    "category": "SCHOOL",
+    "description": "Student-centric semi-monthly report listing enrolled classes and matching report instances for a selected date range.",
+    "active": true,
+    "trackState": true,
+    "minimumAccessRequirement": 5,
+    "dashboardDisplay": true,
+    "mainDashboardDisplay": false,
+    "navigatorSection": false,
+    "homeURL": "/school/reports/semi-monthly",
+    "inactiveMessage": "",
+    "message": "",
+    "operations": [
+      {
+        "id": "OP1001",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1002",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1003",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1004",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1005",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1006",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1010",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1012",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1013",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1022",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      }
+    ],
+    "subsections": [],
+    "related": [],
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "155072",
+    "name": "SCHOOL_SESSION_STUDENT_CASES",
+    "category": "SCHOOL",
+    "description": "Session student cases saved from Manage Session.",
+    "active": true,
+    "trackState": true,
+    "minimumAccessRequirement": 5,
+    "dashboardDisplay": true,
+    "mainDashboardDisplay": false,
+    "navigatorSection": false,
+    "homeURL": "/school/session-student-cases",
+    "inactiveMessage": "",
+    "message": "",
+    "operations": [
+      {
+        "id": "OP1001",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1002",
+        "sessionAttempts": 50,
+        "sessionTime": 60,
+        "active": true
+      },
+      {
+        "id": "OP1003",
+        "sessionAttempts": 50,
+        "sessionTime": 60,
+        "active": true
+      },
+      {
+        "id": "OP1004",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1005",
+        "sessionAttempts": 50,
+        "sessionTime": 60,
+        "active": true
+      },
+      {
+        "id": "OP1006",
+        "sessionAttempts": 50,
+        "sessionTime": 60,
+        "active": true
+      },
+      {
+        "id": "OP1014",
+        "sessionAttempts": 50,
+        "sessionTime": 60,
+        "active": true
+      }
+    ],
+    "subsections": [],
+    "related": [
+      {
+        "id": "358609"
+      }
+    ],
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "619975",
+    "name": "SCHOOL_REFERRALS",
+    "category": "SCHOOL",
+    "description": "Manage school referral contacts and their referring funder organizations.",
+    "active": true,
+    "trackState": true,
+    "minimumAccessRequirement": 5,
+    "dashboardDisplay": true,
+    "mainDashboardDisplay": false,
+    "navigatorSection": false,
+    "homeURL": "/school/referrals",
+    "inactiveMessage": "",
+    "message": "",
+    "operations": [
+      {
+        "id": "OP1001",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1002",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1003",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1004",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1005",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      }
+    ],
+    "subsections": [],
+    "related": [],
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "111907",
+    "name": "SCHOOL_NOTIFICATION_CENTER",
+    "category": "SCHOOL",
+    "description": "Configure notification rules, preview consolidated reminders, and queue email or SMS delivery.",
+    "active": true,
+    "trackState": true,
+    "minimumAccessRequirement": 5,
+    "dashboardDisplay": true,
+    "mainDashboardDisplay": false,
+    "navigatorSection": false,
+    "homeURL": "/school/notification-center",
+    "inactiveMessage": "",
+    "message": "",
+    "operations": [
+      {
+        "id": "OP1001",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1002",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1003",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1005",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1012",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      }
+    ],
+    "subsections": [],
+    "related": [],
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "668776",
+    "name": "SCHOOL_STUDENT_MANAGEMENT",
+    "category": "SCHOOL",
+    "description": "Search students, review profiles, and monitor student population from one workspace.",
+    "active": true,
+    "trackState": true,
+    "minimumAccessRequirement": 5,
+    "dashboardDisplay": true,
+    "mainDashboardDisplay": false,
+    "navigatorSection": false,
+    "homeURL": "/school/student-management",
+    "inactiveMessage": "",
+    "message": "",
+    "operations": [
+      {
+        "id": "OP1001",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1002",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1003",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1004",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1005",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      }
+    ],
+    "subsections": [],
+    "related": [],
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "439842",
+    "name": "SCHOOL_WORD_OF_DAY",
+    "category": "SCHOOL",
+    "description": "Submit vocabulary entries for approval and display one approved word per day on the school dashboard.",
+    "active": true,
+    "trackState": true,
+    "minimumAccessRequirement": 7,
+    "dashboardDisplay": true,
+    "mainDashboardDisplay": false,
+    "navigatorSection": false,
+    "homeURL": "/school/word-of-day",
+    "inactiveMessage": "",
+    "message": "",
+    "operations": [
+      {
+        "id": "OP1001",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1002",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1003",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1004",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1005",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1006",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1014",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      }
+    ],
+    "subsections": [],
+    "related": [],
+    "packageId": "school",
+    "packageName": "SCHOOL",
+    "package": {
+      "packageId": "school",
+      "packageName": "SCHOOL"
+    }
+  },
+  {
+    "id": "678658",
+    "name": "SCHOOL_WISDOM_OF_THE_DAY",
+    "category": "SCHOOL",
+    "description": "Submit wisdom quotes for approval and display one approved quote per day on the school dashboard and public home.",
+    "active": true,
+    "trackState": true,
+    "minimumAccessRequirement": 7,
+    "dashboardDisplay": true,
+    "mainDashboardDisplay": false,
+    "navigatorSection": false,
+    "homeURL": "/school/wisdom-of-day",
+    "inactiveMessage": "",
+    "message": "",
+    "operations": [
+      {
+        "id": "OP1001",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1002",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1003",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1004",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1005",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1006",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
+        "active": true
+      },
+      {
+        "id": "OP1014",
+        "sessionAttempts": 10,
+        "sessionTime": 30,
         "active": true
       }
     ],

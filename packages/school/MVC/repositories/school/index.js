@@ -70,6 +70,7 @@ const classEnrollmentPeriodModel = require('../../models/school/classEnrollmentP
 const { normalizeTransactionSummary } = require('../../models/school/registrationTransactionSummary');
 const leaveRequestModel = require('../../models/school/leaveRequestModel');
 const wordOfDayModel = require('../../models/school/wordOfDayModel');
+const wisdomOfDayModel = require('../../models/school/wisdomOfDayModel');
 const taskModel = require('../../models/school/taskModel');
 const taskRoutingRuleModel = require('../../models/school/taskRoutingRuleModel');
 const notificationRuleModel = require('../../models/school/notificationRuleModel');
@@ -1933,6 +1934,29 @@ const schoolRepositories = {
     ],
     dateFields: ['audit.createDateTime', 'audit.lastUpdateDateTime', 'workflow.submittedAt', 'workflow.approvedAt', 'display.lastDisplayedAt']
   }),
+  wisdomOfDay: createSchoolRepository({
+    entityName: 'wisdomOfDay',
+    collectionName: 'schoolWisdomOfDay',
+    getAll: wisdomOfDayModel.getAllWisdomOfDayEntries,
+    getById: wisdomOfDayModel.getWisdomOfDayById,
+    create: wisdomOfDayModel.addWisdomOfDayEntry,
+    update: wisdomOfDayModel.updateWisdomOfDayEntry,
+    remove: wisdomOfDayModel.deleteWisdomOfDayEntry,
+    generateMongoCreateId: mongoCreateIdFromAllocator(schoolCatalogEntityIdService.allocateUniqueWisdomOfDayId),
+    defaultSearchFields: [
+      'id',
+      'orgId',
+      'quoteText',
+      'attributionName',
+      'status',
+      'authorUserId',
+      'authorName',
+      'contextNote',
+      'sourceTitle',
+      'sourceCitation'
+    ],
+    dateFields: ['audit.createDateTime', 'audit.lastUpdateDateTime', 'workflow.submittedAt', 'workflow.approvedAt', 'display.lastDisplayedAt']
+  }),
   attendanceChangeLogs: createSchoolRepository({
     entityName: 'attendanceChangeLogs',
     collectionName: 'schoolAttendanceChangeLogs',
@@ -3302,6 +3326,7 @@ assertQueryableCrudRepository('schoolRepositories.studentTermRegistrations', sch
 assertQueryableCrudRepository('schoolRepositories.classEnrollmentPeriods', schoolRepositories.classEnrollmentPeriods);
 assertQueryableCrudRepository('schoolRepositories.leaveRequests', schoolRepositories.leaveRequests);
 assertQueryableCrudRepository('schoolRepositories.wordOfDay', schoolRepositories.wordOfDay);
+assertQueryableCrudRepository('schoolRepositories.wisdomOfDay', schoolRepositories.wisdomOfDay);
 assertQueryableCrudRepository('schoolRepositories.attendanceChangeLogs', schoolRepositories.attendanceChangeLogs);
 assertQueryableCrudRepository('schoolRepositories.sessionStudentCases', schoolRepositories.sessionStudentCases);
 assertQueryableCrudRepository('schoolRepositories.tasks', schoolRepositories.tasks);

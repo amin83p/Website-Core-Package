@@ -78,6 +78,7 @@ async function buildSeedUpsertPayload(serviceKey, notesSuffix = '') {
     outputMode: 'json',
     jsonInstructions: preset.output.jsonInstructions,
     jsonSchema: preset.output.jsonSchema,
+    invokeOptions: preset.invokeOptions && typeof preset.invokeOptions === 'object' ? preset.invokeOptions : undefined,
     isActive: true,
     notes
   };

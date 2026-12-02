@@ -1,0 +1,14 @@
+<% const icon = (typeof sectionIcon !== 'undefined' && sectionIcon) ? sectionIcon : null;
+const fallbackClass = String(typeof sectionIconFallback !== 'undefined' ? sectionIconFallback : 'bi-grid-fill').trim() || 'bi-grid-fill';
+const iconType = icon ? String(icon.type || '').toLowerCase() : '';
+const iconValue = icon ? String(icon.value || '').trim() : '';
+%>
+<% if (iconType === 'class' && iconValue) { %>
+  <i class="<%= iconValue.replace(/"/g, '') %>" aria-hidden="true"></i>
+<% } else if (iconType === 'image' && iconValue) { %>
+  <img src="<%= iconValue.replace(/"/g, '') %>" alt="" loading="lazy" decoding="async">
+<% } else if (iconType === 'raw' && iconValue) { %>
+  <span class="section-symbol-raw" aria-hidden="true"><%- iconValue %></span>
+<% } else { %>
+  <i class="bi <%= fallbackClass.replace(/"/g, '') %>" aria-hidden="true"></i>
+<% } %>

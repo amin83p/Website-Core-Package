@@ -52,6 +52,9 @@ const studentDuplicateProfileService = require('../../services/school/studentDup
 const wordOfDayPolicyModel = require('../../models/school/wordOfDayPolicyModel');
 const wordOfDayPolicyService = require('../../services/school/wordOfDayPolicyService');
 const wordOfDayAccessService = require('../../services/school/wordOfDayAccessService');
+const wisdomOfDayPolicyModel = require('../../models/school/wisdomOfDayPolicyModel');
+const wisdomOfDayPolicyService = require('../../services/school/wisdomOfDayPolicyService');
+const wisdomOfDayAccessService = require('../../services/school/wisdomOfDayAccessService');
 
 const CONDUCT_LEVEL_CODES = Object.freeze(
   (conductRatingScalePolicyModel.DEFAULT_POLICY?.levels || []).map((row) => String(row.code))
@@ -437,10 +440,12 @@ async function loadSettingsPageData(req) {
     timesheetDisplayPolicy,
     enrollmentFinishAlertPolicy,
     wordOfDayPolicy,
+    wisdomOfDayPolicy,
     uploadLimitsPolicy,
     schedulingTimePolicy,
     canUpdate,
-    canConfigureWordOfDay
+    canConfigureWordOfDay,
+    canConfigureWisdomOfDay
   ] = await Promise.all([
     conductRatingScalePolicyModel.getPolicyForOrg(activeOrgId),
     attendanceMatrixPolicyModel.getPolicyForOrg(activeOrgId),
@@ -455,10 +460,12 @@ async function loadSettingsPageData(req) {
     timesheetDisplayPolicyModel.getPolicyForOrg(activeOrgId),
     enrollmentFinishAlertPolicyModel.getPolicyForOrg(activeOrgId),
     wordOfDayPolicyModel.getPolicyForOrg(activeOrgId),
+    wisdomOfDayPolicyModel.getPolicyForOrg(activeOrgId),
     uploadLimitsPolicyModel.getPolicyForOrg(activeOrgId),
     schedulingTimePolicyModel.getPolicyForOrg(activeOrgId),
     userCanUpdateSchoolSettings(req.user, req.ip),
-    wordOfDayAccessService.userCanConfigureWordOfDay(req.user, req.ip)
+    wordOfDayAccessService.userCanConfigureWordOfDay(req.user, req.ip),
+    wisdomOfDayAccessService.userCanConfigureWisdomOfDay(req.user, req.ip)
   ]);
   const studentAttendanceReportLabels = await resolveStudentAttendanceReportLabels(
     studentAttendanceReportPolicy,
@@ -526,6 +533,12 @@ async function loadSettingsPageData(req) {
     wordOfDayPolicy?.publicSourceOrgId || activeOrgId || ''
   ).trim();
   const wordOfDayPublicSourceOrgLabel = resolveOrganizationLabel(req.user, wordOfDayPublicSourceOrgId);
+  const wisdomOfDayUserAllowedOrganizations = listUserAllowedOrganizations(req.user);
+  const wisdomOfDayPublicSourceOrgSinglePicker = wisdomOfDayUserAllowedOrganizations.length === 1;
+  const wisdomOfDayPublicSourceOrgId = String(
+    wisdomOfDayPolicy?.publicSourceOrgId || activeOrgId || ''
+  ).trim();
+  const wisdomOfDayPublicSourceOrgLabel = resolveOrganizationLabel(req.user, wisdomOfDayPublicSourceOrgId);
 
   return {
     activeOrgId,
@@ -533,6 +546,7 @@ async function loadSettingsPageData(req) {
     groups: listSchoolSettingsGroups(),
     canUpdate,
     canConfigureWordOfDay,
+    canConfigureWisdomOfDay,
     conductPolicy,
     attendancePolicy,
     attendanceThresholdsEnabled: attendanceConfig.thresholdsEnabled,
@@ -560,6 +574,10 @@ async function loadSettingsPageData(req) {
     wordOfDayUserAllowedOrganizations,
     wordOfDayPublicSourceOrgSinglePicker,
     wordOfDayPublicSourceOrgLabel,
+    wisdomOfDayPolicy,
+    wisdomOfDayUserAllowedOrganizations,
+    wisdomOfDayPublicSourceOrgSinglePicker,
+    wisdomOfDayPublicSourceOrgLabel,
     timesheetImportActivityOptions,
     statutoryHolidayPublicActivityOptions,
     statutoryHolidayMappingYearOptions,
@@ -1026,6 +1044,44 @@ async function saveEnrollmentFinishAlertPolicy(req, res) {
   }
 }
 
+async function saveWisdomOfDayPolicy(req, res) {
+  try {
+    const canConfigure = await wisdomOfDayAccessService.userCanConfigureWisdomOfDay(req.user, req.ip);
+    if (!canConfigure) {
+      return res.status(403).json({
+        status: 'error',
+        message: 'You do not have permission to configure Wisdom of Day display settings.'
+      });
+    }
+    const activeOrgId = activeOrgIdOrThrow(req.user);
+    const normalized = wisdomOfDayPolicyService.validatePolicyInput({
+      schoolDashboardEnabled: req.body?.schoolDashboardEnabled,
+      publicHomeEnabled: req.body?.publicHomeEnabled,
+      publicSourceOrgId: req.body?.publicSourceOrgId || activeOrgId,
+      showAuthorOnDisplay: req.body?.showAuthorOnDisplay,
+      showDifficultyOnDisplay: req.body?.showDifficultyOnDisplay,
+      yearlyContributionLimitPerUser: req.body?.yearlyContributionLimitPerUser
+    });
+    const policy = await wisdomOfDayPolicyModel.savePolicyForOrg(
+      activeOrgId,
+      normalized,
+      req.user?.id
+    );
+    const sourceOrgLabel = resolveOrganizationLabel(req.user, policy.publicSourceOrgId);
+    return res.json({
+      status: 'success',
+      message: 'Wisdom of Day display settings were updated.',
+      policy,
+      publicSourceOrgLabel: sourceOrgLabel || policy.publicSourceOrgId || ''
+    });
+  } catch (error) {
+    return res.status(Number(error?.statusCode) || 500).json({
+      status: 'error',
+      message: error?.message || 'Failed to save Wisdom of Day settings.'
+    });
+  }
+}
+
 async function saveWordOfDayPolicy(req, res) {
   try {
     const canConfigure = await wordOfDayAccessService.userCanConfigureWordOfDay(req.user, req.ip);
@@ -1257,6 +1313,7 @@ module.exports = {
   saveTimesheetParametersPolicy,
   saveEnrollmentFinishAlertPolicy,
   saveWordOfDayPolicy,
+  saveWisdomOfDayPolicy,
   previewStatutoryHolidayDayMapping,
   mapStatutoryHolidayDays,
   saveTimesheetImportPolicy,

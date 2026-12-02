@@ -2,6 +2,7 @@ const express = require('express');
 const router  = express.Router();
 const homeCtrl = require('../controllers/homeController');
 const wordOfDayPublicController = require('../../packages/school/MVC/controllers/school/wordOfDayPublicController');
+const wisdomOfDayPublicController = require('../../packages/school/MVC/controllers/school/wisdomOfDayPublicController');
 const publicPageContentSettingsDataService = require('../services/publicPageContentSettingsDataService');
 const { requireAuth } = require('../middleware/authMiddleware');
 
@@ -14,6 +15,13 @@ router.post('/word-of-the-day/api/reaction', wordOfDayPublicController.postReact
 router.post('/word-of-the-day/api/page-visit', wordOfDayPublicController.postPageVisit);
 router.get('/word-of-the-day/api/social-export-image', requireAuth, wordOfDayPublicController.getSocialExportImage);
 router.get('/word-of-the-day/:dateKey', wordOfDayPublicController.showByDate);
+
+router.get('/wisdom-of-the-day', wisdomOfDayPublicController.showToday);
+router.get('/wisdom-of-the-day/api/:entryId/summary', wisdomOfDayPublicController.getReactionSummary);
+router.post('/wisdom-of-the-day/api/reaction', wisdomOfDayPublicController.postReaction);
+router.post('/wisdom-of-the-day/api/page-visit', wisdomOfDayPublicController.postPageVisit);
+router.get('/wisdom-of-the-day/api/social-export-image', requireAuth, wisdomOfDayPublicController.getSocialExportImage);
+router.get('/wisdom-of-the-day/:dateKey', wisdomOfDayPublicController.showByDate);
 
 router.get(['/about', 'aboutus', 'about-us'], async (req, res, next)=>{
     try {

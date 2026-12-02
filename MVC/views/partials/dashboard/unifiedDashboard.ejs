@@ -41,9 +41,12 @@
     ? heroFeedsInput.filter((item) => item && item.show !== false && String(item.partial || '').trim())
     : [];
   const hasDashboardHeroFeeds = dashboardHeroFeedItems.length > 0;
-  const dashboardBannerClass = hasDashboardHeroFeeds
-    ? `${key}-dashboard-banner ${key}-dashboard-banner--in-hero mb-0`
-    : `${key}-dashboard-banner mb-4`;
+  const compactHeroBanner = dashboardHeroFeedItems.length > 1;
+  const dashboardBannerClass = [
+    `${key}-dashboard-banner`,
+    hasDashboardHeroFeeds ? `${key}-dashboard-banner--in-hero mb-0` : 'mb-4',
+    compactHeroBanner ? `${key}-dashboard-banner--compact-hero` : ''
+  ].filter(Boolean).join(' ');
 %>
 
 <div class="sections-page <%= key %>-dashboard-page">
@@ -62,6 +65,41 @@
     <% }); %>
   <% } %>
   <div class="<%= dashboardBannerClass %>">
+    <% if (compactHeroBanner) { %>
+    <div class="<%= key %>-banner-compact w-100">
+      <div class="<%= key %>-banner-compact-top">
+        <div class="<%= key %>-banner-icon-wrap flex-shrink-0"><%- bannerIconHtml %></div>
+        <% if (showBannerActions && backHref && backLabel) { %>
+        <div class="<%= key %>-banner-actions-compact" aria-label="Dashboard navigation actions">
+          <a href="<%= backHref %>"
+            class="btn btn-light border border-secondary border-opacity-25 shadow-sm <%= key %>-banner-action-icon-btn <%= key %>-banner-btn-back"
+            aria-label="<%= String(backLabel).replace(/"/g, '&quot;') %>"
+            title="<%= String(backLabel).replace(/"/g, '&quot;') %>">
+            <i class="bi bi-arrow-left-short" aria-hidden="true"></i>
+            <span class="visually-hidden"><%= backLabel %></span>
+          </a>
+          <button type="button"
+            class="btn btn-outline-secondary bg-white bg-opacity-75 shadow-sm <%= key %>-banner-action-icon-btn <%= key %>-banner-btn-prev <%= key %>-btn-previous-menu"
+            id="<%= key %>BtnPreviousMenu"
+            aria-label="<%= String(previousLabel).replace(/&/g, '&amp;').replace(/"/g, '&quot;') %>"
+            title="<%= String(previousLabel).replace(/"/g, '&quot;') %>">
+            <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
+            <span class="visually-hidden"><%= previousLabel %></span>
+          </button>
+        </div>
+        <% } else if (badgeText) { %>
+          <span class="badge <%= badgeClass %> <%= key %>-banner-compact-badge"><%= badgeText %></span>
+        <% } %>
+      </div>
+      <h2 class="page-heading size-md m-0 text-start <%= key %>-banner-heading <%= key %>-banner-heading--compact"><%= titleText %></h2>
+      <% if (subtitleText) { %>
+        <p class="mb-0 text-muted text-start <%= key %>-banner-subtitle <%= key %>-banner-subtitle--compact" title="<%= String(subtitleText).replace(/"/g, '&quot;') %>"><%= subtitleText %></p>
+      <% } %>
+      <% if (badgeText && showBannerActions && backHref && backLabel) { %>
+        <span class="badge <%= badgeClass %> <%= key %>-banner-compact-badge <%= key %>-banner-compact-badge--below d-none d-md-inline-flex"><%= badgeText %></span>
+      <% } %>
+    </div>
+    <% } else { %>
     <div class="d-flex align-items-start justify-content-between gap-3 gap-md-4 w-100 <%= key %>-banner-row">
       <div class="d-flex align-items-start gap-3 gap-md-4 min-w-0 <%= key %>-banner-title-cluster">
         <div class="<%= key %>-banner-icon-wrap flex-shrink-0 align-self-start"><%- bannerIconHtml %></div>
@@ -101,7 +139,8 @@
         <% if (backHref && backLabel) { %>
           <a href="<%= backHref %>"
             class="btn <%= key %>-banner-btn <%= key %>-banner-btn-back btn-light border border-secondary border-opacity-25 shadow-sm fw-semibold"
-            aria-label="<%= String(backLabel).replace(/"/g, '&quot;') %>">
+            aria-label="<%= String(backLabel).replace(/"/g, '&quot;') %>"
+            title="<%= String(backLabel).replace(/"/g, '&quot;') %>">
             <i class="bi bi-arrow-left-short <%= key %>-banner-btn-icon flex-shrink-0" aria-hidden="true"></i><span class="<%= key %>-banner-btn-label"><%= backLabel %></span>
           </a>
           <button type="button"
@@ -118,6 +157,7 @@
       </div>
       <% } %>
     </div>
+    <% } %>
   </div>
   <% if (hasDashboardHeroFeeds) { %>
   </div>
@@ -354,16 +394,20 @@
     display: flex;
   }
   .<%= key %>-dashboard-hero-feed .word-of-day-widget--dashboard.wod-school-dash-card,
-  .<%= key %>-dashboard-hero-wod .word-of-day-widget--dashboard.wod-school-dash-card {
+  .<%= key %>-dashboard-hero-wod .word-of-day-widget--dashboard.wod-school-dash-card,
+  .<%= key %>-dashboard-hero-feed .wisdom-of-day-widget--dashboard.wotd-school-dash-card,
+  .<%= key %>-dashboard-hero-wod .wisdom-of-day-widget--dashboard.wotd-school-dash-card {
     margin-bottom: 0;
     width: 100%;
     max-width: 100%;
     height: 100%;
-    min-height: 100%;
+    min-height: 9.5rem;
     box-sizing: border-box;
   }
   .<%= key %>-dashboard-hero-feed .wod-widget-card-link,
-  .<%= key %>-dashboard-hero-wod .wod-widget-card-link {
+  .<%= key %>-dashboard-hero-wod .wod-widget-card-link,
+  .<%= key %>-dashboard-hero-feed .wotd-widget-card-link,
+  .<%= key %>-dashboard-hero-wod .wotd-widget-card-link {
     display: flex;
     flex-direction: column;
     flex: 1 1 auto;
@@ -371,11 +415,51 @@
     min-height: 100%;
   }
   .<%= key %>-dashboard-hero-feed .wod-widget-inner,
-  .<%= key %>-dashboard-hero-wod .wod-widget-inner {
+  .<%= key %>-dashboard-hero-wod .wod-widget-inner,
+  .<%= key %>-dashboard-hero-feed .wotd-widget-inner,
+  .<%= key %>-dashboard-hero-wod .wotd-widget-inner {
     flex: 1 1 auto;
     display: flex;
     flex-direction: column;
     justify-content: center;
+    min-height: 0;
+  }
+  .<%= key %>-dashboard-hero-feed .wod-widget-body,
+  .<%= key %>-dashboard-hero-wod .wod-widget-body,
+  .<%= key %>-dashboard-hero-feed .wotd-widget-body,
+  .<%= key %>-dashboard-hero-wod .wotd-widget-body {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-width: 0;
+  }
+  .<%= key %>-dashboard-hero-feed .wod-widget-row-word,
+  .<%= key %>-dashboard-hero-wod .wod-widget-row-word,
+  .<%= key %>-dashboard-hero-feed .wotd-widget-row-word,
+  .<%= key %>-dashboard-hero-wod .wotd-widget-row-word {
+    min-width: 0;
+  }
+  .<%= key %>-dashboard-hero-feed .wod-widget-word,
+  .<%= key %>-dashboard-hero-wod .wod-widget-word,
+  .<%= key %>-dashboard-hero-feed .wotd-widget-word,
+  .<%= key %>-dashboard-hero-wod .wotd-widget-word {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    word-break: break-word;
+    line-height: 1.12;
+    max-height: calc(1.12em * 2.2);
+  }
+  .<%= key %>-dashboard-hero-feed .wod-widget-phonetics,
+  .<%= key %>-dashboard-hero-wod .wod-widget-phonetics,
+  .<%= key %>-dashboard-hero-feed .wotd-widget-phonetics,
+  .<%= key %>-dashboard-hero-wod .wotd-widget-phonetics {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 100%;
   }
   .<%= key %>-dashboard-banner--in-hero {
     flex: 1 1 16rem;
@@ -389,6 +473,83 @@
   .<%= key %>-dashboard-banner--in-hero .<%= key %>-banner-row {
     flex: 1 1 auto;
     align-items: center;
+  }
+  .<%= key %>-dashboard-banner--compact-hero {
+    padding: 0.8rem 0.95rem;
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-height: 9.5rem;
+    box-sizing: border-box;
+  }
+  .<%= key %>-banner-compact {
+    display: flex;
+    flex-direction: column;
+    gap: 0.28rem;
+    min-width: 0;
+    width: 100%;
+  }
+  .<%= key %>-banner-compact-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem;
+    min-width: 0;
+  }
+  .<%= key %>-dashboard-banner--compact-hero .<%= key %>-banner-icon-wrap {
+    width: 52px;
+    height: 52px;
+    border-radius: 10px;
+  }
+  .<%= key %>-dashboard-banner--compact-hero .<%= key %>-banner-icon-wrap i {
+    font-size: 1.6rem;
+  }
+  .<%= key %>-banner-actions-compact {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-shrink: 0;
+    margin-left: auto;
+  }
+  .<%= key %>-banner-action-icon-btn {
+    width: 2.1rem;
+    min-width: 2.1rem;
+    height: 2.1rem;
+    padding: 0;
+    border-radius: 0.65rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.15rem;
+    line-height: 1;
+  }
+  .<%= key %>-banner-heading--compact {
+    font-size: clamp(1rem, 0.88rem + 0.45vw, 1.28rem) !important;
+    line-height: 1.18 !important;
+    letter-spacing: -0.01em;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+  }
+  .<%= key %>-banner-subtitle--compact {
+    font-size: 0.68rem;
+    line-height: 1.35;
+    opacity: 0.72;
+    margin: 0;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+    overflow: hidden;
+    word-break: break-word;
+  }
+  .<%= key %>-banner-compact-badge {
+    font-size: 0.65rem;
+    padding: 0.2rem 0.45rem;
+    flex-shrink: 0;
+  }
+  .<%= key %>-banner-compact-badge--below {
+    align-self: flex-start;
+    margin-top: 0.15rem;
   }
   @media (max-width: 991.98px) {
     .<%= key %>-dashboard-hero-row {

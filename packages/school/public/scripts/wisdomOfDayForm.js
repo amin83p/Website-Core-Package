@@ -1,0 +1,779 @@
+(function (global) {
+  'use strict';
+
+  let photo = {};
+  let audio = {};
+  let csrf = '';
+  let entryId = '';
+  let saving = false;
+  let displaySuggestion = {};
+  let lastOccasionGroups = [];
+
+  function qs(id) {
+    return document.getElementById(id);
+  }
+
+  function parseJsonInput(el, fallback) {
+    if (!el) return fallback;
+    try {
+      return JSON.parse(el.value || 'null') ?? fallback;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  function plainMessage(value) {
+    return String(value || '')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function messageIcon(icon) {
+    const ui = global.SchoolMessageUi;
+    return ui?.normalizeIcon ? ui.normalizeIcon(icon || 'error') : String(icon || 'error');
+  }
+
+  function messageOkButtonClass(icon) {
+    const normalized = messageIcon(icon);
+    if (normalized === 'error') return 'btn-danger';
+    if (normalized === 'warning') return 'btn-warning';
+    if (normalized === 'success') return 'btn-success';
+    return 'btn-primary';
+  }
+
+  async function showAlert(title, message, icon) {
+    const body = plainMessage(message || title || 'Something went wrong.');
+    const normalizedIcon = messageIcon(icon || 'error');
+    const ui = global.SchoolMessageUi;
+    if (ui?.showAlert) {
+      await ui.showAlert(title, normalizedIcon, body);
+      return;
+    }
+    if (typeof global.showMessageModal === 'function' && document.getElementById('messageModal')) {
+      await global.showMessageModal({
+        title: String(title || 'Message'),
+        message: body,
+        icon: normalizedIcon,
+        buttons: [{ text: 'OK', class: messageOkButtonClass(normalizedIcon) }]
+      });
+      return;
+    }
+    global.alert(body);
+  }
+
+  function apiHeaders(extra = {}) {
+    const headers = {
+      Accept: 'application/json',
+      'X-Ajax-Request': 'true',
+      ...(csrf ? { 'CSRF-Token': csrf } : {}),
+      ...extra
+    };
+    const actionStateId = String(
+      document.querySelector('#wisdomOfDayForm [name="actionStateId"]')?.value
+      || document.getElementById('actionStateIdRef')?.dataset?.id
+      || ''
+    ).trim();
+    if (actionStateId) headers['X-Action-State-Id'] = actionStateId;
+    return headers;
+  }
+
+  function escapeHtml(value) {
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function renderDisplaySuggestionSummary() {
+    const el = qs('wodDisplaySuggestionSummary');
+    if (!el) return;
+    const ds = displaySuggestion && typeof displaySuggestion === 'object' ? displaySuggestion : {};
+    if (ds.reviewerCleared) {
+      el.innerHTML = '<span class="text-muted">Display dates were cleared by a reviewer.</span>';
+      return;
+    }
+    const start = String(ds.startDate || '').trim();
+    const end = String(ds.endDate || '').trim();
+    if (!start || !end) {
+      el.textContent = 'No display dates selected.';
+      return;
+    }
+    const matchBadge = ds.matchExact
+      ? '<span class="badge bg-success-subtle text-success-emphasis border border-success-subtle me-1">Exact match</span>'
+      : (ds.matchedTitle
+        ? '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle me-1">Similar title</span>'
+        : '');
+    const title = ds.matchedTitle ? `Matched: <strong>${escapeHtml(ds.matchedTitle)}</strong>. ` : '';
+  const range = start === end ? start : `${start} → ${end}`;
+    el.innerHTML = `${matchBadge}${title}<span>Display suggestion: <strong>${escapeHtml(range)}</strong></span>`;
+  }
+
+  function syncDisplaySuggestionInput() {
+    const hidden = qs('wodDisplaySuggestionInput');
+    const occasionEl = qs('wodOccasionInput');
+    if (occasionEl) {
+      displaySuggestion.occasionInput = String(occasionEl.value || '').trim();
+    }
+    if (hidden) hidden.value = JSON.stringify(displaySuggestion || {});
+    renderDisplaySuggestionSummary();
+  }
+
+  function renderOccasionSuggestionsList(groups) {
+    const list = qs('wodOccasionSuggestionsList');
+    if (!list) return;
+    if (!Array.isArray(groups) || !groups.length) {
+      list.innerHTML = '<div class="small text-muted">No close matches on the school holiday calendar for that text.</div>';
+      return;
+    }
+    list.innerHTML = groups.map((group, index) => {
+      const exact = group.matchExact === true;
+      const badge = exact
+        ? '<span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">Exact match</span>'
+        : '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">Similar title</span>';
+      const range = group.suggestedStart === group.suggestedEnd
+        ? group.suggestedStart
+        : `${group.suggestedStart} → ${group.suggestedEnd}`;
+      return `<div class="border rounded p-2 mb-2 bg-white">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+          <strong>${escapeHtml(group.title || '')}</strong>
+          ${badge}
+        </div>
+        <div class="small text-muted mb-2">${escapeHtml(range || '')} · ${group.dates?.length || 0} day(s)</div>
+        <button type="button" class="btn btn-sm btn-outline-primary" data-wotd-pick-suggestion="${index}">Pick on calendar</button>
+      </div>`;
+    }).join('');
+    list.querySelectorAll('[data-wotd-pick-suggestion]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.getAttribute('data-wotd-pick-suggestion'));
+        const group = lastOccasionGroups[idx];
+        if (!group) return;
+        void openOccasionCalendar({ suggestionGroup: group });
+      });
+    });
+  }
+
+  function groupHighlightDates(group) {
+    return (Array.isArray(group?.dates) ? group.dates : [])
+      .map((row) => String(row?.date || '').slice(0, 10))
+      .filter(Boolean);
+  }
+
+  function allGroupHighlightDates(groups) {
+    const keys = new Set();
+    (Array.isArray(groups) ? groups : []).forEach((group) => {
+      groupHighlightDates(group).forEach((key) => keys.add(key));
+    });
+    return [...keys];
+  }
+
+  function primarySuggestionGroup(groups) {
+    const list = Array.isArray(groups) ? groups : [];
+    if (!list.length) return null;
+    return list.find((group) => group?.matchExact === true) || list[0];
+  }
+
+  function applyCalendarPickerResult(result, context = {}) {
+    if (!result?.startDate) return;
+    const metaGroup = context.suggestionGroup || primarySuggestionGroup(lastOccasionGroups);
+    const exactRange = metaGroup
+      && String(result.startDate) === String(metaGroup.suggestedStart || '').trim()
+      && String(result.endDate) === String(metaGroup.suggestedEnd || '').trim();
+    const linkedIds = exactRange && metaGroup
+      ? (Array.isArray(metaGroup.dates) ? metaGroup.dates : [])
+        .map((row) => String(row.holidayId || '').trim())
+        .filter(Boolean)
+      : [];
+    displaySuggestion = {
+      ...displaySuggestion,
+      matchedTitle: metaGroup ? String(metaGroup.title || '').trim() : '',
+      matchExact: metaGroup ? metaGroup.matchExact === true : false,
+      matchScore: metaGroup ? Number(metaGroup.score) || 0 : 0,
+      startDate: String(result.startDate || '').trim(),
+      endDate: String(result.endDate || '').trim(),
+      source: exactRange ? 'occasion_suggestion' : 'manual_calendar',
+      linkedHolidayIds: linkedIds,
+      reviewerCleared: false,
+      reviewerClearedAt: '',
+      reviewerClearedBy: '',
+      reviewerClearedByName: ''
+    };
+    syncDisplaySuggestionInput();
+  }
+
+  function clearDisplaySuggestionDates() {
+    displaySuggestion = {
+      ...displaySuggestion,
+      matchedTitle: '',
+      matchExact: false,
+      matchScore: 0,
+      startDate: '',
+      endDate: '',
+      source: '',
+      linkedHolidayIds: [],
+      reviewerCleared: false,
+      reviewerClearedAt: '',
+      reviewerClearedBy: '',
+      reviewerClearedByName: ''
+    };
+    syncDisplaySuggestionInput();
+    const list = qs('wodOccasionSuggestionsList');
+    if (list) list.innerHTML = '';
+  }
+
+  async function fetchOccasionSuggestions() {
+    const query = String(qs('wodOccasionInput')?.value || '').trim();
+    if (!query) {
+      await showAlert('Occasion required', 'Enter an occasion or event name first.', 'warning');
+      return;
+    }
+    const year = new Date().getFullYear();
+    const loading = typeof global.showLoading === 'function'
+      ? global.showLoading({ title: 'Wisdom of the Day', operation: 'Calendar', note: 'Searching holiday occasions…' })
+      : null;
+    let openCalendarAfterLoad = false;
+    try {
+      const res = await fetch('/school/wisdom-of-day/api/occasion-suggestions', {
+        method: 'POST',
+        headers: apiHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ query, year }),
+        credentials: 'same-origin'
+      });
+      const data = await readResponsePayload(res);
+      if (!res.ok) {
+        await showAlert('Search failed', data.message || 'Unable to search occasions.', 'error');
+        return;
+      }
+      lastOccasionGroups = Array.isArray(data.groups) ? data.groups : [];
+      if (!lastOccasionGroups.length) {
+        renderOccasionSuggestionsList([]);
+        await showAlert(
+          'No suggestions',
+          `No close matches on the school holiday calendar for "${query}" in ${year}. Try a different spelling, or use Pick dates on calendar to choose a range manually.`,
+          'info'
+        );
+        return;
+      }
+      renderOccasionSuggestionsList(lastOccasionGroups);
+      openCalendarAfterLoad = true;
+    } finally {
+      if (loading && typeof global.hideLoading === 'function') global.hideLoading(loading);
+    }
+    if (openCalendarAfterLoad) {
+      await openOccasionCalendar({ fromSuggestions: true });
+    }
+  }
+
+  async function openOccasionCalendar(options = {}) {
+    const fromSuggestions = options.fromSuggestions === true;
+    const suggestionGroup = options.suggestionGroup || null;
+    const picker = global.HolidayYearCalendarPicker;
+    if (!picker?.open) {
+      await showAlert('Unavailable', 'Calendar picker is not loaded.', 'warning');
+      return;
+    }
+    const calendarYear = new Date().getFullYear();
+    const highlightDates = suggestionGroup
+      ? groupHighlightDates(suggestionGroup)
+      : allGroupHighlightDates(lastOccasionGroups);
+    const clearSelection = fromSuggestions || Boolean(suggestionGroup);
+    const result = await picker.open({
+      year: calendarYear,
+      startDate: clearSelection ? '' : displaySuggestion.startDate,
+      endDate: clearSelection ? '' : displaySuggestion.endDate,
+      highlightDates,
+      suggestionMode: fromSuggestions || Boolean(suggestionGroup),
+      fetchHeaders: { 'CSRF-Token': csrf, 'X-Ajax-Request': 'true' }
+    });
+    if (!result) return;
+    applyCalendarPickerResult(result, { suggestionGroup: suggestionGroup || primarySuggestionGroup(lastOccasionGroups) });
+  }
+
+  function bindDisplaySuggestionUi(form) {
+    const tryInitPicker = () => {
+      global.HolidayYearCalendarPicker?.init?.({
+        fetchHeaders: { 'CSRF-Token': csrf, 'X-Ajax-Request': 'true' }
+      });
+    };
+    tryInitPicker();
+    if (!global.bootstrap?.Modal) {
+      global.addEventListener('load', tryInitPicker, { once: true });
+    }
+    qs('wodPickOccasionSuggestionsBtn')?.addEventListener('click', () => {
+      void fetchOccasionSuggestions();
+    });
+    qs('wodOpenOccasionCalendarBtn')?.addEventListener('click', () => {
+      void openOccasionCalendar();
+    });
+    qs('wodClearDisplaySuggestionBtn')?.addEventListener('click', () => {
+      clearDisplaySuggestionDates();
+    });
+    qs('wodOccasionInput')?.addEventListener('input', () => syncDisplaySuggestionInput());
+    form.addEventListener('submit', () => syncDisplaySuggestionInput());
+  }
+
+  function buildSaveRequestBody(form, saveAction) {
+    syncDisplaySuggestionInput();
+    const fd = new FormData(form);
+    const params = new URLSearchParams();
+    fd.forEach((value, key) => {
+      if (value instanceof File) return;
+      params.append(key, String(value));
+    });
+    params.set('saveAction', saveAction);
+    return params.toString();
+  }
+
+  async function readResponsePayload(res) {
+    const text = await res.text();
+    if (!text) return {};
+    try {
+      return JSON.parse(text);
+    } catch (_) {
+      return { message: plainMessage(text) || `Request failed (${res.status}).` };
+    }
+  }
+
+  function setMediaPreview(kind, media) {
+    const box = qs(kind === 'photo' ? 'wodPhotoPreview' : 'wodAudioPreview');
+    if (!box) return;
+    if (!media?.url) {
+      box.innerHTML = '';
+      return;
+    }
+    if (kind === 'photo') {
+      box.innerHTML = `<img src="${escapeHtml(media.url)}" alt="" class="rounded border mt-1" style="max-height:100px;">`;
+    } else {
+      box.innerHTML = `<audio controls src="${escapeHtml(media.url)}" class="w-100 mt-1"></audio>`;
+    }
+  }
+
+  function resolveEntryIdForUpload() {
+    const form = qs('wisdomOfDayForm');
+    const id = String(form?.getAttribute('data-entry-id') || form?.dataset?.entryId || '').trim();
+    return id || 'entry_unsaved';
+  }
+
+  function clearMedia(kind) {
+    if (kind === 'photo') {
+      photo = {};
+      const input = qs('wodPhotoInput');
+      const fileInput = qs('wodPhotoFile');
+      if (input) input.value = '{}';
+      if (fileInput) fileInput.value = '';
+      setMediaPreview('photo', photo);
+    } else if (kind === 'audio') {
+      audio = {};
+      const input = qs('wodAudioInput');
+      const fileInput = qs('wodAudioFile');
+      if (input) input.value = '{}';
+      if (fileInput) fileInput.value = '';
+      setMediaPreview('audio', audio);
+    }
+  }
+
+  async function uploadFile(file, kind) {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('kind', kind);
+    fd.append('entryId', resolveEntryIdForUpload());
+    const res = await fetch('/school/wisdom-of-day/api/media/upload', {
+      method: 'POST',
+      headers: apiHeaders(),
+      body: fd
+    });
+    const data = await readResponsePayload(res);
+    if (!res.ok) throw new Error(data.message || 'Upload failed.');
+    return data.media || {};
+  }
+
+  function buildDuplicateDetailsHtml(duplicate) {
+    const quote = duplicate.quoteText || duplicate.word || '—';
+    const rows = [
+      ['Quote', quote],
+      ['Attribution', duplicate.attributionName || '—'],
+      ['Source', duplicate.sourceTitle || '—'],
+      ['Status', duplicate.status || '—'],
+      ['Saved by', duplicate.authorName || duplicate.createdBy || '—'],
+      ['Saved on', duplicate.createDateTime || '—']
+    ];
+    let html = '<div class="text-start">';
+    html += '<p class="text-muted small mb-3">This quote is already in your organization. The entry below was not changed.</p>';
+    html += `<dl class="row small mb-0">${rows.map(([dt, dd]) => (
+      `<dt class="col-sm-3">${escapeHtml(dt)}</dt><dd class="col-sm-9">${escapeHtml(dd)}</dd>`
+    )).join('')}</dl>`;
+    const contextNote = String(duplicate.contextNote || '').trim();
+    if (contextNote) {
+      html += `<p class="small text-muted mb-0 mt-2"><strong>Context:</strong> ${escapeHtml(contextNote)}</p>`;
+    }
+    html += '</div>';
+    return html;
+  }
+
+  async function showDuplicateModal(duplicate) {
+    if (!duplicate) return;
+    const limited = duplicate.limited === true || duplicate.canOpen === false;
+    if (limited) {
+      await showAlert(
+        'Quote already in use',
+        duplicate.notice || 'This quote is already in your organization. Please choose a different quote.',
+        'warning'
+      );
+      return;
+    }
+
+    const openLabel = 'Open saved entry';
+    if (typeof global.showMessageModal === 'function' && document.getElementById('messageModal')) {
+      const buttons = [{ text: 'Close', class: 'btn-secondary' }];
+      if (duplicate.detailUrl) {
+        buttons.push({ text: openLabel, class: 'btn-primary' });
+      }
+      const result = await global.showMessageModal({
+        title: 'Quote already saved',
+        icon: 'warning',
+        size: 'lg',
+        message: buildDuplicateDetailsHtml(duplicate),
+        buttons
+      });
+      if (result === openLabel && duplicate.detailUrl) {
+        global.location.href = duplicate.detailUrl;
+      }
+      return;
+    }
+
+    await showAlert(
+      'Quote already saved',
+      `This quote is already saved by ${duplicate.authorName || 'another user'}.`,
+      'warning'
+    );
+  }
+
+  async function checkDuplicateQuote(quoteText) {
+    const res = await fetch('/school/wisdom-of-day/api/check-duplicate', {
+      method: 'POST',
+      headers: apiHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ quoteText, excludeId: entryId })
+    });
+    const data = await readResponsePayload(res);
+    return data;
+  }
+
+  function applyAiAutofillFields(fields = {}) {
+    const autofill = global.SchoolAiFormAutofill;
+    if (autofill?.applyMappedFields) {
+      autofill.applyMappedFields(fields, aiAutofillBindings, {});
+      return;
+    }
+    const map = [
+      ['wotdQuoteText', fields.quoteText],
+      ['wotdAttributionName', fields.attributionName],
+      ['wotdSourceTitle', fields.sourceTitle],
+      ['wotdSourceUrl', fields.sourceUrl],
+      ['wotdSourceCitation', fields.sourceCitation],
+      ['wotdContextNote', fields.contextNote]
+    ];
+    map.forEach(([id, value]) => {
+      const el = qs(id);
+      if (el) el.value = String(value || '');
+    });
+  }
+
+  let aiAutofillRunning = false;
+  let aiAutofillUsageAllowed = true;
+  let aiAutofillAssignmentConfigured = true;
+  let aiAutofillAssignmentMessage = '';
+  let aiAutofillBlockedMessage = '';
+  let aiAutofillBindings = [];
+
+  function beginAiAutofillLoading(idea) {
+    if (typeof global.showLoading !== 'function') return null;
+    return global.showLoading({
+      title: 'Wisdom of the Day',
+      operation: 'AI Assist',
+      note: `Searching for a cited quote for “${String(idea || '').trim()}”…`
+    });
+  }
+
+  function endAiAutofillLoading(token) {
+    if (token && typeof global.hideLoading === 'function') {
+      global.hideLoading(token);
+    }
+  }
+
+  async function runAiAutofill() {
+    if (!aiAutofillUsageAllowed) {
+      await showAlert(
+        'AI credit limit',
+        aiAutofillBlockedMessage || 'You have reached your allocated School AI limit. Contact your administrator for more credit.',
+        'warning'
+      );
+      return;
+    }
+    if (!aiAutofillAssignmentConfigured) {
+      await showAlert(
+        'AI service not configured',
+        aiAutofillAssignmentMessage || 'Assign a provider key and model under AI Assist → Service assignments.',
+        'warning'
+      );
+      return;
+    }
+    const btn = qs('btnWotdAiAutofill');
+    const ideaInput = qs('wotdAiIdea');
+    const idea = String(ideaInput?.value || '').trim();
+    if (!idea) {
+      await showAlert('Idea required', 'Enter an AI idea (theme) before generating with AI.', 'warning');
+      ideaInput?.focus();
+      return;
+    }
+    if (aiAutofillRunning) return;
+    aiAutofillRunning = true;
+    const priorLabel = btn?.innerHTML;
+    let loadingToken = null;
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Generating…';
+    }
+    try {
+      loadingToken = beginAiAutofillLoading(idea);
+      const res = await fetch('/school/wisdom-of-day/api/ai-autofill', {
+        method: 'POST',
+        headers: apiHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ idea })
+      });
+      const data = await readResponsePayload(res);
+      const nextToken = String(
+        res.headers.get('x-action-state-id') || res.headers.get('X-Action-State-Id') || ''
+      ).trim();
+      if (nextToken) {
+        const hidden = document.querySelector('#wisdomOfDayForm [name="actionStateId"]');
+        const ref = document.getElementById('actionStateIdRef');
+        if (hidden) hidden.value = nextToken;
+        if (ref) ref.dataset.id = nextToken;
+      }
+      if (!res.ok || data?.status !== 'success') {
+        await showAlert(
+          'AI autofill failed',
+          data.message || data.error || 'Could not generate content. Assign a model in AI Assist → Service assignments.',
+          'error'
+        );
+        return;
+      }
+      applyAiAutofillFields(data.fields || {});
+    } catch (err) {
+      await showAlert('AI autofill failed', err.message || 'Could not generate content.', 'error');
+    } finally {
+      endAiAutofillLoading(loadingToken);
+      aiAutofillRunning = false;
+      if (btn) {
+        btn.disabled = false;
+        if (priorLabel) btn.innerHTML = priorLabel;
+      }
+    }
+  }
+
+  function bindAiAutofill() {
+    qs('btnWotdAiAutofill')?.addEventListener('click', () => {
+      void runAiAutofill();
+    });
+  }
+
+  async function runSave(form, saveAction) {
+    if (saving) return;
+    saving = true;
+    const saveInput = qs('wodSaveAction');
+    if (saveInput) saveInput.value = saveAction;
+
+    try {
+      const photoInput = qs('wodPhotoFile');
+      const audioInput = qs('wodAudioFile');
+      if (photoInput?.files?.[0]) {
+        photo = await uploadFile(photoInput.files[0], 'photo');
+        qs('wodPhotoInput').value = JSON.stringify(photo);
+      }
+      if (audioInput?.files?.[0]) {
+        audio = await uploadFile(audioInput.files[0], 'audio');
+        qs('wodAudioInput').value = JSON.stringify(audio);
+      }
+    } catch (err) {
+      saving = false;
+      await showAlert('Upload failed', err.message || 'Upload failed.', 'error');
+      return;
+    }
+
+    const quoteText = String(qs('wotdQuoteText')?.value || '').trim();
+    try {
+      const preCheck = await checkDuplicateQuote(quoteText);
+      if (preCheck?.duplicate) {
+        saving = false;
+        await showDuplicateModal(preCheck.duplicate);
+        return;
+      }
+    } catch (_) { /* server will enforce */ }
+
+    try {
+      const res = await fetch(form.action, {
+        method: 'POST',
+        headers: apiHeaders({ 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }),
+        body: buildSaveRequestBody(form, saveAction)
+      });
+      const data = await readResponsePayload(res);
+      const nextToken = String(
+        res.headers.get('x-action-state-id') || res.headers.get('X-Action-State-Id') || ''
+      ).trim();
+      if (nextToken) {
+        const hidden = document.querySelector('#wisdomOfDayForm [name="actionStateId"]');
+        const ref = document.getElementById('actionStateIdRef');
+        if (hidden) hidden.value = nextToken;
+        if (ref) ref.dataset.id = nextToken;
+      }
+
+      if (res.status === 409 && data?.duplicate) {
+        await showDuplicateModal(data.duplicate);
+        saving = false;
+        return;
+      }
+      if (!res.ok) {
+        await showAlert('Save failed', data.message || 'Save failed.', 'error');
+        saving = false;
+        return;
+      }
+      const wordLabel = String(qs('wotdQuoteText')?.value || data?.entry?.quoteText || 'Quote').trim() || 'Quote';
+      const submitted = saveAction === 'submit';
+      const successTitle = submitted ? 'Submitted' : 'Saved';
+      const successMessage = submitted
+        ? `"${wordLabel}" was saved and submitted for review.`
+        : `"${wordLabel}" was saved successfully.`;
+      await showAlert(successTitle, successMessage, 'success');
+      global.location.href = '/school/wisdom-of-day';
+      return;
+    } catch (err) {
+      await showAlert('Save failed', err.message || 'Save failed.', 'error');
+    } finally {
+      saving = false;
+    }
+  }
+
+  function setAuthorChip(userId, displayName) {
+    const idInput = qs('wodAuthorUserId');
+    const nameInput = qs('wodAuthorName');
+    const labelEl = qs('wodAuthorChipLabel');
+    const idEl = qs('wodAuthorChipId');
+    const clearBtn = qs('wodClearAuthorBtn');
+    const uid = String(userId || '').trim();
+    const name = String(displayName || '').trim();
+    if (idInput) idInput.value = uid;
+    if (nameInput) nameInput.value = name || uid;
+    if (labelEl) labelEl.textContent = name || uid || 'You (default)';
+    if (idEl) {
+      if (uid) {
+        idEl.textContent = `(${uid})`;
+        idEl.classList.remove('d-none');
+      } else {
+        idEl.textContent = '';
+        idEl.classList.add('d-none');
+      }
+    }
+    clearBtn?.classList.toggle('d-none', !uid);
+  }
+
+  function readActiveAuthorMeta() {
+    const meta = parseJsonInput(qs('wodActiveAuthorMeta'), null);
+    if (!meta || typeof meta !== 'object') return { userId: '', displayName: '' };
+    const userId = String(meta.userId || meta.id || '').trim();
+    const displayName = String(meta.displayName || meta.name || '').trim();
+    return { userId, displayName };
+  }
+
+  function bindAuthorPicker() {
+    const pickBtn = qs('wodPickAuthorBtn');
+    const assignSelfBtn = qs('wodAssignSelfAuthorBtn');
+    if (!pickBtn && !assignSelfBtn) return;
+
+    assignSelfBtn?.addEventListener('click', () => {
+      const active = readActiveAuthorMeta();
+      if (!active.userId) {
+        void showAlert('Unavailable', 'Active user ID is not available.', 'warning');
+        return;
+      }
+      setAuthorChip(active.userId, active.displayName || active.userId);
+    });
+
+    if (!pickBtn) return;
+
+    pickBtn.addEventListener('click', () => {
+      if (!global.GenericPicker || !global.GenericPickerPresets?.user) {
+        void showAlert('Unavailable', 'User picker is not available on this page.', 'warning');
+        return;
+      }
+      const context = global.GenericPickerContexts?.activeOrganizationScope
+        ? global.GenericPickerContexts.activeOrganizationScope({ label: 'Active organization' })
+        : null;
+      global.GenericPicker.open(global.GenericPickerPresets.user({
+        title: 'Select author',
+        icon: 'bi-person-check',
+        multiselect: false,
+        apiEndpoint: '/users',
+        searchFields: 'id,username,email,name',
+        placeholder: 'Search users…',
+        context,
+        onSelect: (item) => {
+          const user = Array.isArray(item) ? item[0] : item;
+          if (!user) return;
+          const uid = String(user.id || user.userId || '').trim();
+          const label = String(user.name || user.username || user.email || uid).trim();
+          setAuthorChip(uid, label);
+        }
+      }));
+    });
+
+    qs('wodClearAuthorBtn')?.addEventListener('click', () => {
+      setAuthorChip('', '');
+    });
+  }
+
+  function bindSaveButtons(form) {
+    form.querySelectorAll('[data-wotd-save]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const action = btn.getAttribute('data-wotd-save') || 'saved';
+        runSave(form, action);
+      });
+    });
+    form.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+    });
+  }
+
+  function init(options = {}) {
+    csrf = String(options.csrfToken || '').trim();
+    const aiOpts = options.aiAutofill && typeof options.aiAutofill === 'object' ? options.aiAutofill : {};
+    aiAutofillUsageAllowed = aiOpts.usageAllowed !== undefined
+      ? aiOpts.usageAllowed !== false
+      : aiOpts.allowed !== false;
+    aiAutofillAssignmentConfigured = aiOpts.serviceAssignmentConfigured !== false;
+    aiAutofillAssignmentMessage = String(aiOpts.serviceAssignmentMessage || '').trim();
+    aiAutofillBlockedMessage = String(aiOpts.blockedMessage || '').trim();
+    aiAutofillBindings = Array.isArray(aiOpts.bindings) ? aiOpts.bindings : [];
+    const form = qs('wisdomOfDayForm');
+    if (!form) return;
+    entryId = String(form.getAttribute('data-entry-id') || '').trim();
+
+    photo = parseJsonInput(qs('wodPhotoInput'), {});
+    audio = parseJsonInput(qs('wodAudioInput'), {});
+    displaySuggestion = parseJsonInput(qs('wodDisplaySuggestionInput'), {});
+    setMediaPreview('photo', photo);
+    setMediaPreview('audio', audio);
+
+    qs('wodClearPhotoBtn')?.addEventListener('click', () => clearMedia('photo'));
+    qs('wodClearAudioBtn')?.addEventListener('click', () => clearMedia('audio'));
+
+    bindSaveButtons(form);
+    bindAuthorPicker();
+    bindAiAutofill();
+    bindDisplaySuggestionUi(form);
+    syncDisplaySuggestionInput();
+  }
+
+  global.WisdomOfDayForm = { init };
+}(window));

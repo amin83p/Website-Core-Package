@@ -95,7 +95,8 @@ async function sendPrompt({
   requestLabel,
   timeoutMs,
   credentials,
-  abortSignal
+  abortSignal,
+  invokeOptions
 } = {}) {
   const normalizedMessages = normalizeTextMessages(messages);
   if (!normalizedMessages.length) {
@@ -117,7 +118,8 @@ async function sendPrompt({
     requestLabel,
     timeoutMs,
     credentials: credentials || {},
-    abortSignal: abortSignal || null
+    abortSignal: abortSignal || null,
+    invokeOptions: invokeOptions && typeof invokeOptions === 'object' ? invokeOptions : undefined
   });
 
   return {
@@ -138,7 +140,8 @@ async function sendTextPrompt({
   requestLabel,
   timeoutMs,
   credentials,
-  abortSignal
+  abortSignal,
+  invokeOptions
 } = {}) {
   const userPrompt = s(prompt);
   if (!userPrompt) {
@@ -161,7 +164,8 @@ async function sendTextPrompt({
     requestLabel,
     timeoutMs,
     credentials,
-    abortSignal
+    abortSignal,
+    invokeOptions
   });
 }
 

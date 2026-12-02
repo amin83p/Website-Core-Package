@@ -33,6 +33,11 @@ const { normalizeUploadModeToken } = require('../utils/uploadModeUtils');
 const localPackageSyncService = require('../services/localPackageSyncService');
 const { checkAdminVerificationCode } = require('../utils/encyptors');
 const { getPackageStorageRootAbsolute, getPackageStorageRootResolution } = require('../utils/packageStoragePathUtils');
+const packageLoaderService = require('../services/packageLoaderService');
+const packageRegistryInstallerService = require('../services/packageRegistryInstallerService');
+const { pingMongo } = require('../infrastructure/mongo/mongoConnection');
+
+const STALE_MONGO_PACKAGE_LOAD_FAILURE = /mongodb is not connected yet/i;
 const {
   listCuratedTimezoneOptions,
   parseOrganizationTimezoneInput,
@@ -1312,6 +1317,7 @@ exports.showPackageManagerPage = async (req, res) => {
   try {
     const settings = await systemSettingsRepository.getSettings();
     const runtimeBackend = dataBackendRuntimeService.getPublicBackendStatus();
+    await reconcileStaleMongoPackageStartupFailures(req.app, { backendMode: runtimeBackend?.mode || '' });
     const keyContext = buildPackageTrustedKeyContext(settings);
     const localPackageModeState = localPackageSyncService.resolveLocalPackageMode();
     const localPackageDevModeEnabled = localPackageModeState.enabled === true;
@@ -1380,6 +1386,73 @@ function buildPackageTrustedKeyContext(settingsInput = null) {
     ...appKeys.split(/\r?\n|,/).map((item) => item.trim()).filter(Boolean)
   ];
   return { trustedPublicKeys };
+}
+
+function pruneResolvedPackageStartupFailures(appRef = null) {
+  if (!appRef?.locals?.packageLoadSummary || typeof appRef.locals.packageLoadSummary !== 'object') return;
+  const summary = appRef.locals.packageLoadSummary;
+  const loadedIds = new Set(
+    (Array.isArray(summary.loaded) ? summary.loaded : [])
+      .map((row) => cleanFormText(row?.packageId, 120).toLowerCase())
+      .filter(Boolean)
+  );
+  if (!loadedIds.size) return;
+  const failed = Array.isArray(summary.failed) ? summary.failed : [];
+  const nextFailed = failed.filter((row) => {
+    const packageId = cleanFormText(row?.packageId, 120).toLowerCase();
+    return packageId && !loadedIds.has(packageId);
+  });
+  if (nextFailed.length === failed.length) return;
+  appRef.locals.packageLoadSummary = {
+    ...summary,
+    failed: nextFailed,
+    failedCount: nextFailed.length,
+    finishedAt: new Date().toISOString()
+  };
+}
+
+async function reconcileStaleMongoPackageStartupFailures(appRef = null, options = {}) {
+  pruneResolvedPackageStartupFailures(appRef);
+  if (!appRef?.locals) return;
+  const backendMode = String(options.backendMode || '').trim().toLowerCase();
+  if (backendMode !== 'mongo') return;
+  await dataBackendRuntimeService.syncActiveDataBackendForRepositoryAccess();
+  const mongoOk = await pingMongo().catch(() => false);
+  if (!mongoOk) return;
+
+  const summary = appRef.locals.packageLoadSummary;
+  if (!summary || typeof summary !== 'object') return;
+  const failed = Array.isArray(summary.failed) ? summary.failed : [];
+  const loadedIds = new Set(
+    (Array.isArray(summary.loaded) ? summary.loaded : [])
+      .map((row) => cleanFormText(row?.packageId, 120).toLowerCase())
+      .filter(Boolean)
+  );
+  const staleIds = failed
+    .filter((row) => {
+      const packageId = cleanFormText(row?.packageId, 120).toLowerCase();
+      if (!packageId || loadedIds.has(packageId)) return false;
+      return STALE_MONGO_PACKAGE_LOAD_FAILURE.test(String(row?.message || ''));
+    })
+    .map((row) => cleanFormText(row?.packageId, 120).toLowerCase())
+    .filter(Boolean);
+  if (!staleIds.length) return;
+
+  try {
+    const latest = await packageLoaderService.loadEnabledPackages({
+      app: appRef,
+      packageRuntimeRouter: appRef.locals?.packageRuntimeRouter || null,
+      packageAssetRuntimeRouter: appRef.locals?.packageAssetRuntimeRouter || null,
+      backendMode,
+      packageRootDir: getPackageStorageRootAbsolute(),
+      hooks: packageRegistryInstallerService.createLoaderHooks({ backendMode }),
+      packageIds: staleIds,
+      continueOnError: true
+    });
+    appRef.locals.packageLoadSummary = packageLoaderService.mergePackageLoadSummary(summary, latest);
+  } catch (_) {
+    staleIds.forEach((packageId) => clearStartupFailureForPackage(appRef, packageId));
+  }
 }
 
 function buildStartupFailureByPackageMap(appRef = null) {
