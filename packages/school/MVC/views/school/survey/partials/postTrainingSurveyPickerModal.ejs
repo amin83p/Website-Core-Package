@@ -1,0 +1,34 @@
+<div class="modal fade" id="postTrainingSurveyPickerModal" tabindex="-1" aria-labelledby="postTrainingSurveyPickerTitle" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="postTrainingSurveyPickerTitle">Post Training Surveys</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div id="ptsSurveyHubLoading" class="d-none text-center py-5">
+          <div class="spinner-border text-primary mb-3" role="status" aria-hidden="true"></div>
+          <div class="text-muted">Loading surveys for this student…</div>
+        </div>
+        <div id="ptsSurveyHubContent" class="d-none">
+          <div class="alert alert-light border mb-3 py-2 small" id="ptsSurveyHubStudentBanner" role="status"></div>
+          <button type="button" class="btn btn-filled btn-add btn-md mb-3 w-100 w-md-auto" id="ptsSurveyPickerCreateAnother" disabled>
+            <i class="bi bi-plus-circle me-1"></i> New Survey
+          </button>
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <div class="fw-semibold">Saved surveys</div>
+            <span class="badge bg-secondary" id="ptsSurveyHubCount">0</span>
+          </div>
+          <div id="ptsSurveyPickerList" class="list-group mb-0"></div>
+          <div id="ptsSurveyHubEmpty" class="text-muted small border rounded p-3 text-center d-none">
+            No post training surveys for this student yet. Use <strong>New Survey</strong> to create one.
+          </div>
+        </div>
+        <div id="ptsSurveyHubError" class="alert alert-danger d-none mb-0" role="alert"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>

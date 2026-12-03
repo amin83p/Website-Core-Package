@@ -3,6 +3,7 @@ const studentFileTimelineService = require('../../services/school/studentFileTim
 const studentReportInstancesService = require('../../services/school/studentReportInstancesService');
 const { requireCoreModule } = require('../../services/school/schoolCoreContracts');
 const adminAuthorityService = requireCoreModule('MVC/services/adminAuthorityService');
+const { evaluateCanCreateSurvey } = require('./postTrainingSurveyController');
 const { SECTIONS, OPERATIONS } = require('../../../config/accessConstants');
 
 async function canEditStudentClbForUser(reqUser) {
@@ -20,6 +21,7 @@ async function canEditStudentClbForUser(reqUser) {
 exports.showStudentManagementPage = async (req, res) => {
   try {
     const canEditStudentClb = await canEditStudentClbForUser(req.user);
+    const canUsePostTrainingSurveys = await evaluateCanCreateSurvey(req.user, req.ip);
     res.render('school/studentManagement', {
       title: 'School Student Management',
       bodyClass: 'school-student-management-page',
@@ -27,6 +29,7 @@ exports.showStudentManagementPage = async (req, res) => {
       schoolSectionDashboardHref: res.locals?.schoolSectionDashboardHref || '/dashboard/section-nav/SCHOOL',
       includeModal: true,
       canEditStudentClb,
+      canUsePostTrainingSurveys,
       user: req.user
     });
   } catch (error) {

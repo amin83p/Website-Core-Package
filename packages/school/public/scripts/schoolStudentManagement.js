@@ -796,6 +796,27 @@
     hubStudentsGetQuickActionButtons().forEach(function (btn) {
       btn.disabled = !hasStudent;
     });
+    const surveyBtn = document.getElementById('hubStudentsPostTrainingSurveyBtn');
+    if (surveyBtn) surveyBtn.disabled = !hasStudent;
+    const surveyQuickBtn = document.getElementById('hubStudentsPostTrainingSurveyQuickBtn');
+    if (surveyQuickBtn) surveyQuickBtn.disabled = !hasStudent;
+  }
+
+  function bindHubStudentsPostTrainingSurvey() {
+    if (!global.__HUB_STUDENTS_SURVEY_ENABLED__) return;
+    if (!global.postTrainingSurveyComposer) return;
+    const openSurvey = function () {
+      const profile = hubStudentsRequireSelectedProfile();
+      if (!profile) return;
+      const name = String(profile.name || profile.id || '').trim();
+      void global.postTrainingSurveyComposer.handleSurveyButtonForStudent(profile.id, name).catch(function (error) {
+        void hubStudentsShowSimpleMsg('Survey', 'danger', error.message || 'Unable to open survey.');
+      });
+    };
+    const btn = document.getElementById('hubStudentsPostTrainingSurveyBtn');
+    if (btn) btn.addEventListener('click', openSurvey);
+    const quickBtn = document.getElementById('hubStudentsPostTrainingSurveyQuickBtn');
+    if (quickBtn) quickBtn.addEventListener('click', openSurvey);
   }
 
   function hubStudentsRequireSelectedProfile() {
@@ -4288,6 +4309,9 @@
       '<button type="button" class="btn btn-sm btn-outline-secondary" data-hub-students-open="session-cases" disabled>Cases</button>',
       '<button type="button" class="btn btn-sm btn-outline-secondary" data-hub-students-open="referral-links" disabled>Referrals</button>',
       '<button type="button" class="btn btn-sm btn-outline-secondary" data-hub-students-open="timeline" disabled>Timeline</button>',
+      (global.__HUB_STUDENTS_SURVEY_ENABLED__
+        ? '<button type="button" class="btn btn-sm btn-outline-primary" id="hubStudentsPostTrainingSurveyQuickBtn" disabled><i class="bi bi-ui-checks me-1"></i>Survey</button>'
+        : ''),
       '</div>',
       '</div>',
       '<div class="hub-students-workspace-body">',
@@ -4321,6 +4345,7 @@
       '</div>'
     ].join('');
     bindHubStudentsWorkspaceControls();
+    bindHubStudentsPostTrainingSurvey();
     bindHubStudentsQuickActions();
     configureHubStudentsAncillaryManagers();
     bindHubStudentsAncillaryActions();

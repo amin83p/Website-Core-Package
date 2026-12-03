@@ -100,6 +100,7 @@ const SCHOOL_ENTITY_REGISTRY = Object.freeze({
   skills: { repository: schoolRepositories.skills, allowSystemFallback: true },
   swag: { repository: schoolRepositories.swag, allowSystemFallback: false },
   swagInventory: { repository: schoolRepositories.swagInventory, allowSystemFallback: false },
+  postTrainingSurveys: { repository: schoolRepositories.postTrainingSurveys, allowSystemFallback: false },
   books: { repository: schoolRepositories.books, allowSystemFallback: false },
   libraryCopies: { repository: schoolRepositories.libraryCopies, allowSystemFallback: false },
   libraryPatrons: { repository: schoolRepositories.libraryPatrons, allowSystemFallback: false },

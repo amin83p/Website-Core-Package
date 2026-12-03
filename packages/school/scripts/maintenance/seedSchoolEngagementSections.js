@@ -23,6 +23,13 @@ const INVENTORY_OPS = Object.freeze([
   { id: 'OP1004', sessionAttempts: 10, sessionTime: 30, active: true }
 ]);
 
+const SURVEY_OPS = Object.freeze([
+  { id: 'OP1001', sessionAttempts: 10, sessionTime: 30, active: true },
+  { id: 'OP1002', sessionAttempts: 10, sessionTime: 30, active: true },
+  { id: 'OP1003', sessionAttempts: 10, sessionTime: 30, active: true },
+  { id: 'OP1004', sessionAttempts: 10, sessionTime: 30, active: true }
+]);
+
 const SECTION_BLUEPRINTS = Object.freeze([
   {
     id: PARENT_SECTION_ID,
@@ -78,18 +85,19 @@ const SECTION_BLUEPRINTS = Object.freeze([
   {
     id: '446121',
     name: 'SCHOOL_STUDENT_SURVEYS',
-    label: 'School Student Surveys',
-    description: 'Future home for student survey tools (not yet available).',
+    label: 'Post Training Surveys',
+    description: 'Post training survey follow-up tasks for students after program training.',
     navigatorSection: false,
-    homeURL: '',
-    trackState: false,
-    dashboardDisplay: false,
-    active: false,
-    operations: [],
+    homeURL: '/school/post-training-surveys',
+    trackState: true,
+    dashboardDisplay: true,
+    active: true,
+    operations: SURVEY_OPS,
     childSectionIds: [],
     symbolId: 'SYM_SCHOOL_STUDENT_SURVEYS_001',
     symbolIcon: 'bi bi-ui-checks',
-    grantStaff: false
+    grantStaff: true,
+    staffOperationNames: ['READ', 'READ_ALL', 'CREATE', 'UPDATE']
   }
 ]);
 
@@ -147,9 +155,8 @@ function mergeSubsectionRefs(existingRefs = [], desiredChildIds = []) {
 }
 
 function buildSectionDoc(blueprint, existing, nowIso) {
-  const active = blueprint.id === '446121'
-    ? false
-    : (existing?.active !== false && blueprint.active !== false);
+  // Blueprint is authoritative for activation during maintenance seed (re-activate sections in Mongo).
+  const active = blueprint.active === false ? false : blueprint.active === true || existing?.active !== false;
   return {
     id: blueprint.id,
     name: blueprint.name,
@@ -162,7 +169,7 @@ function buildSectionDoc(blueprint, existing, nowIso) {
     mainDashboardDisplay: false,
     navigatorSection: blueprint.navigatorSection,
     homeURL: blueprint.homeURL,
-    inactiveMessage: blueprint.id === '446121' ? 'Student Surveys are not available yet.' : '',
+    inactiveMessage: '',
     message: '',
     operations: mergeOperations(existing?.operations, blueprint.operations),
     subsections: mergeSubsectionRefs(existing?.subsections, blueprint.childSectionIds),

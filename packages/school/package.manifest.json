@@ -1583,17 +1583,22 @@
       "id": "446121",
       "name": "SCHOOL_STUDENT_SURVEYS",
       "category": "SCHOOL",
-      "description": "Future home for student survey tools (not yet available).",
-      "active": false,
-      "trackState": false,
+      "description": "Post training survey follow-up tasks for students after program training.",
+      "active": true,
+      "trackState": true,
       "minimumAccessRequirement": 1,
-      "dashboardDisplay": false,
+      "dashboardDisplay": true,
       "mainDashboardDisplay": false,
       "navigatorSection": false,
-      "homeURL": "",
-      "inactiveMessage": "Student Surveys are not available yet.",
+      "homeURL": "/school/post-training-surveys",
+      "inactiveMessage": "",
       "message": "",
-      "operations": [],
+      "operations": [
+        { "id": "OP1001", "sessionAttempts": 10, "sessionTime": 30, "active": true },
+        { "id": "OP1002", "sessionAttempts": 10, "sessionTime": 30, "active": true },
+        { "id": "OP1003", "sessionAttempts": 10, "sessionTime": 30, "active": true },
+        { "id": "OP1004", "sessionAttempts": 10, "sessionTime": 30, "active": true }
+      ],
       "subsections": [],
       "related": [],
       "adoptExisting": true
@@ -11452,6 +11457,11 @@
       "collectionName": "schoolSwagInventory"
     },
     {
+      "entityType": "postTrainingSurveys",
+      "label": "Post Training Surveys",
+      "collectionName": "schoolPostTrainingSurveys"
+    },
+    {
       "entityType": "tasks",
       "label": "Tasks",
       "collectionName": "schoolTasks"
@@ -11584,6 +11594,18 @@
         "mongo"
       ],
       "idempotencyKey": "school:section:school-engagement-swag"
+    },
+    {
+      "id": "school-post-training-survey-section",
+      "version": "0.1.8",
+      "description": "Activate Post Training Surveys section under School Engagement and refresh SCHOOL_STAFF grants.",
+      "run": "seeders/school-engagement-swag-section-run.js",
+      "revert": "seeders/school-engagement-swag-section-revert.js",
+      "mode": "upsert",
+      "backendModes": [
+        "mongo"
+      ],
+      "idempotencyKey": "school:section:school-post-training-survey"
     }
   ],
   "migrations": [],

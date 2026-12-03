@@ -1,0 +1,71 @@
+<% const rows = Array.isArray(data) ? data : []; %>
+
+<%- include('partials/tablePages-start', {
+  title: title || 'Post Training Surveys',
+  newUrl: null,
+  newLabel: null,
+  user,
+  tableName: 'School_Post_Training_Surveys',
+  btn_export: true,
+  print: true,
+  headerManageBtns: [
+    '<a href="' + (schoolEngagementDashboardHref || schoolSectionDashboardHref) + '" class="school-navigator-dashboard btn btn-filled btn-secondary btn-md mb-2"><i class="bi bi-bag-heart me-1"></i> School Engagement</a>'
+  ],
+  optionalLeadingBtns: (typeof canCreateSurvey !== 'undefined' && canCreateSurvey)
+    ? ['<button type="button" class="btn btn-filled btn-add btn-md me-2 mb-2" id="btnPtsNewSurvey"><i class="bi bi-plus-circle me-1"></i> New Survey</button>']
+    : []
+}) %>
+
+<%- include('partials/tablePages-search', {
+  placeholder: 'Search by student, assignee, or survey ID…',
+  fields: [
+    { name: 'status', label: 'Status', type: 'select', options: ['new', 'read'] }
+  ]
+}) %>
+
+<%- include('school/survey/partials/postTrainingSurveyComposerModal') %>
+<%- include('school/survey/partials/postTrainingSurveyStudentSearchModal') %>
+<%- include('school/survey/partials/postTrainingSurveyViewerModal') %>
+<%- include('school/survey/partials/postTrainingSurveyPickerModal') %>
+
+<div class="table-scroll-wrapper" data-floating-row-actions="true">
+  <table class="table-responsive size-md" id="first-table">
+    <thead>
+      <tr>
+        <th class="ps-4">Student</th>
+        <th>Status</th>
+        <th>Assignee</th>
+        <th>Programs</th>
+        <th>Created</th>
+        <th>Created by</th>
+        <th class="pe-4">Survey ID</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% if (!rows.length) { %>
+        <tr><td colspan="7" class="text-center py-4 text-muted">No post training surveys yet.</td></tr>
+      <% } %>
+      <% rows.forEach((row) => { %>
+        <% const badgeClass = row.status === 'read' ? 'bg-secondary' : 'bg-primary'; %>
+        <tr class="pts-survey-row" data-survey-id="<%= row.id %>" role="link" tabindex="0" style="cursor:pointer;">
+          <td class="ps-4">
+            <div class="fw-semibold"><%= row.studentNameSnapshot || row.studentId %></div>
+            <div class="x-small text-muted font-monospace"><%= row.studentId %></div>
+          </td>
+          <td><span class="badge <%= badgeClass %>"><%= row.statusLabel || row.status %></span></td>
+          <td><%= row.assigneeNameSnapshot || '—' %></td>
+          <td><%= row.programCount || 0 %></td>
+          <td><%= row.createdDateTimeLabel || '—' %></td>
+          <td><%= row.createdByNameSnapshot || '—' %></td>
+          <td class="pe-4 font-monospace x-small"><%= row.id %></td>
+        </tr>
+      <% }) %>
+    </tbody>
+  </table>
+</div>
+
+<%- include('partials/pagination', { pagination, filters, baseUrlPath: 'school/post-training-surveys' }) %>
+<%- include('partials/tablePages-end') %>
+
+<script src="/scripts/postTrainingSurveyComposer.js"></script>
+<script src="/scripts/postTrainingSurveyList.js"></script>

@@ -1,0 +1,62 @@
+<% const surveyRow = survey && typeof survey === 'object' ? survey : {}; %>
+<% const programs = Array.isArray(surveyRow.programs) ? surveyRow.programs : []; %>
+
+<div class="container-fluid py-3">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+      <h1 class="h3 mb-1">Post Training Survey</h1>
+      <p class="text-muted small mb-0 font-monospace"><%= surveyRow.id %></p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+      <a href="<%= schoolEngagementDashboardHref || schoolSectionDashboardHref %>" class="btn btn-outline-secondary btn-sm"><i class="bi bi-bag-heart me-1"></i> Engagement</a>
+      <a href="/school/post-training-surveys" class="btn btn-outline-primary btn-sm"><i class="bi bi-list-ul me-1"></i> All surveys</a>
+    </div>
+  </div>
+
+  <div class="card border-0 shadow-sm mb-3">
+    <div class="card-body">
+      <div class="row g-3">
+        <div class="col-md-4">
+          <div class="text-muted small">Student</div>
+          <div class="fw-semibold"><%= surveyRow.studentNameSnapshot || surveyRow.studentId %></div>
+        </div>
+        <div class="col-md-2">
+          <div class="text-muted small">Status</div>
+          <span class="badge <%= surveyRow.status === 'read' ? 'bg-secondary' : 'bg-primary' %>"><%= surveyRow.statusLabel || surveyRow.status %></span>
+        </div>
+        <div class="col-md-3">
+          <div class="text-muted small">Assignee</div>
+          <div><%= surveyRow.assigneeNameSnapshot || '—' %></div>
+        </div>
+        <div class="col-md-3">
+          <div class="text-muted small">Created</div>
+          <div><%= surveyRow.createdDateTimeLabel || '—' %></div>
+          <div class="text-muted x-small">by <%= surveyRow.createdByNameSnapshot || '—' %></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <% if (!viewerUrl) { %>
+    <div class="alert alert-secondary">Survey form viewer will be embedded here in a later release.</div>
+  <% } %>
+
+  <% programs.forEach((program) => { %>
+    <% const instructors = Array.isArray(program.instructors) ? program.instructors : []; %>
+    <div class="card border-0 shadow-sm mb-3">
+      <div class="card-header bg-white fw-semibold"><%= program.programLabel || program.programId %></div>
+      <ul class="list-group list-group-flush">
+        <% if (!instructors.length) { %>
+          <li class="list-group-item text-muted">No instructors listed.</li>
+        <% } %>
+        <% instructors.forEach((inst) => { %>
+          <% if (inst.included === false) { return; } %>
+          <li class="list-group-item d-flex justify-content-between align-items-center">
+            <span><%= inst.name || inst.personId || inst.key %></span>
+            <% if (inst.classId) { %><span class="badge bg-light text-dark border">Class <%= inst.classId %></span><% } %>
+          </li>
+        <% }) %>
+      </ul>
+    </div>
+  <% }) %>
+</div>

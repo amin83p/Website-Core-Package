@@ -73,6 +73,7 @@ const wordOfDayModel = require('../../models/school/wordOfDayModel');
 const wisdomOfDayModel = require('../../models/school/wisdomOfDayModel');
 const schoolSwagModel = require('../../models/school/schoolSwagModel');
 const schoolSwagInventoryModel = require('../../models/school/schoolSwagInventoryModel');
+const schoolPostTrainingSurveyModel = require('../../models/school/schoolPostTrainingSurveyModel');
 const taskModel = require('../../models/school/taskModel');
 const taskRoutingRuleModel = require('../../models/school/taskRoutingRuleModel');
 const notificationRuleModel = require('../../models/school/notificationRuleModel');
@@ -1938,6 +1939,28 @@ const schoolRepositories = {
       'id', 'orgId', 'swagId', 'swagName', 'sizeName', 'colorName', 'direction', 'notes'
     ],
     dateFields: ['transactionDate', 'audit.createDateTime', 'audit.lastUpdateDateTime']
+  }),
+  postTrainingSurveys: createSchoolRepository({
+    entityName: 'postTrainingSurveys',
+    collectionName: 'schoolPostTrainingSurveys',
+    getAll: schoolPostTrainingSurveyModel.getAllPostTrainingSurveys,
+    getById: schoolPostTrainingSurveyModel.getPostTrainingSurveyById,
+    create: schoolPostTrainingSurveyModel.addPostTrainingSurvey,
+    update: schoolPostTrainingSurveyModel.updatePostTrainingSurvey,
+    remove: async () => { throw new Error('Post training surveys cannot be deleted.'); },
+    generateMongoCreateId: mongoCreateIdFromAllocator(schoolCatalogEntityIdService.allocateUniquePostTrainingSurveyId),
+    defaultSearchFields: [
+      'id',
+      'orgId',
+      'studentId',
+      'studentNameSnapshot',
+      'assigneePersonId',
+      'assigneeNameSnapshot',
+      'createdByPersonId',
+      'createdByNameSnapshot',
+      'status'
+    ],
+    dateFields: ['readAt', 'audit.createDateTime', 'audit.lastUpdateDateTime']
   }),
   wordOfDay: createSchoolRepository({
     entityName: 'wordOfDay',

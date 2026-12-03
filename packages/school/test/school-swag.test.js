@@ -29,7 +29,8 @@ test('manifest defines School Engagement swag sections and mongo entities', () =
   assert.equal(engagement?.navigatorSection, true);
   assert.equal(swag?.homeURL, '/school/swag');
   assert.equal(inventory?.homeURL, '/school/swag/inventory');
-  assert.equal(surveys?.active, false);
+  assert.equal(surveys?.active, true);
+  assert.equal(surveys?.homeURL, '/school/post-training-surveys');
 
   const schoolRoot = sectionByName('SCHOOL');
   const childIds = (schoolRoot?.subsections || []).map((row) => String(row.id || row));
