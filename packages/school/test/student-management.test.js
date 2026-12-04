@@ -13,6 +13,18 @@ const studentManagementScript = fs.readFileSync(
   path.join(ROOT, 'public', 'scripts', 'schoolStudentManagement.js'),
   'utf8'
 );
+const studentFileTimelineClient = fs.readFileSync(
+  path.join(ROOT, 'public', 'scripts', 'studentFileTimelineClient.js'),
+  'utf8'
+);
+const timelineModalsPartial = fs.readFileSync(
+  path.join(ROOT, 'MVC', 'views', 'school', 'studentFileTimeline', 'partials', 'modals.ejs'),
+  'utf8'
+);
+const timelineStylesPartial = fs.readFileSync(
+  path.join(ROOT, 'MVC', 'views', 'school', 'studentFileTimeline', 'partials', 'styles.ejs'),
+  'utf8'
+);
 const managementRoutes = fs.readFileSync(path.join(ROOT, 'MVC', 'routes', 'schoolStudentManagementRoutes.js'), 'utf8');
 const managementController = fs.readFileSync(
   path.join(ROOT, 'MVC', 'controllers', 'school', 'schoolStudentManagementController.js'),
@@ -72,65 +84,71 @@ test('student management view and client expose workspace', () => {
   assert.match(studentManagementScript, /data-hub-students-open="session-cases"/);
   assert.match(studentManagementScript, /data-hub-students-open="referral-links"/);
   assert.match(studentManagementScript, /data-hub-students-open="timeline"/);
-  assert.match(studentManagementScript, /hubStudentsHandleTimelineEventAction/);
+  assert.match(studentManagementScript, /StudentFileTimeline\.openForStudent/);
+  assert.match(studentFileTimelineClient, /global\.SchoolTimeline/);
+  assert.match(studentManagementScript, /\/school\/student-timeline\/api/);
+  assert.match(studentManagementView, /studentFileTimelineClient\.js/);
+  assert.match(managementModals, /studentFileTimeline\/partials\/modals/);
+  assert.match(studentFileTimelineClient, /hubStudentsHandleTimelineEventAction/);
   assert.doesNotMatch(
-    studentManagementScript,
+    studentFileTimelineClient,
     /function hubStudentsHandleTimelineEventAction[\s\S]*?hubStudentsHideTimelineModal/
   );
-  assert.match(studentManagementScript, /hubStudentsTimelineTrack/);
-  assert.match(studentManagementScript, /hub-students-timeline-elbow-corner/);
-  assert.match(studentManagementScript, /hub-students-timeline-event-date/);
-  assert.match(studentManagementScript, /hubStudentsOptimizeTimelineLayouts/);
-  assert.match(studentManagementScript, /data-hub-timeline-draggable/);
-  assert.match(studentManagementScript, /hubStudentsTimelineLayoutPrefsKey/);
-  assert.match(studentManagementScript, /HUB_TIMELINE_ZOOM/);
-  assert.match(studentManagementScript, /hubStudentsTimelinePanState/);
-  assert.match(studentManagementScript, /hubStudentsRenderTimelineMonthMarkers/);
-  assert.match(studentManagementScript, /data-hub-timeline-month/);
-  assert.match(studentManagementScript, /track-scroll--zoomed/);
-  assert.match(studentManagementScript, /ctrlKey/);
-  assert.match(managementModals, /hubStudentsTimelineHelpBtn/);
-  assert.match(managementModals, /hubStudentsTimelineHelpPanel/);
-  assert.match(managementModals, /hubStudentsTimelineHelpClose/);
-  assert.match(managementModals, /hub-students-timeline-legend-bar/);
-  assert.match(managementModals, /Ctrl\+wheel/);
-  assert.match(studentManagementScript, /hubStudentsBindTimelineHelpPanel/);
-  assert.match(studentManagementScript, /hubStudentsSetTimelineHelpOpen/);
-  assert.doesNotMatch(studentManagementScript, /hub-students-timeline-dot-date/);
-  assert.doesNotMatch(studentManagementScript, /hub-students-timeline-vline/);
-  assert.doesNotMatch(studentManagementScript, /hub-students-timeline-joint-h/);
-  assert.match(studentManagementScript, /elbowWPx/);
+  assert.match(studentFileTimelineClient, /hubStudentsTimelineTrack/);
+  assert.match(studentFileTimelineClient, /hub-students-timeline-elbow-corner/);
+  assert.match(studentFileTimelineClient, /hub-students-timeline-event-date/);
+  assert.match(studentFileTimelineClient, /hubStudentsOptimizeTimelineLayouts/);
+  assert.match(studentFileTimelineClient, /data-hub-timeline-draggable/);
+  assert.match(studentFileTimelineClient, /hubStudentsTimelineLayoutPrefsKey/);
+  assert.match(studentFileTimelineClient, /HUB_TIMELINE_ZOOM/);
+  assert.match(studentFileTimelineClient, /hubStudentsTimelinePanState/);
+  assert.match(studentFileTimelineClient, /hubStudentsRenderTimelineMonthMarkers/);
+  assert.match(studentFileTimelineClient, /data-hub-timeline-month/);
+  assert.match(studentFileTimelineClient, /track-scroll--zoomed/);
+  assert.match(studentFileTimelineClient, /ctrlKey/);
+  assert.match(timelineModalsPartial, /hubStudentsTimelineHelpBtn/);
+  assert.match(timelineModalsPartial, /hubStudentsTimelineHelpPanel/);
+  assert.match(timelineModalsPartial, /hubStudentsTimelineHelpClose/);
+  assert.match(timelineModalsPartial, /hub-students-timeline-legend-bar/);
+  assert.match(timelineModalsPartial, /Ctrl\+wheel/);
+  assert.match(studentFileTimelineClient, /hubStudentsBindTimelineHelpPanel/);
+  assert.match(studentFileTimelineClient, /hubStudentsSetTimelineHelpOpen/);
+  assert.doesNotMatch(studentFileTimelineClient, /hub-students-timeline-dot-date/);
+  assert.doesNotMatch(studentFileTimelineClient, /hub-students-timeline-vline/);
+  assert.doesNotMatch(studentFileTimelineClient, /hub-students-timeline-joint-h/);
+  assert.match(studentFileTimelineClient, /elbowWPx/);
   const managementStyles = fs.readFileSync(
     path.join(ROOT, 'MVC', 'views', 'school', 'partials', 'studentManagementStyles.ejs'),
     'utf8'
   );
-  assert.match(managementStyles, /hub-students-timeline-month-marker/);
-  assert.match(managementStyles, /hub-students-timeline-elbow-corner/);
-  assert.match(managementStyles, /--elbow-w/);
-  assert.match(managementStyles, /hub-students-timeline-event-date/);
-  assert.match(managementStyles, /hub-students-timeline-track-scroll--zoomed/);
-  assert.match(managementModals, /hubStudentsTimelineRangeSync/);
-  assert.match(managementModals, /id="hubStudentsTimelineModal"/);
-  assert.match(managementModals, /id="hubStudentsTimelineLoadModal"/);
-  assert.match(managementModals, /hub-students-timeline-load-dialog/);
-  assert.match(managementStyles, /hub-students-timeline-source-row/);
-  assert.match(managementStyles, /hub-students-timeline-type--enrollment/);
+  assert.match(managementStyles, /studentFileTimeline\/partials\/styles/);
+  assert.match(timelineStylesPartial, /hub-students-timeline-month-marker/);
+  assert.match(timelineStylesPartial, /hub-students-timeline-elbow-corner/);
+  assert.match(timelineStylesPartial, /--elbow-w/);
+  assert.match(timelineStylesPartial, /hub-students-timeline-event-date/);
+  assert.match(timelineStylesPartial, /hub-students-timeline-track-scroll--zoomed/);
+  assert.match(timelineModalsPartial, /hubStudentsTimelineRangeSync/);
+  assert.match(timelineModalsPartial, /id="hubStudentsTimelineModal"/);
+  assert.match(timelineModalsPartial, /id="hubStudentsTimelineLoadModal"/);
+  assert.match(timelineModalsPartial, /hub-students-timeline-load-dialog/);
+  assert.match(timelineStylesPartial, /hub-students-timeline-source-row/);
+  assert.match(timelineStylesPartial, /hub-students-timeline-type--enrollment/);
   assert.match(managementStyles, /hub-students-onhold-list/);
-  assert.match(managementModals, /id="hubStudentsTimelineSourceList"/);
-  assert.match(managementModals, /id="hubStudentsTimelineLegend"/);
-  assert.match(managementModals, /data-timeline-source="clb"/);
-  assert.match(managementModals, /data-timeline-layer="month-markers"/);
-  assert.match(studentManagementScript, /hubStudentsSetTimelineMonthMarkersVisible/);
-  assert.match(managementModals, /hubStudentsTimelineChangeFilters/);
-  assert.match(managementStyles, /hub-students-timeline-filters-btn/);
-  assert.match(managementModals, /id="hubStudentsTimelineLoadStatus"/);
-  assert.match(studentManagementScript, /hubStudentsOpenTimelineLoadModal/);
-  assert.match(studentManagementScript, /timeline\/load-options/);
-  assert.match(studentManagementScript, /sources\.join/);
-  assert.match(studentManagementScript, /hubStudentsFilterTimelineEventsByVisibility/);
-  assert.match(studentManagementScript, /hub-students-timeline-source-row/);
-  assert.match(studentManagementScript, /hubStudentsTimelineSourceTypeClass/);
-  assert.match(studentManagementScript, /hubStudentsUpdateTimelineAxisProgress/);
+  assert.match(timelineModalsPartial, /id="hubStudentsTimelineSourceList"/);
+  assert.match(timelineModalsPartial, /id="hubStudentsTimelineLegend"/);
+  assert.match(timelineModalsPartial, /data-timeline-source="clb"/);
+  assert.match(timelineModalsPartial, /data-timeline-layer="month-markers"/);
+  assert.match(studentFileTimelineClient, /hubStudentsSetTimelineMonthMarkersVisible/);
+  assert.match(timelineModalsPartial, /hubStudentsTimelineChangeFilters/);
+  assert.match(timelineStylesPartial, /hub-students-timeline-filters-btn/);
+  assert.match(timelineModalsPartial, /id="hubStudentsTimelineLoadStatus"/);
+  assert.match(studentFileTimelineClient, /hubStudentsOpenTimelineLoadModal/);
+  assert.match(studentFileTimelineClient, /timeline\/load-options/);
+  assert.match(studentFileTimelineClient, /sources\.join/);
+  assert.match(studentFileTimelineClient, /hubStudentsFilterTimelineEventsByVisibility/);
+  assert.match(studentFileTimelineClient, /hub-students-timeline-source-row/);
+  assert.match(studentFileTimelineClient, /hubStudentsTimelineSourceTypeClass/);
+  assert.match(studentFileTimelineClient, /hubStudentsUpdateTimelineAxisProgress/);
   assert.match(managementModals, /studentReferralLinksModal/);
   assert.match(managementModals, /referralQuickCreateModal/);
   assert.match(managementModals, /modal_GenericPicker/);
@@ -139,10 +157,10 @@ test('student management view and client expose workspace', () => {
   assert.match(studentManagementScript, /HUB_STUDENTS_EMBED_QUERY/);
   assert.match(studentManagementScript, /smEmbed/);
   assert.match(studentManagementScript, /hubStudentsWithEmbedParams/);
-  assert.match(studentManagementScript, /hubStudentsRenderTimelineSpan/);
-  assert.match(studentManagementScript, /hub-students-timeline-span/);
-  assert.match(studentManagementScript, /enrollment_on_hold_embed/);
-  assert.match(managementStyles, /hub-students-timeline-type--on-hold/);
+  assert.match(studentFileTimelineClient, /hubStudentsRenderTimelineSpan/);
+  assert.match(studentFileTimelineClient, /hub-students-timeline-span/);
+  assert.match(studentFileTimelineClient, /enrollment_on_hold_embed/);
+  assert.match(timelineStylesPartial, /hub-students-timeline-type--on-hold/);
   assert.match(studentFileTimelineService, /class_enrollment_on_hold/);
   assert.match(directoryService, /enrollmentHoldPeriods/);
   const academicOverviewService = fs.readFileSync(
@@ -157,7 +175,7 @@ test('student management view and client expose workspace', () => {
   assert.match(managementModals, /id="hubStudentsDateRangeModal"/);
   assert.match(managementModals, /id="hubStudentsEmbedModal"/);
   assert.match(managementStyles, /#hubStudentsReportsModal[\s\S]*z-index:\s*1065/);
-  assert.match(managementStyles, /#hubStudentsTimelineModal\.hub-students-timeline-modal[\s\S]*z-index:\s*1055/);
+  assert.match(timelineStylesPartial, /#hubStudentsTimelineModal\.hub-students-timeline-modal[\s\S]*z-index:\s*1055/);
   assert.match(managementStyles, /hub-students-embed-dim/);
   assert.match(managementStyles, /--sections-page-max-width[\s\S]*\* 1\.1/);
   assert.match(studentManagementScript, /hub-students-embed-dim/);
@@ -168,7 +186,7 @@ test('student management view and client expose workspace', () => {
   assert.match(managementModals, /id="hubStudentsReportsList"/);
   assert.match(studentManagementScript, /hubStudentsOpenReportsModal/);
   assert.match(studentManagementScript, /hubStudentsBuildReportInstanceV2EmbedUrl/);
-  assert.match(studentManagementScript, /report_instance_v2/);
+  assert.match(studentFileTimelineClient, /report_instance_v2/);
   assert.match(studentManagementScript, /edit-v2/);
   assert.match(studentManagementScript, /report-instances/);
   assert.match(studentFileTimelineService, /kind: 'report_instance_v2'/);
@@ -197,8 +215,9 @@ test('student management routes and controller are registered', () => {
   assert.match(managementRoutes, /\/api\/students\/:studentId\/timeline\/load-options/);
   assert.match(managementRoutes, /\/api\/students\/:studentId\/timeline/);
   assert.match(managementRoutes, /\/api\/students\/:studentId\/report-instances/);
-  assert.match(managementController, /exports\.getHubStudentTimelineLoadOptions/);
-  assert.match(managementController, /exports\.getHubStudentTimeline/);
+  assert.match(managementController, /getHubStudentTimelineLoadOptions/);
+  assert.match(managementController, /getHubStudentTimeline/);
+  assert.match(managementController, /studentFileTimelineController/);
   assert.match(managementController, /exports\.getHubStudentReportInstances/);
   assert.match(managementController, /listStudentReportInstancesForForm/);
   assert.match(managementController, /exports\.showStudentManagementPage/);

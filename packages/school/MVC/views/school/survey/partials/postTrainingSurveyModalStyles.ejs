@@ -222,6 +222,35 @@
     color: #1e293b;
   }
 
+  .pts-survey-modal .pts-survey-section--enrollments .pts-survey-section-header {
+    background: linear-gradient(180deg, #eff6ff 0%, #ffffff 100%);
+  }
+
+  .pts-survey-modal .pts-survey-section--notes .pts-survey-section-header {
+    background: linear-gradient(180deg, #f5f3ff 0%, #ffffff 100%);
+  }
+
+  .pts-survey-modal .pts-survey-section--delivery .pts-survey-section-header {
+    background: linear-gradient(180deg, #fff7ed 0%, #ffffff 100%);
+  }
+
+  .pts-survey-modal .pts-survey-section--swag .pts-survey-section-header {
+    background: linear-gradient(180deg, #fdf2f8 0%, #ffffff 100%);
+  }
+
+  .pts-survey-modal .pts-survey-section--assignee .pts-survey-section-header {
+    background: linear-gradient(180deg, #ecfeff 0%, #ffffff 100%);
+  }
+
+  .pts-survey-modal.pts-survey-form-readonly #ptsComposerForm input:not([type="hidden"]),
+  .pts-survey-modal.pts-survey-form-readonly #ptsComposerForm textarea,
+  .pts-survey-modal.pts-survey-form-readonly #ptsComposerForm select,
+  .pts-survey-modal.pts-survey-form-readonly #ptsComposerForm button.pts-delivery-up,
+  .pts-survey-modal.pts-survey-form-readonly #ptsComposerForm button.pts-delivery-down {
+    pointer-events: none;
+    opacity: 0.85;
+  }
+
   .pts-survey-modal .pts-survey-section-header .pts-section-icon {
     color: var(--pts-accent);
     margin-right: 0.35rem;
@@ -683,6 +712,22 @@
     border-color: #6ee7b7;
   }
 
+  .pts-status-chip--completed {
+    color: #047857;
+    background: #d1fae5;
+    border-color: #6ee7b7;
+  }
+
+  .pts-status-chip--closed {
+    color: #475569;
+    background: #e2e8f0;
+    border-color: #94a3b8;
+  }
+
+  .pts-survey-update-modal .pts-update-outcome-btn.active {
+    box-shadow: 0 0 0 0.15rem rgba(37, 99, 235, 0.2);
+  }
+
   /* Survey list page */
   .pts-list-student-open {
     text-decoration: none;
@@ -781,6 +826,8 @@
   .school-pts-survey-detail-page .pts-status-chip {
     font-size: 0.8rem;
   }
+
+<%- include('../../studentFileTimeline/partials/styles') %>
 
   @media (max-width: 575.98px) {
     .pts-survey-modal .pts-survey-modal-header,

@@ -5,7 +5,7 @@
 <div id="ptsComposerForm" class="d-flex flex-column">
   <div class="pts-student-hero mb-0" id="ptsComposerStudentBanner" role="status" aria-live="polite"></div>
 
-  <section class="pts-survey-section" aria-labelledby="ptsSectionEnrollmentsTitle">
+  <section class="pts-survey-section pts-survey-section--enrollments" aria-labelledby="ptsSectionEnrollmentsTitle">
     <div class="pts-survey-section-header" id="ptsSectionEnrollmentsTitle">
       <span><i class="bi bi-journal-bookmark pts-section-icon" aria-hidden="true"></i>Class enrollments</span>
     </div>
@@ -28,7 +28,7 @@
     </div>
   </section>
 
-  <section class="pts-survey-section" aria-labelledby="ptsSectionNotesTitle">
+  <section class="pts-survey-section pts-survey-section--notes" aria-labelledby="ptsSectionNotesTitle">
     <div class="pts-survey-section-header" id="ptsSectionNotesTitle">
       <span><i class="bi bi-card-text pts-section-icon" aria-hidden="true"></i>Notes</span>
     </div>
@@ -38,7 +38,36 @@
     </div>
   </section>
 
-  <section class="pts-survey-section" aria-labelledby="ptsSectionAssigneeTitle">
+  <section class="pts-survey-section pts-survey-section--delivery" aria-labelledby="ptsSectionDeliveryTitle">
+    <div class="pts-survey-section-header" id="ptsSectionDeliveryTitle">
+      <span><i class="bi bi-send pts-section-icon" aria-hidden="true"></i>Delivery methods</span>
+      <span class="pts-section-hint">Reorder, enable, and set attempt limits</span>
+    </div>
+    <div class="pts-survey-section-body padded">
+      <div id="ptsComposerDeliveryList"></div>
+    </div>
+  </section>
+
+  <section class="pts-survey-section pts-survey-section--swag" aria-labelledby="ptsSectionSwagTitle">
+    <div class="pts-survey-section-header" id="ptsSectionSwagTitle">
+      <span><i class="bi bi-gift pts-section-icon" aria-hidden="true"></i>Swag after completion</span>
+    </div>
+    <div class="pts-survey-section-body padded">
+      <div class="form-check mb-3">
+        <input class="form-check-input" type="checkbox" id="ptsComposerOfferSwag">
+        <label class="form-check-label" for="ptsComposerOfferSwag">
+          Offer swag after the student completes the survey
+        </label>
+      </div>
+      <div id="ptsComposerSwagPanel" class="d-none pts-swag-panel">
+        <div class="small text-muted mb-2">Select eligible swag items for this survey:</div>
+        <div id="ptsComposerSwagList" class="row g-2"></div>
+        <div id="ptsComposerSwagEmpty" class="text-muted small d-none">No available swag items in catalog.</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="pts-survey-section pts-survey-section--assignee" aria-labelledby="ptsSectionAssigneeTitle">
     <div class="pts-survey-section-header" id="ptsSectionAssigneeTitle">
       <span><i class="bi bi-person-badge pts-section-icon" aria-hidden="true"></i>Staff assignee</span>
     </div>
@@ -59,35 +88,6 @@
           <option value="">Select staff member to assign…</option>
         </select>
         <div class="form-text">The current assignee is disabled in history when you save with a new selection. Leave blank to keep the current assignee.</div>
-      </div>
-    </div>
-  </section>
-
-  <section class="pts-survey-section" aria-labelledby="ptsSectionDeliveryTitle">
-    <div class="pts-survey-section-header" id="ptsSectionDeliveryTitle">
-      <span><i class="bi bi-send pts-section-icon" aria-hidden="true"></i>Delivery methods</span>
-      <span class="pts-section-hint">Reorder, enable, and set attempt limits</span>
-    </div>
-    <div class="pts-survey-section-body padded">
-      <div id="ptsComposerDeliveryList"></div>
-    </div>
-  </section>
-
-  <section class="pts-survey-section" aria-labelledby="ptsSectionSwagTitle">
-    <div class="pts-survey-section-header" id="ptsSectionSwagTitle">
-      <span><i class="bi bi-gift pts-section-icon" aria-hidden="true"></i>Swag after completion</span>
-    </div>
-    <div class="pts-survey-section-body padded">
-      <div class="form-check mb-3">
-        <input class="form-check-input" type="checkbox" id="ptsComposerOfferSwag">
-        <label class="form-check-label" for="ptsComposerOfferSwag">
-          Offer swag after the student completes the survey
-        </label>
-      </div>
-      <div id="ptsComposerSwagPanel" class="d-none pts-swag-panel">
-        <div class="small text-muted mb-2">Select eligible swag items for this survey:</div>
-        <div id="ptsComposerSwagList" class="row g-2"></div>
-        <div id="ptsComposerSwagEmpty" class="text-muted small d-none">No available swag items in catalog.</div>
       </div>
     </div>
   </section>

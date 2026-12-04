@@ -10,8 +10,12 @@ const studentManagementView = fs.readFileSync(
   path.join(ROOT, 'MVC', 'views', 'school', 'studentManagement.ejs'),
   'utf8'
 );
-const studentManagementScript = fs.readFileSync(
-  path.join(ROOT, 'public', 'scripts', 'schoolStudentManagement.js'),
+const studentFileTimelineClient = fs.readFileSync(
+  path.join(ROOT, 'public', 'scripts', 'studentFileTimelineClient.js'),
+  'utf8'
+);
+const timelineAssetsPartial = fs.readFileSync(
+  path.join(ROOT, 'MVC', 'views', 'school', 'studentFileTimeline', 'partials', 'assets.ejs'),
   'utf8'
 );
 const {
@@ -23,17 +27,27 @@ const {
   simulateHubTimelineSideAssignment
 } = require('../public/scripts/hubStudentTimelineLayoutBalance.js');
 
-test('student management loads timeline balance script before main client', () => {
+test('student management loads timeline balance script before timeline client', () => {
   const balanceIdx = studentManagementView.indexOf('hubStudentTimelineLayoutBalance.js');
+  const timelineClientIdx = studentManagementView.indexOf('studentFileTimelineClient.js');
   const mainIdx = studentManagementView.indexOf('schoolStudentManagement.js');
   assert.ok(balanceIdx >= 0, 'balance script tag missing');
-  assert.ok(balanceIdx < mainIdx, 'balance script must load before schoolStudentManagement.js');
+  assert.ok(timelineClientIdx >= 0, 'timeline client script tag missing');
+  assert.ok(balanceIdx < timelineClientIdx, 'balance script must load before studentFileTimelineClient.js');
+  assert.ok(timelineClientIdx < mainIdx, 'timeline client must load before schoolStudentManagement.js');
+});
+
+test('timeline assets partial loads balance before timeline client', () => {
+  const balanceIdx = timelineAssetsPartial.indexOf('hubStudentTimelineLayoutBalance.js');
+  const clientIdx = timelineAssetsPartial.indexOf('studentFileTimelineClient.js');
+  assert.ok(balanceIdx >= 0 && clientIdx >= 0);
+  assert.ok(balanceIdx < clientIdx);
 });
 
 test('timeline optimizer considers side flip in layout candidates', () => {
-  assert.match(studentManagementScript, /hubStudentsRebalanceTimelineSides/);
+  assert.match(studentFileTimelineClient, /hubStudentsRebalanceTimelineSides/);
   assert.match(
-    studentManagementScript,
+    studentFileTimelineClient,
     /flippedSide[\s\S]*hubStudentsTimelineLayoutCandidates/
   );
 });

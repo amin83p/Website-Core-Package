@@ -14,12 +14,71 @@ const {
   buildAudit
 } = require('./libraryEntityCommon');
 
-const POST_TRAINING_SURVEY_STATUSES = Object.freeze(['draft', 'new', 'in_progress', 'read']);
-const POST_TRAINING_SURVEY_DELETABLE_STATUSES = Object.freeze(['draft', 'new', 'in_progress']);
+const POST_TRAINING_SURVEY_STATUSES = Object.freeze([
+  'draft',
+  'new',
+  'in_progress',
+  'completed',
+  'closed',
+  'read'
+]);
+/** All statuses may be deleted when delete access rules allow (see postTrainingSurveyDeleteAccessService). */
+const POST_TRAINING_SURVEY_DELETABLE_STATUSES = Object.freeze([...POST_TRAINING_SURVEY_STATUSES]);
 const POST_TRAINING_SURVEY_EDITABLE_STATUSES = Object.freeze(['draft', 'new', 'in_progress']);
+const POST_TRAINING_SURVEY_UPDATE_CHANNELS = Object.freeze(['email', 'phone', 'meeting']);
+const POST_TRAINING_SURVEY_UPDATE_OUTCOMES = Object.freeze(['in_progress', 'completed', 'closed']);
 const DELIVERY_CHANNELS = Object.freeze(['email', 'phone', 'in_person']);
+const POST_TRAINING_SURVEY_ACTIVITY_LOG_MAX = 200;
 
 const dataPath = path.join(resolveCoreRoot(), 'data/school/postTrainingSurveys.json');
+
+function normalizeActivityLogChangeRow(row = {}) {
+  if (!row || typeof row !== 'object') return null;
+  return {
+    path: cleanString(row.path, { max: 120, allowEmpty: true }),
+    label: cleanString(row.label, { max: 200, allowEmpty: true }),
+    type: cleanString(row.type, { max: 40, allowEmpty: true }) || 'changed',
+    from: row.from == null ? '' : String(row.from).slice(0, 500),
+    to: row.to == null ? '' : String(row.to).slice(0, 500)
+  };
+}
+
+function normalizeActivityLogEntry(row = {}) {
+  if (!row || typeof row !== 'object') return null;
+  const at = cleanString(row.at, { max: 40, allowEmpty: true });
+  const type = cleanString(row.type, { max: 60, allowEmpty: true });
+  if (!at || !type) return null;
+  const changes = (Array.isArray(row.changes) ? row.changes : [])
+    .map(normalizeActivityLogChangeRow)
+    .filter(Boolean);
+  const updateChannel = normalizeEnum(
+    row.updateChannel,
+    POST_TRAINING_SURVEY_UPDATE_CHANNELS,
+    ''
+  );
+  const outcome = normalizeEnum(row.outcome, POST_TRAINING_SURVEY_UPDATE_OUTCOMES, '');
+  const entry = {
+    at,
+    type,
+    actorUserId: cleanId(row.actorUserId, { max: 120, allowEmpty: true }),
+    actorName: cleanString(row.actorName, { max: 300, allowEmpty: true }),
+    title: cleanString(row.title, { max: 300, allowEmpty: true }) || type,
+    detail: cleanString(row.detail, { max: 2000, allowEmpty: true }),
+    changes
+  };
+  if (updateChannel) entry.updateChannel = updateChannel;
+  if (outcome) entry.outcome = outcome;
+  return entry;
+}
+
+function normalizeActivityLog(rows) {
+  const list = (Array.isArray(rows) ? rows : [])
+    .map(normalizeActivityLogEntry)
+    .filter(Boolean)
+    .sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  if (list.length <= POST_TRAINING_SURVEY_ACTIVITY_LOG_MAX) return list;
+  return list.slice(list.length - POST_TRAINING_SURVEY_ACTIVITY_LOG_MAX);
+}
 
 function normalizeEnum(value, allowed, fallback) {
   const token = cleanString(value, { max: 40, allowEmpty: true }).toLowerCase();
@@ -242,6 +301,7 @@ function normalizeStoredSurvey(row = {}) {
     deliveryMethods: normalizeDeliveryMethods(row.deliveryMethods),
     enrollments,
     programs: syncedPrograms,
+    activityLog: normalizeActivityLog(row.activityLog),
     audit: row.audit && typeof row.audit === 'object' ? row.audit : {}
   };
 }
@@ -312,6 +372,7 @@ async function addPostTrainingSurvey(payload) {
         allocate: (opts) => schoolCatalogEntityIdService.allocateUniquePostTrainingSurveyId(opts)
       }),
       ...sanitized,
+      activityLog: normalizeActivityLog(payload?.activityLog),
       audit: buildAudit(payload?.audit, userId)
     };
     rows.push(created);
@@ -328,11 +389,15 @@ async function updatePostTrainingSurvey(id, payload) {
     const current = rows[index];
     const sanitized = sanitizeInput({ ...current, ...payload, orgId: current.orgId });
     const userId = String(payload?.audit?.lastUpdateUser || 'SYSTEM');
+    const activityLog = payload?.activityLog !== undefined
+      ? normalizeActivityLog(payload.activityLog)
+      : current.activityLog;
     rows[index] = {
       ...current,
       ...sanitized,
       orgId: current.orgId,
       id: current.id,
+      activityLog,
       audit: buildAudit({ ...current.audit, lastUpdateUser: userId }, userId)
     };
     await fs.writeFile(dataPath, JSON.stringify(rows, null, 2));
@@ -356,6 +421,8 @@ module.exports = {
   POST_TRAINING_SURVEY_STATUSES,
   POST_TRAINING_SURVEY_DELETABLE_STATUSES,
   POST_TRAINING_SURVEY_EDITABLE_STATUSES,
+  POST_TRAINING_SURVEY_UPDATE_CHANNELS,
+  POST_TRAINING_SURVEY_UPDATE_OUTCOMES,
   DELIVERY_CHANNELS,
   defaultDeliveryMethods,
   getAllPostTrainingSurveys,
@@ -373,5 +440,8 @@ module.exports = {
   enrollmentsToPrograms,
   normalizeAssigneeHistoryRow,
   normalizeAssigneeHistory,
-  buildLegacyAssigneeHistory
+  buildLegacyAssigneeHistory,
+  POST_TRAINING_SURVEY_ACTIVITY_LOG_MAX,
+  normalizeActivityLogEntry,
+  normalizeActivityLog
 };

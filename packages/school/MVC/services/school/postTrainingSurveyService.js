@@ -3,6 +3,13 @@
 const schoolDataService = require('./schoolDataService');
 const schoolPersonAccessService = require('./schoolPersonAccessService');
 const postTrainingSurveyPlannerService = require('./postTrainingSurveyPlannerService');
+const postTrainingSurveyActivityService = require('./postTrainingSurveyActivityService');
+const postTrainingSurveyUpdateAccessService = require('./postTrainingSurveyUpdateAccessService');
+const postTrainingSurveyDeleteAccessService = require('./postTrainingSurveyDeleteAccessService');
+const {
+  POST_TRAINING_SURVEY_UPDATE_CHANNELS,
+  POST_TRAINING_SURVEY_UPDATE_OUTCOMES
+} = require('../../models/school/schoolPostTrainingSurveyModel');
 const {
   POST_TRAINING_SURVEY_STATUSES,
   POST_TRAINING_SURVEY_DELETABLE_STATUSES,
@@ -13,7 +20,8 @@ const {
   defaultDeliveryMethods,
   enrollmentsToPrograms,
   normalizeAssigneeHistory,
-  normalizeAssigneeHistoryRow
+  normalizeAssigneeHistoryRow,
+  normalizeActivityLog
 } = require('../../models/school/schoolPostTrainingSurveyModel');
 const { requireCoreModule } = require('./schoolCoreContracts');
 const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
@@ -33,7 +41,9 @@ function statusLabel(status) {
   const token = normalizeText(status).toLowerCase();
   if (token === 'draft') return 'Draft';
   if (token === 'in_progress') return 'In Progress';
-  if (token === 'read') return 'Read';
+  if (token === 'completed') return 'Completed';
+  if (token === 'closed') return 'Closed';
+  if (token === 'read') return 'Read (legacy)';
   return 'New';
 }
 
@@ -44,6 +54,12 @@ function statusPresentation(status) {
   }
   if (token === 'in_progress') {
     return { chipClass: 'pts-status-chip--progress', iconClass: 'bi-hourglass-split' };
+  }
+  if (token === 'completed') {
+    return { chipClass: 'pts-status-chip--completed', iconClass: 'bi-check-circle-fill' };
+  }
+  if (token === 'closed') {
+    return { chipClass: 'pts-status-chip--closed', iconClass: 'bi-x-octagon-fill' };
   }
   if (token === 'read') {
     return { chipClass: 'pts-status-chip--read', iconClass: 'bi-check-circle-fill' };
@@ -115,13 +131,14 @@ function resolveSurveyListCapabilities(row, reqUser, readAll = false) {
   const canView = Boolean(readAll || isParticipant);
   const status = normalizeText(row?.status).toLowerCase();
   const editable = POST_TRAINING_SURVEY_EDITABLE_STATUSES.includes(status);
-  const deletable = POST_TRAINING_SURVEY_DELETABLE_STATUSES.includes(status);
   const canManage = readAll || isParticipant;
+  const terminalView = ['read', 'completed', 'closed'].includes(status);
+  const canOpenSurvey = canManage && (editable || terminalView);
   return {
     canView,
-    canOpen: canManage && editable,
-    canDelete: canManage && deletable,
-    canMarkRead: canView && status === 'new',
+    canOpen: canOpenSurvey,
+    canDelete: false,
+    canMarkRead: false,
     isCreator,
     isAssignee,
     isParticipant
@@ -158,7 +175,7 @@ function formatSurveyCreatedDateTimeLabel(created, reqUser) {
   return label === '-' ? '' : label;
 }
 
-function decorateListRow(row, capabilities = null, reqUser = null) {
+function decorateListRow(row, capabilities = null, reqUser = null, updateAccess = null, deleteAccess = null) {
   const created = row?.audit?.createDateTime || '';
   const enrollments = Array.isArray(row?.enrollments) ? row.enrollments : [];
   const programs = Array.isArray(row?.programs) ? row.programs : [];
@@ -182,9 +199,11 @@ function decorateListRow(row, capabilities = null, reqUser = null) {
     eligibleSwagCount: Array.isArray(row?.eligibleSwagIds) ? row.eligibleSwagIds.length : 0,
     notesPreview,
     canOpen: caps.canOpen === true,
-    canDelete: caps.canDelete === true,
+    canDelete: deleteAccess?.canDeleteSurvey === true,
     canMarkRead: caps.canMarkRead === true,
-    canView: caps.canView !== false
+    canView: caps.canView !== false,
+    canAddSurveyUpdate: updateAccess?.canAddSurveyUpdate === true,
+    canEditSurveyUpdateTimestamp: updateAccess?.canEditSurveyUpdateTimestamp === true
   };
 }
 
@@ -229,11 +248,19 @@ async function listOrgSurveys(orgId, reqUser, filters = {}) {
     return bTime.localeCompare(aTime);
   });
 
-  return scoped.map((row) => decorateListRow(
-    row,
-    resolveSurveyListCapabilities(row, reqUser, readAll),
-    reqUser
-  ));
+  const decorated = [];
+  for (const row of scoped) {
+    const updateAccess = await postTrainingSurveyUpdateAccessService.evaluateSurveyUpdateAccess(reqUser, row);
+    const deleteAccess = await postTrainingSurveyDeleteAccessService.evaluateSurveyDeleteAccess(reqUser, row);
+    decorated.push(decorateListRow(
+      row,
+      resolveSurveyListCapabilities(row, reqUser, readAll),
+      reqUser,
+      updateAccess,
+      deleteAccess
+    ));
+  }
+  return decorated;
 }
 
 async function getSurveyById(id, orgId, reqUser, { enforceParticipantAccess = true } = {}) {
@@ -436,13 +463,6 @@ function assertEditableStatus(status) {
   }
 }
 
-function assertDeletableStatus(status) {
-  const token = normalizeText(status).toLowerCase();
-  if (!POST_TRAINING_SURVEY_DELETABLE_STATUSES.includes(token)) {
-    throw new Error('Only draft, new, and in-progress surveys can be deleted.');
-  }
-}
-
 async function buildSurveyPayload(orgId, body, reqUser, { mode = 'assign', currentStatus = '', current = null } = {}) {
   const studentId = toPublicId(body.studentId);
   if (!studentId) throw new Error('Student is required.');
@@ -505,8 +525,12 @@ async function createSurvey(orgId, body, reqUser, options = {}) {
   assertSaveModeAllowed('', mode, { isCreate: true });
   const userId = String(reqUser?.id || 'SYSTEM');
   const payload = await buildSurveyPayload(orgId, body, reqUser, { mode });
+  const draftForLog = { ...payload, audit: { createDateTime: new Date().toISOString() } };
+  const createdEntry = postTrainingSurveyActivityService.buildCreatedActivityEntry(draftForLog, reqUser);
+  const activityLog = postTrainingSurveyActivityService.appendActivityLog([], createdEntry);
   return schoolDataService.addData('postTrainingSurveys', {
     ...payload,
+    activityLog,
     audit: { createUser: userId, lastUpdateUser: userId }
   }, reqUser);
 }
@@ -522,19 +546,43 @@ async function updateSurvey(surveyId, orgId, body, reqUser, options = {}) {
     currentStatus: current.status,
     current
   });
+  const afterRow = {
+    ...current,
+    ...payload,
+    createdByPersonId: current.createdByPersonId,
+    createdByNameSnapshot: current.createdByNameSnapshot,
+    readAt: current.readAt,
+    readByPersonId: current.readByPersonId
+  };
+  let activityLog = postTrainingSurveyActivityService.appendActivityLog(
+    current.activityLog,
+    postTrainingSurveyActivityService.buildUpdatedActivityEntry(current, afterRow, reqUser)
+  );
+  if (!idsEqual(current.assigneePersonId, afterRow.assigneePersonId)
+    && normalizeText(afterRow.assigneePersonId)) {
+    activityLog = postTrainingSurveyActivityService.appendActivityLog(
+      activityLog,
+      postTrainingSurveyActivityService.buildAssigneeChangedActivityEntry(
+        afterRow.assigneeNameSnapshot,
+        reqUser,
+        'Assignee changed'
+      )
+    );
+  }
   return schoolDataService.updateData('postTrainingSurveys', surveyId, {
     ...payload,
     createdByPersonId: current.createdByPersonId,
     createdByNameSnapshot: current.createdByNameSnapshot,
     readAt: current.readAt,
     readByPersonId: current.readByPersonId,
+    activityLog,
     audit: { ...current.audit, lastUpdateUser: userId }
   }, reqUser);
 }
 
 async function deleteSurvey(surveyId, orgId, reqUser) {
   const current = await getSurveyById(surveyId, orgId, reqUser);
-  assertDeletableStatus(current.status);
+  await postTrainingSurveyDeleteAccessService.assertCanDeleteSurvey(reqUser, current);
   await schoolDataService.deleteData('postTrainingSurveys', surveyId, reqUser);
   return current;
 }
@@ -552,12 +600,14 @@ async function getSurveyForEdit(surveyId, orgId, reqUser) {
       row.enrollments
     );
   }
+  const updateAccess = await postTrainingSurveyUpdateAccessService.evaluateSurveyUpdateAccess(reqUser, row);
+  const deleteAccess = await postTrainingSurveyDeleteAccessService.evaluateSurveyDeleteAccess(reqUser, row);
   return decorateListRow({
     ...row,
     enrollments,
     programs: enrollments.length ? enrollmentsToPrograms(enrollments) : row.programs,
     deliveryMethods: row.deliveryMethods || defaultDeliveryMethods()
-  }, capabilities, reqUser);
+  }, capabilities, reqUser, updateAccess, deleteAccess);
 }
 
 async function listSwagOptionsForComposer(orgId, reqUser) {
@@ -587,16 +637,121 @@ async function markSurveyAsRead(surveyId, orgId, reqUser) {
   }
   const userId = String(reqUser?.id || 'SYSTEM');
   const now = new Date().toISOString();
+  const statusEntry = postTrainingSurveyActivityService.buildStatusChangedActivityEntry(
+    row.status,
+    'read',
+    reqUser,
+    now
+  );
+  const activityLog = postTrainingSurveyActivityService.appendActivityLog(row.activityLog, statusEntry);
   return schoolDataService.updateData('postTrainingSurveys', surveyId, {
     status: 'read',
     readAt: now,
     readByPersonId: actorPersonId || row.readByPersonId || '',
+    activityLog,
     audit: { ...row.audit, lastUpdateUser: userId }
   }, reqUser);
 }
 
+async function getSurveyActivityTimeline(surveyId, orgId, reqUser) {
+  const row = await getSurveyById(surveyId, orgId, reqUser);
+  const formatAt = (iso) => formatSurveyCreatedDateTimeLabel(iso, reqUser) || iso || '—';
+  const timeline = postTrainingSurveyActivityService.buildSurveyActivityTimeline(row, reqUser, formatAt);
+  const readById = normalizeText(row.readByPersonId);
+  if (readById) {
+    const readByName = await resolvePersonDisplayName(reqUser, readById, readById);
+    timeline.events = timeline.events.map((event) => {
+      if (event.type !== 'status_changed' || event.title !== 'Marked as read') return event;
+      if (normalizeText(event.actorName) && event.actorName !== '—') return event;
+      return { ...event, actorName: readByName };
+    });
+  }
+  return timeline;
+}
+
 function buildViewerUrl(_survey) {
   return null;
+}
+
+function parseSurveyUpdateOutcome(body) {
+  const outcome = normalizeText(body?.outcome).toLowerCase();
+  if (!POST_TRAINING_SURVEY_UPDATE_OUTCOMES.includes(outcome)) {
+    throw new Error('Invalid update outcome.');
+  }
+  return outcome;
+}
+
+function parseSurveyUpdateChannel(body) {
+  const channel = normalizeText(body?.updateChannel).toLowerCase();
+  if (!POST_TRAINING_SURVEY_UPDATE_CHANNELS.includes(channel)) {
+    throw new Error('Update type is required (email, phone, or meeting).');
+  }
+  return channel;
+}
+
+function outcomeToStatus(outcome) {
+  if (outcome === 'completed') return 'completed';
+  if (outcome === 'closed') return 'closed';
+  return 'in_progress';
+}
+
+function parseRecordedAtIso(body, canEditTimestamp) {
+  const raw = normalizeText(body?.recordedAt);
+  if (!canEditTimestamp || !raw) {
+    return new Date().toISOString();
+  }
+  const ms = Date.parse(raw);
+  if (!Number.isFinite(ms)) {
+    throw new Error('Recorded date and time is invalid.');
+  }
+  return new Date(ms).toISOString();
+}
+
+async function addSurveyUpdate(surveyId, orgId, reqUser, body) {
+  const current = await getSurveyById(surveyId, orgId, reqUser);
+  const access = await postTrainingSurveyUpdateAccessService.assertCanAddSurveyUpdate(reqUser, current);
+  const updateChannel = parseSurveyUpdateChannel(body);
+  const outcome = parseSurveyUpdateOutcome(body);
+  const notes = normalizeText(body?.notes).slice(0, 4000);
+  if (!notes) {
+    throw new Error('Notes are required for a survey update.');
+  }
+  const recordedAt = parseRecordedAtIso(body, access.canEditSurveyUpdateTimestamp);
+  const userId = String(reqUser?.id || 'SYSTEM');
+  const nextStatus = outcomeToStatus(outcome);
+  const fromStatus = normalizeText(current.status).toLowerCase();
+
+  let activityLog = normalizeActivityLog(current.activityLog);
+  const updateEntry = postTrainingSurveyActivityService.buildSurveyUpdateActivityEntry({
+    updateChannel,
+    notes,
+    outcome,
+    recordedAt
+  }, reqUser);
+  activityLog = postTrainingSurveyActivityService.appendActivityLog(activityLog, updateEntry);
+
+  if (fromStatus !== nextStatus) {
+    const statusEntry = postTrainingSurveyActivityService.buildStatusChangedActivityEntry(
+      fromStatus,
+      nextStatus,
+      reqUser,
+      new Date().toISOString()
+    );
+    activityLog = postTrainingSurveyActivityService.appendActivityLog(activityLog, statusEntry);
+  }
+
+  const patch = {
+    status: nextStatus,
+    activityLog,
+    audit: { ...current.audit, lastUpdateUser: userId }
+  };
+  if (nextStatus === 'completed') {
+    patch.readAt = normalizeText(current.readAt) || recordedAt;
+    patch.readByPersonId = normalizeText(current.readByPersonId) || getActorPersonId(reqUser);
+  }
+
+  await schoolDataService.updateData('postTrainingSurveys', surveyId, patch, reqUser);
+  return getSurveyForEdit(surveyId, orgId, reqUser);
 }
 
 module.exports = {
@@ -616,6 +771,8 @@ module.exports = {
   getSurveyForEdit,
   listSwagOptionsForComposer,
   markSurveyAsRead,
+  getSurveyActivityTimeline,
+  addSurveyUpdate,
   buildViewerUrl,
   parseProgramsFromBody,
   parseEnrollmentsFromBody,

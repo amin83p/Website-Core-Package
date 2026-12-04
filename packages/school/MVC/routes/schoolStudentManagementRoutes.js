@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const ctrl = require('../controllers/school/schoolStudentManagementController');
+const timelineCtrl = require('../controllers/school/studentFileTimelineController');
 const {
   requireAuth,
   requireAccess,
@@ -34,12 +35,12 @@ router.get('/api/students/:studentId/profile',
 router.get('/api/students/:studentId/timeline/load-options',
   requireAccess(SECTIONS.SCHOOL_STUDENTS, OPERATIONS.READ_ALL),
   trackActionState(SECTIONS.SCHOOL_STUDENT_MANAGEMENT, OPERATIONS.READ_ALL),
-  ctrl.getHubStudentTimelineLoadOptions);
+  timelineCtrl.getTimelineLoadOptions);
 
 router.get('/api/students/:studentId/timeline',
   requireAccess(SECTIONS.SCHOOL_STUDENTS, OPERATIONS.READ_ALL),
   trackActionState(SECTIONS.SCHOOL_STUDENT_MANAGEMENT, OPERATIONS.READ_ALL),
-  ctrl.getHubStudentTimeline);
+  timelineCtrl.getTimeline);
 
 router.get('/api/students/:studentId/report-instances',
   requireAccess(SECTIONS.SCHOOL_STUDENTS, OPERATIONS.READ_ALL),

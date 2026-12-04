@@ -76,6 +76,31 @@ router.post('/api',
   trackActionState(SURVEYS, OPERATIONS.CREATE, mutation),
   ctrl.createSurveyApi);
 
+router.get('/api/update-reasons',
+  requireAccess(SURVEYS, OPERATIONS.READ),
+  trackActionState(SURVEYS, OPERATIONS.READ, { requireToken: false, keepActive: true }),
+  ctrl.getSurveyUpdateReasonsApi);
+
+router.post('/api/update-reasons',
+  requireAccess(SURVEYS, OPERATIONS.UPDATE),
+  trackActionState(SURVEYS, OPERATIONS.UPDATE, mutation),
+  ctrl.saveSurveyUpdateReasonsApi);
+
+router.post('/api/:id/updates',
+  requireAccess(SURVEYS, OPERATIONS.UPDATE),
+  trackActionState(SURVEYS, OPERATIONS.UPDATE, mutation),
+  ctrl.addSurveyUpdateApi);
+
+router.get('/api/:id/timeline/load-options',
+  requireAccess(SURVEYS, OPERATIONS.READ),
+  trackActionState(SURVEYS, OPERATIONS.READ, { requireToken: false, keepActive: true }),
+  ctrl.getSurveyTimelineLoadOptionsApi);
+
+router.get('/api/:id/timeline',
+  requireAccess(SURVEYS, OPERATIONS.READ),
+  trackActionState(SURVEYS, OPERATIONS.READ, { requireToken: false, keepActive: true }),
+  ctrl.getSurveyTimelineApi);
+
 router.get('/api/:id',
   requireAccess(SURVEYS, OPERATIONS.READ),
   trackActionState(SURVEYS, OPERATIONS.READ, { requireToken: false, keepActive: true }),

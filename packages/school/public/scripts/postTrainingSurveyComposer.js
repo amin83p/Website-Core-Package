@@ -4,7 +4,6 @@
   const API_BASE = '/school/post-training-surveys/api';
   const HUB_SEARCH = '/school/student-management/api/students/search';
   const EDITABLE_STATUSES = new Set(['draft', 'new', 'in_progress']);
-  const DELETABLE_STATUSES = new Set(['draft', 'new', 'in_progress']);
 
   const CHANNEL_LABELS = {
     email: 'Email',
@@ -22,7 +21,9 @@
     draft: { itemClass: 'pts-hub-item--draft', chipClass: 'pts-status-chip--draft', icon: 'bi-pencil-square' },
     new: { itemClass: 'pts-hub-item--new', chipClass: 'pts-status-chip--new', icon: 'bi-stars' },
     in_progress: { itemClass: 'pts-hub-item--progress', chipClass: 'pts-status-chip--progress', icon: 'bi-hourglass-split' },
-    read: { itemClass: 'pts-hub-item--read', chipClass: 'pts-status-chip--read', icon: 'bi-check-circle-fill' }
+    read: { itemClass: 'pts-hub-item--read', chipClass: 'pts-status-chip--read', icon: 'bi-check-circle-fill' },
+    completed: { itemClass: 'pts-hub-item--completed', chipClass: 'pts-status-chip--completed', icon: 'bi-check-circle-fill' },
+    closed: { itemClass: 'pts-hub-item--closed', chipClass: 'pts-status-chip--closed', icon: 'bi-x-octagon-fill' }
   };
 
   let state = {
@@ -41,6 +42,12 @@
     suppressComposerReturnToHub: false,
     inlinePageMode: false,
     canMarkRead: false,
+    canDelete: false,
+    canAddSurveyUpdate: false,
+    canEditSurveyUpdateTimestamp: false,
+    surveyUpdateReasons: [],
+    canManageSurveyUpdateReasons: false,
+    actionStateId: '',
     assigneeHistory: [],
     assigneeName: ''
   };
@@ -477,19 +484,20 @@
     const saveBtn = document.getElementById('ptsComposerSave');
     const isEdit = Boolean(state.surveyId);
     const isDraft = surveyIsDraftPhase();
-    const editable = !isEdit || EDITABLE_STATUSES.has(String(state.surveyStatus || '').toLowerCase());
+    let editable = !isEdit || EDITABLE_STATUSES.has(String(state.surveyStatus || '').toLowerCase());
     if (title) {
       title.textContent = isEdit ? 'Edit Post Training Survey' : 'New Post Training Survey';
     }
-    const markReadBtn = document.getElementById('ptsComposerMarkRead');
     if (deleteBtn) {
-      const showDelete = isEdit && DELETABLE_STATUSES.has(String(state.surveyStatus || '').toLowerCase());
+      const showDelete = isEdit && state.canDelete === true;
       deleteBtn.classList.toggle('d-none', !showDelete);
     }
-    if (markReadBtn) {
-      const showMarkRead = state.canMarkRead && String(state.surveyStatus || '').toLowerCase() === 'new';
-      markReadBtn.classList.toggle('d-none', !showMarkRead);
+    const addUpdateBtn = document.getElementById('ptsComposerAddUpdate');
+    if (addUpdateBtn) {
+      addUpdateBtn.classList.toggle('d-none', !state.canAddSurveyUpdate);
     }
+    const formRoot = document.querySelector('.pts-survey-modal');
+    if (formRoot) formRoot.classList.toggle('pts-survey-form-readonly', Boolean(isEdit && !editable));
     if (draftBtn) {
       draftBtn.classList.toggle('d-none', !isDraft);
       draftBtn.disabled = !editable || !isDraft;
@@ -522,7 +530,9 @@
     const token = String(status || 'new').toLowerCase();
     if (token === 'draft') return 'Draft';
     if (token === 'in_progress') return 'In Progress';
-    if (token === 'read') return 'Read';
+    if (token === 'read') return 'Read (legacy)';
+    if (token === 'completed') return 'Completed';
+    if (token === 'closed') return 'Closed';
     return 'New';
   }
 
@@ -861,6 +871,9 @@
     state.offerSwag = survey?.offerSwagAfterCompletion === true;
     state.eligibleSwagIds = new Set(Array.isArray(survey?.eligibleSwagIds) ? survey.eligibleSwagIds : []);
     state.canMarkRead = survey?.canMarkRead === true;
+    state.canDelete = survey?.canDelete === true;
+    state.canAddSurveyUpdate = survey?.canAddSurveyUpdate === true;
+    state.canEditSurveyUpdateTimestamp = survey?.canEditSurveyUpdateTimestamp === true;
     state.assigneeHistory = Array.isArray(survey?.assigneeHistory) ? survey.assigneeHistory.slice() : [];
     state.assigneeName = String(survey?.assigneeNameSnapshot || '');
   }
@@ -1091,6 +1104,82 @@
     renderDeliveryMethods();
   }
 
+  let surveyUpdateModalInstalled = false;
+  let surveyReasonPickerInstalled = false;
+
+  async function ensureSurveyUpdateReasonCatalog() {
+    if (state.surveyUpdateReasons.length) return;
+    try {
+      const data = await fetchJson(API_BASE + '/update-reasons');
+      state.surveyUpdateReasons = Array.isArray(data.reasons) ? data.reasons : [];
+      state.canManageSurveyUpdateReasons = data.canManage === true;
+    } catch (_) {
+      state.surveyUpdateReasons = [];
+    }
+  }
+
+  function installSurveyReasonPickerIfNeeded() {
+    if (surveyReasonPickerInstalled || typeof global.installAttendanceExcuseReasonPicker !== 'function') return;
+    if (!document.getElementById('ptsUpdateNotes') || !document.getElementById('btnPtsPickSurveyUpdateReason')) return;
+    const picker = global.installAttendanceExcuseReasonPicker({
+      textareaId: 'ptsUpdateNotes',
+      pickButtonId: 'btnPtsPickSurveyUpdateReason',
+      initialReasons: state.surveyUpdateReasons,
+      canManageCatalog: state.canManageSurveyUpdateReasons,
+      getActionStateId: () => state.actionStateId,
+      reasonsSaveUrl: API_BASE + '/update-reasons',
+      reasonsSaveMethod: 'POST',
+      messageBox: async (opts) => {
+        if (messageModalReady()) {
+          return global.showMessageModal(opts);
+        }
+        await showMessageModalAlert(String(opts?.message || '').replace(/<[^>]+>/g, ' '), 'info', opts?.title);
+        return opts?.buttons?.[0]?.text || 'OK';
+      }
+    });
+    global.__ptsSurveyReasonPicker = picker;
+    surveyReasonPickerInstalled = true;
+  }
+
+  function installSurveyUpdateModalIfNeeded() {
+    if (surveyUpdateModalInstalled || !global.postTrainingSurveyUpdateModal) return;
+    if (typeof global.postTrainingSurveyUpdateModal.install === 'function') {
+      global.postTrainingSurveyUpdateModal.install();
+    }
+    surveyUpdateModalInstalled = true;
+  }
+
+  async function openSurveyUpdateModalFromState() {
+    if (!state.surveyId || !state.canAddSurveyUpdate) return;
+    installSurveyUpdateModalIfNeeded();
+    await ensureSurveyUpdateReasonCatalog();
+    installSurveyReasonPickerIfNeeded();
+    const pickerApi = global.__ptsSurveyReasonPicker;
+    if (pickerApi && typeof pickerApi.setReasons === 'function') {
+      pickerApi.setReasons(state.surveyUpdateReasons);
+    }
+    global.postTrainingSurveyUpdateModal.open({
+      surveyId: state.surveyId,
+      surveyStatus: state.surveyStatus,
+      canEditTimestamp: state.canEditSurveyUpdateTimestamp,
+      getActionStateId: () => state.actionStateId,
+      showToast,
+      beginOperation: beginSurveyOperation,
+      onSuccess: async (survey) => {
+        if (survey) {
+          applySurveyToState(survey);
+          renderComposerFormFields(survey.assigneePersonId || '');
+          updateComposerChrome();
+        }
+        if (state.inlinePageMode) {
+          await promptInlineSaveSuccess(survey, 'Survey update saved');
+        } else {
+          await showToast('Survey update saved.', 'success');
+        }
+      }
+    });
+  }
+
   async function mountSurveyFormPage(boot) {
     const root = document.getElementById('ptsComposerForm');
     if (!root) return;
@@ -1098,6 +1187,9 @@
     const payload = boot && typeof boot === 'object' ? boot : {};
     const survey = payload.survey && typeof payload.survey === 'object' ? payload.survey : {};
     applySurveyToState(survey);
+    state.surveyUpdateReasons = Array.isArray(payload.surveyUpdateReasons) ? payload.surveyUpdateReasons : [];
+    state.canManageSurveyUpdateReasons = payload.canManageSurveyUpdateReasons === true;
+    state.actionStateId = String(payload.actionStateId || '');
     const loadingToken = beginSurveyLoading('Loading survey…');
     setComposerLoading(true);
     try {
@@ -1110,12 +1202,25 @@
       renderComposerFormFields(survey.assigneePersonId || '');
       setComposerLoading(false);
       updateComposerChrome();
+      installSurveyUpdateModalIfNeeded();
+      installSurveyReasonPickerIfNeeded();
     } catch (err) {
       setComposerLoading(false);
       await showToast(err.message || 'Unable to load survey form.', 'danger');
     } finally {
       endSurveyLoading(loadingToken);
     }
+  }
+
+  async function mountSurveyUpdateOnlyPage(boot) {
+    const payload = boot && typeof boot === 'object' ? boot : {};
+    const survey = payload.survey && typeof payload.survey === 'object' ? payload.survey : {};
+    applySurveyToState(survey);
+    state.surveyUpdateReasons = Array.isArray(payload.surveyUpdateReasons) ? payload.surveyUpdateReasons : [];
+    state.canManageSurveyUpdateReasons = payload.canManageSurveyUpdateReasons === true;
+    state.actionStateId = String(payload.actionStateId || '');
+    installSurveyUpdateModalIfNeeded();
+    installSurveyReasonPickerIfNeeded();
   }
 
   let composerEventsBound = false;
@@ -1229,17 +1334,8 @@
       }
     });
 
-    document.getElementById('ptsComposerMarkRead')?.addEventListener('click', async (event) => {
-      const btn = event.currentTarget;
-      btn.disabled = true;
-      try {
-        await markSurveyReadById(state.surveyId);
-      } catch (err) {
-        await showToast(err.message || 'Unable to mark survey as read.', 'danger');
-      } finally {
-        btn.disabled = false;
-        updateComposerChrome();
-      }
+    document.getElementById('ptsComposerAddUpdate')?.addEventListener('click', () => {
+      void openSurveyUpdateModalFromState();
     });
 
     document.getElementById('ptsSurveyPickerList')?.addEventListener('click', (event) => {
@@ -1331,6 +1427,8 @@
     beginSurveyOperation,
     endSurveyLoading,
     mountSurveyFormPage,
+    mountSurveyUpdateOnlyPage,
+    openSurveyUpdateModalFromState,
     bindComposerEvents,
     bindStudentSearchModal
   };

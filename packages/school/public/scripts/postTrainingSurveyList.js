@@ -2,6 +2,36 @@
 
 (function () {
   const SURVEY_PAGE_PREFIX = '/school/post-training-surveys/';
+  const SURVEY_TIMELINE_API_PREFIX = '/school/post-training-surveys/api/';
+
+  function openSurveyActivityTimeline(surveyId, surveyLabel) {
+    const id = String(surveyId || '').trim();
+    const timeline = window.SchoolTimeline || window.StudentFileTimeline;
+    if (!id || !timeline || typeof timeline.open !== 'function') return;
+    const enc = encodeURIComponent(id);
+    timeline.open({
+      subjectId: id,
+      subjectLabel: String(surveyLabel || id).trim(),
+      loadOptionsUrl: SURVEY_TIMELINE_API_PREFIX + enc + '/timeline/load-options',
+      timelineBaseUrl: SURVEY_TIMELINE_API_PREFIX + enc + '/timeline',
+      title: 'Survey timeline',
+      loadModalTitle: 'Load survey timeline',
+      prefsKey: 'pts-survey-' + id
+    });
+  }
+
+  function bindTimelineActions() {
+    document.querySelectorAll('.pts-list-action-timeline').forEach((el) => {
+      el.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        openSurveyActivityTimeline(
+          el.getAttribute('data-survey-id'),
+          el.getAttribute('data-survey-label')
+        );
+      });
+    });
+  }
 
   function navigateToSurveyPage(surveyId) {
     const id = String(surveyId || '').trim();
@@ -96,6 +126,7 @@
     bindStudentOpenLinks();
     bindMarkReadActions();
     bindDeleteActions();
+    bindTimelineActions();
     bindRowStudentNavigation();
     bindNewSurvey();
     if (getComposer() && !document.getElementById('ptsSurveyFormBoot')) {

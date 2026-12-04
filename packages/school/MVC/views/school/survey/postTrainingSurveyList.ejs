@@ -36,7 +36,6 @@
 <% if (typeof canManageEmailTemplates !== 'undefined' && canManageEmailTemplates) { %>
   <%- include('school/survey/partials/postTrainingSurveyEmailTemplatesModal') %>
 <% } %>
-
 <div class="table-scroll-wrapper" data-floating-row-actions="true">
   <table class="table-responsive size-md" id="first-table">
     <thead>
@@ -60,11 +59,13 @@
         const statusIcon = row.statusIconClass || 'bi-stars';
         const canOpen = row.canOpen === true;
         const canDelete = row.canDelete === true;
-        const canMarkRead = row.canMarkRead === true;
+        const canView = row.canView !== false;
         const rowStatus = String(row.status || '').toLowerCase();
         const rowStatusClass = rowStatus === 'draft' ? 'pts-survey-row--draft'
           : rowStatus === 'in_progress' ? 'pts-survey-row--progress'
           : rowStatus === 'read' ? 'pts-survey-row--read'
+          : rowStatus === 'completed' ? 'pts-survey-row--completed'
+          : rowStatus === 'closed' ? 'pts-survey-row--closed'
           : 'pts-survey-row--new';
       %>
         <tr class="pts-survey-row <%= rowStatusClass %>" data-survey-id="<%= row.id %>" data-can-open="<%= canOpen ? '1' : '0' %>">
@@ -90,17 +91,15 @@
           <td><%= row.createdByNameSnapshot || '—' %></td>
           <td class="font-monospace x-small"><%= row.id %></td>
           <td class="table-actions text-end pe-4">
-            <% if (canOpen || canDelete || canMarkRead) { %>
+            <% if (canView) { %>
               <div class="row-actions-wrap">
                 <button type="button" class="btn btn-secondary btn-sm btn-row-actions-toggle" data-row-actions-id="<%= row.id %>" title="Survey actions" aria-label="Survey actions">
                   <i class="bi bi-three-dots-vertical"></i>
                 </button>
                 <div class="row-actions-menu d-none" data-row-actions-id="<%= row.id %>">
+                  <button type="button" class="btn btn-outline-secondary btn-sm pts-list-action-timeline" data-survey-id="<%= row.id %>" data-survey-label="<%= row.studentNameSnapshot || row.studentId %> · <%= row.id %>"><i class="bi bi-clock-history me-2"></i>Timeline</button>
                   <% if (canOpen) { %>
                     <button type="button" class="btn btn-outline-primary btn-sm pts-list-action-open" data-survey-id="<%= row.id %>"><i class="bi bi-box-arrow-up-right me-2"></i>Open</button>
-                  <% } %>
-                  <% if (canMarkRead) { %>
-                    <button type="button" class="btn btn-outline-secondary btn-sm pts-list-action-mark-read" data-survey-id="<%= row.id %>"><i class="bi bi-check-circle me-2"></i>Mark as Read</button>
                   <% } %>
                   <% if (canDelete) { %>
                     <button type="button" class="btn btn-outline-danger btn-sm pts-list-action-delete" data-survey-id="<%= row.id %>"><i class="bi bi-trash me-2"></i>Delete</button>
@@ -120,10 +119,25 @@
 <%- include('partials/pagination', { pagination, filters, baseUrlPath: 'school/post-training-surveys' }) %>
 <%- include('partials/tablePages-end') %>
 
+<script src="/scripts/schoolModalStack.js"></script>
+<%- include('school/studentFileTimeline/partials/assets') %>
+<script>
+  if (window.SchoolTimeline) {
+    SchoolTimeline.configure({ apiBase: '/school/student-timeline/api' });
+    SchoolTimeline.init();
+  } else if (window.StudentFileTimeline) {
+    StudentFileTimeline.configure({ apiBase: '/school/student-timeline/api' });
+    StudentFileTimeline.init();
+  }
+</script>
+<%- include('school/attendance/partials/attendanceExcuseReasonPickerModal', {
+  canManageAttendanceExcuseReasons: false
+}) %>
+<script src="/scripts/attendanceExcuseReasonPickerClient.js"></script>
+<script src="/scripts/postTrainingSurveyUpdateModal.js"></script>
 <script src="/scripts/postTrainingSurveyComposer.js"></script>
 <script src="/scripts/postTrainingSurveyList.js"></script>
 <% if (typeof canManageEmailTemplates !== 'undefined' && canManageEmailTemplates) { %>
-  <script src="/scripts/schoolModalStack.js"></script>
   <script src="/scripts/notificationCenterEmailPreviewDevices.js"></script>
   <script src="/scripts/postTrainingSurveyEmailTemplatesModal.js"></script>
 <% } %>

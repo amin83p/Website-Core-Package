@@ -29,6 +29,9 @@ const composerJs = fs.readFileSync(path.join(ROOT, 'public', 'scripts', 'postTra
 const listJs = fs.readFileSync(path.join(ROOT, 'public', 'scripts', 'postTrainingSurveyList.js'), 'utf8');
 const surveyModel = require('../MVC/models/school/schoolPostTrainingSurveyModel');
 const surveyService = require('../MVC/services/school/postTrainingSurveyService');
+const surveyActivityService = require('../MVC/services/school/postTrainingSurveyActivityService');
+const surveyTimelineService = require('../MVC/services/school/postTrainingSurveyTimelineService');
+const schoolTimelineShared = require('../MVC/services/school/schoolTimelineShared');
 const plannerService = require('../MVC/services/school/postTrainingSurveyPlannerService');
 const surveyServiceSrc = fs.readFileSync(
   path.join(ROOT, 'MVC', 'services', 'school', 'postTrainingSurveyService.js'),
@@ -53,6 +56,19 @@ const surveyModalStyles = fs.readFileSync(
   path.join(ROOT, 'MVC', 'views', 'school', 'survey', 'partials', 'postTrainingSurveyModalStyles.ejs'),
   'utf8'
 );
+const updateModalPartial = fs.readFileSync(
+  path.join(ROOT, 'MVC', 'views', 'school', 'survey', 'partials', 'postTrainingSurveyUpdateModal.ejs'),
+  'utf8'
+);
+const updateModalJs = fs.readFileSync(
+  path.join(ROOT, 'public', 'scripts', 'postTrainingSurveyUpdateModal.js'),
+  'utf8'
+);
+const updateAccessServiceSrc = fs.readFileSync(
+  path.join(ROOT, 'MVC', 'services', 'school', 'postTrainingSurveyUpdateAccessService.js'),
+  'utf8'
+);
+const updateReasonPolicyService = require('../MVC/services/school/postTrainingSurveyUpdateReasonPolicyService');
 
 function sectionByName(name) {
   return (manifest.sections || []).find((row) => row.name === name);
@@ -89,6 +105,9 @@ test('routes mount post training survey APIs', () => {
   assert.match(surveyRoutes, /OPERATIONS\.UPDATE[\s\S]*createEmailTemplateApi/);
   assert.match(surveyRoutes, /requireToken:\s*false/);
   assert.match(surveyRoutes, /mark-read/);
+  assert.match(surveyRoutes, /\/api\/:id\/updates/);
+  assert.match(surveyRoutes, /\/api\/update-reasons/);
+  assert.match(surveyRoutes, /addSurveyUpdateApi/);
   assert.equal(SCHOOL_SECTIONS.SCHOOL_STUDENT_SURVEYS, 'SCHOOL_STUDENT_SURVEYS');
 });
 
@@ -120,7 +139,11 @@ test('survey model normalizes enrollments delivery swag and statuses', () => {
   assert.ok(normalized.programs.length >= 1);
   assert.ok(surveyModel.POST_TRAINING_SURVEY_STATUSES.includes('draft'));
   assert.ok(surveyModel.POST_TRAINING_SURVEY_STATUSES.includes('in_progress'));
+  assert.ok(surveyModel.POST_TRAINING_SURVEY_STATUSES.includes('completed'));
+  assert.ok(surveyModel.POST_TRAINING_SURVEY_STATUSES.includes('closed'));
   assert.ok(surveyModel.POST_TRAINING_SURVEY_DELETABLE_STATUSES.includes('new'));
+  assert.ok(surveyModel.POST_TRAINING_SURVEY_DELETABLE_STATUSES.includes('completed'));
+  assert.ok(surveyModel.POST_TRAINING_SURVEY_DELETABLE_STATUSES.includes('closed'));
   assert.equal(surveyModel.defaultDeliveryMethods().length, 3);
 });
 
@@ -234,32 +257,62 @@ test('show detail route does not auto mark surveys read on open', () => {
   assert.match(ctrlSrc, /markSurveyAsRead/);
 });
 
-test('survey list capabilities include mark read for new status participants', () => {
+test('survey list capabilities retire mark read and open completed or closed', () => {
   const row = { status: 'new', createdByPersonId: 'P1', assigneePersonId: 'P2' };
   const caps = surveyService.resolveSurveyListCapabilities(row, { personId: 'P2' }, false);
-  assert.equal(caps.canMarkRead, true);
-  assert.equal(surveyService.resolveSurveyListCapabilities({ ...row, status: 'read' }, { personId: 'P2' }, false).canMarkRead, false);
+  assert.equal(caps.canMarkRead, false);
+  assert.equal(
+    surveyService.resolveSurveyListCapabilities({ ...row, status: 'completed' }, { personId: 'P2' }, false).canOpen,
+    true
+  );
+  assert.equal(
+    surveyService.resolveSurveyListCapabilities({ ...row, status: 'closed' }, { personId: 'P2' }, false).canOpen,
+    true
+  );
+  assert.equal(
+    surveyService.resolveSurveyListCapabilities({ ...row, status: 'read' }, { personId: 'P2' }, false).canOpen,
+    true
+  );
 });
 
-test('survey list capabilities gate open and delete for participant', () => {
+test('survey list capabilities gate open; delete uses async delete access service', () => {
   const row = {
-    status: 'draft',
+    status: 'completed',
     createdByPersonId: 'P_CREATOR',
     assigneePersonId: 'P_ASSIGNEE'
   };
   const creatorCaps = surveyService.resolveSurveyListCapabilities(row, { personId: 'P_CREATOR' }, false);
   assert.equal(creatorCaps.canOpen, true);
-  assert.equal(creatorCaps.canDelete, true);
+  assert.equal(creatorCaps.canDelete, false);
   const assigneeCaps = surveyService.resolveSurveyListCapabilities(row, { personId: 'P_ASSIGNEE' }, false);
   assert.equal(assigneeCaps.canOpen, true);
+  assert.equal(assigneeCaps.canDelete, false);
   const outsiderCaps = surveyService.resolveSurveyListCapabilities(row, { personId: 'P_OTHER' }, false);
   assert.equal(outsiderCaps.canOpen, false);
-  assert.equal(outsiderCaps.canDelete, false);
   const adminCaps = surveyService.resolveSurveyListCapabilities(row, { personId: 'P_OTHER' }, true);
   assert.equal(adminCaps.canOpen, true);
 });
 
+test('survey delete access service encodes creator and admin-scope rules', () => {
+  const src = fs.readFileSync(
+    path.join(ROOT, 'MVC', 'services', 'school', 'postTrainingSurveyDeleteAccessService.js'),
+    'utf8'
+  );
+  assert.match(src, /isSurveyCreator/);
+  assert.match(src, /OPERATIONS\.DELETE/);
+  assert.match(src, /canDeleteSurvey/);
+  assert.match(surveyServiceSrc, /assertCanDeleteSurvey/);
+  assert.doesNotMatch(surveyServiceSrc, /assertDeletableStatus/);
+});
+
 test('survey list view exposes row actions and student open control', () => {
+  assert.match(listView, /pts-list-action-timeline/);
+  assert.match(listView, /bi-clock-history/);
+  assert.match(listView, /studentFileTimeline\/partials\/assets/);
+  assert.match(listView, /data-survey-id="<%= row.id %>"/);
+  assert.doesNotMatch(listView, /rowStatus !== 'read'/);
+  assert.match(listView, /SchoolTimeline\.init/);
+  assert.match(surveyModalStyles, /studentFileTimeline\/partials\/styles/);
   assert.match(listView, /pts-list-action-open/);
   assert.match(listView, /pts-list-action-delete/);
   assert.match(listView, /pts-list-student-open/);
@@ -271,6 +324,16 @@ test('survey list view exposes row actions and student open control', () => {
   assert.match(listView, /pts-status-chip/);
   assert.doesNotMatch(surveyModalStyles, /\.pts-list-btn-open/);
   assert.match(surveyRoutes, /requireAccess\(SURVEYS, OPERATIONS\.READ\)/);
+  assert.match(surveyRoutes, /\/api\/:id\/timeline\/load-options/);
+  assert.match(surveyRoutes, /\/api\/:id\/timeline/);
+  assert.match(surveyRoutes, /getSurveyTimelineApi/);
+  assert.match(surveyRoutes, /getSurveyTimelineLoadOptionsApi/);
+  assert.match(listJs, /pts-list-action-timeline/);
+  assert.match(listJs, /timeline\.open\(/);
+  assert.match(listJs, /window\.SchoolTimeline/);
+  assert.match(listJs, /timeline\/load-options/);
+  assert.match(listJs, /post-training-surveys\/api/);
+  assert.match(listJs, /\/timeline/);
 });
 
 test('survey status chip styles apply on list page not only inside modals', () => {
@@ -278,7 +341,65 @@ test('survey status chip styles apply on list page not only inside modals', () =
   assert.match(surveyModalStyles, /\.pts-status-chip--new\s*\{/);
   assert.match(surveyModalStyles, /\.pts-status-chip--progress\s*\{/);
   assert.match(surveyModalStyles, /\.pts-status-chip--read\s*\{/);
+  assert.match(surveyModalStyles, /\.pts-status-chip--completed\s*\{/);
+  assert.match(surveyModalStyles, /\.pts-status-chip--closed\s*\{/);
   assert.doesNotMatch(surveyModalStyles, /\.pts-survey-modal \.pts-status-chip--draft/);
+});
+
+test('composer fields use tinted section headers and assignee after swag', () => {
+  const enrollIdx = composerFields.indexOf('ptsSectionEnrollmentsTitle');
+  const assigneeIdx = composerFields.indexOf('ptsSectionAssigneeTitle');
+  const swagIdx = composerFields.indexOf('ptsSectionSwagTitle');
+  assert.ok(enrollIdx >= 0 && swagIdx > enrollIdx && assigneeIdx > swagIdx);
+  assert.match(composerFields, /pts-survey-section--enrollments/);
+  assert.match(composerFields, /pts-survey-section--assignee/);
+});
+
+test('survey update modal and detail wiring', () => {
+  assert.match(updateModalPartial, /ptsUpdateNotes/);
+  assert.match(updateModalPartial, /Save &amp; Mark Completed/);
+  assert.match(composerActions, /ptsComposerAddUpdate/);
+  assert.match(surveyFormPage, /postTrainingSurveyUpdateModal/);
+  assert.match(surveyFormPage, /attendanceExcuseReasonPickerClient/);
+  assert.match(surveyFormPage, /surveyUpdateReasons/);
+  assert.match(updateModalJs, /\/updates/);
+  assert.doesNotMatch(listView, /pts-list-action-mark-read/);
+});
+
+test('survey update reason policy exposes outreach defaults', () => {
+  const policy = updateReasonPolicyService.resolvePolicy(updateReasonPolicyService.DEFAULT_POLICY);
+  assert.ok(policy.reasons.length >= 5);
+  assert.ok(policy.reasons.some((row) => /email/i.test(row)));
+});
+
+test('survey update activity and timeline channel mapping', () => {
+  const entry = surveyActivityService.buildSurveyUpdateActivityEntry({
+    updateChannel: 'phone',
+    notes: 'Left voicemail.',
+    outcome: 'in_progress',
+    recordedAt: '2026-02-01T15:00:00.000Z'
+  }, { id: 'U1', name: 'Staff' });
+  assert.equal(entry.type, 'survey_update');
+  assert.equal(entry.updateChannel, 'phone');
+  assert.equal(
+    surveyTimelineService.resolveSurveyEventSource({ type: 'survey_update', updateChannel: 'meeting' }),
+    'meeting'
+  );
+  assert.equal(
+    surveyTimelineService.resolveSurveyEventSource({ type: 'survey_update', updateChannel: 'email' }),
+    'email'
+  );
+  assert.ok(surveyTimelineService.SURVEY_TIMELINE_SOURCE_KEYS.includes('email'));
+  assert.ok(surveyTimelineService.SURVEY_TIMELINE_SOURCE_KEYS.includes('phone'));
+  assert.ok(surveyTimelineService.SURVEY_TIMELINE_SOURCE_KEYS.includes('meeting'));
+});
+
+test('survey update access service encodes assignee and draft rules', () => {
+  assert.match(updateAccessServiceSrc, /surveyAllowsUpdates/);
+  assert.match(updateAccessServiceSrc, /isActiveAssignee/);
+  assert.match(updateAccessServiceSrc, /canAddSurveyUpdate/);
+  assert.match(updateAccessServiceSrc, /canEditSurveyUpdateTimestamp/);
+  assert.match(updateAccessServiceSrc, /canManageSurveyUpdateReasons/);
 });
 
 test('survey list view formats created column with formatOrgDateTime', () => {
@@ -320,6 +441,10 @@ test('composer modal uses xl layout and save draft assign without assignee searc
   assert.match(composerJs, /messageModalReady/);
   assert.match(composerJs, /saveMode/);
   assert.match(composerJs, /ptsComposerDelete/);
+  assert.match(composerJs, /state\.canDelete/);
+  assert.doesNotMatch(composerJs, /DELETABLE_STATUSES/);
+  assert.match(composerJs, /ptsComposerAddUpdate/);
+  assert.match(composerJs, /addSurveyUpdate|openSurveyUpdateModalFromState/);
 });
 
 test('email template service renders placeholders and branded preview html', () => {
@@ -338,6 +463,99 @@ test('email template service renders placeholders and branded preview html', () 
 
 test('email template model requires template name', () => {
   assert.throws(() => emailTemplateModel.sanitizeInput({ orgId: '900000' }), /name is required/i);
+});
+
+test('survey activity timeline synthesizes legacy assignee and read events', () => {
+  const timeline = surveyActivityService.buildSurveyActivityTimeline({
+    id: 'PTS-2026-ABC',
+    studentId: 'STU-1',
+    studentNameSnapshot: 'Alex Student',
+    status: 'read',
+    createdByNameSnapshot: 'Creator One',
+    audit: { createDateTime: '2026-01-10T12:00:00.000Z' },
+    assigneeHistory: [{
+      personId: 'P1',
+      nameSnapshot: 'Staff A',
+      assignedAt: '2026-01-10T12:05:00.000Z',
+      disabledAt: '2026-01-11T09:00:00.000Z',
+      active: false
+    }],
+    readAt: '2026-01-12T15:00:00.000Z',
+    activityLog: []
+  }, {}, (iso) => iso);
+
+  assert.ok(timeline.events.length >= 3);
+  assert.equal(timeline.surveyId, 'PTS-2026-ABC');
+  assert.ok(timeline.events.some((row) => row.type === 'created'));
+  assert.ok(timeline.events.some((row) => row.type === 'assignee_changed'));
+  assert.ok(timeline.events.some((row) => row.type === 'status_changed' && row.title === 'Marked as read'));
+});
+
+test('survey activity log merges with synthesis and dedupes created', () => {
+  const at = '2026-01-10T12:00:00.000Z';
+  const entry = surveyActivityService.buildCreatedActivityEntry({
+    status: 'new',
+    assigneeNameSnapshot: 'Staff A',
+    audit: { createDateTime: at }
+  }, { id: 'U1', name: 'Creator' });
+  const timeline = surveyActivityService.buildSurveyActivityTimeline({
+    id: 'PTS-X',
+    studentNameSnapshot: 'Student',
+    status: 'new',
+    createdByNameSnapshot: 'Creator',
+    audit: { createDateTime: at },
+    activityLog: [entry]
+  }, {}, (iso) => iso);
+
+  const createdEvents = timeline.events.filter((row) => row.type === 'created');
+  assert.equal(createdEvents.length, 1);
+});
+
+test('status changed activity entry records new to read', () => {
+  const entry = surveyActivityService.buildStatusChangedActivityEntry('new', 'read', { id: 'U2', name: 'Reader' }, '2026-01-12T15:00:00.000Z');
+  assert.ok(entry);
+  assert.equal(entry.type, 'status_changed');
+  assert.equal(entry.changes[0].from, 'New');
+  assert.equal(entry.changes[0].to, 'Read (legacy)');
+});
+
+test('survey timeline resolveSurveyEventSource classifies notes and assignee', () => {
+  assert.equal(surveyTimelineService.resolveSurveyEventSource({ type: 'created' }), 'creation');
+  assert.equal(surveyTimelineService.resolveSurveyEventSource({ type: 'assignee_changed' }), 'assignee');
+  assert.equal(surveyTimelineService.resolveSurveyEventSource({
+    type: 'updated',
+    changes: [{ path: 'notes' }]
+  }), 'notes');
+  assert.equal(surveyTimelineService.resolveSurveyEventSource({
+    type: 'updated',
+    changes: [{ path: 'notes' }, { path: 'status' }]
+  }), 'modifications');
+});
+
+test('schoolTimelineShared normalizeTimelineSources respects custom key lists', () => {
+  const keys = ['creation', 'notes'];
+  assert.deepEqual(schoolTimelineShared.normalizeTimelineSources(['notes'], keys), ['notes']);
+  assert.deepEqual(schoolTimelineShared.normalizeTimelineSources([], keys), keys);
+});
+
+test('survey model normalizes activity log entries', () => {
+  const log = surveyModel.normalizeActivityLog([
+    { at: '2026-01-01T00:00:00.000Z', type: 'updated', title: 'Survey updated', actorName: 'A', changes: [] },
+    {
+      at: '2026-01-02T00:00:00.000Z',
+      type: 'survey_update',
+      title: 'Email update',
+      actorName: 'B',
+      updateChannel: 'email',
+      outcome: 'in_progress',
+      changes: []
+    },
+    { type: 'invalid' }
+  ]);
+  assert.equal(log.length, 2);
+  assert.equal(log[0].type, 'updated');
+  assert.equal(log[1].updateChannel, 'email');
+  assert.equal(log[1].outcome, 'in_progress');
 });
 
 test('survey list exposes email templates toolbar and modal wiring', () => {

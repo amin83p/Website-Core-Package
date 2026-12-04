@@ -1,0 +1,171 @@
+<style>
+  body.school-student-timeline-page .school-student-timeline-root {
+    max-width: min(720px, 100%);
+    margin: 0 auto;
+  }
+  .school-student-timeline-root .hub-students-suggest-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border: 1px solid rgba(15, 23, 42, 0.12);
+    border-radius: 0.5rem;
+    max-height: 16rem;
+    overflow-y: auto;
+  }
+  .school-student-timeline-root .hub-students-suggest-item {
+    display: block;
+    width: 100%;
+    text-align: left;
+    border: 0;
+    background: transparent;
+    padding: 0.65rem 0.85rem;
+    border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+  }
+  .school-student-timeline-root .hub-students-suggest-item:hover,
+  .school-student-timeline-root .hub-students-suggest-item.is-active {
+    background: rgba(37, 99, 235, 0.08);
+  }
+<%- include('partials/styles') %>
+</style>
+
+<div class="container-fluid school-student-timeline-root pt-3 pb-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+    <div>
+      <h1 class="h3 mb-1">Student file timeline</h1>
+      <p class="text-muted small mb-0">Search for a student, then load their dated events on the interactive timeline.</p>
+    </div>
+    <a href="/school/student-management" class="btn btn-sm btn-outline-secondary">Back to Student File Management</a>
+  </div>
+
+  <div class="card border-0 shadow-sm">
+    <div class="card-body">
+      <label class="form-label fw-semibold" for="studentTimelineSearchInput">Student search</label>
+      <input
+        type="search"
+        class="form-control"
+        id="studentTimelineSearchInput"
+        autocomplete="off"
+        placeholder="Type at least 3 characters…"
+        aria-controls="studentTimelineSuggestList"
+        aria-expanded="false"
+      >
+      <ul id="studentTimelineSuggestList" class="hub-students-suggest-list mt-2 d-none" role="listbox" aria-label="Search results"></ul>
+      <p class="small text-muted mt-2 mb-0" id="studentTimelineSearchHint">Results use the same student directory search as Student File Management.</p>
+    </div>
+  </div>
+</div>
+
+<script src="/scripts/schoolMessageUi.js"></script>
+<%- include('partials/assets') %>
+<script>
+  (function () {
+    const HUB_SEARCH = '/school/student-management/api/students/search';
+    const MIN_LEN = 3;
+    let searchTimer = null;
+    let searchAbort = null;
+
+    function escapeHtml(value) {
+      return String(value || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function configureTimeline() {
+      if (!window.StudentFileTimeline) return;
+      StudentFileTimeline.configure({ apiBase: '/school/student-timeline/api' });
+      StudentFileTimeline.init();
+    }
+
+    function openTimeline(studentId, studentName) {
+      if (!window.StudentFileTimeline) return;
+      StudentFileTimeline.openForStudent({ studentId: studentId, studentName: studentName, restoreLastPrefs: false });
+    }
+
+    function renderResults(rows) {
+      const list = document.getElementById('studentTimelineSuggestList');
+      const input = document.getElementById('studentTimelineSearchInput');
+      if (!list || !input) return;
+      const items = Array.isArray(rows) ? rows : [];
+      if (!items.length) {
+        list.innerHTML = '<li class="px-3 py-2 small text-muted">No students match this search.</li>';
+        list.classList.remove('d-none');
+        input.setAttribute('aria-expanded', 'true');
+        return;
+      }
+      list.innerHTML = items.map(function (row) {
+        const id = escapeHtml(row.id);
+        const name = escapeHtml(row.name || row.id);
+        const subtitle = escapeHtml(row.subtitle || row.id);
+        return '<li role="option"><button type="button" class="hub-students-suggest-item" data-student-id="' + id + '" data-student-name="' + name + '"><div class="fw-semibold">' + name + '</div><div class="small text-muted">' + subtitle + '</div></button></li>';
+      }).join('');
+      list.classList.remove('d-none');
+      input.setAttribute('aria-expanded', 'true');
+    }
+
+    function clearResults() {
+      const list = document.getElementById('studentTimelineSuggestList');
+      const input = document.getElementById('studentTimelineSearchInput');
+      if (list) {
+        list.innerHTML = '';
+        list.classList.add('d-none');
+      }
+      if (input) input.setAttribute('aria-expanded', 'false');
+    }
+
+    async function runSearch(q) {
+      if (searchAbort) searchAbort.abort();
+      searchAbort = new AbortController();
+      const response = await fetch(HUB_SEARCH + '?q=' + encodeURIComponent(q), {
+        headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+        credentials: 'same-origin',
+        signal: searchAbort.signal
+      });
+      const payload = await response.json().catch(function () {
+        return { status: 'error', results: [] };
+      });
+      if (!response.ok || payload.status !== 'success') {
+        throw new Error(payload.message || 'Unable to search students.');
+      }
+      return payload.results || [];
+    }
+
+    function bindSearch() {
+      const input = document.getElementById('studentTimelineSearchInput');
+      const list = document.getElementById('studentTimelineSuggestList');
+      if (!input || !list) return;
+
+      input.addEventListener('input', function () {
+        const q = String(input.value || '').trim();
+        if (searchTimer) clearTimeout(searchTimer);
+        if (q.length < MIN_LEN) {
+          clearResults();
+          return;
+        }
+        searchTimer = setTimeout(async function () {
+          try {
+            renderResults(await runSearch(q));
+          } catch (err) {
+            if (err && err.name === 'AbortError') return;
+            list.innerHTML = '<li class="px-3 py-2 small text-danger">' + escapeHtml(err.message || 'Search failed.') + '</li>';
+            list.classList.remove('d-none');
+          }
+        }, 250);
+      });
+
+      list.addEventListener('click', function (event) {
+        const btn = event.target && event.target.closest('[data-student-id]');
+        if (!btn) return;
+        const studentId = btn.getAttribute('data-student-id') || '';
+        const studentName = btn.getAttribute('data-student-name') || '';
+        clearResults();
+        input.value = studentName || studentId;
+        openTimeline(studentId, studentName);
+      });
+    }
+
+    configureTimeline();
+    bindSearch();
+  })();
+</script>

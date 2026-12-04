@@ -27,6 +27,8 @@
    * @param {() => string} [config.getActionStateId]
    * @param {(opts: object) => Promise<unknown>} [config.messageBox]
    * @param {(value: string) => string} [config.escapeHtml]
+   * @param {string} [config.reasonsSaveUrl]
+   * @param {string} [config.reasonsSaveMethod]
    */
   function installAttendanceExcuseReasonPicker(config) {
     const cfg = config && typeof config === 'object' ? config : {};
@@ -37,6 +39,8 @@
     const canManage = cfg.canManageCatalog === true;
     const getActionStateId = typeof cfg.getActionStateId === 'function' ? cfg.getActionStateId : () => '';
     const escapeHtml = typeof cfg.escapeHtml === 'function' ? cfg.escapeHtml : defaultEscapeHtml;
+    const reasonsSaveUrl = String(cfg.reasonsSaveUrl || '/school/attendances/api/excuse-reasons').trim();
+    const reasonsSaveMethod = String(cfg.reasonsSaveMethod || 'PUT').trim().toUpperCase();
     const messageBox = typeof cfg.messageBox === 'function'
       ? cfg.messageBox
       : async (opts) => {
@@ -243,8 +247,8 @@
         const saveBtn = document.getElementById('btnSaveExcuseReasons');
         if (saveBtn) saveBtn.disabled = true;
         try {
-          const res = await fetch('/school/attendances/api/excuse-reasons', {
-            method: 'PUT',
+          const res = await fetch(reasonsSaveUrl, {
+            method: reasonsSaveMethod,
             headers: {
               'Content-Type': 'application/json',
               Accept: 'application/json',

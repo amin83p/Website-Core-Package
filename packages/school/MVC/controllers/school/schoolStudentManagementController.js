@@ -1,6 +1,6 @@
 const reportHubStudentDirectoryService = require('../../services/school/reportHubStudentDirectoryService');
-const studentFileTimelineService = require('../../services/school/studentFileTimelineService');
 const studentReportInstancesService = require('../../services/school/studentReportInstancesService');
+const studentFileTimelineController = require('./studentFileTimelineController');
 const { requireCoreModule } = require('../../services/school/schoolCoreContracts');
 const adminAuthorityService = requireCoreModule('MVC/services/adminAuthorityService');
 const { evaluateCanCreateSurvey } = require('./postTrainingSurveyController');
@@ -81,39 +81,8 @@ exports.getHubStudentPopulationSummary = async (req, res) => {
   }
 };
 
-exports.getHubStudentTimelineLoadOptions = async (req, res) => {
-  try {
-    const loadOptions = await studentFileTimelineService.buildStudentFileTimelineLoadOptions(
-      req.params.studentId,
-      req
-    );
-    res.json({ status: 'success', loadOptions });
-  } catch (error) {
-    const statusCode = error.statusCode || 400;
-    res.status(statusCode).json({
-      status: 'error',
-      message: error.message || 'Unable to load timeline options.'
-    });
-  }
-};
-
-exports.getHubStudentTimeline = async (req, res) => {
-  try {
-    const queryOpts = studentFileTimelineService.parseTimelineLoadQuery(req.query || {});
-    const timeline = await studentFileTimelineService.buildStudentFileTimeline(
-      req.params.studentId,
-      req,
-      queryOpts
-    );
-    res.json({ status: 'success', timeline });
-  } catch (error) {
-    const statusCode = error.statusCode || 400;
-    res.status(statusCode).json({
-      status: 'error',
-      message: error.message || 'Unable to load student timeline.'
-    });
-  }
-};
+exports.getHubStudentTimelineLoadOptions = studentFileTimelineController.getTimelineLoadOptions;
+exports.getHubStudentTimeline = studentFileTimelineController.getTimeline;
 
 exports.getHubStudentReportInstances = async (req, res) => {
   try {

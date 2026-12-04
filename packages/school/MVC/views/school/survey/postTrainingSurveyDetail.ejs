@@ -7,7 +7,14 @@
 <% const entityName = String(surveyRow.studentNameSnapshot || surveyRow.studentId || 'Student').trim(); %>
 <% const recordId = String(surveyRow.id || '').trim(); %>
 <% const canEditSurvey = surveyRow.canOpen === true; %>
-<% const formBootJson = JSON.stringify({ survey: surveyRow }).replace(/</g, '\\u003c'); %>
+<% const _surveyUpdateReasons = (typeof surveyUpdateReasons !== 'undefined' && Array.isArray(surveyUpdateReasons)) ? surveyUpdateReasons : []; %>
+<% const _canManageSurveyUpdateReasons = typeof canManageSurveyUpdateReasons !== 'undefined' && canManageSurveyUpdateReasons === true; %>
+<% const formBootJson = JSON.stringify({
+  survey: surveyRow,
+  surveyUpdateReasons: _surveyUpdateReasons,
+  canManageSurveyUpdateReasons: _canManageSurveyUpdateReasons,
+  actionStateId: typeof actionStateId !== 'undefined' ? actionStateId : ''
+}).replace(/</g, '\\u003c'); %>
 
 <%- include('school/survey/partials/postTrainingSurveyModalStyles') %>
 
@@ -30,7 +37,6 @@
     <% if (canEditSurvey) { %>
       <%- include('school/survey/partials/postTrainingSurveyComposerFields') %>
       <%- include('school/survey/partials/postTrainingSurveyComposerActions', { ptsFormContext: 'page', ptsListUrl: '/school/post-training-surveys' }) %>
-      <script type="application/json" id="ptsSurveyFormBoot"><%- formBootJson %></script>
     <% } else { %>
       <div class="card border-0 shadow-sm mb-4">
         <div class="card-header bg-light fw-bold"><i class="bi bi-person-circle me-2"></i>Student & assignment</div>
@@ -98,20 +104,28 @@
 
       <div class="mt-3 d-flex flex-wrap gap-2">
         <a href="/school/post-training-surveys" class="btn btn-outline-secondary">Back to list</a>
-        <% if (surveyRow.canMarkRead) { %>
-          <button type="button" class="btn pts-btn-mark-read" id="btnPtsMarkReadSurvey" data-survey-id="<%= recordId %>">
-            <i class="bi bi-check-circle me-1" aria-hidden="true"></i> Mark as Read
+        <% if (surveyRow.canAddSurveyUpdate) { %>
+          <button type="button" class="btn btn-primary" id="ptsComposerAddUpdate" data-survey-id="<%= recordId %>">
+            <i class="bi bi-journal-plus me-1" aria-hidden="true"></i> Add Updates To Survey
           </button>
         <% } %>
       </div>
     <% } %>
+    <% if (canEditSurvey || surveyRow.canAddSurveyUpdate) { %>
+      <script type="application/json" id="ptsSurveyFormBoot"><%- formBootJson %></script>
+    <% } %>
   </div>
 </div>
 
+<%- include('school/survey/partials/postTrainingSurveyUpdateModal') %>
+<%- include('school/attendance/partials/attendanceExcuseReasonPickerModal', {
+  canManageAttendanceExcuseReasons: _canManageSurveyUpdateReasons
+}) %>
+
 <script src="/scripts/schoolMessageUi.js"></script>
+<script src="/scripts/attendanceExcuseReasonPickerClient.js"></script>
+<script src="/scripts/postTrainingSurveyUpdateModal.js"></script>
 <script src="/scripts/postTrainingSurveyComposer.js"></script>
-<% if (canEditSurvey) { %>
-  <script src="/scripts/postTrainingSurveyFormPage.js"></script>
-<% } else if (surveyRow.canMarkRead) { %>
+<% if (canEditSurvey || surveyRow.canAddSurveyUpdate) { %>
   <script src="/scripts/postTrainingSurveyFormPage.js"></script>
 <% } %>

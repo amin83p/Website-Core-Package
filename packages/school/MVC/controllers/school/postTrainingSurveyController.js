@@ -1,6 +1,10 @@
 'use strict';
 
 const postTrainingSurveyService = require('../../services/school/postTrainingSurveyService');
+const postTrainingSurveyTimelineService = require('../../services/school/postTrainingSurveyTimelineService');
+const postTrainingSurveyUpdateReasonPolicyModel = require('../../models/school/postTrainingSurveyUpdateReasonPolicyModel');
+const postTrainingSurveyUpdateAccessService = require('../../services/school/postTrainingSurveyUpdateAccessService');
+const postTrainingSurveyDeleteAccessService = require('../../services/school/postTrainingSurveyDeleteAccessService');
 const postTrainingSurveyPlannerService = require('../../services/school/postTrainingSurveyPlannerService');
 const postTrainingSurveyEmailTemplateService = require('../../services/school/postTrainingSurveyEmailTemplateService');
 const { requireCoreModule } = require('../../services/school/schoolCoreContracts');
@@ -80,16 +84,25 @@ exports.showDetail = async (req, res) => {
     const capabilities = postTrainingSurveyService.resolveSurveyListCapabilities(survey, req.user, readAll);
     if (capabilities.canOpen) {
       survey = await postTrainingSurveyService.getSurveyForEdit(id, orgId, req.user);
+    } else {
+      const updateAccess = await postTrainingSurveyUpdateAccessService.evaluateSurveyUpdateAccess(req.user, survey);
+      const deleteAccess = await postTrainingSurveyDeleteAccessService.evaluateSurveyDeleteAccess(req.user, survey);
+      survey = postTrainingSurveyService.decorateListRow(survey, capabilities, req.user, updateAccess, deleteAccess);
     }
+    const reasonPolicy = await postTrainingSurveyUpdateReasonPolicyModel.getPolicyForOrg(orgId);
+    const reasonAccess = await postTrainingSurveyUpdateAccessService.evaluateSurveyUpdateAccess(req.user, survey);
     return res.render('school/survey/postTrainingSurveyDetail', {
       title: 'Post Training Survey',
-      survey: postTrainingSurveyService.decorateListRow(survey, capabilities, req.user),
+      survey,
       user: req.user,
       includeModal: true,
       includeModal_Table: true,
       actionStateId: req.actionStateId,
       canCreateSurvey: await canCreateSurvey(req.user, req.ip),
-      viewerUrl: postTrainingSurveyService.buildViewerUrl(survey)
+      viewerUrl: postTrainingSurveyService.buildViewerUrl(survey),
+      surveyUpdateReasons: Array.isArray(reasonPolicy?.reasons) ? reasonPolicy.reasons : [],
+      canManageSurveyUpdateReasons: reasonAccess.canManageSurveyUpdateReasons === true,
+      actionStateId: req.actionStateId
     });
   } catch (error) {
     return res.status(400).render('error', { title: 'Error', message: error.message, user: req.user });
@@ -101,10 +114,8 @@ exports.createSurveyApi = async (req, res) => {
     const orgId = getActiveOrgIdOrThrow(req.user);
     const mode = postTrainingSurveyService.resolveSaveMode(req.body || {});
     const created = await postTrainingSurveyService.createSurvey(orgId, req.body || {}, req.user, { mode });
-    return res.json({
-      status: 'success',
-      survey: postTrainingSurveyService.decorateListRow(created, null, req.user)
-    });
+    const survey = await postTrainingSurveyService.getSurveyForEdit(created.id, orgId, req.user);
+    return res.json({ status: 'success', survey });
   } catch (error) {
     return res.status(400).json({ status: 'error', message: error.message });
   }
@@ -115,11 +126,9 @@ exports.updateSurveyApi = async (req, res) => {
     const orgId = getActiveOrgIdOrThrow(req.user);
     const id = String(req.params.id || '').trim();
     const mode = postTrainingSurveyService.resolveSaveMode(req.body || {});
-    const updated = await postTrainingSurveyService.updateSurvey(id, orgId, req.body || {}, req.user, { mode });
-    return res.json({
-      status: 'success',
-      survey: postTrainingSurveyService.decorateListRow(updated, null, req.user)
-    });
+    await postTrainingSurveyService.updateSurvey(id, orgId, req.body || {}, req.user, { mode });
+    const survey = await postTrainingSurveyService.getSurveyForEdit(id, orgId, req.user);
+    return res.json({ status: 'success', survey });
   } catch (error) {
     return res.status(400).json({ status: 'error', message: error.message });
   }
@@ -142,6 +151,90 @@ exports.getSurveyForEditApi = async (req, res) => {
     const id = String(req.params.id || '').trim();
     const survey = await postTrainingSurveyService.getSurveyForEdit(id, orgId, req.user);
     return res.json({ status: 'success', survey });
+  } catch (error) {
+    return res.status(400).json({ status: 'error', message: error.message });
+  }
+};
+
+exports.getSurveyUpdateReasonsApi = async (req, res) => {
+  try {
+    const orgId = getActiveOrgIdOrThrow(req.user);
+    const policy = await postTrainingSurveyUpdateReasonPolicyModel.getPolicyForOrg(orgId);
+    const access = await postTrainingSurveyUpdateAccessService.evaluateSurveyUpdateAccess(req.user, {});
+    return res.json({
+      status: 'success',
+      reasons: Array.isArray(policy?.reasons) ? policy.reasons : [],
+      canManage: access.canManageSurveyUpdateReasons === true
+    });
+  } catch (error) {
+    return res.status(400).json({ status: 'error', message: error.message });
+  }
+};
+
+exports.saveSurveyUpdateReasonsApi = async (req, res) => {
+  try {
+    const orgId = getActiveOrgIdOrThrow(req.user);
+    const access = await postTrainingSurveyUpdateAccessService.evaluateSurveyUpdateAccess(req.user, {});
+    if (!access.canManageSurveyUpdateReasons) {
+      const error = new Error('You do not have permission to manage survey update reasons.');
+      error.statusCode = 403;
+      throw error;
+    }
+    const raw = req.body?.reasons;
+    const saved = await postTrainingSurveyUpdateReasonPolicyModel.savePolicyForOrg(
+      orgId,
+      { reasons: Array.isArray(raw) ? raw : [] },
+      req.user?.id || req.user?._id || 'system'
+    );
+    return res.json({
+      status: 'success',
+      reasons: Array.isArray(saved?.reasons) ? saved.reasons : []
+    });
+  } catch (error) {
+    const status = error.statusCode || 400;
+    return res.status(status).json({ status: 'error', message: error.message });
+  }
+};
+
+exports.addSurveyUpdateApi = async (req, res) => {
+  try {
+    const orgId = getActiveOrgIdOrThrow(req.user);
+    const id = String(req.params.id || '').trim();
+    const survey = await postTrainingSurveyService.addSurveyUpdate(id, orgId, req.user, req.body || {});
+    return res.json({ status: 'success', survey });
+  } catch (error) {
+    const status = error.statusCode || 400;
+    return res.status(status).json({ status: 'error', message: error.message });
+  }
+};
+
+exports.getSurveyTimelineLoadOptionsApi = async (req, res) => {
+  try {
+    const orgId = getActiveOrgIdOrThrow(req.user);
+    const id = String(req.params.id || '').trim();
+    const loadOptions = await postTrainingSurveyTimelineService.buildSurveyTimelineLoadOptions(
+      id,
+      orgId,
+      req.user
+    );
+    return res.json({ status: 'success', loadOptions });
+  } catch (error) {
+    return res.status(400).json({ status: 'error', message: error.message });
+  }
+};
+
+exports.getSurveyTimelineApi = async (req, res) => {
+  try {
+    const orgId = getActiveOrgIdOrThrow(req.user);
+    const id = String(req.params.id || '').trim();
+    const queryOpts = postTrainingSurveyTimelineService.parseTimelineLoadQuery(req.query || {});
+    const timeline = await postTrainingSurveyTimelineService.buildSurveyTimeline(
+      id,
+      orgId,
+      req.user,
+      queryOpts
+    );
+    return res.json({ status: 'success', timeline });
   } catch (error) {
     return res.status(400).json({ status: 'error', message: error.message });
   }
