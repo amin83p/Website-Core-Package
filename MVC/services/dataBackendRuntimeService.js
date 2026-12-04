@@ -325,7 +325,13 @@ async function syncActiveDataBackendForRepositoryAccess({ force = false, env = p
     const now = Date.now();
     const intervalMs = parseSyncIntervalMs(env);
     const lastAttempt = Number(activeConfig?.runtime?.lastSyncAttemptAt || lastSyncAttemptAt || 0);
-    if (!force && lastAttempt && (now - lastAttempt) < intervalMs) {
+    const mongoDisconnectedWhileRequested = requestedMode === 'mongo' && !getMongoDbOrNull();
+    if (
+      !force
+      && !mongoDisconnectedWhileRequested
+      && lastAttempt
+      && (now - lastAttempt) < intervalMs
+    ) {
       return {
         mode: previousMode,
         changed: false,

@@ -1130,8 +1130,12 @@ async function startServer() {
     }
     refreshBuildVersionLocals();
     try {
+      await dataBackendRuntimeService.syncActiveDataBackendForRepositoryAccess({ force: true });
+      const packageBackendMode = String(
+        dataBackendRuntimeService.getPublicBackendStatus()?.mode || dataBackend.mode || 'json'
+      ).trim().toLowerCase();
       const packageLoaderHooks = packageRegistryInstallerService.createLoaderHooks({
-        backendMode: dataBackend.mode,
+        backendMode: packageBackendMode,
         staticFactory: (rootPath) => createAppStaticMiddleware(rootPath)
       });
       const packageRootDir = getPackageStorageRootAbsolute();
@@ -1139,21 +1143,22 @@ async function startServer() {
         app,
         packageRuntimeRouter,
         packageAssetRuntimeRouter,
-        backendMode: dataBackend.mode,
+        backendMode: packageBackendMode,
         packageRootDir,
-        hooks: packageLoaderHooks
+        hooks: packageLoaderHooks,
+        forceRepositorySync: true
       });
       app.locals.packageLoadSummary = packageLoadSummary;
       startPackageStartupRecoveryLoop({
         initialSummary: packageLoadSummary,
-        backendMode: dataBackend.mode,
+        backendMode: packageBackendMode,
         packageRootDir,
         packageLoaderHooks,
         packageRuntimeRouter,
         packageAssetRuntimeRouter
       });
       startPackageRuntimeReconcileLoop({
-        backendMode: dataBackend.mode,
+        backendMode: packageBackendMode,
         packageRootDir,
         packageLoaderHooks,
         packageRuntimeRouter,
@@ -1175,8 +1180,14 @@ async function startServer() {
     }
     registerNotFoundHandler();
     try {
+      const navBackendMode = String(
+        dataBackendRuntimeService.getPublicBackendStatus()?.mode || dataBackend.mode || 'json'
+      ).trim().toLowerCase();
+      if (navBackendMode === 'mongo') {
+        await dataBackendRuntimeService.syncActiveDataBackendForRepositoryAccess({ force: true });
+      }
       const packageNavigationSnapshot = await packageNavigationService.refreshNavigationRegistry({
-        backendMode: dataBackend.mode
+        backendMode: navBackendMode
       });
       app.locals.packageNavigationSnapshot = packageNavigationSnapshot;
     } catch (packageNavigationError) {

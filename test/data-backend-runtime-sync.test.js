@@ -112,7 +112,7 @@ test('syncActiveDataBackendForRepositoryAccess restores mongo after recovery', a
   }
 });
 
-test('syncActiveDataBackendForRepositoryAccess throttles mongo retry attempts', async () => {
+test('syncActiveDataBackendForRepositoryAccess retries immediately when mongo is requested but disconnected', async () => {
   let connectCalls = 0;
   const modules = loadRuntimeModules({
     connectMongoImpl: async () => {
@@ -136,8 +136,8 @@ test('syncActiveDataBackendForRepositoryAccess throttles mongo retry attempts', 
       force: false,
       env: MONGO_ENV
     });
-    assert.equal(second.throttled, true);
-    assert.equal(connectCalls, 1);
+    assert.notEqual(second.throttled, true);
+    assert.equal(connectCalls, 2);
   } finally {
     modules.restore();
   }

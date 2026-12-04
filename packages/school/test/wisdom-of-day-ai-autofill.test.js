@@ -81,6 +81,10 @@ function testAiDefinitionSeederWiring() {
   const seeder = (manifest.seeders || []).find((row) => row.id === 'school-wisdom-of-day-ai-autofill');
   assert.ok(seeder, 'package seeder school-wisdom-of-day-ai-autofill');
   assert.ok(fs.existsSync(path.join(ROOT, 'packages/school', seeder.run)));
+  assert.doesNotMatch(
+    fs.readFileSync(path.join(ROOT, 'packages/school', seeder.run), 'utf8'),
+    /disconnectMongo\s*\(/
+  );
   assert.match(
     fs.readFileSync(path.join(ROOT, 'packages/school/scripts/maintenance/sync-wisdom-of-day-ai-service-definition.js'), 'utf8'),
     /school\.wisdom_of_day_autofill/

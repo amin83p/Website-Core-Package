@@ -251,6 +251,15 @@ function summarizeRegistryRows(rows = []) {
   return list.filter((row) => row && row.enabled === true);
 }
 
+async function ensureMongoReadyForNextPackage(effectiveBackendMode = '') {
+  if (String(effectiveBackendMode || '').trim().toLowerCase() !== 'mongo') return;
+  const { getMongoDbOrNull, connectMongo } = require('../infrastructure/mongo/mongoConnection');
+  const { getActiveDataBackendConfig } = require('../infrastructure/runtime/dataBackendRuntime');
+  if (getMongoDbOrNull()) return;
+  const uri = String(getActiveDataBackendConfig()?.mongo?.uri || '').trim();
+  if (uri) await connectMongo({ uri });
+}
+
 function summarizeLocalCacheRows(rows = []) {
   const list = Array.isArray(rows) ? rows : [];
   return list
@@ -287,7 +296,9 @@ async function loadEnabledPackages(options = {}) {
     const { getMongoDbOrNull, connectMongo } = require('../infrastructure/mongo/mongoConnection');
     const { getActiveDataBackendConfig } = require('../infrastructure/runtime/dataBackendRuntime');
     if (typeof dataBackendRuntimeService.syncActiveDataBackendForRepositoryAccess === 'function') {
-      await dataBackendRuntimeService.syncActiveDataBackendForRepositoryAccess();
+      await dataBackendRuntimeService.syncActiveDataBackendForRepositoryAccess({
+        force: options.forceRepositorySync === true
+      });
     }
     if (!getMongoDbOrNull()) {
       const uri = String(getActiveDataBackendConfig()?.mongo?.uri || '').trim();
@@ -366,6 +377,7 @@ async function loadEnabledPackages(options = {}) {
 
   const loadedIds = new Set();
   for (const row of enabledRows) {
+    await ensureMongoReadyForNextPackage(effectiveBackendMode);
     const packageId = normalizePackageId(row?.packageId || row?.id || '');
     const baseMeta = {
       packageId: packageId || '',
@@ -406,6 +418,7 @@ async function loadEnabledPackages(options = {}) {
         packageRootDir,
         registryRow: row
       });
+      await ensureMongoReadyForNextPackage(effectiveBackendMode);
       assertRuntimeRouteMountHealth(
         { packageId, manifest },
         hookReport?.routes || {},

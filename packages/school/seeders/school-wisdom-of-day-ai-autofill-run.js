@@ -30,7 +30,7 @@ async function run() {
     };
   }
 
-  const { getMongoCollection, disconnectMongo } = require(path.join(
+  const { getMongoCollection } = require(path.join(
     ROOT,
     'MVC/infrastructure/mongo/mongoConnection'
   ));
@@ -48,7 +48,6 @@ async function run() {
     userId: 'PACKAGE_SEEDER'
   });
   const doc = await col.findOne({ orgId: row.orgId, serviceKey: SERVICE_KEY });
-  await disconnectMongo();
 
   return {
     status: 'success',
