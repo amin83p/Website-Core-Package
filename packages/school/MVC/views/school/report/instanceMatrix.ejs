@@ -2580,13 +2580,21 @@
         : await api.confirmDelete(`Delete report for ${studentName}? This cannot be undone.`, 'Delete Report Instance');
       if (!confirmed) return;
       try {
-        await api.withLoading('Removing report instance...', () => api.deleteReportMatrixInstance(matrixState.assignmentId, instanceId, {
+        const payload = await api.withLoading('Removing report instance...', () => api.deleteReportMatrixInstance(matrixState.assignmentId, instanceId, {
           assignmentRowId: matrixState.assignmentRowId || '',
           studentId,
           sessionDate: matrixState.sessionDate || '',
           actionStateId: matrixActionStateId()
         }));
-        window.location.reload();
+        const nextUrl = new URL(window.location.href);
+        nextUrl.searchParams.set('instanceDeleted', '1');
+        if (payload?.removedStudentFromTarget === true) {
+          nextUrl.searchParams.set('studentRemovedFromTarget', '1');
+        }
+        if (payload?.removedAssignmentRow === true) {
+          nextUrl.searchParams.set('assignmentRowRemoved', '1');
+        }
+        window.location.href = `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}`;
       } catch (error) {
         await showReportMatrixMessage({
           title: 'Unable to Remove',

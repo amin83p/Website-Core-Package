@@ -185,6 +185,20 @@ test('legacy flat assignments normalize to one effective target row', () => {
   assert.equal(rows[0].status, 'active');
 });
 
+test('getEffectiveTargetRows preserves reportOptOutStudentIds on target rows', () => {
+  const rows = reportAssignmentModel.getEffectiveTargetRows({
+    id: 'ASN-OPT',
+    targetRows: [{
+      rowId: 'ROW-1',
+      status: 'active',
+      targetStudentIds: ['STU-A'],
+      reportOptOutStudentIds: ['STU-B', 'STU-B']
+    }]
+  });
+  assert.equal(rows.length, 1);
+  assert.deepEqual(rows[0].reportOptOutStudentIds, ['STU-B']);
+});
+
 test('pending instance rows are created per target row teacher without parent cross-product', async () => {
   await withPatched(schoolDataService, {
     fetchData: async (entityType) => {

@@ -198,6 +198,18 @@
                 <% if (row.isPendingAssignment) { %>
                   <a href="/school/reports/instances/start/<%= encodeURIComponent(row.assignmentId) %>?teacherId=<%= encodeURIComponent(row.teacherId || '') %><%= row.assignmentRowId ? ('&rowId=' + encodeURIComponent(row.assignmentRowId)) : '' %><%= row.studentId ? ('&studentId=' + encodeURIComponent(row.studentId)) : '' %>" class="btn btn-outline-primary btn-sm"><i class="bi bi-play-circle me-2"></i>Start</a>
                   <a href="/school/reports/assignments/edit/<%= encodeURIComponent(row.assignmentId) %>" class="btn btn-outline-secondary btn-sm"><i class="bi bi-pencil-square me-2"></i>Assignment</a>
+                  <button
+                    type="button"
+                    class="btn btn-outline-danger btn-sm js-dismiss-report-instance-slot"
+                    data-assignment-id="<%= row.assignmentId || '' %>"
+                    data-assignment-row-id="<%= row.assignmentRowId || '' %>"
+                    data-student-id="<%= row.studentId || '' %>"
+                    data-teacher-id="<%= row.teacherId || '' %>"
+                    data-session-date="<%= row.sessionDate || '' %>"
+                    data-instance-label="<%= (row.teacherName || '') + ' / ' + (row.studentName || 'Whole class') %>"
+                    data-is-pending="1">
+                    <i class="bi bi-trash me-2"></i>Delete
+                  </button>
                 <% } else { %>
                   <a href="/school/reports/instances/edit/<%= row.id %>" class="btn btn-outline-secondary btn-sm"><i class="bi bi-box-arrow-up-right me-2"></i>Open</a>
                   <a href="/school/reports/instances/edit-v2/<%= row.id %>" class="btn btn-outline-primary btn-sm"><i class="bi bi-layout-text-window-reverse me-2"></i>Open V2</a>
@@ -345,6 +357,49 @@
         })
         .catch(function (error) {
           window.ReportAssignmentDelete.showError(error.message || 'Unable to reopen report instance.');
+        });
+      return;
+    }
+
+    const dismissSlotButton = event.target.closest('.js-dismiss-report-instance-slot');
+    if (dismissSlotButton && window.ReportAssignmentDelete) {
+      event.preventDefault();
+      event.stopPropagation();
+      const assignmentId = String(dismissSlotButton.getAttribute('data-assignment-id') || '').trim();
+      const assignmentRowId = String(dismissSlotButton.getAttribute('data-assignment-row-id') || '').trim();
+      const studentId = String(dismissSlotButton.getAttribute('data-student-id') || '').trim();
+      const teacherId = String(dismissSlotButton.getAttribute('data-teacher-id') || '').trim();
+      const sessionDate = String(dismissSlotButton.getAttribute('data-session-date') || '').trim();
+      const label = String(dismissSlotButton.getAttribute('data-instance-label') || assignmentId).trim();
+      const isPending = String(dismissSlotButton.getAttribute('data-is-pending') || '') === '1';
+      if (!assignmentId) return;
+      const message = isPending
+        ? ('Remove pending report slot for ' + label + '? The student will be removed from this assignment target.')
+        : ('Delete report for ' + label + '? This cannot be undone.');
+      window.ReportAssignmentDelete.confirmDelete(message, isPending ? 'Remove Pending Report' : 'Delete Report Instance')
+        .then(function (confirmed) {
+          if (!confirmed) return null;
+          return window.ReportAssignmentDelete.withLoading(
+            isPending ? 'Removing pending report slot...' : 'Deleting report instance...',
+            function () {
+              return window.ReportAssignmentDelete.dismissReportInstanceSlot({
+                assignmentId,
+                assignmentRowId,
+                studentId,
+                teacherId,
+                sessionDate
+              });
+            }
+          );
+        })
+        .then(function (result) {
+          if (!result) return;
+          const row = dismissSlotButton.closest('tr');
+          if (row) row.remove();
+          else window.location.reload();
+        })
+        .catch(function (error) {
+          window.ReportAssignmentDelete.showError(error.message || 'Unable to remove this report slot.');
         });
       return;
     }

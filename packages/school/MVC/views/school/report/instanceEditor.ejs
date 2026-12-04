@@ -1796,6 +1796,20 @@
       }
     }
 
+    function buildHrefAfterInstanceDelete(baseHref, payload) {
+      const bag = payload && typeof payload === 'object' ? payload : {};
+      const raw = String(baseHref || '/school/reports/instances').trim() || '/school/reports/instances';
+      try {
+        const u = new URL(raw, window.location.origin);
+        u.searchParams.set('instanceDeleted', '1');
+        if (bag.removedAssignmentRow === true) u.searchParams.set('assignmentRowRemoved', '1');
+        if (bag.removedStudentFromTarget === true) u.searchParams.set('studentRemovedFromTarget', '1');
+        return `${u.pathname}${u.search}${u.hash}`;
+      } catch (_) {
+        return '/school/reports/instances?instanceDeleted=1';
+      }
+    }
+
     function bindReportReviewNavigatorLinks() {
       reportReviewNavLinks.forEach((link) => {
         if (!link || link.dataset.reportReviewNavBound === '1') return;
@@ -2848,9 +2862,20 @@
         if (!confirmed) return;
         const actionStateId = String(document.getElementById('reportInstanceActionStateId')?.value || '').trim();
         try {
-          await api.withLoading('Deleting report instance...', () => api.deleteReportInstanceFromV2Editor(instanceId, { actionStateId }));
-          const target = resolveReturnHref();
-          window.location.href = target || '/school/reports/instances';
+          const payload = await api.withLoading(
+            'Deleting report instance...',
+            () => api.deleteReportInstanceFromV2Editor(instanceId, { actionStateId })
+          );
+          const target = buildHrefAfterInstanceDelete(
+            resolveReturnHref() || '/school/reports/instances',
+            payload
+          );
+          await showReportInstanceMessage({
+            title: 'Report Deleted',
+            icon: 'success',
+            message: payload?.message || 'Report instance deleted successfully.'
+          });
+          window.location.href = target;
         } catch (error) {
           await showReportInstanceMessage({
             title: 'Delete Failed',

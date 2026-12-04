@@ -332,6 +332,7 @@ async function buildSessionRosterReconciliation({
     for (const targetRow of targetRows) {
       const assignmentRowId = String(targetRow?.rowId || '').trim();
       const rowExpectedStudentIds = reportRosterService.resolveConfiguredTargetStudentIds(assignment, targetRow);
+      if (rowExpectedStudentIds === null) continue;
       const rowExpectedSet = new Set(rowExpectedStudentIds.map((id) => toPublicId(id)).filter(Boolean));
       if (!rowExpectedStudentIds.length) continue;
 

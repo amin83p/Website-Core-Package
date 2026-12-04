@@ -690,7 +690,7 @@ async function resolveEffectiveRowStudentIds(assignment, targetRow, {
   reqUser
 } = {}) {
   const configured = reportRosterService.resolveConfiguredTargetStudentIds(assignment, targetRow);
-  if (configured.length) return configured;
+  if (configured !== null) return configured;
   const scope = reportAssignmentSessionUtils.inferAssignmentReportScope(assignment);
   if (scope !== 'each_student') return [];
   return reportRosterService.resolveEachStudentTargetPersonIds({
@@ -704,6 +704,21 @@ async function resolveEffectiveRowStudentIds(assignment, targetRow, {
   });
 }
 
+function appendReportOptOutStudentIdToRow(row, studentId) {
+  const cleanStudentId = toPublicId(studentId);
+  if (!cleanStudentId) return { row, added: false };
+  const current = Array.isArray(row?.reportOptOutStudentIds)
+    ? row.reportOptOutStudentIds.map((id) => toPublicId(id)).filter(Boolean)
+    : [];
+  if (current.some((id) => idsEqual(id, cleanStudentId))) {
+    return { row, added: false };
+  }
+  return {
+    row: { ...row, reportOptOutStudentIds: [...current, cleanStudentId] },
+    added: true
+  };
+}
+
 async function removeStudentFromSessionReportAssignment({
   assignmentId,
   assignmentRowId = '',
@@ -712,7 +727,8 @@ async function removeStudentFromSessionReportAssignment({
   session,
   sessions = [],
   sessionRoster = [],
-  reqUser
+  reqUser,
+  relaxAssignmentCheck = false
 } = {}) {
   const cleanAssignmentId = toPublicId(assignmentId);
   const cleanStudentId = toPublicId(studentId);
@@ -793,17 +809,30 @@ async function removeStudentFromSessionReportAssignment({
       reqUser
     });
     if (!currentIds.some((id) => idsEqual(id, cleanStudentId))) {
-      throw new Error('Student is not assigned to this report for this session.');
+      if (!relaxAssignmentCheck) {
+        throw new Error('Student is not assigned to this report for this session.');
+      }
+      const optOut = appendReportOptOutStudentIdToRow(row, cleanStudentId);
+      if (optOut.added) studentRemoved = true;
+      nextTargetRows.push(optOut.row);
+      continue;
     }
     studentRemoved = true;
     const nextIds = currentIds.filter((id) => !idsEqual(id, cleanStudentId));
-    nextTargetRows.push({
-      ...row,
-      targetStudentIds: nextIds
-    });
+    const optOut = appendReportOptOutStudentIdToRow(
+      { ...row, targetStudentIds: nextIds },
+      cleanStudentId
+    );
+    if (optOut.added) studentRemoved = true;
+    nextTargetRows.push(optOut.row);
   }
 
-  if (!studentRemoved) throw new Error('Student is not assigned to this report for this session.');
+  if (!studentRemoved && !relaxAssignmentCheck) {
+    throw new Error('Student is not assigned to this report for this session.');
+  }
+  if (!studentRemoved) {
+    return { assignment };
+  }
 
   const now = new Date().toISOString();
   const nextAssignment = {
@@ -878,7 +907,8 @@ async function removeReportInstanceFromAssignmentContext({
       session: sessionUnassignContext.session,
       sessions: sessionUnassignContext.sessions || [],
       sessionRoster: sessionUnassignContext.sessionRoster || [],
-      reqUser
+      reqUser,
+      relaxAssignmentCheck: true
     });
   }
 

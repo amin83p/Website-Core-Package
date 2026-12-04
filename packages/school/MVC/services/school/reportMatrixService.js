@@ -1359,6 +1359,22 @@ async function buildMatrixExportPayload({ assignmentId, assignmentRowId = '', te
   };
 }
 
+async function resolveMatrixAssignmentForInstanceMutation({
+  assignmentId,
+  assignmentRowId = '',
+  reqUser
+} = {}) {
+  const baseAssignment = await reportIntegrityService.assertAssignmentAccessible(assignmentId, reqUser);
+  const normalizedRowId = String(assignmentRowId || '').trim();
+  const targetRow = reportAssignmentModel.findEffectiveTargetRow(baseAssignment, normalizedRowId);
+  if (!targetRow) throw new Error('Report assignment target row not found.');
+  const assignment = reportAssignmentModel.applyTargetRowToAssignment(baseAssignment, targetRow);
+  const effectiveRowId = String(
+    normalizedRowId || assignment.assignmentRowId || targetRow.rowId || ''
+  ).trim();
+  return { assignment, assignmentRowId: effectiveRowId };
+}
+
 async function deleteMatrixReportInstance({
   assignmentId,
   instanceId,
@@ -1368,8 +1384,13 @@ async function deleteMatrixReportInstance({
   reqUser,
   req
 } = {}) {
-  const resolved = await resolveMatrixBase({ assignmentId, assignmentRowId, reqUser });
-  const assignment = resolved.assignment;
+  const resolvedAssignment = await resolveMatrixAssignmentForInstanceMutation({
+    assignmentId,
+    assignmentRowId,
+    reqUser
+  });
+  const assignment = resolvedAssignment.assignment;
+  const effectiveAssignmentRowId = resolvedAssignment.assignmentRowId;
   const classId = toPublicId(assignment.classId);
   const sessionId = clean(assignment.sessionId);
   await reportViewService.assertCanRemoveReportInstancesFromMatrix(reqUser, {
@@ -1410,7 +1431,7 @@ async function deleteMatrixReportInstance({
   return sessionReportAssignmentService.removeReportInstanceFromAssignmentContext({
     instanceId,
     assignmentId: assignment.id,
-    assignmentRowId: assignmentRowId || resolved.assignmentRowId,
+    assignmentRowId: effectiveAssignmentRowId,
     studentId,
     reqUser,
     sessionUnassignContext

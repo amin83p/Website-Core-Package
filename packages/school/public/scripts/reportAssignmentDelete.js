@@ -72,6 +72,23 @@
     });
   }
 
+  async function dismissReportInstanceSlot(options = {}) {
+    const assignmentId = String(options.assignmentId || '').trim();
+    if (!assignmentId) throw new Error('Report assignment is required.');
+    return fetchJson('/school/reports/instances/dismiss-slot', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      actionStateId: options.actionStateId,
+      body: JSON.stringify({
+        assignmentId,
+        assignmentRowId: String(options.assignmentRowId || '').trim(),
+        studentId: String(options.studentId || '').trim(),
+        teacherId: String(options.teacherId || '').trim(),
+        sessionDate: String(options.sessionDate || '').trim()
+      })
+    });
+  }
+
   async function deleteReportMatrixInstance(assignmentId, instanceId, options = {}) {
     const assignment = String(assignmentId || '').trim();
     const id = String(instanceId || '').trim();
@@ -286,6 +303,7 @@
     fetchJson,
     deleteReportInstance,
     deleteReportInstanceFromV2Editor,
+    dismissReportInstanceSlot,
     deleteReportMatrixInstance,
     confirmMatrixRemoveReport,
     unlockReportInstance,

@@ -487,6 +487,32 @@
     return result === confirmText;
   }
 
+  async function consumeInstanceDeletedQueryFlash() {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('instanceDeleted') !== '1') return;
+    let message = 'Report instance was deleted successfully.';
+    if (params.get('assignmentRowRemoved') === '1') {
+      message = 'Report instance deleted. The assignment row was removed because no instances remain on it.';
+    } else if (params.get('studentRemovedFromTarget') === '1') {
+      message = 'Report instance deleted. The student was removed from the report assignment.';
+    }
+    params.delete('instanceDeleted');
+    params.delete('assignmentRowRemoved');
+    params.delete('studentRemovedFromTarget');
+    const rest = params.toString();
+    const nextUrl = `${window.location.pathname}${rest ? `?${rest}` : ''}${window.location.hash || ''}`;
+    try {
+      window.history.replaceState({}, '', nextUrl);
+    } catch (_) {
+      // ignore history errors
+    }
+    await showReportMessage({
+      title: 'Report Deleted',
+      icon: 'success',
+      message
+    });
+  }
+
   window.ReportMessaging = {
     ready: true,
     escapeReportMessage,
@@ -504,7 +530,10 @@
     buildInactiveEnrollmentSaveFailureModalHtml,
     formatPdfAcroFieldType,
     showReportMessage,
-    confirmReportAction
+    confirmReportAction,
+    consumeInstanceDeletedQueryFlash
   };
+
+  void consumeInstanceDeletedQueryFlash();
 })();
 </script>

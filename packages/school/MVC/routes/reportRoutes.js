@@ -1040,6 +1040,15 @@ router.post('/instances/edit-v2/:id/delete',
   }),
   ctrl.deleteInstanceFromV2Editor);
 
+router.post('/instances/dismiss-slot',
+  requireAccess(REPORT_INSTANCE_SECTION, OPERATIONS.DELETE),
+  trackActionState(REPORT_INSTANCE_SECTION, OPERATIONS.DELETE, {
+    requireToken: true,
+    allowOperationTokenFallback: true,
+    allowInactiveTokenFallback: true
+  }),
+  ctrl.dismissReportInstanceSlot);
+
 router.post('/instances/edit/:id',
   requireReportInstanceEditorAccess,
   trackActionState(REPORT_INSTANCE_SECTION, OPERATIONS.UPDATE, {

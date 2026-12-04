@@ -3119,18 +3119,161 @@ async function deleteInstanceFromV2Editor(req, res) {
       await classReferenceSyncService.notifyAfterReportDelete({ record: instance, reqUser: req.user });
     }
 
+    const targetCleanup = await reportViewService.removeStudentFromAssignmentTargetAfterInstanceDelete(
+      instance.assignmentId,
+      instance.assignmentRowId,
+      instance.studentId,
+      req.user
+    );
     const prune = await reportViewService.removeAssignmentTargetRowIfNoInstances(
       instance.assignmentId,
       instance.assignmentRowId,
       req.user
     );
 
+    let message = 'Report instance deleted successfully.';
+    if (prune?.removed) {
+      message = 'Report instance deleted. The assignment row was removed because no instances remain on it.';
+    } else if (targetCleanup?.removedStudentFromTarget) {
+      message = 'Report instance deleted. The student was removed from the report assignment.';
+    }
+
     return res.json({
       status: 'success',
       removedAssignmentRow: Boolean(prune?.removed),
-      message: prune?.removed
-        ? 'Report instance deleted. The assignment row was removed because no instances remain on it.'
-        : 'Report instance deleted.'
+      removedStudentFromTarget: Boolean(targetCleanup?.removedStudentFromTarget),
+      message
+    });
+  } catch (error) {
+    return schoolDeletionGuardService.handleDeleteError(req, res, error);
+  }
+}
+
+async function dismissReportInstanceSlot(req, res) {
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const assignmentId = toPublicId(body.assignmentId);
+    const assignmentRowId = String(body.assignmentRowId || body.rowId || '').trim();
+    const studentId = toPublicId(body.studentId);
+    const teacherId = toPublicId(body.teacherId);
+    const sessionDate = String(body.sessionDate || '').trim();
+    if (!assignmentId) throw new Error('Report assignment is required.');
+
+    const baseAssignment = await reportIntegrityService.assertAssignmentAccessible(assignmentId, req.user);
+    const targetRow = reportAssignmentModel.findEffectiveTargetRow(baseAssignment, assignmentRowId);
+    if (!targetRow) throw new Error('Report assignment target row not found.');
+    const assignment = reportAssignmentModel.applyTargetRowToAssignment(baseAssignment, targetRow);
+    const effectiveRowId = String(assignmentRowId || assignment.assignmentRowId || targetRow.rowId || '').trim();
+
+    await reportViewService.assertCanRemoveReportInstancesFromMatrix(req.user, {
+      classId: assignment.classId,
+      sessionId: assignment.sessionId
+    });
+
+    const instances = await schoolDataService.fetchData(
+      'reportInstances',
+      { page: 1, limit: 10000, assignmentId__eq: assignmentId },
+      req.user
+    );
+    const reportRosterService = require('../../services/school/reportRosterService');
+    const students = await schoolDataService.fetchAllData('students', {}, req.user);
+    const studentTokens = studentId
+      ? reportRosterService.expandStudentIdentityTokens(studentId, students)
+      : [];
+
+    const matchingInstance = (Array.isArray(instances) ? instances : []).find((row) => {
+      if (!idsEqual(row?.assignmentId, assignmentId)) return false;
+      if (teacherId && !idsEqual(row?.teacherId, teacherId)) return false;
+      if (effectiveRowId) {
+        const instRowId = String(row?.assignmentRowId || '').trim();
+        if (instRowId && instRowId !== effectiveRowId && !idsEqual(instRowId, effectiveRowId)) return false;
+      }
+      if (studentId && studentTokens.length) {
+        const instStudentId = toPublicId(row?.studentId);
+        return studentTokens.some((token) => idsEqual(instStudentId, token));
+      }
+      const targetKey = String(row?.targetKey || 'class').trim() || 'class';
+      return targetKey === 'class';
+    });
+
+    let hadConcreteInstance = false;
+    if (matchingInstance) {
+      hadConcreteInstance = true;
+      await reportMatrixService.deleteMatrixReportInstance({
+        assignmentId,
+        instanceId: matchingInstance.id,
+        assignmentRowId: effectiveRowId,
+        studentId: matchingInstance.studentId || studentId,
+        sessionDate: sessionDate || matchingInstance.sessionDate || assignment.sessionDate || '',
+        reqUser: req.user,
+        req
+      });
+    } else if (studentId) {
+      const classId = toPublicId(assignment.classId);
+      const sessionId = String(assignment.sessionId || '').trim();
+      if (classId && sessionId) {
+        const sessionDeliveryEscalatedAccessService = require('../../services/school/sessionDeliveryEscalatedAccessService');
+        const schoolRecordAccessService = require('../../services/school/schoolRecordAccessService');
+        const ctx = await sessionDeliveryEscalatedAccessService.loadSessionManageContext(req, {
+          classId,
+          sessionId,
+          sessionDate: sessionDate || assignment.sessionDate
+        });
+        const { session } = sessionDeliveryEscalatedAccessService.findSessionInList(
+          ctx.sessions,
+          sessionId,
+          sessionDate || assignment.sessionDate
+        );
+        if (session) {
+          schoolRecordAccessService.assertSessionAccessible({
+            classRow: ctx.classData,
+            session,
+            access: schoolRecordAccessService.resolveAccessFromRequest(req),
+            context: 'manageSession'
+          });
+          await sessionReportAssignmentService.removeStudentFromSessionReportAssignment({
+            assignmentId,
+            assignmentRowId: effectiveRowId,
+            studentId,
+            classData: ctx.classData,
+            session,
+            sessions: ctx.sessions,
+            sessionRoster: Array.isArray(session?.roster) ? session.roster.map((row) => ({ ...row })) : [],
+            reqUser: req.user,
+            relaxAssignmentCheck: true
+          });
+        }
+      }
+    }
+
+    const targetCleanup = await reportViewService.removeStudentFromAssignmentTargetAfterInstanceDelete(
+      assignmentId,
+      effectiveRowId,
+      studentId,
+      req.user
+    );
+    const prune = await reportViewService.removeAssignmentTargetRowIfNoInstances(
+      assignmentId,
+      effectiveRowId,
+      req.user
+    );
+
+    let message = hadConcreteInstance
+      ? 'Report instance deleted successfully.'
+      : 'Pending report slot removed from this assignment.';
+    if (prune?.removed) {
+      message = 'Report removed. The assignment row was removed because no instances remain on it.';
+    } else if (targetCleanup?.removedStudentFromTarget) {
+      message = hadConcreteInstance
+        ? 'Report instance deleted. The student was removed from the report assignment.'
+        : 'Pending report slot removed. The student was removed from the report assignment.';
+    }
+
+    return res.json({
+      status: 'success',
+      removedAssignmentRow: Boolean(prune?.removed),
+      removedStudentFromTarget: Boolean(targetCleanup?.removedStudentFromTarget),
+      message
     });
   } catch (error) {
     return schoolDeletionGuardService.handleDeleteError(req, res, error);
@@ -3140,7 +3283,7 @@ async function deleteInstanceFromV2Editor(req, res) {
 async function deleteReportMatrixInstance(req, res) {
   try {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
-    await reportMatrixService.deleteMatrixReportInstance({
+    const result = await reportMatrixService.deleteMatrixReportInstance({
       assignmentId: req.params.assignmentId,
       instanceId: req.params.instanceId,
       assignmentRowId: body.assignmentRowId || '',
@@ -3149,9 +3292,31 @@ async function deleteReportMatrixInstance(req, res) {
       reqUser: req.user,
       req
     });
+    const assignmentId = toPublicId(req.params.assignmentId);
+    const assignmentRowId = String(body.assignmentRowId || result?.assignmentRowId || '').trim();
+    const studentId = toPublicId(body.studentId || result?.studentId || '');
+    const targetCleanup = await reportViewService.removeStudentFromAssignmentTargetAfterInstanceDelete(
+      assignmentId,
+      assignmentRowId,
+      studentId,
+      req.user
+    );
+    const prune = await reportViewService.removeAssignmentTargetRowIfNoInstances(
+      assignmentId,
+      assignmentRowId,
+      req.user
+    );
+    let message = 'Report instance removed successfully.';
+    if (prune?.removed) {
+      message = 'Report instance deleted. The assignment row was removed because no instances remain on it.';
+    } else if (targetCleanup?.removedStudentFromTarget) {
+      message = 'Report instance deleted. The student was removed from the report assignment.';
+    }
     return res.json({
       status: 'success',
-      message: 'Report instance removed.',
+      message,
+      removedAssignmentRow: Boolean(prune?.removed),
+      removedStudentFromTarget: Boolean(targetCleanup?.removedStudentFromTarget),
       actionStateId: req.actionStateId || ''
     });
   } catch (error) {
@@ -4320,6 +4485,7 @@ module.exports = {
   showInstanceEditor,
   showInstanceEditorV2,
   deleteInstanceFromV2Editor,
+  dismissReportInstanceSlot,
   showReportMatrix,
   getReportMatrixData,
   deleteReportMatrixInstance,

@@ -332,6 +332,11 @@ function sanitizeAssignmentTargetRows(v, input = {}, existing = null) {
       status: rowStatus,
       notes: cleanString(row?.notes, { max: 1500, allowEmpty: true }),
       targetStudentIds: sanitizeStudentIds(row?.targetStudentIds),
+      reportOptOutStudentIds: sanitizeStudentIds(
+        row?.reportOptOutStudentIds !== undefined
+          ? row.reportOptOutStudentIds
+          : (priorRow?.reportOptOutStudentIds || [])
+      ),
       templateId,
       templateVersion
     };
@@ -564,6 +569,7 @@ function getEffectiveTargetRows(assignment = {}) {
     status: cleanString(row?.status, { max: 20, allowEmpty: true }).toLowerCase() || String(assignment?.status || 'active').toLowerCase(),
     notes: cleanString(row?.notes, { max: 1500, allowEmpty: true }),
     targetStudentIds: sanitizeStudentIds(row?.targetStudentIds),
+    reportOptOutStudentIds: sanitizeStudentIds(row?.reportOptOutStudentIds),
     templateId: cleanString(row?.templateId, { max: 80, allowEmpty: true }),
     templateVersion: Number(row?.templateVersion || 0) || 0
   }));
@@ -590,7 +596,9 @@ function getEffectiveTargetRows(assignment = {}) {
     conductRequiredBeforeFill: cleanBoolean(assignment?.conductRequiredBeforeFill, true),
     teacherId: cleanString(assignment?.teacherId || (Array.isArray(assignment?.teacherIds) ? assignment.teacherIds[0] : ''), { max: 80, allowEmpty: true }),
     status: cleanString(assignment?.status, { max: 20, allowEmpty: true }).toLowerCase() || 'active',
-    notes: cleanString(assignment?.notes, { max: 1500, allowEmpty: true })
+    notes: cleanString(assignment?.notes, { max: 1500, allowEmpty: true }),
+    targetStudentIds: sanitizeStudentIds(assignment?.targetStudentIds),
+    reportOptOutStudentIds: sanitizeStudentIds(assignment?.reportOptOutStudentIds)
   }];
 }
 
@@ -629,7 +637,9 @@ function applyTargetRowToAssignment(assignment = {}, row = null) {
     teacherId: effectiveRow.teacherId || '',
     teacherIds: effectiveRow.teacherId ? [effectiveRow.teacherId] : (Array.isArray(assignment?.teacherIds) ? assignment.teacherIds : []),
     rowStatus: effectiveRow.status,
-    rowNotes: effectiveRow.notes
+    rowNotes: effectiveRow.notes,
+    targetStudentIds: sanitizeStudentIds(effectiveRow?.targetStudentIds),
+    reportOptOutStudentIds: sanitizeStudentIds(effectiveRow?.reportOptOutStudentIds)
   };
 }
 
@@ -717,6 +727,11 @@ function sanitizeAssignment(input, { isUpdate = false, existing = null } = {}) {
       input.sharedAnswers !== undefined ? input.sharedAnswers : (existing?.sharedAnswers || {})
     ),
     sharedAnswersByRowId: sanitizeSharedAnswersByRowId(input, existing),
+    reportOptOutStudentIds: sanitizeStudentIds(
+      input.reportOptOutStudentIds !== undefined
+        ? input.reportOptOutStudentIds
+        : (existing?.reportOptOutStudentIds || [])
+    ),
     notes: cleanString(input.notes, { max: 1500, allowEmpty: true }),
     audit: sanitizeAudit(input.audit, existing?.audit || {})
   };

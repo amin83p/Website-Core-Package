@@ -17,6 +17,8 @@ test('report instance V2 route and controller wiring are present and access-gate
   assert.match(routeSource, /router\.get\('\/instances\/edit-v2\/:id'/);
   assert.match(routeSource, /router\.get\('\/instances\/edit-v2\/:id',[\s\S]*requireReportInstanceEditorAccess,[\s\S]*trackActionState\(REPORT_INSTANCE_SECTION,\s*OPERATIONS\.UPDATE\),[\s\S]*ctrl\.showInstanceEditorV2\);/);
   assert.match(routeSource, /router\.post\('\/instances\/edit-v2\/:id\/delete'/);
+  assert.match(routeSource, /router\.post\('\/instances\/dismiss-slot'/);
+  assert.match(routeSource, /ctrl\.dismissReportInstanceSlot/);
   assert.match(routeSource, /ctrl\.deleteInstanceFromV2Editor/);
 
   assert.match(controllerSource, /async function buildInstanceEditorRenderContext\(req\)/);
@@ -98,6 +100,7 @@ test('instance list and master hub report instance actions include Open V2 links
   assert.match(instanceListSource, /name="sessionId"/);
   assert.match(instanceListSource, /name="sessionDate"/);
   assert.match(instanceListSource, /name="autoOpenSingle"/);
+  assert.match(instanceListSource, /js-dismiss-report-instance-slot/);
 
   assert.match(masterHubServiceSource, /label:\s*'Open V2'/);
   assert.match(masterHubServiceSource, /\/school\/reports\/instances\/edit-v2\/\$\{encodedInstanceId\}/);
@@ -141,6 +144,47 @@ test('report instance editor student context menu is wired in the shared templat
   assert.match(viewSource, /reportInstanceStudentContextMenu\.js/);
   assert.match(viewSource, /data-action="attendance-matrix"/);
   assert.match(viewSource, /data-action="class-conduct-report"/);
+});
+
+test('V2 instance delete clears assignment targets and shows success flash hooks', () => {
+  const editorSource = read('packages/school/MVC/views/school/report/instanceEditor.ejs');
+  const messageHelpers = read('packages/school/MVC/views/school/report/partials/reportMessageHelpers.ejs');
+  const controllerSource = read('packages/school/MVC/controllers/school/reportController.js');
+  const viewServiceSource = read('packages/school/MVC/services/school/reportViewService.js');
+  assert.match(editorSource, /buildHrefAfterInstanceDelete/);
+  assert.match(editorSource, /showReportInstanceMessage\([\s\S]*Report Deleted[\s\S]*window\.location\.href = target/);
+  assert.match(editorSource, /instanceDeleted/);
+  assert.match(viewServiceSource, /reportOptOutStudentIds/);
+  assert.match(messageHelpers, /consumeInstanceDeletedQueryFlash/);
+  assert.match(controllerSource, /removeStudentFromAssignmentTargetAfterInstanceDelete/);
+  assert.match(viewServiceSource, /removeStudentFromAssignmentTargetAfterInstanceDelete/);
+});
+
+test('matrix delete resolves assignment without student-target roster validation', () => {
+  const matrixSource = read('packages/school/MVC/services/school/reportMatrixService.js');
+  assert.match(matrixSource, /resolveMatrixAssignmentForInstanceMutation/);
+  assert.match(
+    matrixSource,
+    /deleteMatrixReportInstance[\s\S]*resolveMatrixAssignmentForInstanceMutation/
+  );
+  assert.doesNotMatch(
+    matrixSource,
+    /async function deleteMatrixReportInstance[\s\S]*?resolveMatrixBase\(\{ assignmentId, assignmentRowId, reqUser \}\)/
+  );
+});
+
+test('reportAssignmentDelete exposes V2 editor delete on ReportAssignmentDelete global', () => {
+  for (const rel of [
+    'public/scripts/reportAssignmentDelete.js',
+    'packages/school/public/scripts/reportAssignmentDelete.js'
+  ]) {
+    const source = read(rel);
+    assert.match(source, /async function deleteReportInstanceFromV2Editor\(/);
+    assert.match(
+      source,
+      /global\.ReportAssignmentDelete\s*=\s*\{[\s\S]*deleteReportInstanceFromV2Editor,/
+    );
+  }
 });
 
 test('reportInstanceStudentContextMenu builds period-scoped deep links', () => {

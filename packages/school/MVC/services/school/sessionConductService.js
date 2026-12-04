@@ -296,10 +296,11 @@ function resolveSessionReportConductPersonIds({
       if (scope !== 'each_student' && scope !== 'selected_students') return;
 
       const configured = reportRosterService.resolveConfiguredTargetStudentIds(assignment, targetRow);
-      configured.forEach((id) => union.add(id));
-      if (!configured.length) {
+      if (configured === null) {
         rosterPersonIds.forEach((id) => union.add(id));
+        return;
       }
+      configured.forEach((id) => union.add(id));
     });
   });
 

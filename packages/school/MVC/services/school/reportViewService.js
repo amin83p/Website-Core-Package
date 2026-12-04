@@ -162,6 +162,125 @@ async function removeAssignmentTargetRowIfNoInstances(assignmentId, assignmentRo
   return { removed: true };
 }
 
+/**
+ * After an instance is deleted, drop the student from explicit assignment targets so
+ * instance lists do not show a synthetic pending row for the same slot.
+ */
+async function removeStudentFromAssignmentTargetAfterInstanceDelete(
+  assignmentId,
+  assignmentRowId,
+  studentId,
+  reqUser
+) {
+  const normalizedAssignmentId = toPublicId(assignmentId);
+  const normalizedStudentId = toPublicId(studentId);
+  const normalizedRowId = String(assignmentRowId || '').trim();
+  if (!normalizedAssignmentId || !normalizedStudentId) {
+    return { removedStudentFromTarget: false };
+  }
+
+  const students = await schoolDataService.fetchAllData('students', {}, reqUser);
+  const optOutTokens = reportRosterService.expandStudentIdentityTokens(normalizedStudentId, students);
+  const studentTokenSet = optOutTokens.length ? optOutTokens : [normalizedStudentId];
+  const instanceMatchesDeletedStudent = (row) => {
+    const instanceStudentId = toPublicId(row?.studentId);
+    if (!instanceStudentId) return false;
+    return studentTokenSet.some((token) => idsEqual(instanceStudentId, token));
+  };
+
+  const instances = await schoolDataService.fetchData(
+    'reportInstances',
+    { page: 1, limit: 10000, assignmentId__eq: normalizedAssignmentId },
+    reqUser
+  );
+  const studentStillHasInstance = (Array.isArray(instances) ? instances : []).some((row) => {
+    if (!instanceMatchesDeletedStudent(row)) return false;
+    if (!normalizedRowId) return true;
+    const rowId = String(row?.assignmentRowId || '').trim();
+    return rowId === normalizedRowId || idsEqual(rowId, normalizedRowId);
+  });
+  if (studentStillHasInstance) return { removedStudentFromTarget: false };
+
+  const assignment = await schoolDataService.getDataById('reportAssignments', normalizedAssignmentId, reqUser);
+  if (!assignment) return { removedStudentFromTarget: false };
+
+  const effectiveRows = reportAssignmentModel.getEffectiveTargetRows(assignment);
+  let changed = false;
+  let removedStudentFromTarget = false;
+  const nextTargetRows = [];
+
+  const rowMatchesDeleteTarget = (row) => {
+    const rowId = String(row?.rowId || '').trim();
+    if (!normalizedRowId) return true;
+    return rowId === normalizedRowId || idsEqual(rowId, normalizedRowId);
+  };
+
+  effectiveRows.forEach((row) => {
+  let nextRow = row;
+  let rowChanged = false;
+
+  const currentIds = Array.isArray(row?.targetStudentIds)
+    ? row.targetStudentIds.map((id) => toPublicId(id)).filter(Boolean)
+    : [];
+  if (rowMatchesDeleteTarget(row) && currentIds.some((id) => studentTokenSet.some((token) => idsEqual(id, token)))) {
+    removedStudentFromTarget = true;
+    rowChanged = true;
+    const nextIds = currentIds.filter((id) => !studentTokenSet.some((token) => idsEqual(id, token)));
+    nextRow = { ...row, targetStudentIds: nextIds };
+  }
+
+  const optOut = reportRosterService.mergeReportOptOutStudentIds(nextRow, studentTokenSet);
+  if (optOut.added) {
+    nextRow = optOut.row;
+    rowChanged = true;
+    removedStudentFromTarget = true;
+  }
+  if (rowChanged) changed = true;
+  nextTargetRows.push(nextRow);
+  });
+
+  let legacyTargetStudentIds = Array.isArray(assignment.targetStudentIds)
+    ? assignment.targetStudentIds.map((id) => toPublicId(id)).filter(Boolean)
+    : [];
+  const hadInLegacy = legacyTargetStudentIds.some((id) => studentTokenSet.some((token) => idsEqual(id, token)));
+  if (hadInLegacy) {
+    removedStudentFromTarget = true;
+    changed = true;
+    legacyTargetStudentIds = legacyTargetStudentIds.filter(
+      (id) => !studentTokenSet.some((token) => idsEqual(id, token))
+    );
+  }
+
+  let legacyOptOutStudentIds = Array.isArray(assignment.reportOptOutStudentIds)
+    ? assignment.reportOptOutStudentIds.map((id) => toPublicId(id)).filter(Boolean)
+    : [];
+  const assignmentOptOut = reportRosterService.mergeReportOptOutStudentIds(
+    { reportOptOutStudentIds: legacyOptOutStudentIds },
+    studentTokenSet
+  );
+  if (assignmentOptOut.added) {
+    legacyOptOutStudentIds = assignmentOptOut.row.reportOptOutStudentIds;
+    removedStudentFromTarget = true;
+    changed = true;
+  }
+
+  if (!changed) return { removedStudentFromTarget: false };
+
+  const now = new Date().toISOString();
+  await schoolDataService.updateData('reportAssignments', normalizedAssignmentId, {
+    targetRows: nextTargetRows,
+    ...(hadInLegacy ? { targetStudentIds: legacyTargetStudentIds } : {}),
+    ...(assignmentOptOut.added ? { reportOptOutStudentIds: legacyOptOutStudentIds } : {}),
+    audit: {
+      ...(assignment.audit && typeof assignment.audit === 'object' ? assignment.audit : {}),
+      lastUpdateUser: reqUser?.id || '',
+      lastUpdateDateTime: now
+    }
+  }, reqUser);
+
+  return { removedStudentFromTarget };
+}
+
 function isVisualOnlyReportField(field = {}) {
   const type = String(field?.type || '').trim().toLowerCase();
   return type === 'section' || type === 'subheader' || type === 'row_break';
@@ -1124,7 +1243,8 @@ async function resolvePendingAssignmentStudentTargets({
       assignment,
       targetRow: effectiveRow,
       classStudentSet,
-      resolveEnrollmentPersonIds: enrollmentResolver
+      resolveEnrollmentPersonIds: enrollmentResolver,
+      students
     });
   }
   return reportRosterService.resolveEachStudentTargetPersonIds({
@@ -1135,7 +1255,8 @@ async function resolvePendingAssignmentStudentTargets({
     session: sessionId ? reportRosterService.findSessionInList(sessions, sessionId) : null,
     sessionRoster,
     reqUser,
-    resolveEnrollmentPersonIds: enrollmentResolver
+    resolveEnrollmentPersonIds: enrollmentResolver,
+    students
   });
 }
 
@@ -2017,14 +2138,17 @@ async function buildInstanceListRows({
       const rowTeacherId = toPublicId(targetRow?.teacherId) || teacherIds[0] || '';
       if (!rowTeacherId) continue;
       const rowAssignment = applyAssignmentRow(assignment, targetRow);
+      const rowReportScope = inferAssignmentReportScope(rowAssignment);
       // eslint-disable-next-line no-await-in-loop
       const targetStudentIds = await resolvePendingAssignmentStudentTargets({
         assignment: rowAssignment,
         classItem,
         reqUser,
-        students
+        students,
+        targetRow
       });
-      const targets = targetStudentIds.length ? targetStudentIds : [''];
+      if (rowReportScope !== 'class' && !targetStudentIds.length) continue;
+      const targets = rowReportScope === 'class' ? [''] : targetStudentIds;
 
       [rowTeacherId].forEach((teacherId) => {
         targets.forEach((studentId) => {
@@ -2032,6 +2156,9 @@ async function buildInstanceListRows({
           const assignmentRowId = String(targetRow?.rowId || '').trim();
           const identityKey = buildInstanceIdentityKeyForRow(assignmentId, assignmentRowId, teacherId, targetKey);
           if (existingInstanceKeys.has(identityKey)) return;
+          if (studentId && reportRosterService.studentIdIsOptedOut(studentId, rowAssignment, targetRow, students)) {
+            return;
+          }
           const participants = mapReportInstanceParticipantFields({
             row: {
               teacherId,
@@ -2546,6 +2673,7 @@ module.exports = {
   assertCanRemoveReportInstancesFromMatrix,
   canOpenClassSessionManager,
   removeAssignmentTargetRowIfNoInstances,
+  removeStudentFromAssignmentTargetAfterInstanceDelete,
   canExportReportInstance,
   isTeacherModifiableInstanceStatus,
   templateHasSharedStudentFields,
