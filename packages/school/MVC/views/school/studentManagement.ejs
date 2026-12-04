@@ -9,11 +9,6 @@
         <p class="text-muted small mb-0">Search students, review the file, and open tools including the timeline.</p>
       </div>
       <div class="d-flex flex-column align-items-end gap-2">
-        <% if (typeof canUsePostTrainingSurveys !== 'undefined' && canUsePostTrainingSurveys) { %>
-          <button type="button" class="btn btn-primary btn-sm" id="hubStudentsPostTrainingSurveyBtn" disabled>
-            <i class="bi bi-ui-checks me-1"></i> Survey
-          </button>
-        <% } %>
         <div id="hubStudentsBannerStats" class="hub-students-banner-stats">
           <div class="text-muted small d-flex align-items-center justify-content-end" id="hubStudentsBannerStatsBody">
             <span class="spinner-border spinner-border-sm text-primary me-2" role="status" aria-hidden="true"></span>
@@ -29,6 +24,7 @@
 
 <%- include('partials/studentManagementModals') %>
 <% if (typeof canUsePostTrainingSurveys !== 'undefined' && canUsePostTrainingSurveys) { %>
+  <%- include('school/survey/partials/postTrainingSurveyModalStyles') %>
   <%- include('school/survey/partials/postTrainingSurveyComposerModal') %>
   <%- include('school/survey/partials/postTrainingSurveyPickerModal') %>
   <%- include('school/survey/partials/postTrainingSurveyViewerModal') %>

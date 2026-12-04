@@ -1,62 +1,117 @@
 <% const surveyRow = survey && typeof survey === 'object' ? survey : {}; %>
+<% const enrollments = Array.isArray(surveyRow.enrollments) ? surveyRow.enrollments : []; %>
 <% const programs = Array.isArray(surveyRow.programs) ? surveyRow.programs : []; %>
+<% const includedEnrollments = enrollments.filter((row) => row.included !== false); %>
+<% const statusChip = surveyRow.statusChipClass || 'pts-status-chip--new'; %>
+<% const statusIcon = surveyRow.statusIconClass || 'bi-stars'; %>
+<% const entityName = String(surveyRow.studentNameSnapshot || surveyRow.studentId || 'Student').trim(); %>
+<% const recordId = String(surveyRow.id || '').trim(); %>
+<% const canEditSurvey = surveyRow.canOpen === true; %>
+<% const formBootJson = JSON.stringify({ survey: surveyRow }).replace(/</g, '\\u003c'); %>
 
-<div class="container-fluid py-3">
-  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-    <div>
-      <h1 class="h3 mb-1">Post Training Survey</h1>
-      <p class="text-muted small mb-0 font-monospace"><%= surveyRow.id %></p>
-    </div>
-    <div class="d-flex flex-wrap gap-2">
-      <a href="<%= schoolEngagementDashboardHref || schoolSectionDashboardHref %>" class="btn btn-outline-secondary btn-sm"><i class="bi bi-bag-heart me-1"></i> Engagement</a>
-      <a href="/school/post-training-surveys" class="btn btn-outline-primary btn-sm"><i class="bi bi-list-ul me-1"></i> All surveys</a>
-    </div>
-  </div>
+<%- include('school/survey/partials/postTrainingSurveyModalStyles') %>
 
-  <div class="card border-0 shadow-sm mb-3">
-    <div class="card-body">
-      <div class="row g-3">
-        <div class="col-md-4">
-          <div class="text-muted small">Student</div>
-          <div class="fw-semibold"><%= surveyRow.studentNameSnapshot || surveyRow.studentId %></div>
-        </div>
-        <div class="col-md-2">
-          <div class="text-muted small">Status</div>
-          <span class="badge <%= surveyRow.status === 'read' ? 'bg-secondary' : 'bg-primary' %>"><%= surveyRow.statusLabel || surveyRow.status %></span>
-        </div>
-        <div class="col-md-3">
-          <div class="text-muted small">Assignee</div>
-          <div><%= surveyRow.assigneeNameSnapshot || '—' %></div>
-        </div>
-        <div class="col-md-3">
-          <div class="text-muted small">Created</div>
-          <div><%= surveyRow.createdDateTimeLabel || '—' %></div>
-          <div class="text-muted x-small">by <%= surveyRow.createdByNameSnapshot || '—' %></div>
+<div class="sections-page school-pts-survey-detail-page">
+  <%- include('school/partials/schoolRoleFormPageHeader', {
+    isEdit: true,
+    entityDisplayName: entityName,
+    entityRecordId: recordId,
+    headerIcon: 'bi-ui-checks',
+    newHeading: 'Post Training Survey',
+    listUrl: '/school/post-training-surveys',
+    backLabel: 'Back to surveys'
+  }) %>
+
+  <div class="form-container wide pts-survey-page-form pts-survey-modal" style="max-width: 1400px;">
+    <div class="mb-3">
+      <span class="pts-status-chip pts-page-status-chip <%= statusChip %>"><i class="bi <%= statusIcon %>" aria-hidden="true"></i><span class="pts-page-status-label"><%= surveyRow.statusLabel || surveyRow.status %></span></span>
+    </div>
+
+    <% if (canEditSurvey) { %>
+      <%- include('school/survey/partials/postTrainingSurveyComposerFields') %>
+      <%- include('school/survey/partials/postTrainingSurveyComposerActions', { ptsFormContext: 'page', ptsListUrl: '/school/post-training-surveys' }) %>
+      <script type="application/json" id="ptsSurveyFormBoot"><%- formBootJson %></script>
+    <% } else { %>
+      <div class="card border-0 shadow-sm mb-4">
+        <div class="card-header bg-light fw-bold"><i class="bi bi-person-circle me-2"></i>Student & assignment</div>
+        <div class="card-body p-4">
+          <div class="row g-3">
+            <div class="col-md-4">
+              <label class="form-label fw-bold text-muted small text-uppercase">Student</label>
+              <div class="fs-5 fw-bold"><%= surveyRow.studentNameSnapshot || surveyRow.studentId %></div>
+              <div class="small text-muted font-monospace"><%= surveyRow.studentId %></div>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-bold text-muted small text-uppercase">Assignee</label>
+              <div class="fw-semibold"><%= surveyRow.assigneeNameSnapshot || '—' %></div>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-bold text-muted small text-uppercase">Created</label>
+              <div><%= surveyRow.audit?.createDateTime && typeof formatOrgDateTime === 'function' ? formatOrgDateTime(surveyRow.audit.createDateTime) : (surveyRow.createdDateTimeLabel || '—') %></div>
+              <div class="text-muted x-small">by <%= surveyRow.createdByNameSnapshot || '—' %></div>
+            </div>
+          </div>
         </div>
       </div>
-    </div>
-  </div>
 
-  <% if (!viewerUrl) { %>
-    <div class="alert alert-secondary">Survey form viewer will be embedded here in a later release.</div>
-  <% } %>
+      <% if (surveyRow.notes) { %>
+        <div class="card border-0 shadow-sm mb-4">
+          <div class="card-header bg-light fw-bold"><i class="bi bi-card-text me-2"></i>Notes</div>
+          <div class="card-body p-4"><%= surveyRow.notes %></div>
+        </div>
+      <% } %>
 
-  <% programs.forEach((program) => { %>
-    <% const instructors = Array.isArray(program.instructors) ? program.instructors : []; %>
-    <div class="card border-0 shadow-sm mb-3">
-      <div class="card-header bg-white fw-semibold"><%= program.programLabel || program.programId %></div>
-      <ul class="list-group list-group-flush">
-        <% if (!instructors.length) { %>
-          <li class="list-group-item text-muted">No instructors listed.</li>
+      <% if (surveyRow.deliverySummary) { %>
+        <div class="card border-0 shadow-sm mb-4">
+          <div class="card-header bg-light fw-bold"><i class="bi bi-send me-2"></i>Delivery</div>
+          <div class="card-body p-4"><%= surveyRow.deliverySummary %></div>
+        </div>
+      <% } %>
+
+      <% if (includedEnrollments.length) { %>
+        <div class="card border-0 shadow-sm mb-4">
+          <div class="card-header bg-light fw-bold"><i class="bi bi-journal-bookmark me-2"></i>Class enrollments</div>
+          <div class="table-responsive">
+            <table class="table table-sm mb-0 align-middle">
+              <thead class="table-light">
+                <tr>
+                  <th>Class</th>
+                  <th>Program</th>
+                  <th>Teacher</th>
+                  <th>Term</th>
+                </tr>
+              </thead>
+              <tbody>
+                <% includedEnrollments.forEach((row) => { %>
+                  <tr>
+                    <td class="fw-semibold"><%= row.classTitle || row.classId || '—' %></td>
+                    <td><%= row.programLabel || row.programId || '—' %></td>
+                    <td><%= row.teacherName || '—' %></td>
+                    <td class="text-muted"><%= row.termLabel || '—' %></td>
+                  </tr>
+                <% }); %>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      <% } %>
+
+      <div class="mt-3 d-flex flex-wrap gap-2">
+        <a href="/school/post-training-surveys" class="btn btn-outline-secondary">Back to list</a>
+        <% if (surveyRow.canMarkRead) { %>
+          <button type="button" class="btn pts-btn-mark-read" id="btnPtsMarkReadSurvey" data-survey-id="<%= recordId %>">
+            <i class="bi bi-check-circle me-1" aria-hidden="true"></i> Mark as Read
+          </button>
         <% } %>
-        <% instructors.forEach((inst) => { %>
-          <% if (inst.included === false) { return; } %>
-          <li class="list-group-item d-flex justify-content-between align-items-center">
-            <span><%= inst.name || inst.personId || inst.key %></span>
-            <% if (inst.classId) { %><span class="badge bg-light text-dark border">Class <%= inst.classId %></span><% } %>
-          </li>
-        <% }) %>
-      </ul>
-    </div>
-  <% }) %>
+      </div>
+    <% } %>
+  </div>
 </div>
+
+<script src="/scripts/schoolMessageUi.js"></script>
+<script src="/scripts/postTrainingSurveyComposer.js"></script>
+<% if (canEditSurvey) { %>
+  <script src="/scripts/postTrainingSurveyFormPage.js"></script>
+<% } else if (surveyRow.canMarkRead) { %>
+  <script src="/scripts/postTrainingSurveyFormPage.js"></script>
+<% } %>

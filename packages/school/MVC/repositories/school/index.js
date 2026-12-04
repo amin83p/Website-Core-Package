@@ -74,6 +74,7 @@ const wisdomOfDayModel = require('../../models/school/wisdomOfDayModel');
 const schoolSwagModel = require('../../models/school/schoolSwagModel');
 const schoolSwagInventoryModel = require('../../models/school/schoolSwagInventoryModel');
 const schoolPostTrainingSurveyModel = require('../../models/school/schoolPostTrainingSurveyModel');
+const schoolPostTrainingSurveyEmailTemplateModel = require('../../models/school/schoolPostTrainingSurveyEmailTemplateModel');
 const taskModel = require('../../models/school/taskModel');
 const taskRoutingRuleModel = require('../../models/school/taskRoutingRuleModel');
 const notificationRuleModel = require('../../models/school/notificationRuleModel');
@@ -1947,7 +1948,7 @@ const schoolRepositories = {
     getById: schoolPostTrainingSurveyModel.getPostTrainingSurveyById,
     create: schoolPostTrainingSurveyModel.addPostTrainingSurvey,
     update: schoolPostTrainingSurveyModel.updatePostTrainingSurvey,
-    remove: async () => { throw new Error('Post training surveys cannot be deleted.'); },
+    remove: schoolPostTrainingSurveyModel.deletePostTrainingSurvey,
     generateMongoCreateId: mongoCreateIdFromAllocator(schoolCatalogEntityIdService.allocateUniquePostTrainingSurveyId),
     defaultSearchFields: [
       'id',
@@ -1961,6 +1962,26 @@ const schoolRepositories = {
       'status'
     ],
     dateFields: ['readAt', 'audit.createDateTime', 'audit.lastUpdateDateTime']
+  }),
+  postTrainingSurveyEmailTemplates: createSchoolRepository({
+    entityName: 'postTrainingSurveyEmailTemplates',
+    collectionName: 'schoolPostTrainingSurveyEmailTemplates',
+    getAll: schoolPostTrainingSurveyEmailTemplateModel.getAllPostTrainingSurveyEmailTemplates,
+    getById: schoolPostTrainingSurveyEmailTemplateModel.getPostTrainingSurveyEmailTemplateById,
+    create: schoolPostTrainingSurveyEmailTemplateModel.addPostTrainingSurveyEmailTemplate,
+    update: schoolPostTrainingSurveyEmailTemplateModel.updatePostTrainingSurveyEmailTemplate,
+    remove: schoolPostTrainingSurveyEmailTemplateModel.deletePostTrainingSurveyEmailTemplate,
+    generateMongoCreateId: mongoCreateIdFromAllocator(
+      schoolCatalogEntityIdService.allocateUniquePostTrainingSurveyEmailTemplateId
+    ),
+    defaultSearchFields: [
+      'id',
+      'orgId',
+      'name',
+      'description',
+      'subjectTemplate'
+    ],
+    dateFields: ['audit.createDateTime', 'audit.lastUpdateDateTime']
   }),
   wordOfDay: createSchoolRepository({
     entityName: 'wordOfDay',

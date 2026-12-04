@@ -14,11 +14,11 @@ const {
 router.use(requireAuth);
 
 const SURVEYS = SECTIONS.SCHOOL_STUDENT_SURVEYS;
-const mutation = { requireToken: true, keepActive: true };
+const mutation = { requireToken: false, keepActive: true };
 
 router.get('/',
-  requireAccess(SURVEYS, OPERATIONS.READ_ALL),
-  trackActionState(SURVEYS, OPERATIONS.READ_ALL),
+  requireAccess(SURVEYS, OPERATIONS.READ),
+  trackActionState(SURVEYS, OPERATIONS.READ),
   ctrl.listSurveys);
 
 router.get('/api/staff-assignees',
@@ -31,15 +31,65 @@ router.get('/api/planner/:studentId',
   trackActionState(SURVEYS, OPERATIONS.CREATE, { requireToken: false, keepActive: true }),
   ctrl.getPlannerPayload);
 
+router.get('/api/swag-options',
+  requireAccess(SURVEYS, OPERATIONS.CREATE),
+  trackActionState(SURVEYS, OPERATIONS.CREATE, { requireToken: false, keepActive: true }),
+  ctrl.listSwagOptionsApi);
+
 router.get('/api/by-student/:studentId',
-  requireAccess(SURVEYS, OPERATIONS.READ_ALL),
-  trackActionState(SURVEYS, OPERATIONS.READ_ALL, { requireToken: false, keepActive: true }),
+  requireAccess(SURVEYS, OPERATIONS.READ),
+  trackActionState(SURVEYS, OPERATIONS.READ, { requireToken: false, keepActive: true }),
   ctrl.listByStudent);
+
+router.get('/api/email-templates',
+  requireAccess(SURVEYS, OPERATIONS.READ),
+  trackActionState(SURVEYS, OPERATIONS.READ, { requireToken: false, keepActive: true }),
+  ctrl.listEmailTemplatesApi);
+
+router.post('/api/email-templates/preview',
+  requireAccess(SURVEYS, OPERATIONS.READ),
+  trackActionState(SURVEYS, OPERATIONS.READ, { requireToken: false, keepActive: true }),
+  ctrl.previewEmailTemplateApi);
+
+router.get('/api/email-templates/:templateId',
+  requireAccess(SURVEYS, OPERATIONS.READ),
+  trackActionState(SURVEYS, OPERATIONS.READ, { requireToken: false, keepActive: true }),
+  ctrl.getEmailTemplateApi);
+
+router.post('/api/email-templates',
+  requireAccess(SURVEYS, OPERATIONS.UPDATE),
+  trackActionState(SURVEYS, OPERATIONS.UPDATE, mutation),
+  ctrl.createEmailTemplateApi);
+
+router.post('/api/email-templates/:templateId',
+  requireAccess(SURVEYS, OPERATIONS.UPDATE),
+  trackActionState(SURVEYS, OPERATIONS.UPDATE, mutation),
+  ctrl.updateEmailTemplateApi);
+
+router.delete('/api/email-templates/:templateId',
+  requireAccess(SURVEYS, OPERATIONS.UPDATE),
+  trackActionState(SURVEYS, OPERATIONS.UPDATE, mutation),
+  ctrl.deleteEmailTemplateApi);
 
 router.post('/api',
   requireAccess(SURVEYS, OPERATIONS.CREATE),
   trackActionState(SURVEYS, OPERATIONS.CREATE, mutation),
   ctrl.createSurveyApi);
+
+router.get('/api/:id',
+  requireAccess(SURVEYS, OPERATIONS.READ),
+  trackActionState(SURVEYS, OPERATIONS.READ, { requireToken: false, keepActive: true }),
+  ctrl.getSurveyForEditApi);
+
+router.post('/api/:id',
+  requireAccess(SURVEYS, OPERATIONS.UPDATE),
+  trackActionState(SURVEYS, OPERATIONS.UPDATE, mutation),
+  ctrl.updateSurveyApi);
+
+router.delete('/api/:id',
+  requireAccess(SURVEYS, OPERATIONS.DELETE),
+  trackActionState(SURVEYS, OPERATIONS.DELETE, mutation),
+  ctrl.deleteSurveyApi);
 
 router.post('/api/:id/mark-read',
   requireAccess(SURVEYS, OPERATIONS.READ),

@@ -3,14 +3,63 @@
 (function (global) {
   const API_BASE = '/school/post-training-surveys/api';
   const HUB_SEARCH = '/school/student-management/api/students/search';
+  const EDITABLE_STATUSES = new Set(['draft', 'new', 'in_progress']);
+  const DELETABLE_STATUSES = new Set(['draft', 'new', 'in_progress']);
+
+  const CHANNEL_LABELS = {
+    email: 'Email',
+    phone: 'Phone',
+    in_person: 'In Person'
+  };
+
+  const CHANNEL_ICONS = {
+    email: 'bi-envelope',
+    phone: 'bi-telephone',
+    in_person: 'bi-person-walking'
+  };
+
+  const SURVEY_STATUS_THEME = {
+    draft: { itemClass: 'pts-hub-item--draft', chipClass: 'pts-status-chip--draft', icon: 'bi-pencil-square' },
+    new: { itemClass: 'pts-hub-item--new', chipClass: 'pts-status-chip--new', icon: 'bi-stars' },
+    in_progress: { itemClass: 'pts-hub-item--progress', chipClass: 'pts-status-chip--progress', icon: 'bi-hourglass-split' },
+    read: { itemClass: 'pts-hub-item--read', chipClass: 'pts-status-chip--read', icon: 'bi-check-circle-fill' }
+  };
 
   let state = {
+    surveyId: '',
+    surveyStatus: '',
     studentId: '',
     studentName: '',
-    programs: [],
+    enrollments: [],
+    deliveryMethods: [],
     staffOptions: [],
-    staffFilter: ''
+    swagOptions: [],
+    eligibleSwagIds: new Set(),
+    offerSwag: false,
+    notes: '',
+    returnToHubOnComposerClose: false,
+    suppressComposerReturnToHub: false,
+    inlinePageMode: false,
+    canMarkRead: false,
+    assigneeHistory: [],
+    assigneeName: ''
   };
+
+  function formatSurveyCreatedDisplay(row) {
+    const raw = row?.audit?.createDateTime || '';
+    if (raw && global.AppOrgDateTime && typeof global.AppOrgDateTime.formatInstant === 'function') {
+      return global.AppOrgDateTime.formatInstant(raw, {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: true
+      });
+    }
+    return row?.createdDateTimeLabel || '—';
+  }
 
   function escapeHtml(value) {
     return String(value || '')
@@ -26,105 +75,382 @@
     return global.bootstrap.Modal.getOrCreateInstance(el);
   }
 
-  function showToast(message, variant) {
-    if (global.schoolMessageUi && typeof global.schoolMessageUi.showToast === 'function') {
-      global.schoolMessageUi.showToast(message, variant || 'success');
+  function mountPtsModal(el) {
+    if (!el || !global.SchoolModalStack || typeof global.SchoolModalStack.mountModalToBody !== 'function') return;
+    global.SchoolModalStack.mountModalToBody(el);
+  }
+
+  function syncPtsModalChrome() {
+    const openModals = document.querySelectorAll('.modal.show');
+    const backdrops = document.querySelectorAll('.modal-backdrop');
+    if (!openModals.length) {
+      backdrops.forEach((bd) => bd.remove());
+      document.body.classList.remove('modal-open');
+      document.body.style.removeProperty('padding-right');
+      document.body.style.removeProperty('overflow');
+    } else if (backdrops.length > openModals.length) {
+      for (let i = backdrops.length - 1; i >= openModals.length; i -= 1) {
+        backdrops[i]?.remove();
+      }
+    }
+  }
+
+  function showPtsModal(modalId) {
+    const el = document.getElementById(modalId);
+    if (!el) return null;
+    mountPtsModal(el);
+    const instance = getModal(modalId);
+    instance?.show();
+    el.addEventListener('shown.bs.modal', () => {
+      if (global.SchoolModalStack && typeof global.SchoolModalStack.raiseAboveOpenModals === 'function') {
+        global.SchoolModalStack.raiseAboveOpenModals(el);
+      }
+    }, { once: true });
+    return instance;
+  }
+
+  async function hidePtsModal(modalId) {
+    const el = document.getElementById(modalId);
+    if (!el || !el.classList.contains('show')) {
+      syncPtsModalChrome();
       return;
     }
-    alert(message);
+    const instance = getModal(modalId);
+    await new Promise((resolve) => {
+      el.addEventListener('hidden.bs.modal', () => {
+        if (global.SchoolModalStack && typeof global.SchoolModalStack.clearRaise === 'function') {
+          global.SchoolModalStack.clearRaise(el);
+        }
+        syncPtsModalChrome();
+        resolve();
+      }, { once: true });
+      instance?.hide();
+    });
+  }
+
+  function pickerModalIsVisible() {
+    const pickerEl = document.getElementById('postTrainingSurveyPickerModal');
+    return Boolean(pickerEl && pickerEl.classList.contains('show'));
+  }
+
+  function rememberHubReturnOnComposerClose() {
+    state.returnToHubOnComposerClose = pickerModalIsVisible();
+  }
+
+  async function cancelComposer() {
+    await hidePtsModal('postTrainingSurveyComposerModal');
+    if (state.returnToHubOnComposerClose && !state.suppressComposerReturnToHub) {
+      showPtsModal('postTrainingSurveyPickerModal');
+      syncPtsModalChrome();
+    }
+  }
+
+  function showHubFlash(message) {
+    const flash = document.getElementById('ptsSurveyHubFlash');
+    if (!flash) return;
+    const text = String(message || '').trim();
+    if (!text) {
+      flash.classList.add('d-none');
+      flash.textContent = '';
+      return;
+    }
+    flash.textContent = text;
+    flash.classList.remove('d-none');
+  }
+
+  const PTS_MSG_LIST = 'Back to list';
+  const PTS_MSG_STAY = 'Stay on page';
+  const PTS_MSG_HUB = 'Back to hub';
+  const PTS_MSG_CONTINUE = 'Continue editing';
+
+  function messageModalReady() {
+    return typeof global.showMessageModal === 'function' && document.getElementById('messageModal');
+  }
+
+  function beginSurveyOperation(operation, note) {
+    const op = String(operation || 'Loading').trim() || 'Loading';
+    const message = String(note || 'Please wait…');
+    if (typeof global.showLoading === 'function') {
+      return global.showLoading({
+        title: 'Post Training Survey',
+        operation: op,
+        note: message
+      });
+    }
+    if (messageModalReady()) {
+      void global.showMessageModal({
+        title: 'Post Training Survey',
+        icon: 'info',
+        message: op + ': ' + message,
+        buttons: []
+      });
+      return 'message-modal-loading';
+    }
+    return null;
+  }
+
+  function beginSurveyLoading(note) {
+    return beginSurveyOperation('Loading', String(note || 'Loading survey…'));
+  }
+
+  function endSurveyLoading(token) {
+    if (!token) return;
+    if (token === 'message-modal-loading') {
+      if (typeof global.hideLoading === 'function') {
+        global.hideLoading({ force: true });
+      }
+      return;
+    }
+    if (typeof global.hideLoading === 'function') {
+      global.hideLoading(token);
+    }
+  }
+
+  async function showMessageModalAlert(message, variant, titleOverride) {
+    const token = String(variant || 'success').toLowerCase();
+    const icon = token === 'danger' || token === 'error' ? 'error' : token === 'warning' ? 'warning' : token === 'success' ? 'success' : 'info';
+    const title = titleOverride || (icon === 'error' ? 'Error' : icon === 'success' ? 'Success' : icon === 'warning' ? 'Warning' : 'Message');
+    const okClass = icon === 'error' ? 'btn-danger' : icon === 'success' ? 'btn-success' : 'btn-primary';
+    if (messageModalReady()) {
+      return global.showMessageModal({
+        title,
+        icon,
+        message: String(message || ''),
+        html: true,
+        buttons: [{ text: 'OK', class: okClass }]
+      });
+    }
+    if (global.SchoolMessageUi && typeof global.SchoolMessageUi.showAlert === 'function') {
+      await global.SchoolMessageUi.showAlert(title, icon, String(message || ''), { html: true });
+      return null;
+    }
+    alert(String(message || title));
+    return null;
+  }
+
+  async function showToast(message, variant) {
+    await showMessageModalAlert(message, variant);
+  }
+
+  async function refreshInlineFormFromSurvey(survey) {
+    if (!survey || typeof survey !== 'object') return;
+    applySurveyToState(survey);
+    renderStudentHeroBanner(document.getElementById('ptsComposerStudentBanner'), {
+      studentId: state.studentId,
+      studentName: state.studentName,
+      surveyId: state.surveyId
+    });
+    renderComposerFormFields(survey.assigneePersonId || '');
+    updateComposerChrome();
+    const newId = String(survey.id || state.surveyId || '').trim();
+    if (newId && global.history && typeof global.history.replaceState === 'function') {
+      const path = '/school/post-training-surveys/' + encodeURIComponent(newId);
+      if (global.location.pathname !== path) {
+        global.history.replaceState({}, '', path);
+      }
+    }
+  }
+
+  async function refreshComposerAfterSave(survey) {
+    if (!survey || typeof survey !== 'object') return;
+    applySurveyToState(survey);
+    renderStudentHeroBanner(document.getElementById('ptsComposerStudentBanner'), {
+      studentId: state.studentId,
+      studentName: state.studentName,
+      surveyId: state.surveyId
+    });
+    renderComposerFormFields(survey.assigneePersonId || '');
+    updateComposerChrome();
+  }
+
+  async function promptModalSaveSuccess(survey, label) {
+    const message = String(label || 'Survey saved.');
+    if (messageModalReady()) {
+      const result = await global.showMessageModal({
+        title: 'Success',
+        icon: 'success',
+        message,
+        buttons: [
+          { text: PTS_MSG_HUB, class: 'btn-outline-secondary' },
+          { text: PTS_MSG_CONTINUE, class: 'btn-success' }
+        ]
+      });
+      if (result === PTS_MSG_HUB) {
+        state.suppressComposerReturnToHub = true;
+        await hidePtsModal('postTrainingSurveyComposerModal');
+        state.suppressComposerReturnToHub = false;
+        state.returnToHubOnComposerClose = false;
+        await openSurveyHubForStudent(state.studentId, state.studentName, '');
+        return;
+      }
+      await refreshComposerAfterSave(survey);
+      return;
+    }
+    const stay = global.confirm(message + '\n\nPress OK to continue editing, or Cancel to return to the hub.');
+    if (stay) {
+      await refreshComposerAfterSave(survey);
+    } else {
+      state.suppressComposerReturnToHub = true;
+      await hidePtsModal('postTrainingSurveyComposerModal');
+      state.suppressComposerReturnToHub = false;
+      await openSurveyHubForStudent(state.studentId, state.studentName, '');
+    }
+  }
+
+  async function promptInlineSaveSuccess(survey, label) {
+    const message = String(label || 'Survey saved.');
+    if (messageModalReady()) {
+      const result = await global.showMessageModal({
+        title: 'Success',
+        icon: 'success',
+        message,
+        buttons: [
+          { text: PTS_MSG_LIST, class: 'btn-outline-secondary' },
+          { text: PTS_MSG_STAY, class: 'btn-success' }
+        ]
+      });
+      if (result === PTS_MSG_LIST) {
+        global.location.href = '/school/post-training-surveys';
+        return;
+      }
+      await refreshInlineFormFromSurvey(survey);
+      return;
+    }
+    const stay = global.confirm(message + '\n\nPress OK to stay on this page, or Cancel to return to the list.');
+    if (stay) {
+      await refreshInlineFormFromSurvey(survey);
+    } else {
+      global.location.href = '/school/post-training-surveys';
+    }
   }
 
   async function fetchJson(url, options) {
-    const res = await fetch(url, options || {});
-    const data = await res.json().catch(() => ({}));
+    const init = options && typeof options === 'object' ? { ...options } : {};
+    const headers = new Headers(init.headers || {});
+    if (!headers.has('x-ajax-request')) headers.set('x-ajax-request', 'true');
+    if (!headers.has('Accept')) headers.set('Accept', 'application/json');
+    init.headers = headers;
+    const res = await fetch(url, init);
+    const raw = await res.text();
+    let data = {};
+    try {
+      data = raw ? JSON.parse(raw) : {};
+    } catch (_) {
+      data = {};
+    }
     if (!res.ok || data.status === 'error') {
-      throw new Error(data.message || 'Request failed.');
+      throw new Error(data.message || raw.slice(0, 240) || 'Request failed.');
     }
     return data;
   }
 
-  function clonePrograms(programs) {
-    return (Array.isArray(programs) ? programs : []).map((program) => ({
-      programId: program.programId,
-      programLabel: program.programLabel,
-      instructors: (Array.isArray(program.instructors) ? program.instructors : []).map((row) => ({ ...row }))
-    }));
+  function defaultDeliveryMethods() {
+    return [
+      { channel: 'email', enabled: true, maxAttempts: 2, sortOrder: 0 },
+      { channel: 'phone', enabled: true, maxAttempts: 3, sortOrder: 1 },
+      { channel: 'in_person', enabled: true, maxAttempts: 1, sortOrder: 2 }
+    ];
   }
 
-  function renderProgramsFixed() {
-    const host = document.getElementById('ptsComposerPrograms');
-    if (!host) return;
-    if (!state.programs.length) {
-      host.innerHTML = '<div class="text-muted">No program enrollments found for this student.</div>';
-      return;
+  function cloneEnrollments(rows) {
+    return (Array.isArray(rows) ? rows : []).map((row) => ({ ...row }));
+  }
+
+  function cloneDeliveryMethods(rows) {
+    return (Array.isArray(rows) ? rows : []).map((row, index) => ({
+      channel: row.channel,
+      enabled: row.enabled !== false,
+      maxAttempts: Number.isFinite(Number(row.maxAttempts)) ? Number(row.maxAttempts) : 0,
+      sortOrder: Number.isFinite(Number(row.sortOrder)) ? Number(row.sortOrder) : index
+    })).sort((a, b) => a.sortOrder - b.sortOrder);
+  }
+
+  function surveyStatusTheme(status) {
+    const token = String(status || 'new').toLowerCase();
+    return SURVEY_STATUS_THEME[token] || SURVEY_STATUS_THEME.new;
+  }
+
+  function surveyHubItemClass(status) {
+    return surveyStatusTheme(status).itemClass;
+  }
+
+  function formatStatusBadge(status, label) {
+    const theme = surveyStatusTheme(status);
+    const text = escapeHtml(label || status || 'New');
+    return '<span class="pts-status-chip ' + theme.chipClass + '">'
+      + '<i class="bi ' + theme.icon + '" aria-hidden="true"></i>'
+      + text
+      + '</span>';
+  }
+
+  function studentInitials(name) {
+    const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+      return (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();
     }
-    host.innerHTML = state.programs.map((program) => {
-      const instructors = Array.isArray(program.instructors) ? program.instructors : [];
-      const active = instructors.filter((row) => row.included !== false);
-      const removed = instructors.filter((row) => row.included === false);
-      const activeHtml = active.map((row) => (
-        '<div class="d-flex justify-content-between align-items-center border rounded p-2 mb-2">'
-        + '<span>' + escapeHtml(row.name || row.key) + '</span>'
-        + '<button type="button" class="btn btn-outline-danger btn-sm" data-pts-action="remove" data-program-id="'
-        + escapeHtml(program.programId) + '" data-instructor-key="' + escapeHtml(row.key) + '">Remove</button>'
-        + '</div>'
-      )).join('');
-      const removedHtml = removed.length
-        ? ('<div class="mt-2 small text-muted">Removed instructors</div>'
-          + removed.map((row) => (
-            '<div class="d-flex justify-content-between align-items-center border border-dashed rounded p-2 mb-2">'
-            + '<span class="text-muted">' + escapeHtml(row.name || row.key) + '</span>'
-            + '<button type="button" class="btn btn-outline-secondary btn-sm" data-pts-action="restore" data-program-id="'
-            + escapeHtml(program.programId) + '" data-instructor-key="' + escapeHtml(row.key) + '">Add back</button>'
-            + '</div>'
-          )).join(''))
-        : '';
-      return (
-        '<section class="card border shadow-sm">'
-        + '<div class="card-header fw-semibold bg-white">' + escapeHtml(program.programLabel || program.programId) + '</div>'
-        + '<div class="card-body">' + (activeHtml || '<div class="text-muted small">No instructors included.</div>') + removedHtml + '</div>'
-        + '</section>'
-      );
-    }).join('');
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return 'ST';
   }
 
-  function renderAssigneeOptions() {
-    const select = document.getElementById('ptsComposerAssignee');
-    if (!select) return;
-    const filter = String(state.staffFilter || '').trim().toLowerCase();
-    const options = (state.staffOptions || []).filter((row) => {
-      if (!filter) return true;
-      return String(row.name || '').toLowerCase().includes(filter)
-        || String(row.personId || '').toLowerCase().includes(filter);
-    });
-    select.innerHTML = [
-      '<option value="">Select staff member…</option>',
-      ...options.map((row) => (
-        '<option value="' + escapeHtml(row.personId) + '">' + escapeHtml(row.name || row.personId) + '</option>'
-      ))
-    ].join('');
+  function studentAvatarHue(studentId) {
+    let hash = 0;
+    const value = String(studentId || '0');
+    for (let i = 0; i < value.length; i += 1) {
+      hash = (hash * 31 + value.charCodeAt(i)) % 360;
+    }
+    return hash;
   }
 
-  function toggleInstructor(programId, instructorKey, included) {
-    state.programs = state.programs.map((program) => {
-      if (String(program.programId) !== String(programId)) return program;
-      return {
-        ...program,
-        instructors: (program.instructors || []).map((row) => (
-          String(row.key) === String(instructorKey) ? { ...row, included } : row
-        ))
-      };
-    });
-    renderProgramsFixed();
+  function renderStudentHeroBanner(element, options) {
+    if (!element) return;
+    const studentId = String(options?.studentId || '').trim();
+    const studentName = String(options?.studentName || '').trim();
+    const surveyId = String(options?.surveyId || '').trim();
+    const hub = options?.hub === true;
+    const initials = studentInitials(studentName || studentId);
+    const hue = studentAvatarHue(studentId);
+    const kicker = hub
+      ? 'Post-training surveys for'
+      : (surveyId ? 'Editing survey for' : 'New or edit survey for');
+    const nameMarkup = studentName
+      ? '<span class="pts-student-hero-name">' + escapeHtml(studentName) + '</span>'
+      : '<span class="pts-student-hero-name pts-student-hero-name--muted">Unnamed student</span>';
+    const idChip = studentId
+      ? '<span class="pts-student-hero-id" title="Student ID"><i class="bi bi-person-vcard" aria-hidden="true"></i>' + escapeHtml(studentId) + '</span>'
+      : '';
+    const surveyChip = surveyId
+      ? '<span class="pts-student-hero-survey" title="Survey ID"><i class="bi bi-clipboard2-check" aria-hidden="true"></i>' + escapeHtml(surveyId) + '</span>'
+      : '';
+    element.innerHTML = '<div class="pts-student-hero-avatar" style="--pts-avatar-hue:' + hue + '" aria-hidden="true">' + escapeHtml(initials) + '</div>'
+      + '<div class="pts-student-hero-body">'
+      + '<div class="pts-student-hero-kicker">' + escapeHtml(kicker) + '</div>'
+      + '<div class="pts-student-hero-title-row">' + nameMarkup + idChip + '</div>'
+      + (surveyChip ? '<div class="pts-student-hero-extra">' + surveyChip + '</div>' : '')
+      + '</div>';
+  }
+
+  function deliveryChannelIcon(channel) {
+    const icon = CHANNEL_ICONS[channel] || 'bi-send';
+    return '<i class="bi ' + icon + '" aria-hidden="true"></i>';
+  }
+
+  function syncDeliveryRowDisabledState(rowEl) {
+    if (!rowEl) return;
+    const enabled = rowEl.querySelector('.pts-delivery-enabled');
+    rowEl.classList.toggle('is-disabled', enabled ? !enabled.checked : false);
   }
 
   function setComposerLoading(isLoading) {
     const loading = document.getElementById('ptsComposerLoading');
     const form = document.getElementById('ptsComposerForm');
-    const submitBtn = document.getElementById('ptsComposerSubmit');
+    const draftBtn = document.getElementById('ptsComposerSaveDraft');
+    const assignBtn = document.getElementById('ptsComposerSaveAssign');
+    const saveBtn = document.getElementById('ptsComposerSave');
     if (loading) loading.classList.toggle('d-none', !isLoading);
     if (form) form.classList.toggle('d-none', isLoading);
-    if (submitBtn) submitBtn.disabled = isLoading;
+    if (draftBtn) draftBtn.disabled = isLoading;
+    if (assignBtn) assignBtn.disabled = isLoading;
+    if (saveBtn) saveBtn.disabled = isLoading;
   }
 
   function setHubLoading(isLoading) {
@@ -138,10 +464,286 @@
     if (createBtn) createBtn.disabled = isLoading;
   }
 
-  function formatStatusBadge(status, label) {
-    const token = String(status || '').toLowerCase();
-    const cls = token === 'read' ? 'bg-secondary' : 'bg-primary';
-  return '<span class="badge ' + cls + '">' + escapeHtml(label || status || 'New') + '</span>';
+  function surveyIsDraftPhase() {
+    const token = String(state.surveyStatus || '').toLowerCase();
+    return !state.surveyId || token === 'draft';
+  }
+
+  function updateComposerChrome() {
+    const title = document.getElementById('postTrainingSurveyComposerTitle');
+    const deleteBtn = document.getElementById('ptsComposerDelete');
+    const draftBtn = document.getElementById('ptsComposerSaveDraft');
+    const assignBtn = document.getElementById('ptsComposerSaveAssign');
+    const saveBtn = document.getElementById('ptsComposerSave');
+    const isEdit = Boolean(state.surveyId);
+    const isDraft = surveyIsDraftPhase();
+    const editable = !isEdit || EDITABLE_STATUSES.has(String(state.surveyStatus || '').toLowerCase());
+    if (title) {
+      title.textContent = isEdit ? 'Edit Post Training Survey' : 'New Post Training Survey';
+    }
+    const markReadBtn = document.getElementById('ptsComposerMarkRead');
+    if (deleteBtn) {
+      const showDelete = isEdit && DELETABLE_STATUSES.has(String(state.surveyStatus || '').toLowerCase());
+      deleteBtn.classList.toggle('d-none', !showDelete);
+    }
+    if (markReadBtn) {
+      const showMarkRead = state.canMarkRead && String(state.surveyStatus || '').toLowerCase() === 'new';
+      markReadBtn.classList.toggle('d-none', !showMarkRead);
+    }
+    if (draftBtn) {
+      draftBtn.classList.toggle('d-none', !isDraft);
+      draftBtn.disabled = !editable || !isDraft;
+    }
+    if (assignBtn) {
+      assignBtn.classList.toggle('d-none', !isDraft);
+      assignBtn.disabled = !editable || !isDraft;
+    }
+    if (saveBtn) {
+      saveBtn.classList.toggle('d-none', !isEdit || isDraft);
+      saveBtn.disabled = !editable || isDraft || !isEdit;
+    }
+    updatePageStatusChip();
+  }
+
+  function updatePageStatusChip() {
+    const chip = document.querySelector('.school-pts-survey-detail-page .pts-page-status-chip');
+    if (!chip) return;
+    const theme = surveyStatusTheme(state.surveyStatus);
+    chip.className = 'pts-status-chip pts-page-status-chip ' + theme.chipClass;
+    const icon = chip.querySelector('.bi');
+    if (icon) icon.className = 'bi ' + theme.icon;
+    const textNode = chip.querySelector('.pts-page-status-label');
+    if (textNode) {
+      textNode.textContent = formatStatusLabel(state.surveyStatus);
+    }
+  }
+
+  function formatStatusLabel(status) {
+    const token = String(status || 'new').toLowerCase();
+    if (token === 'draft') return 'Draft';
+    if (token === 'in_progress') return 'In Progress';
+    if (token === 'read') return 'Read';
+    return 'New';
+  }
+
+  function renderEnrollments() {
+    const tbody = document.getElementById('ptsComposerEnrollments');
+    const empty = document.getElementById('ptsComposerEnrollmentsEmpty');
+    const wrap = document.getElementById('ptsComposerEnrollmentsWrap');
+    if (!tbody) return;
+    if (!state.enrollments.length) {
+      tbody.innerHTML = '';
+      if (empty) empty.classList.remove('d-none');
+      if (wrap) wrap.classList.add('d-none');
+      return;
+    }
+    if (empty) empty.classList.add('d-none');
+    if (wrap) wrap.classList.remove('d-none');
+    tbody.innerHTML = state.enrollments.map((row) => {
+      const eid = escapeHtml(row.enrollmentPeriodId || '');
+      return '<tr data-enrollment-id="' + eid + '">'
+        + '<td class="fw-medium">' + escapeHtml(row.classTitle || row.classId || '—') + '</td>'
+        + '<td>' + escapeHtml(row.programLabel || row.programId || '—') + '</td>'
+        + '<td>' + escapeHtml(row.teacherName || '—') + '</td>'
+        + '<td class="text-muted small">' + escapeHtml(row.termLabel || '—') + '</td>'
+        + '<td class="text-center">'
+        + '<input type="checkbox" class="form-check-input pts-enrollment-include" data-enrollment-id="' + eid + '"'
+        + (row.included !== false ? ' checked' : '') + ' aria-label="Include enrollment">'
+        + '</td></tr>';
+    }).join('');
+  }
+
+  function renderAssigneeOptions(selectedId) {
+    const select = document.getElementById('ptsComposerAssignee');
+    if (!select) return;
+    select.innerHTML = [
+      '<option value="">Select staff member…</option>',
+      ...(state.staffOptions || []).map((row) => (
+        '<option value="' + escapeHtml(row.personId) + '">' + escapeHtml(row.name || row.personId) + '</option>'
+      ))
+    ].join('');
+    if (selectedId) select.value = selectedId;
+  }
+
+  function renderReassignOptions() {
+    const select = document.getElementById('ptsComposerReassignAssignee');
+    if (!select) return;
+    const activeId = String(
+      (Array.isArray(state.assigneeHistory) ? state.assigneeHistory.find((row) => row.active) : null)?.personId
+      || ''
+    ).trim();
+    select.innerHTML = [
+      '<option value="">Select staff member to assign…</option>',
+      ...(state.staffOptions || [])
+        .filter((row) => !activeId || String(row.personId) !== activeId)
+        .map((row) => (
+          '<option value="' + escapeHtml(row.personId) + '">' + escapeHtml(row.name || row.personId) + '</option>'
+        ))
+    ].join('');
+    select.value = '';
+  }
+
+  function formatAssigneeHistoryStamp(iso) {
+    if (!iso) return '';
+    return formatSurveyCreatedDisplay({ audit: { createDateTime: iso } });
+  }
+
+  function renderAssigneeSection(selectedDraftId) {
+    const isDraft = surveyIsDraftPhase();
+    const draftBlock = document.getElementById('ptsComposerAssigneeDraftBlock');
+    const assignedBlock = document.getElementById('ptsComposerAssigneeAssignedBlock');
+    if (draftBlock) draftBlock.classList.toggle('d-none', !isDraft);
+    if (assignedBlock) assignedBlock.classList.toggle('d-none', isDraft);
+    if (isDraft) {
+      renderAssigneeOptions(selectedDraftId || '');
+      return;
+    }
+    const history = Array.isArray(state.assigneeHistory) ? state.assigneeHistory : [];
+    const activeRow = history.find((row) => row.active) || null;
+    const currentEl = document.getElementById('ptsComposerAssigneeCurrent');
+    if (currentEl) {
+      currentEl.value = activeRow?.nameSnapshot || state.assigneeName || '—';
+    }
+    const inactive = history.filter((row) => !row.active);
+    const host = document.getElementById('ptsComposerAssigneeHistory');
+    if (host) {
+      if (!inactive.length) {
+        host.innerHTML = '<div class="text-muted small">No previous assignees.</div>';
+      } else {
+        host.innerHTML = inactive.map((row) => {
+          const assignedLabel = formatAssigneeHistoryStamp(row.assignedAt);
+          const disabledLabel = formatAssigneeHistoryStamp(row.disabledAt);
+          return '<div class="pts-assignee-history-row">'
+            + '<div class="fw-semibold">' + escapeHtml(row.nameSnapshot || row.personId || 'Staff') + '</div>'
+            + '<div class="small text-muted">'
+            + (assignedLabel ? 'Assigned ' + escapeHtml(assignedLabel) : '')
+            + (disabledLabel ? ' · Disabled ' + escapeHtml(disabledLabel) : '')
+            + '</div></div>';
+        }).join('');
+      }
+    }
+    renderReassignOptions();
+  }
+
+  function renderDeliveryMethods() {
+    const host = document.getElementById('ptsComposerDeliveryList');
+    if (!host) return;
+    host.innerHTML = state.deliveryMethods.map((row, index) => {
+      const label = CHANNEL_LABELS[row.channel] || row.channel;
+      const enabled = row.enabled !== false;
+      return '<div class="pts-delivery-row' + (enabled ? '' : ' is-disabled') + '" data-delivery-index="' + index + '">'
+        + '<input class="form-check-input m-0 pts-delivery-enabled" type="checkbox" data-index="' + index + '"'
+        + (enabled ? ' checked' : '') + ' aria-label="Enable ' + escapeHtml(label) + '">'
+        + '<span class="pts-delivery-channel">' + deliveryChannelIcon(row.channel) + escapeHtml(label) + '</span>'
+        + '<span class="pts-delivery-attempts-wrap">'
+        + '<label for="ptsDeliveryAttempts' + index + '">Max attempts</label>'
+        + '<input type="number" min="0" max="99" id="ptsDeliveryAttempts' + index + '" class="form-control form-control-sm pts-delivery-attempts" data-index="' + index + '" value="' + escapeHtml(String(row.maxAttempts ?? 0)) + '">'
+        + '</span>'
+        + '<span class="pts-delivery-actions d-inline-flex gap-1">'
+        + '<button type="button" class="btn btn-outline-secondary btn-sm pts-delivery-up" data-index="' + index + '"'
+        + (index === 0 ? ' disabled' : '') + ' aria-label="Move up"><i class="bi bi-arrow-up"></i></button>'
+        + '<button type="button" class="btn btn-outline-secondary btn-sm pts-delivery-down" data-index="' + index + '"'
+        + (index >= state.deliveryMethods.length - 1 ? ' disabled' : '') + ' aria-label="Move down"><i class="bi bi-arrow-down"></i></button>'
+        + '</span></div>';
+    }).join('');
+  }
+
+  function renderSwagOptions() {
+    const panel = document.getElementById('ptsComposerSwagPanel');
+    const list = document.getElementById('ptsComposerSwagList');
+    const empty = document.getElementById('ptsComposerSwagEmpty');
+    const offer = document.getElementById('ptsComposerOfferSwag');
+    if (offer) offer.checked = state.offerSwag;
+    if (panel) panel.classList.toggle('d-none', !state.offerSwag);
+    if (!list) return;
+    const options = Array.isArray(state.swagOptions) ? state.swagOptions : [];
+    if (!options.length) {
+      list.innerHTML = '';
+      if (empty) empty.classList.remove('d-none');
+      return;
+    }
+    if (empty) empty.classList.add('d-none');
+    list.innerHTML = options.map((row) => {
+      const id = String(row.id || '');
+      const checked = state.eligibleSwagIds.has(id);
+      const thumb = row.thumbnailUrl
+        ? '<img src="' + escapeHtml(row.thumbnailUrl) + '" alt="" class="pts-swag-thumb">'
+        : '<span class="pts-swag-thumb-placeholder"><i class="bi bi-gift" aria-hidden="true"></i></span>';
+      return '<div class="col-md-6">'
+        + '<label class="d-flex align-items-center gap-2 pts-swag-tile">'
+        + '<input type="checkbox" class="form-check-input m-0 pts-swag-pick" data-swag-id="' + escapeHtml(id) + '"' + (checked ? ' checked' : '') + '>'
+        + thumb
+        + '<span class="small fw-medium">' + escapeHtml(row.name || id) + '</span>'
+        + '</label></div>';
+    }).join('');
+  }
+
+  function renderComposerFormFields(assigneePersonId) {
+    const notesEl = document.getElementById('ptsComposerNotes');
+    if (notesEl) notesEl.value = state.notes || '';
+    renderEnrollments();
+    renderAssigneeSection(assigneePersonId || '');
+    renderDeliveryMethods();
+    renderSwagOptions();
+    updateComposerChrome();
+  }
+
+  function readFormIntoState() {
+    const notesEl = document.getElementById('ptsComposerNotes');
+    state.notes = notesEl ? String(notesEl.value || '') : '';
+    state.offerSwag = document.getElementById('ptsComposerOfferSwag')?.checked === true;
+    state.eligibleSwagIds = new Set();
+    document.querySelectorAll('.pts-swag-pick:checked').forEach((el) => {
+      const id = el.getAttribute('data-swag-id');
+      if (id) state.eligibleSwagIds.add(id);
+    });
+    document.querySelectorAll('.pts-enrollment-include').forEach((el) => {
+      const id = el.getAttribute('data-enrollment-id');
+      const row = state.enrollments.find((item) => String(item.enrollmentPeriodId) === String(id));
+      if (row) row.included = el.checked;
+    });
+    state.deliveryMethods.forEach((row, index) => {
+      const enabledEl = document.querySelector('.pts-delivery-enabled[data-index="' + index + '"]');
+      const attemptsEl = document.querySelector('.pts-delivery-attempts[data-index="' + index + '"]');
+      row.enabled = enabledEl ? enabledEl.checked : row.enabled;
+      row.maxAttempts = attemptsEl ? Math.max(0, parseInt(attemptsEl.value, 10) || 0) : row.maxAttempts;
+    });
+  }
+
+  function buildSaveBody(saveMode) {
+    readFormIntoState();
+    const body = new URLSearchParams();
+    body.set('studentId', state.studentId);
+    body.set('saveMode', saveMode);
+    if (surveyIsDraftPhase()) {
+      const assignee = document.getElementById('ptsComposerAssignee');
+      body.set('assigneePersonId', assignee ? String(assignee.value || '').trim() : '');
+    } else {
+      const reassign = document.getElementById('ptsComposerReassignAssignee');
+      const reassignId = reassign ? String(reassign.value || '').trim() : '';
+      if (reassignId) body.set('reassignAssigneePersonId', reassignId);
+    }
+    body.set('notes', state.notes);
+    body.set('offerSwagAfterCompletion', state.offerSwag ? '1' : '0');
+    body.set('enrollmentsJson', JSON.stringify(state.enrollments));
+    body.set('deliveryMethodsJson', JSON.stringify(state.deliveryMethods.map((row, index) => ({
+      ...row,
+      sortOrder: index
+    }))));
+    body.set('eligibleSwagIds', Array.from(state.eligibleSwagIds).join(','));
+    return body;
+  }
+
+  async function ensureStaffOptions() {
+    if (state.staffOptions.length) return;
+    const data = await fetchJson(API_BASE + '/staff-assignees');
+    state.staffOptions = Array.isArray(data.options) ? data.options : [];
+  }
+
+  async function ensureSwagOptions() {
+    if (state.swagOptions.length) return;
+    const data = await fetchJson(API_BASE + '/swag-options');
+    state.swagOptions = Array.isArray(data.options) ? data.options : [];
   }
 
   function renderSurveyHubList(surveys) {
@@ -159,17 +761,26 @@
     }
     empty.classList.add('d-none');
     list.classList.remove('d-none');
-    list.innerHTML = rows.map((row) => (
-      '<button type="button" class="list-group-item list-group-item-action py-3" data-survey-id="' + escapeHtml(row.id) + '">'
-      + '<div class="d-flex flex-wrap justify-content-between align-items-start gap-2">'
-      + '<div class="fw-semibold font-monospace">' + escapeHtml(row.id) + '</div>'
-      + formatStatusBadge(row.status, row.statusLabel)
-      + '</div>'
-      + '<div class="small text-muted mt-1">Created: ' + escapeHtml(row.createdDateTimeLabel || '—') + '</div>'
-      + '<div class="small">Assignee: ' + escapeHtml(row.assigneeNameSnapshot || '—') + '</div>'
-      + '<div class="small text-muted">Programs: ' + escapeHtml(String(row.programCount != null ? row.programCount : '—')) + '</div>'
-      + '</button>'
-    )).join('');
+    list.innerHTML = rows.map((row) => {
+      const notes = row.notesPreview
+        ? '<div class="pts-hub-item-note text-truncate" title="' + escapeHtml(row.notesPreview) + '">' + escapeHtml(row.notesPreview) + '</div>'
+        : '';
+      const itemStatusClass = surveyHubItemClass(row.status);
+      const hasDelivery = Boolean(row.deliverySummary);
+      return '<button type="button" class="list-group-item list-group-item-action pts-survey-hub-item ' + itemStatusClass + '" data-survey-id="' + escapeHtml(row.id) + '" data-survey-status="' + escapeHtml(row.status) + '">'
+        + '<div class="pts-hub-item-top d-flex flex-wrap justify-content-between align-items-center gap-2">'
+        + '<span class="pts-hub-item-id"><i class="bi bi-hash" aria-hidden="true"></i>' + escapeHtml(row.id) + '</span>'
+        + formatStatusBadge(row.status, row.statusLabel)
+        + '</div>'
+        + '<div class="pts-hub-item-meta">'
+        + '<span class="pts-hub-meta-chip pts-hub-meta-chip--date"><i class="bi bi-calendar3" aria-hidden="true"></i>' + escapeHtml(formatSurveyCreatedDisplay(row)) + '</span>'
+        + '<span class="pts-hub-meta-chip pts-hub-meta-chip--assignee"><i class="bi bi-person-badge" aria-hidden="true"></i>' + escapeHtml(row.assigneeNameSnapshot || 'Unassigned') + '</span>'
+        + '<span class="pts-hub-meta-chip pts-hub-meta-chip--enroll"><i class="bi bi-journal-bookmark" aria-hidden="true"></i>' + escapeHtml(String(row.includedEnrollmentCount != null ? row.includedEnrollmentCount : '—')) + ' enrollments</span>'
+        + (hasDelivery ? '<span class="pts-hub-meta-chip pts-hub-meta-chip--delivery"><i class="bi bi-send" aria-hidden="true"></i>' + escapeHtml(row.deliverySummary) + '</span>' : '')
+        + '</div>'
+        + notes
+        + '</button>';
+    }).join('');
   }
 
   function showSurveyHubError(message) {
@@ -184,103 +795,264 @@
     }
   }
 
-  async function ensureStaffOptions() {
-    if (state.staffOptions.length) return;
-    const data = await fetchJson(API_BASE + '/staff-assignees');
-    state.staffOptions = Array.isArray(data.options) ? data.options : [];
-    renderAssigneeOptions();
-  }
-
   function persistHubStudentContext(studentId, studentName) {
     const list = document.getElementById('ptsSurveyPickerList');
     if (list) {
       list.dataset.studentId = studentId || '';
       list.dataset.studentName = studentName || '';
     }
-    const banner = document.getElementById('ptsSurveyHubStudentBanner');
-    if (banner) {
-      banner.textContent = studentName
-        ? 'Student: ' + studentName + ' (' + studentId + ')'
-        : 'Student: ' + studentId;
-    }
+    renderStudentHeroBanner(document.getElementById('ptsSurveyHubStudentBanner'), {
+      studentId,
+      studentName,
+      hub: true
+    });
   }
 
-  async function openSurveyHubForStudent(studentId, studentName) {
+  function resetComposerState() {
+    state.surveyId = '';
+    state.surveyStatus = '';
+    state.enrollments = [];
+    state.deliveryMethods = defaultDeliveryMethods();
+    state.eligibleSwagIds = new Set();
+    state.offerSwag = false;
+    state.notes = '';
+    state.canMarkRead = false;
+    state.assigneeHistory = [];
+    state.assigneeName = '';
+  }
+
+  async function openSurveyHubForStudent(studentId, studentName, flashMessage) {
     const sid = String(studentId || '').trim();
     const sname = String(studentName || '').trim();
     if (!sid) throw new Error('Student is required.');
-    const hubModal = getModal('postTrainingSurveyPickerModal');
-    if (!hubModal) return;
+    const loadingToken = beginSurveyOperation('Load', 'Loading surveys for this student…');
+    await hidePtsModal('postTrainingSurveyComposerModal');
     setHubLoading(true);
+    showHubFlash(flashMessage || '');
     const createBtn = document.getElementById('ptsSurveyPickerCreateAnother');
     if (createBtn) createBtn.disabled = true;
-    hubModal.show();
+    if (!pickerModalIsVisible()) {
+      showPtsModal('postTrainingSurveyPickerModal');
+    }
     persistHubStudentContext(sid, sname);
+    state.studentId = sid;
+    state.studentName = sname;
     try {
       const data = await fetchJson(API_BASE + '/by-student/' + encodeURIComponent(sid));
-      const surveys = Array.isArray(data.surveys) ? data.surveys : [];
-      renderSurveyHubList(surveys);
+      renderSurveyHubList(data.surveys);
       setHubLoading(false);
       if (createBtn) createBtn.disabled = false;
     } catch (err) {
       showSurveyHubError(err.message || 'Unable to load surveys.');
       if (createBtn) createBtn.disabled = false;
+    } finally {
+      endSurveyLoading(loadingToken);
+    }
+  }
+
+  function applySurveyToState(survey) {
+    state.surveyId = String(survey?.id || '');
+    state.surveyStatus = String(survey?.status || '');
+    state.studentId = String(survey?.studentId || state.studentId || '');
+    state.studentName = String(survey?.studentNameSnapshot || state.studentName || '');
+    state.enrollments = cloneEnrollments(survey?.enrollments);
+    state.deliveryMethods = cloneDeliveryMethods(survey?.deliveryMethods || defaultDeliveryMethods());
+    state.notes = String(survey?.notes || '');
+    state.offerSwag = survey?.offerSwagAfterCompletion === true;
+    state.eligibleSwagIds = new Set(Array.isArray(survey?.eligibleSwagIds) ? survey.eligibleSwagIds : []);
+    state.canMarkRead = survey?.canMarkRead === true;
+    state.assigneeHistory = Array.isArray(survey?.assigneeHistory) ? survey.assigneeHistory.slice() : [];
+    state.assigneeName = String(survey?.assigneeNameSnapshot || '');
+  }
+
+  async function markSurveyReadById(surveyId, options) {
+    options = options || {};
+    const id = String(surveyId || state.surveyId || '').trim();
+    if (!id) return;
+    const loadingToken = beginSurveyOperation('Update', 'Marking survey as read…');
+    try {
+      const data = await fetchJson(API_BASE + '/' + encodeURIComponent(id) + '/mark-read', { method: 'POST' });
+      if (options.reload !== false) {
+        global.location.reload();
+        return data.survey;
+      }
+      if (data.survey) {
+        applySurveyToState(data.survey);
+        updateComposerChrome();
+      }
+      await showMessageModalAlert('Survey marked as read.', 'success');
+      return data.survey;
+    } finally {
+      endSurveyLoading(loadingToken);
     }
   }
 
   async function openComposerForStudent(studentId, studentName) {
+    resetComposerState();
     state.studentId = String(studentId || '').trim();
     state.studentName = String(studentName || '').trim();
     const composerModal = getModal('postTrainingSurveyComposerModal');
     if (!composerModal) return;
-    const hubModal = getModal('postTrainingSurveyPickerModal');
-    if (hubModal) hubModal.hide();
+    rememberHubReturnOnComposerClose();
+    const loadingToken = beginSurveyOperation('Load', 'Preparing new survey…');
     setComposerLoading(true);
-    const banner = document.getElementById('ptsComposerStudentBanner');
-    if (banner) {
-      banner.textContent = state.studentName
-        ? 'Student: ' + state.studentName + ' (' + state.studentId + ')'
-        : 'Student: ' + state.studentId;
-    }
-    composerModal.show();
+    renderStudentHeroBanner(document.getElementById('ptsComposerStudentBanner'), {
+      studentId: state.studentId,
+      studentName: state.studentName
+    });
+    showPtsModal('postTrainingSurveyComposerModal');
     try {
-      const data = await fetchJson(API_BASE + '/planner/' + encodeURIComponent(state.studentId));
-      state.programs = clonePrograms(data.payload && data.payload.programs);
-      await ensureStaffOptions();
-      renderProgramsFixed();
-      renderAssigneeOptions();
+      const [plannerData] = await Promise.all([
+        fetchJson(API_BASE + '/planner/' + encodeURIComponent(state.studentId)),
+        ensureStaffOptions(),
+        ensureSwagOptions()
+      ]);
+      state.enrollments = cloneEnrollments(plannerData.payload && plannerData.payload.enrollments);
+      state.deliveryMethods = cloneDeliveryMethods(
+        (plannerData.payload && plannerData.payload.deliveryMethods) || defaultDeliveryMethods()
+      );
+      renderComposerFormFields('');
       setComposerLoading(false);
-      const submitBtn = document.getElementById('ptsComposerSubmit');
-      if (submitBtn) submitBtn.disabled = false;
     } catch (err) {
       setComposerLoading(false);
-      composerModal.hide();
-      showToast(err.message || 'Unable to load survey composer.', 'danger');
+      await hidePtsModal('postTrainingSurveyComposerModal');
+      await showToast(err.message || 'Unable to load survey composer.', 'danger');
+    } finally {
+      endSurveyLoading(loadingToken);
     }
   }
 
-  async function submitComposer(options) {
+  async function openComposerForSurvey(surveyId) {
+    const id = String(surveyId || '').trim();
+    if (!id) return;
+    const composerModal = getModal('postTrainingSurveyComposerModal');
+    if (!composerModal) return;
+    rememberHubReturnOnComposerClose();
+    const loadingToken = beginSurveyLoading('Loading survey…');
+    setComposerLoading(true);
+    showPtsModal('postTrainingSurveyComposerModal');
+    try {
+      const [data] = await Promise.all([
+        fetchJson(API_BASE + '/' + encodeURIComponent(id)),
+        ensureStaffOptions(),
+        ensureSwagOptions()
+      ]);
+      applySurveyToState(data.survey);
+      renderStudentHeroBanner(document.getElementById('ptsComposerStudentBanner'), {
+        studentId: state.studentId,
+        studentName: state.studentName,
+        surveyId: state.surveyId
+      });
+      renderComposerFormFields(data.survey.assigneePersonId || '');
+      setComposerLoading(false);
+      updateComposerChrome();
+    } catch (err) {
+      setComposerLoading(false);
+      await hidePtsModal('postTrainingSurveyComposerModal');
+      await showToast(err.message || 'Unable to load survey.', 'danger');
+    } finally {
+      endSurveyLoading(loadingToken);
+    }
+  }
+
+  function saveOperationLabel(saveMode) {
+    if (saveMode === 'draft') return 'Save draft';
+    if (saveMode === 'save') return 'Save';
+    return 'Save & assign';
+  }
+
+  function saveOperationNote(saveMode) {
+    if (saveMode === 'draft') return 'Saving survey draft…';
+    if (saveMode === 'save') return 'Saving survey changes…';
+    return 'Saving and assigning survey…';
+  }
+
+  async function saveComposer(saveMode, options) {
     options = options || {};
-    const assignee = document.getElementById('ptsComposerAssignee');
-    const assigneePersonId = assignee ? String(assignee.value || '').trim() : '';
     if (!state.studentId) throw new Error('Student is required.');
-    if (!assigneePersonId) throw new Error('Select a staff assignee.');
-    const body = new URLSearchParams();
-    body.set('studentId', state.studentId);
-    body.set('assigneePersonId', assigneePersonId);
-    body.set('programsJson', JSON.stringify(state.programs));
-    const data = await fetchJson(API_BASE, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
-      body: body.toString()
-    });
-    showToast('Post training survey created.', 'success');
-    const modal = getModal('postTrainingSurveyComposerModal');
-    if (modal) modal.hide();
-    if (typeof options.onCreated === 'function') {
-      options.onCreated(data.survey);
-    } else if (data.survey && data.survey.id) {
-      global.location.href = '/school/post-training-surveys/' + encodeURIComponent(data.survey.id);
+    const loadingToken = beginSurveyOperation(saveOperationLabel(saveMode), saveOperationNote(saveMode));
+    try {
+      const body = buildSaveBody(saveMode);
+      const url = state.surveyId
+        ? API_BASE + '/' + encodeURIComponent(state.surveyId)
+        : API_BASE;
+      const data = await fetchJson(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+        body: body.toString()
+      });
+      const label = saveMode === 'draft'
+        ? 'Draft saved successfully.'
+        : (saveMode === 'save' ? 'Survey saved successfully.' : 'Survey saved and assigned successfully.');
+      if (data.survey) {
+        applySurveyToState(data.survey);
+        renderComposerFormFields(data.survey.assigneePersonId || '');
+        updateComposerChrome();
+      }
+      if (typeof options.onSaved === 'function') {
+        await options.onSaved(data.survey, label);
+        return;
+      }
+      if (state.inlinePageMode) {
+        await promptInlineSaveSuccess(data.survey, label);
+        return;
+      }
+      await promptModalSaveSuccess(data.survey, label);
+    } finally {
+      endSurveyLoading(loadingToken);
+    }
+  }
+
+  async function confirmDeleteSurvey() {
+    if (messageModalReady()) {
+      const result = await global.showMessageModal({
+        title: 'Delete survey?',
+        icon: 'warning',
+        message: 'Delete this survey? This cannot be undone.',
+        buttons: [
+          { text: 'Cancel', class: 'btn-secondary' },
+          { text: 'Delete', class: 'btn-danger' }
+        ]
+      });
+      return result === 'Delete';
+    }
+    return global.confirm('Delete this survey? This cannot be undone.');
+  }
+
+  async function deleteSurveyById(surveyId) {
+    const id = String(surveyId || '').trim();
+    if (!id) return false;
+    if (!(await confirmDeleteSurvey())) return false;
+    const loadingToken = beginSurveyOperation('Delete', 'Deleting survey…');
+    try {
+      await fetchJson(API_BASE + '/' + encodeURIComponent(id), { method: 'DELETE' });
+      return true;
+    } finally {
+      endSurveyLoading(loadingToken);
+    }
+  }
+
+  async function deleteComposerSurvey(options) {
+    options = options || {};
+    if (!state.surveyId) return;
+    const deleted = await deleteSurveyById(state.surveyId);
+    if (!deleted) return;
+    if (state.inlinePageMode) {
+      if (typeof options.onDeleted === 'function') {
+        await options.onDeleted();
+      } else {
+        global.location.href = '/school/post-training-surveys';
+      }
+      return;
+    }
+    state.suppressComposerReturnToHub = true;
+    await hidePtsModal('postTrainingSurveyComposerModal');
+    state.suppressComposerReturnToHub = false;
+    state.returnToHubOnComposerClose = false;
+    if (typeof options.onDeleted === 'function') {
+      await options.onDeleted();
+    } else {
+      await openSurveyHubForStudent(state.studentId, state.studentName, 'Survey deleted.');
     }
   }
 
@@ -289,8 +1061,7 @@
     const frame = document.getElementById('ptsSurveyViewerFrame');
     const placeholder = document.getElementById('ptsViewerPlaceholder');
     const detailLink = document.getElementById('ptsViewerOpenDetail');
-    const hubModal = getModal('postTrainingSurveyPickerModal');
-    if (hubModal) hubModal.hide();
+    getModal('postTrainingSurveyPickerModal')?.hide();
     if (frame) {
       frame.dataset.surveyId = surveyId;
       frame.src = 'about:blank';
@@ -301,78 +1072,195 @@
       detailLink.href = '/school/post-training-surveys/' + encodeURIComponent(surveyId);
       detailLink.classList.remove('d-none');
     }
-    const modal = getModal('postTrainingSurveyViewerModal');
-    if (modal) modal.show();
-  }
-
-  /** @deprecated use openSurveyHubForStudent */
-  function openPicker(surveys, studentId, studentName) {
-    persistHubStudentContext(studentId, studentName);
-    renderSurveyHubList(surveys);
-    setHubLoading(false);
-    const hubModal = getModal('postTrainingSurveyPickerModal');
-    if (hubModal) hubModal.show();
+    getModal('postTrainingSurveyViewerModal')?.show();
   }
 
   async function handleSurveyButtonForStudent(studentId, studentName) {
     await openSurveyHubForStudent(studentId, studentName);
   }
 
+  function moveDeliveryMethod(index, direction) {
+    readFormIntoState();
+    const next = index + direction;
+    if (next < 0 || next >= state.deliveryMethods.length) return;
+    const list = state.deliveryMethods.slice();
+    const tmp = list[index];
+    list[index] = list[next];
+    list[next] = tmp;
+    state.deliveryMethods = list.map((row, i) => ({ ...row, sortOrder: i }));
+    renderDeliveryMethods();
+  }
+
+  async function mountSurveyFormPage(boot) {
+    const root = document.getElementById('ptsComposerForm');
+    if (!root) return;
+    state.inlinePageMode = true;
+    const payload = boot && typeof boot === 'object' ? boot : {};
+    const survey = payload.survey && typeof payload.survey === 'object' ? payload.survey : {};
+    applySurveyToState(survey);
+    const loadingToken = beginSurveyLoading('Loading survey…');
+    setComposerLoading(true);
+    try {
+      await Promise.all([ensureStaffOptions(), ensureSwagOptions()]);
+      renderStudentHeroBanner(document.getElementById('ptsComposerStudentBanner'), {
+        studentId: state.studentId,
+        studentName: state.studentName,
+        surveyId: state.surveyId
+      });
+      renderComposerFormFields(survey.assigneePersonId || '');
+      setComposerLoading(false);
+      updateComposerChrome();
+    } catch (err) {
+      setComposerLoading(false);
+      await showToast(err.message || 'Unable to load survey form.', 'danger');
+    } finally {
+      endSurveyLoading(loadingToken);
+    }
+  }
+
+  let composerEventsBound = false;
+
   function bindComposerEvents() {
-    const programsHost = document.getElementById('ptsComposerPrograms');
-    if (programsHost) {
-      programsHost.addEventListener('click', (event) => {
-        const btn = event.target.closest('[data-pts-action]');
-        if (!btn) return;
-        const action = btn.getAttribute('data-pts-action');
-        const programId = btn.getAttribute('data-program-id');
-        const instructorKey = btn.getAttribute('data-instructor-key');
-        if (action === 'remove') toggleInstructor(programId, instructorKey, false);
-        if (action === 'restore') toggleInstructor(programId, instructorKey, true);
+    if (composerEventsBound) return;
+    composerEventsBound = true;
+    const cancelBtn = document.getElementById('ptsComposerCancel');
+    if (cancelBtn && cancelBtn.tagName === 'BUTTON') {
+      cancelBtn.addEventListener('click', () => {
+        void cancelComposer();
       });
     }
-    const assigneeSearch = document.getElementById('ptsComposerAssigneeSearch');
-    if (assigneeSearch) {
-      assigneeSearch.addEventListener('input', () => {
-        state.staffFilter = assigneeSearch.value;
-        renderAssigneeOptions();
-      });
-    }
-    const submitBtn = document.getElementById('ptsComposerSubmit');
-    if (submitBtn) {
-      submitBtn.addEventListener('click', async () => {
-        submitBtn.disabled = true;
-        try {
-          await submitComposer({
-            onCreated: () => {
-              void openSurveyHubForStudent(state.studentId, state.studentName);
-            }
-          });
-        } catch (err) {
-          showToast(err.message || 'Unable to create survey.', 'danger');
-        } finally {
-          submitBtn.disabled = false;
+    document.getElementById('ptsComposerClose')?.addEventListener('click', () => {
+      void cancelComposer();
+    });
+
+    const composerEl = document.getElementById('postTrainingSurveyComposerModal');
+    if (composerEl) {
+      composerEl.addEventListener('hidden.bs.modal', () => {
+        if (state.suppressComposerReturnToHub) return;
+        if (state.returnToHubOnComposerClose && !pickerModalIsVisible()) {
+          showPtsModal('postTrainingSurveyPickerModal');
         }
+        syncPtsModalChrome();
       });
     }
-    const pickerList = document.getElementById('ptsSurveyPickerList');
-    if (pickerList) {
-      pickerList.addEventListener('click', (event) => {
-        const item = event.target.closest('[data-survey-id]');
-        if (!item) return;
-        const surveyId = item.getAttribute('data-survey-id');
+
+    document.getElementById('ptsComposerEnrollments')?.addEventListener('change', (event) => {
+      const input = event.target.closest('.pts-enrollment-include');
+      if (!input) return;
+      const id = input.getAttribute('data-enrollment-id');
+      state.enrollments = state.enrollments.map((row) => (
+        String(row.enrollmentPeriodId) === String(id) ? { ...row, included: input.checked } : row
+      ));
+    });
+
+    document.getElementById('ptsComposerDeliveryList')?.addEventListener('click', (event) => {
+      const up = event.target.closest('.pts-delivery-up');
+      const down = event.target.closest('.pts-delivery-down');
+      if (up) moveDeliveryMethod(parseInt(up.getAttribute('data-index'), 10), -1);
+      if (down) moveDeliveryMethod(parseInt(down.getAttribute('data-index'), 10), 1);
+    });
+
+    document.getElementById('ptsComposerDeliveryList')?.addEventListener('change', (event) => {
+      const input = event.target.closest('.pts-delivery-enabled');
+      if (!input) return;
+      syncDeliveryRowDisabledState(input.closest('.pts-delivery-row'));
+    });
+
+    document.getElementById('ptsComposerOfferSwag')?.addEventListener('change', (event) => {
+      state.offerSwag = event.target.checked === true;
+      renderSwagOptions();
+    });
+
+    document.getElementById('ptsComposerSwagList')?.addEventListener('change', () => {
+      readFormIntoState();
+    });
+
+    const onSaved = (survey, label) => {
+      if (state.inlinePageMode) {
+        return promptInlineSaveSuccess(survey, label);
+      }
+      return promptModalSaveSuccess(survey, label);
+    };
+
+    document.getElementById('ptsComposerSaveDraft')?.addEventListener('click', async (event) => {
+      const btn = event.currentTarget;
+      btn.disabled = true;
+      try {
+        await saveComposer('draft', { onSaved });
+      } catch (err) {
+        await showToast(err.message || 'Unable to save draft.', 'danger');
+      } finally {
+        btn.disabled = false;
+        updateComposerChrome();
+      }
+    });
+
+    document.getElementById('ptsComposerSaveAssign')?.addEventListener('click', async (event) => {
+      const btn = event.currentTarget;
+      btn.disabled = true;
+      try {
+        await saveComposer('assign', { onSaved });
+      } catch (err) {
+        await showToast(err.message || 'Unable to save survey.', 'danger');
+      } finally {
+        btn.disabled = false;
+        updateComposerChrome();
+      }
+    });
+
+    document.getElementById('ptsComposerSave')?.addEventListener('click', async (event) => {
+      const btn = event.currentTarget;
+      btn.disabled = true;
+      try {
+        await saveComposer('save', { onSaved });
+      } catch (err) {
+        await showToast(err.message || 'Unable to save survey.', 'danger');
+      } finally {
+        btn.disabled = false;
+        updateComposerChrome();
+      }
+    });
+
+    document.getElementById('ptsComposerDelete')?.addEventListener('click', async () => {
+      try {
+        await deleteComposerSurvey({ onDeleted: onSaved });
+      } catch (err) {
+        showToast(err.message || 'Unable to delete survey.', 'danger');
+      }
+    });
+
+    document.getElementById('ptsComposerMarkRead')?.addEventListener('click', async (event) => {
+      const btn = event.currentTarget;
+      btn.disabled = true;
+      try {
+        await markSurveyReadById(state.surveyId);
+      } catch (err) {
+        await showToast(err.message || 'Unable to mark survey as read.', 'danger');
+      } finally {
+        btn.disabled = false;
+        updateComposerChrome();
+      }
+    });
+
+    document.getElementById('ptsSurveyPickerList')?.addEventListener('click', (event) => {
+      const item = event.target.closest('[data-survey-id]');
+      if (!item) return;
+      const surveyId = item.getAttribute('data-survey-id');
+      const status = String(item.getAttribute('data-survey-status') || '').toLowerCase();
+      if (status === 'read') {
         openViewerStub({ id: surveyId });
-      });
-    }
-    const createAnother = document.getElementById('ptsSurveyPickerCreateAnother');
-    if (createAnother) {
-      createAnother.addEventListener('click', async () => {
-        const studentId = pickerList?.dataset?.studentId || state.studentId || '';
-        const studentName = pickerList?.dataset?.studentName || state.studentName || '';
-        if (!studentId) return;
-        await openComposerForStudent(studentId, studentName);
-      });
-    }
+        return;
+      }
+      void openComposerForSurvey(surveyId);
+    });
+
+    document.getElementById('ptsSurveyPickerCreateAnother')?.addEventListener('click', async () => {
+      const pickerList = document.getElementById('ptsSurveyPickerList');
+      const studentId = pickerList?.dataset?.studentId || state.studentId || '';
+      const studentName = pickerList?.dataset?.studentName || state.studentName || '';
+      if (!studentId) return;
+      await openComposerForStudent(studentId, studentName);
+    });
   }
 
   let studentSearchTimer = null;
@@ -394,10 +1282,10 @@
           const data = await fetchJson(HUB_SEARCH + '?q=' + encodeURIComponent(q) + '&limit=12');
           const students = Array.isArray(data.results) ? data.results : [];
           if (!students.length) {
-            results.innerHTML = '<li class="list-group-item text-muted">No students found.</li>';
+            results.innerHTML = '<li class="list-group-item text-muted border-0">No students found.</li>';
           } else {
             results.innerHTML = students.map((row) => (
-              '<li class="list-group-item list-group-item-action" role="button" data-student-id="' + escapeHtml(row.id) + '" data-student-name="' + escapeHtml(row.name || row.displayName || '') + '">'
+              '<li class="list-group-item list-group-item-action pts-student-search-result" role="button" data-student-id="' + escapeHtml(row.id) + '" data-student-name="' + escapeHtml(row.name || row.displayName || '') + '">'
               + '<div class="fw-semibold">' + escapeHtml(row.name || row.displayName || row.id) + '</div>'
               + '<div class="small text-muted font-monospace">' + escapeHtml(row.id) + '</div>'
               + '</li>'
@@ -415,8 +1303,7 @@
       if (!item) return;
       const studentId = item.getAttribute('data-student-id');
       const studentName = item.getAttribute('data-student-name') || '';
-      const searchModal = getModal('postTrainingSurveyStudentSearchModal');
-      if (searchModal) searchModal.hide();
+      getModal('postTrainingSurveyStudentSearchModal')?.hide();
       if (typeof onPick === 'function') {
         await onPick(studentId, studentName);
       } else {
@@ -427,18 +1314,36 @@
 
   global.postTrainingSurveyComposer = {
     openComposerForStudent,
-    submitComposer,
+    openComposerForSurvey,
+    submitComposer: (opts) => saveComposer('assign', opts),
     openViewerStub,
-    openPicker,
+    openPicker: (surveys, studentId, studentName) => {
+      persistHubStudentContext(studentId, studentName);
+      renderSurveyHubList(surveys);
+      setHubLoading(false);
+      getModal('postTrainingSurveyPickerModal')?.show();
+    },
     openSurveyHubForStudent,
     handleSurveyButtonForStudent,
+    deleteSurveyById,
+    markSurveyReadById,
+    beginSurveyLoading,
+    beginSurveyOperation,
+    endSurveyLoading,
+    mountSurveyFormPage,
     bindComposerEvents,
     bindStudentSearchModal
   };
 
+  function shouldAutoBindComposerEvents() {
+    return !document.getElementById('ptsSurveyFormBoot');
+  }
+
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', bindComposerEvents);
-  } else {
+    document.addEventListener('DOMContentLoaded', () => {
+      if (shouldAutoBindComposerEvents()) bindComposerEvents();
+    });
+  } else if (shouldAutoBindComposerEvents()) {
     bindComposerEvents();
   }
 })(window);

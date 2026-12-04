@@ -1,14 +1,20 @@
 <div class="modal fade" id="postTrainingSurveyStudentSearchModal" tabindex="-1" aria-labelledby="ptsStudentSearchTitle" aria-hidden="true">
-  <div class="modal-dialog">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title" id="ptsStudentSearchTitle">Select student</h5>
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content pts-survey-modal">
+      <div class="modal-header pts-survey-modal-header border-0">
+        <div class="pe-3">
+          <h5 class="pts-survey-modal-title" id="ptsStudentSearchTitle">Select student</h5>
+          <p class="pts-survey-modal-subtitle mb-0">Search by name or student ID to start a post-training survey.</p>
+        </div>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
-        <label class="form-label" for="ptsStudentSearchInput">Student name or ID</label>
-        <input type="search" class="form-control" id="ptsStudentSearchInput" placeholder="Type at least 3 characters…" autocomplete="off" spellcheck="false">
-        <ul class="list-group mt-2 d-none" id="ptsStudentSearchResults"></ul>
+        <label class="form-label fw-semibold small text-muted text-uppercase" style="letter-spacing:0.05em" for="ptsStudentSearchInput">Student name or ID</label>
+        <div class="input-group">
+          <span class="input-group-text bg-white border-end-0"><i class="bi bi-search text-muted" aria-hidden="true"></i></span>
+          <input type="search" class="form-control border-start-0 ps-0" id="ptsStudentSearchInput" placeholder="Type at least 3 characters…" autocomplete="off" spellcheck="false">
+        </div>
+        <ul class="list-group d-none pts-student-search-results" id="ptsStudentSearchResults"></ul>
       </div>
     </div>
   </div>

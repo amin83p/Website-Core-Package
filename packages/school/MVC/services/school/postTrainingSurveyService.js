@@ -2,13 +2,27 @@
 
 const schoolDataService = require('./schoolDataService');
 const schoolPersonAccessService = require('./schoolPersonAccessService');
+const postTrainingSurveyPlannerService = require('./postTrainingSurveyPlannerService');
 const {
   POST_TRAINING_SURVEY_STATUSES,
-  normalizeProgramRow
+  POST_TRAINING_SURVEY_DELETABLE_STATUSES,
+  POST_TRAINING_SURVEY_EDITABLE_STATUSES,
+  normalizeProgramRow,
+  normalizeEnrollmentRow,
+  normalizeDeliveryMethods,
+  defaultDeliveryMethods,
+  enrollmentsToPrograms,
+  normalizeAssigneeHistory,
+  normalizeAssigneeHistoryRow
 } = require('../../models/school/schoolPostTrainingSurveyModel');
 const { requireCoreModule } = require('./schoolCoreContracts');
 const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 const adminAuthorityService = requireCoreModule('MVC/services/adminAuthorityService');
+const {
+  formatInstantInTimezone,
+  resolveActiveOrgTimezoneFromUser,
+  resolveDefaultTimezone
+} = requireCoreModule('MVC/utils/timezoneUtils');
 const { SCHOOL_SECTIONS, OPERATIONS } = require('../../../config/accessConstants');
 
 function normalizeText(value) {
@@ -17,8 +31,31 @@ function normalizeText(value) {
 
 function statusLabel(status) {
   const token = normalizeText(status).toLowerCase();
+  if (token === 'draft') return 'Draft';
+  if (token === 'in_progress') return 'In Progress';
   if (token === 'read') return 'Read';
   return 'New';
+}
+
+function statusPresentation(status) {
+  const token = normalizeText(status).toLowerCase();
+  if (token === 'draft') {
+    return { chipClass: 'pts-status-chip--draft', iconClass: 'bi-pencil-square' };
+  }
+  if (token === 'in_progress') {
+    return { chipClass: 'pts-status-chip--progress', iconClass: 'bi-hourglass-split' };
+  }
+  if (token === 'read') {
+    return { chipClass: 'pts-status-chip--read', iconClass: 'bi-check-circle-fill' };
+  }
+  return { chipClass: 'pts-status-chip--new', iconClass: 'bi-stars' };
+}
+
+function deliveryChannelLabel(channel) {
+  const token = normalizeText(channel).toLowerCase();
+  if (token === 'phone') return 'Phone';
+  if (token === 'in_person') return 'In Person';
+  return 'Email';
 }
 
 function assertOrgRow(row, orgId) {
@@ -40,6 +77,10 @@ async function userHasReadAll(user) {
   );
 }
 
+function countIncludedEnrollments(enrollments) {
+  return (Array.isArray(enrollments) ? enrollments : []).filter((row) => row?.included !== false).length;
+}
+
 function countIncludedInstructors(programs) {
   let count = 0;
   (Array.isArray(programs) ? programs : []).forEach((program) => {
@@ -50,17 +91,100 @@ function countIncludedInstructors(programs) {
   return count;
 }
 
-function decorateListRow(row) {
+function summarizeDeliveryMethods(methods) {
+  return (Array.isArray(methods) ? methods : [])
+    .filter((row) => row?.enabled !== false)
+    .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0))
+    .map((row) => `${deliveryChannelLabel(row.channel)} (${row.maxAttempts || 0})`)
+    .join(' · ');
+}
+
+function resolveSurveyParticipantRole(row, actorPersonId) {
+  const isCreator = Boolean(actorPersonId) && idsEqual(row?.createdByPersonId, actorPersonId);
+  const isAssignee = Boolean(actorPersonId) && idsEqual(row?.assigneePersonId, actorPersonId);
+  return {
+    isCreator,
+    isAssignee,
+    isParticipant: isCreator || isAssignee
+  };
+}
+
+function resolveSurveyListCapabilities(row, reqUser, readAll = false) {
+  const actorPersonId = getActorPersonId(reqUser);
+  const { isCreator, isAssignee, isParticipant } = resolveSurveyParticipantRole(row, actorPersonId);
+  const canView = Boolean(readAll || isParticipant);
+  const status = normalizeText(row?.status).toLowerCase();
+  const editable = POST_TRAINING_SURVEY_EDITABLE_STATUSES.includes(status);
+  const deletable = POST_TRAINING_SURVEY_DELETABLE_STATUSES.includes(status);
+  const canManage = readAll || isParticipant;
+  return {
+    canView,
+    canOpen: canManage && editable,
+    canDelete: canManage && deletable,
+    canMarkRead: canView && status === 'new',
+    isCreator,
+    isAssignee,
+    isParticipant
+  };
+}
+
+async function assertSurveyParticipantAccess(row, reqUser) {
+  const readAll = await userHasReadAll(reqUser);
+  if (readAll) return;
+  const actorPersonId = getActorPersonId(reqUser);
+  const { isParticipant } = resolveSurveyParticipantRole(row, actorPersonId);
+  if (!isParticipant) {
+    throw new Error('<b>Access denied</b><br>You can only access surveys you created or are assigned to.');
+  }
+}
+
+function resolveSurveyDisplayTimeZone(reqUser) {
+  if (!reqUser || typeof reqUser !== 'object') return resolveDefaultTimezone();
+  return resolveActiveOrgTimezoneFromUser(reqUser);
+}
+
+function formatSurveyCreatedDateTimeLabel(created, reqUser) {
+  if (!created) return '';
+  const timeZone = resolveSurveyDisplayTimeZone(reqUser);
+  const label = formatInstantInTimezone(created, timeZone, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true
+  });
+  return label === '-' ? '' : label;
+}
+
+function decorateListRow(row, capabilities = null, reqUser = null) {
   const created = row?.audit?.createDateTime || '';
+  const enrollments = Array.isArray(row?.enrollments) ? row.enrollments : [];
   const programs = Array.isArray(row?.programs) ? row.programs : [];
-  const primaryProgram = programs[0]?.programLabel || '';
+  const primaryProgram = enrollments[0]?.programLabel || programs[0]?.programLabel || '';
+  const includedEnrollmentCount = countIncludedEnrollments(enrollments) || countIncludedInstructors(programs);
+  const notesPreview = normalizeText(row?.notes).slice(0, 120);
+  const caps = capabilities && typeof capabilities === 'object' ? capabilities : {};
+  const statusTheme = statusPresentation(row.status);
   return {
     ...row,
     statusLabel: statusLabel(row.status),
-    createdDateTimeLabel: created ? String(created).replace('T', ' ').slice(0, 19) : '',
-    programCount: programs.length,
+    statusChipClass: statusTheme.chipClass,
+    statusIconClass: statusTheme.iconClass,
+    createdDateTimeLabel: formatSurveyCreatedDateTimeLabel(created, reqUser),
+    displayTimeZone: resolveSurveyDisplayTimeZone(reqUser),
+    programCount: enrollments.length || programs.length,
     primaryProgramLabel: primaryProgram,
-    includedInstructorCount: countIncludedInstructors(programs)
+    includedEnrollmentCount,
+    includedInstructorCount: includedEnrollmentCount,
+    deliverySummary: summarizeDeliveryMethods(row.deliveryMethods),
+    eligibleSwagCount: Array.isArray(row?.eligibleSwagIds) ? row.eligibleSwagIds.length : 0,
+    notesPreview,
+    canOpen: caps.canOpen === true,
+    canDelete: caps.canDelete === true,
+    canMarkRead: caps.canMarkRead === true,
+    canView: caps.canView !== false
   };
 }
 
@@ -75,11 +199,15 @@ async function listOrgSurveys(orgId, reqUser, filters = {}) {
   const actorPersonId = getActorPersonId(reqUser);
 
   let scoped = (Array.isArray(rows) ? rows : []).filter((row) => idsEqual(row.orgId, orgId));
-  if (!readAll && actorPersonId) {
-    scoped = scoped.filter((row) => (
-      idsEqual(row.assigneePersonId, actorPersonId)
-      || idsEqual(row.createdByPersonId, actorPersonId)
-    ));
+  if (!readAll) {
+    if (!actorPersonId) {
+      scoped = [];
+    } else {
+      scoped = scoped.filter((row) => (
+        idsEqual(row.assigneePersonId, actorPersonId)
+        || idsEqual(row.createdByPersonId, actorPersonId)
+      ));
+    }
   }
 
   const status = normalizeText(filters.status).toLowerCase();
@@ -101,18 +229,24 @@ async function listOrgSurveys(orgId, reqUser, filters = {}) {
     return bTime.localeCompare(aTime);
   });
 
-  return scoped.map(decorateListRow);
+  return scoped.map((row) => decorateListRow(
+    row,
+    resolveSurveyListCapabilities(row, reqUser, readAll),
+    reqUser
+  ));
 }
 
-async function getSurveyById(id, orgId, reqUser) {
+async function getSurveyById(id, orgId, reqUser, { enforceParticipantAccess = true } = {}) {
   const row = await schoolDataService.getDataById('postTrainingSurveys', id, reqUser);
   assertOrgRow(row, orgId);
+  if (enforceParticipantAccess) {
+    await assertSurveyParticipantAccess(row, reqUser);
+  }
   return row;
 }
 
 async function listSurveysForStudent(orgId, studentId, reqUser) {
-  const rows = await listOrgSurveys(orgId, reqUser, { studentId });
-  return rows;
+  return listOrgSurveys(orgId, reqUser, { studentId });
 }
 
 async function resolvePersonDisplayName(reqUser, personId, fallback = '') {
@@ -126,11 +260,44 @@ async function resolvePersonDisplayName(reqUser, personId, fallback = '') {
   }
 }
 
+function parseJsonField(body, key, fallback) {
+  if (Array.isArray(body[key])) return body[key];
+  if (typeof body[key] === 'string') {
+    try {
+      return JSON.parse(body[key]);
+    } catch (_) {
+      return fallback;
+    }
+  }
+  return fallback;
+}
+
+function parseEnrollmentsFromBody(body = {}) {
+  let raw = parseJsonField(body, 'enrollmentsJson', null);
+  const fromJsonKey = Array.isArray(raw) && raw.length > 0;
+  if (!fromJsonKey) {
+    raw = parseJsonField(body, 'enrollments', []);
+  }
+  if (Array.isArray(raw) && raw.length) {
+    return raw.map(normalizeEnrollmentRow);
+  }
+  const fallback = parseProgramsFromBody(body).flatMap((program) => (
+    (program.instructors || []).map((instructor) => normalizeEnrollmentRow({
+      enrollmentPeriodId: instructor.enrollmentPeriodId,
+      classId: instructor.classId,
+      programId: program.programId,
+      programLabel: program.programLabel,
+      teacherName: instructor.name,
+      included: instructor.included !== false
+    }))
+  ));
+  return fallback;
+}
+
 function parseProgramsFromBody(body = {}) {
   let programs = [];
-  if (Array.isArray(body.programs)) {
-    programs = body.programs;
-  } else if (typeof body.programsJson === 'string') {
+  if (Array.isArray(body.programs)) programs = body.programs;
+  else if (typeof body.programsJson === 'string') {
     try {
       programs = JSON.parse(body.programsJson);
     } catch (_) {
@@ -140,61 +307,290 @@ function parseProgramsFromBody(body = {}) {
   return (Array.isArray(programs) ? programs : []).map(normalizeProgramRow);
 }
 
-async function createSurvey(orgId, body, reqUser) {
+function parseDeliveryMethodsFromBody(body = {}) {
+  const raw = parseJsonField(body, 'deliveryMethods', null);
+  if (Array.isArray(raw)) return normalizeDeliveryMethods(raw);
+  const json = parseJsonField(body, 'deliveryMethodsJson', null);
+  if (Array.isArray(json)) return normalizeDeliveryMethods(json);
+  return defaultDeliveryMethods();
+}
+
+function parseEligibleSwagIdsFromBody(body = {}) {
+  if (Array.isArray(body.eligibleSwagIds)) return body.eligibleSwagIds;
+  const token = normalizeText(body.eligibleSwagIds);
+  if (token) return token.split(',').map((row) => row.trim()).filter(Boolean);
+  return [];
+}
+
+function resolveSaveMode(body = {}) {
+  const mode = normalizeText(body.saveMode).toLowerCase();
+  if (mode === 'draft') return 'draft';
+  if (mode === 'save') return 'save';
+  return 'assign';
+}
+
+function resolveSurveyStatusForSave(currentStatus, mode) {
+  const current = normalizeText(currentStatus).toLowerCase();
+  if (mode === 'draft') return 'draft';
+  if (mode === 'save') return current || 'new';
+  if (current === 'in_progress') return 'in_progress';
+  return 'new';
+}
+
+function assertSaveModeAllowed(currentStatus, mode, { isCreate = false } = {}) {
+  const current = normalizeText(currentStatus).toLowerCase();
+  if (mode === 'draft' && !isCreate && current !== 'draft') {
+    throw new Error('Save Draft is only available while the survey is still a draft.');
+  }
+  if (mode === 'assign' && !isCreate && current !== 'draft') {
+    throw new Error('Use Save to update a survey that has already been assigned.');
+  }
+}
+
+function parseReassignAssigneePersonId(body = {}) {
+  return toPublicId(body.reassignAssigneePersonId || body.newAssigneePersonId);
+}
+
+async function resolveAssigneeFieldsForSave({
+  current = null,
+  body = {},
+  reqUser,
+  mode = 'assign'
+} = {}) {
+  const currentStatus = normalizeText(current?.status).toLowerCase();
+  const isDraftPhase = !current || currentStatus === 'draft' || mode === 'draft';
+  const sync = normalizeAssigneeHistory(current?.assigneeHistory, {
+    assigneePersonId: current?.assigneePersonId,
+    assigneeNameSnapshot: current?.assigneeNameSnapshot,
+    audit: current?.audit
+  });
+  let history = sync.history.map((row) => ({ ...row }));
+
+  if (isDraftPhase) {
+    const assigneePersonId = toPublicId(body.assigneePersonId);
+    const assigneeName = assigneePersonId
+      ? await resolvePersonDisplayName(reqUser, assigneePersonId, assigneePersonId)
+      : '';
+    if (mode === 'assign' && assigneePersonId) {
+      const now = new Date().toISOString();
+      history = [normalizeAssigneeHistoryRow({
+        personId: assigneePersonId,
+        nameSnapshot: assigneeName,
+        assignedAt: now,
+        disabledAt: '',
+        active: true
+      })];
+    }
+    return {
+      assigneePersonId: mode === 'assign' ? assigneePersonId : (assigneePersonId || ''),
+      assigneeNameSnapshot: mode === 'assign' ? assigneeName : (assigneeName || ''),
+      assigneeHistory: mode === 'assign' && assigneePersonId ? history : []
+    };
+  }
+
+  const currentId = toPublicId(sync.activePersonId);
+  const reassignId = parseReassignAssigneePersonId(body);
+  const requestedId = toPublicId(body.assigneePersonId);
+  if (requestedId && !idsEqual(requestedId, currentId) && !reassignId) {
+    throw new Error('To change the assignee, select a new staff member under Add another assignee.');
+  }
+  if (!reassignId || idsEqual(reassignId, currentId)) {
+    return {
+      assigneePersonId: currentId,
+      assigneeNameSnapshot: sync.activeName,
+      assigneeHistory: history
+    };
+  }
+
+  const now = new Date().toISOString();
+  history = history.map((row) => {
+    if (row.active || idsEqual(row.personId, currentId)) {
+      return {
+        ...row,
+        active: false,
+        disabledAt: row.disabledAt || now
+      };
+    }
+    return row;
+  });
+  const assigneeName = await resolvePersonDisplayName(reqUser, reassignId, reassignId);
+  history.push(normalizeAssigneeHistoryRow({
+    personId: reassignId,
+    nameSnapshot: assigneeName,
+    assignedAt: now,
+    disabledAt: '',
+    active: true
+  }));
+  const normalized = normalizeAssigneeHistory(history, {});
+  return {
+    assigneePersonId: normalized.activePersonId,
+    assigneeNameSnapshot: normalized.activeName,
+    assigneeHistory: normalized.history
+  };
+}
+
+function assertEditableStatus(status) {
+  const token = normalizeText(status).toLowerCase();
+  if (!POST_TRAINING_SURVEY_EDITABLE_STATUSES.includes(token)) {
+    throw new Error('This survey can no longer be edited.');
+  }
+}
+
+function assertDeletableStatus(status) {
+  const token = normalizeText(status).toLowerCase();
+  if (!POST_TRAINING_SURVEY_DELETABLE_STATUSES.includes(token)) {
+    throw new Error('Only draft, new, and in-progress surveys can be deleted.');
+  }
+}
+
+async function buildSurveyPayload(orgId, body, reqUser, { mode = 'assign', currentStatus = '', current = null } = {}) {
   const studentId = toPublicId(body.studentId);
-  const assigneePersonId = toPublicId(body.assigneePersonId);
   if (!studentId) throw new Error('Student is required.');
-  if (!assigneePersonId) throw new Error('Select a staff assignee for follow-up.');
 
   const student = await schoolDataService.getDataById('students', studentId, reqUser);
   if (!student) throw new Error('Student not found or inaccessible.');
 
-  const programs = parseProgramsFromBody(body);
-  if (!programs.length) throw new Error('At least one program is required.');
-  const includedCount = countIncludedInstructors(programs);
-  if (includedCount < 1) throw new Error('Include at least one instructor on the survey.');
+  const enrollments = parseEnrollmentsFromBody(body);
+  const includedCount = countIncludedEnrollments(enrollments);
+  if (mode === 'assign') {
+    const assigneePersonId = toPublicId(body.assigneePersonId);
+    if (!assigneePersonId) throw new Error('Select a staff assignee for follow-up.');
+    if (includedCount < 1) throw new Error('Include at least one class enrollment on the survey.');
+  }
 
-  const studentName = await resolvePersonDisplayName(
-    reqUser,
-    student.personId,
-    studentId
-  );
-  const assigneeName = await resolvePersonDisplayName(reqUser, assigneePersonId, assigneePersonId);
+  const studentName = await resolvePersonDisplayName(reqUser, student.personId, studentId);
   const createdByPersonId = getActorPersonId(reqUser);
   const createdByName = await resolvePersonDisplayName(reqUser, createdByPersonId, String(reqUser?.id || ''));
-  const userId = String(reqUser?.id || 'SYSTEM');
+  const offerSwag = body.offerSwagAfterCompletion === true
+    || body.offerSwagAfterCompletion === 'true'
+    || body.offerSwagAfterCompletion === '1'
+    || body.offerSwagAfterCompletion === 1;
+  const eligibleSwagIds = offerSwag ? parseEligibleSwagIdsFromBody(body) : [];
+  const status = currentStatus
+    ? resolveSurveyStatusForSave(currentStatus, mode)
+    : (mode === 'draft' ? 'draft' : 'new');
 
-  return schoolDataService.addData('postTrainingSurveys', {
+  const assigneeFields = await resolveAssigneeFieldsForSave({
+    current: current || (currentStatus ? { status: currentStatus } : null),
+    body,
+    reqUser,
+    mode
+  });
+
+  const payload = {
     orgId,
     studentId,
     studentNameSnapshot: studentName,
-    status: 'new',
-    assigneePersonId,
-    assigneeNameSnapshot: assigneeName,
+    status,
+    assigneePersonId: assigneeFields.assigneePersonId || '',
+    assigneeNameSnapshot: assigneeFields.assigneeNameSnapshot || '',
+    assigneeHistory: Array.isArray(assigneeFields.assigneeHistory) ? assigneeFields.assigneeHistory : [],
     createdByPersonId,
     createdByNameSnapshot: createdByName,
-    readAt: '',
-    readByPersonId: '',
-    programs,
+    notes: normalizeText(body.notes),
+    offerSwagAfterCompletion: offerSwag,
+    eligibleSwagIds,
+    deliveryMethods: parseDeliveryMethodsFromBody(body),
+    enrollments
+  };
+  if (!currentStatus) {
+    payload.readAt = '';
+    payload.readByPersonId = '';
+  }
+  return payload;
+}
+
+async function createSurvey(orgId, body, reqUser, options = {}) {
+  const mode = options.mode || resolveSaveMode(body);
+  assertSaveModeAllowed('', mode, { isCreate: true });
+  const userId = String(reqUser?.id || 'SYSTEM');
+  const payload = await buildSurveyPayload(orgId, body, reqUser, { mode });
+  return schoolDataService.addData('postTrainingSurveys', {
+    ...payload,
     audit: { createUser: userId, lastUpdateUser: userId }
   }, reqUser);
 }
 
-async function markReadIfAssignee(surveyId, orgId, reqUser) {
+async function updateSurvey(surveyId, orgId, body, reqUser, options = {}) {
+  const current = await getSurveyById(surveyId, orgId, reqUser);
+  assertEditableStatus(current.status);
+  const mode = options.mode || resolveSaveMode(body);
+  assertSaveModeAllowed(current.status, mode, { isCreate: false });
+  const userId = String(reqUser?.id || 'SYSTEM');
+  const payload = await buildSurveyPayload(orgId, { ...body, studentId: current.studentId }, reqUser, {
+    mode,
+    currentStatus: current.status,
+    current
+  });
+  return schoolDataService.updateData('postTrainingSurveys', surveyId, {
+    ...payload,
+    createdByPersonId: current.createdByPersonId,
+    createdByNameSnapshot: current.createdByNameSnapshot,
+    readAt: current.readAt,
+    readByPersonId: current.readByPersonId,
+    audit: { ...current.audit, lastUpdateUser: userId }
+  }, reqUser);
+}
+
+async function deleteSurvey(surveyId, orgId, reqUser) {
+  const current = await getSurveyById(surveyId, orgId, reqUser);
+  assertDeletableStatus(current.status);
+  await schoolDataService.deleteData('postTrainingSurveys', surveyId, reqUser);
+  return current;
+}
+
+async function getSurveyForEdit(surveyId, orgId, reqUser) {
   const row = await getSurveyById(surveyId, orgId, reqUser);
-  const actorPersonId = getActorPersonId(reqUser);
-  if (!actorPersonId || !idsEqual(row.assigneePersonId, actorPersonId)) {
-    return row;
+  const readAll = await userHasReadAll(reqUser);
+  const capabilities = resolveSurveyListCapabilities(row, reqUser, readAll);
+  let enrollments = (Array.isArray(row.enrollments) ? row.enrollments : [])
+    .map(normalizeEnrollmentRow);
+  if (!enrollments.length && row.studentId) {
+    const planner = await postTrainingSurveyPlannerService.buildComposerPayload(row.studentId, reqUser);
+    enrollments = postTrainingSurveyPlannerService.mergeEnrollmentsForEdit(
+      planner.enrollments,
+      row.enrollments
+    );
   }
-  if (normalizeText(row.status).toLowerCase() !== 'new') {
-    return row;
+  return decorateListRow({
+    ...row,
+    enrollments,
+    programs: enrollments.length ? enrollmentsToPrograms(enrollments) : row.programs,
+    deliveryMethods: row.deliveryMethods || defaultDeliveryMethods()
+  }, capabilities, reqUser);
+}
+
+async function listSwagOptionsForComposer(orgId, reqUser) {
+  const rows = await schoolDataService.fetchAllData('swag', {}, reqUser);
+  return (Array.isArray(rows) ? rows : [])
+    .filter((row) => idsEqual(row?.orgId, orgId))
+    .filter((row) => row?.available !== false)
+    .map((row) => ({
+      id: String(row.id || ''),
+      name: normalizeText(row.name) || row.id,
+      thumbnailUrl: Array.isArray(row.images) && row.images[0]?.url ? String(row.images[0].url) : ''
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+}
+
+async function markSurveyAsRead(surveyId, orgId, reqUser) {
+  const row = await getSurveyById(surveyId, orgId, reqUser);
+  const status = normalizeText(row.status).toLowerCase();
+  if (status !== 'new') {
+    throw new Error('Only surveys with New status can be marked as read.');
+  }
+  const readAll = await userHasReadAll(reqUser);
+  const actorPersonId = getActorPersonId(reqUser);
+  const { isParticipant } = resolveSurveyParticipantRole(row, actorPersonId);
+  if (!readAll && !isParticipant) {
+    throw new Error('<b>Access denied</b><br>You cannot mark this survey as read.');
   }
   const userId = String(reqUser?.id || 'SYSTEM');
   const now = new Date().toISOString();
   return schoolDataService.updateData('postTrainingSurveys', surveyId, {
     status: 'read',
     readAt: now,
-    readByPersonId: actorPersonId,
+    readByPersonId: actorPersonId || row.readByPersonId || '',
     audit: { ...row.audit, lastUpdateUser: userId }
   }, reqUser);
 }
@@ -205,14 +601,28 @@ function buildViewerUrl(_survey) {
 
 module.exports = {
   POST_TRAINING_SURVEY_STATUSES,
+  POST_TRAINING_SURVEY_DELETABLE_STATUSES,
   statusLabel,
+  statusPresentation,
+  deliveryChannelLabel,
+  resolveSurveyListCapabilities,
+  assertSurveyParticipantAccess,
   listOrgSurveys,
   getSurveyById,
   listSurveysForStudent,
   createSurvey,
-  markReadIfAssignee,
+  updateSurvey,
+  deleteSurvey,
+  getSurveyForEdit,
+  listSwagOptionsForComposer,
+  markSurveyAsRead,
   buildViewerUrl,
   parseProgramsFromBody,
+  parseEnrollmentsFromBody,
   userHasReadAll,
-  decorateListRow
+  decorateListRow,
+  formatSurveyCreatedDateTimeLabel,
+  resolveSaveMode,
+  resolveSurveyStatusForSave,
+  assertSaveModeAllowed
 };

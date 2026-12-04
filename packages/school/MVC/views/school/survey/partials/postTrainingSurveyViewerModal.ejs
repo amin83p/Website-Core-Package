@@ -1,17 +1,20 @@
 <div class="modal fade" id="postTrainingSurveyViewerModal" tabindex="-1" aria-labelledby="postTrainingSurveyViewerTitle" aria-hidden="true">
-  <div class="modal-dialog modal-xl modal-dialog-scrollable">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title" id="postTrainingSurveyViewerTitle">Post Training Survey</h5>
+  <div class="modal-dialog modal-xl modal-dialog-scrollable modal-fullscreen-lg-down">
+    <div class="modal-content pts-survey-modal">
+      <div class="modal-header pts-survey-modal-header border-0">
+        <div class="pe-3">
+          <h5 class="pts-survey-modal-title" id="postTrainingSurveyViewerTitle">Post Training Survey</h5>
+          <p class="pts-survey-modal-subtitle mb-0">Student-facing survey content preview.</p>
+        </div>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body p-0">
-        <div class="alert alert-secondary border-0 rounded-0 mb-0 small" id="ptsViewerPlaceholder">
+        <div class="alert pts-viewer-placeholder mb-0 small" id="ptsViewerPlaceholder">
           Survey content will load here in a later release.
         </div>
-        <iframe id="ptsSurveyViewerFrame" class="w-100 border-0 d-none" style="min-height: 480px;" title="Post training survey" data-survey-id=""></iframe>
+        <iframe id="ptsSurveyViewerFrame" class="w-100 border-0 d-none" title="Post training survey" data-survey-id=""></iframe>
       </div>
-      <div class="modal-footer">
+      <div class="modal-footer pts-survey-modal-footer">
         <a href="#" class="btn btn-outline-primary d-none" id="ptsViewerOpenDetail">Open survey record</a>
         <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
       </div>

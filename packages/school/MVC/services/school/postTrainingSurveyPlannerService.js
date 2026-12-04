@@ -4,6 +4,7 @@ const schoolDataService = require('./schoolDataService');
 const schoolPersonAccessService = require('./schoolPersonAccessService');
 const termRegistrationViewService = require('./termRegistrationViewService');
 const { buildClassEnrollmentRows } = require('./studentAcademicOverviewService');
+const { defaultDeliveryMethods, normalizeEnrollmentRow } = require('../../models/school/schoolPostTrainingSurveyModel');
 const { requireCoreModule } = require('./schoolCoreContracts');
 const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 const { getActiveOrgIdOrThrow } = requireCoreModule('MVC/utils/orgContextUtils');
@@ -12,24 +13,50 @@ function normalizeText(value) {
   return String(value || '').trim();
 }
 
-function resolveInstructorName(instructorRow = {}) {
-  return normalizeText(
-    instructorRow?.name
-    || instructorRow?.displayName
-    || instructorRow?.fullName
-    || ''
-  );
+function enrollmentRowsFromClassEnrollments(enrollmentRows) {
+  return (Array.isArray(enrollmentRows) ? enrollmentRows : []).map((row) => normalizeEnrollmentRow({
+    enrollmentPeriodId: toPublicId(row?.enrollmentPeriodId || row?.id),
+    classId: toPublicId(row?.classId),
+    classTitle: normalizeText(row?.classTitle),
+    programId: toPublicId(row?.programId),
+    programLabel: normalizeText(row?.programLabel),
+    teacherName: normalizeText(row?.teacherName),
+    termLabel: normalizeText(row?.termLabel),
+    included: true
+  }));
 }
 
-function isActiveInstructor(instructorRow = {}) {
-  const status = normalizeText(instructorRow?.status).toLowerCase();
-  return !['archived', 'inactive', 'deleted', 'removed'].includes(status);
-}
-
-function instructorKey(personId, name, classId) {
-  const pid = toPublicId(personId);
-  if (pid) return `pid:${pid}`;
-  return `name:${normalizeText(name)}|class:${toPublicId(classId)}`;
+function mergeEnrollmentsForEdit(plannerEnrollments, savedEnrollments) {
+  const savedMap = new Map();
+  (Array.isArray(savedEnrollments) ? savedEnrollments : []).forEach((row) => {
+    const id = normalizeText(row?.enrollmentPeriodId);
+    if (id) savedMap.set(id, row);
+  });
+  const merged = [];
+  const seen = new Set();
+  (Array.isArray(plannerEnrollments) ? plannerEnrollments : []).forEach((row) => {
+    const id = normalizeText(row?.enrollmentPeriodId);
+    if (!id) return;
+    seen.add(id);
+    const saved = savedMap.get(id);
+    merged.push(normalizeEnrollmentRow(saved ? {
+      ...row,
+      enrollmentPeriodId: saved.enrollmentPeriodId || row.enrollmentPeriodId,
+      classId: saved.classId || row.classId,
+      classTitle: saved.classTitle || row.classTitle,
+      programId: saved.programId || row.programId,
+      programLabel: saved.programLabel || row.programLabel,
+      teacherName: saved.teacherName || row.teacherName,
+      termLabel: saved.termLabel || row.termLabel,
+      included: saved.included
+    } : row));
+  });
+  (Array.isArray(savedEnrollments) ? savedEnrollments : []).forEach((row) => {
+    const id = normalizeText(row?.enrollmentPeriodId);
+    if (!id || seen.has(id)) return;
+    merged.push(normalizeEnrollmentRow(row));
+  });
+  return merged;
 }
 
 async function buildComposerPayload(studentId, reqUser) {
@@ -66,72 +93,13 @@ async function buildComposerPayload(studentId, reqUser) {
     termRows
   });
 
-  const classMap = new Map((Array.isArray(classes) ? classes : []).map((row) => [toPublicId(row.id), row]));
-  const programMap = new Map();
-
-  (Array.isArray(enrollmentRows) ? enrollmentRows : []).forEach((enrollment) => {
-    const programId = toPublicId(enrollment.programId);
-    const programLabel = normalizeText(enrollment.programLabel) || programId;
-    if (!programId) return;
-
-    if (!programMap.has(programId)) {
-      programMap.set(programId, {
-        programId,
-        programLabel,
-        instructors: new Map()
-      });
-    }
-    const bucket = programMap.get(programId);
-    const classRow = classMap.get(toPublicId(enrollment.classId)) || null;
-    const instructors = Array.isArray(classRow?.instructors) ? classRow.instructors : [];
-    const activeInstructors = instructors.filter(isActiveInstructor);
-    const list = activeInstructors.length ? activeInstructors : instructors;
-
-    if (!list.length) {
-      const name = normalizeText(enrollment.teacherName);
-      if (!name) return;
-      const key = instructorKey('', name, enrollment.classId);
-      if (!bucket.instructors.has(key)) {
-        bucket.instructors.set(key, {
-          key,
-          personId: '',
-          name,
-          classId: toPublicId(enrollment.classId),
-          enrollmentPeriodId: toPublicId(enrollment.id),
-          included: true
-        });
-      }
-      return;
-    }
-
-    list.forEach((instructorRow) => {
-      const personId = toPublicId(instructorRow?.personId);
-      const name = resolveInstructorName(instructorRow) || normalizeText(enrollment.teacherName);
-      const key = instructorKey(personId, name, enrollment.classId);
-      if (bucket.instructors.has(key)) return;
-      bucket.instructors.set(key, {
-        key,
-        personId,
-        name,
-        classId: toPublicId(enrollment.classId),
-        enrollmentPeriodId: toPublicId(enrollment.id),
-        included: true
-      });
-    });
-  });
-
-  const programsPayload = Array.from(programMap.values())
-    .map((row) => ({
-      programId: row.programId,
-      programLabel: row.programLabel,
-      instructors: Array.from(row.instructors.values()).sort((a, b) => a.name.localeCompare(b.name))
-    }))
-    .sort((a, b) => a.programLabel.localeCompare(b.programLabel));
+  const enrollments = enrollmentRowsFromClassEnrollments(enrollmentRows);
 
   return {
     studentId: normalizedStudentId,
     studentName,
-    programs: programsPayload
+    enrollments,
+    deliveryMethods: defaultDeliveryMethods()
   };
 }
 
@@ -161,5 +129,6 @@ async function listStaffAssigneeOptions(reqUser) {
 module.exports = {
   buildComposerPayload,
   listStaffAssigneeOptions,
-  instructorKey
+  mergeEnrollmentsForEdit,
+  enrollmentRowsFromClassEnrollments
 };

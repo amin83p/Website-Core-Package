@@ -9,8 +9,50 @@ const ROOT = path.join(__dirname, '..');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.manifest.json'), 'utf8'));
 const mainRoute = fs.readFileSync(path.join(ROOT, 'MVC', 'routes', 'schoolMainRoute.js'), 'utf8');
 const surveyRoutes = fs.readFileSync(path.join(ROOT, 'MVC', 'routes', 'schoolPostTrainingSurveyRoutes.js'), 'utf8');
+const composerModal = fs.readFileSync(
+  path.join(ROOT, 'MVC', 'views', 'school', 'survey', 'partials', 'postTrainingSurveyComposerModal.ejs'),
+  'utf8'
+);
+const composerFields = fs.readFileSync(
+  path.join(ROOT, 'MVC', 'views', 'school', 'survey', 'partials', 'postTrainingSurveyComposerFields.ejs'),
+  'utf8'
+);
+const composerActions = fs.readFileSync(
+  path.join(ROOT, 'MVC', 'views', 'school', 'survey', 'partials', 'postTrainingSurveyComposerActions.ejs'),
+  'utf8'
+);
+const surveyFormPage = fs.readFileSync(
+  path.join(ROOT, 'MVC', 'views', 'school', 'survey', 'postTrainingSurveyDetail.ejs'),
+  'utf8'
+);
+const composerJs = fs.readFileSync(path.join(ROOT, 'public', 'scripts', 'postTrainingSurveyComposer.js'), 'utf8');
+const listJs = fs.readFileSync(path.join(ROOT, 'public', 'scripts', 'postTrainingSurveyList.js'), 'utf8');
 const surveyModel = require('../MVC/models/school/schoolPostTrainingSurveyModel');
+const surveyService = require('../MVC/services/school/postTrainingSurveyService');
+const plannerService = require('../MVC/services/school/postTrainingSurveyPlannerService');
+const surveyServiceSrc = fs.readFileSync(
+  path.join(ROOT, 'MVC', 'services', 'school', 'postTrainingSurveyService.js'),
+  'utf8'
+);
 const { SCHOOL_SECTIONS } = require('../config/accessConstants');
+const listView = fs.readFileSync(
+  path.join(ROOT, 'MVC', 'views', 'school', 'survey', 'postTrainingSurveyList.ejs'),
+  'utf8'
+);
+const emailTemplatesModal = fs.readFileSync(
+  path.join(ROOT, 'MVC', 'views', 'school', 'survey', 'partials', 'postTrainingSurveyEmailTemplatesModal.ejs'),
+  'utf8'
+);
+const emailTemplatesJs = fs.readFileSync(
+  path.join(ROOT, 'public', 'scripts', 'postTrainingSurveyEmailTemplatesModal.js'),
+  'utf8'
+);
+const emailTemplateService = require('../MVC/services/school/postTrainingSurveyEmailTemplateService');
+const emailTemplateModel = require('../MVC/models/school/schoolPostTrainingSurveyEmailTemplateModel');
+const surveyModalStyles = fs.readFileSync(
+  path.join(ROOT, 'MVC', 'views', 'school', 'survey', 'partials', 'postTrainingSurveyModalStyles.ejs'),
+  'utf8'
+);
 
 function sectionByName(name) {
   return (manifest.sections || []).find((row) => row.name === name);
@@ -25,6 +67,8 @@ test('manifest activates post training surveys section and mongo entity', () => 
 
   const entity = (manifest.dataEntities || []).find((row) => row.entityType === 'postTrainingSurveys');
   assert.equal(entity?.collectionName, 'schoolPostTrainingSurveys');
+  const templateEntity = (manifest.dataEntities || []).find((row) => row.entityType === 'postTrainingSurveyEmailTemplates');
+  assert.equal(templateEntity?.collectionName, 'schoolPostTrainingSurveyEmailTemplates');
 
   const seedTask = (manifest.seeders || []).find((row) => row.id === 'school-post-training-survey-section');
   assert.ok(seedTask);
@@ -36,23 +80,277 @@ test('routes mount post training survey APIs', () => {
   assert.match(surveyRoutes, /SCHOOL_STUDENT_SURVEYS/);
   assert.match(surveyRoutes, /\/api\/planner/);
   assert.match(surveyRoutes, /\/api\/by-student/);
+  assert.match(surveyRoutes, /\/api\/swag-options/);
+  assert.match(surveyRoutes, /router\.get\('\/api\/:id'/);
+  assert.match(surveyRoutes, /router\.post\('\/api\/:id'/);
+  assert.match(surveyRoutes, /router\.delete\('\/api\/:id'/);
+  assert.match(surveyRoutes, /\/api\/email-templates/);
+  assert.match(surveyRoutes, /previewEmailTemplateApi/);
+  assert.match(surveyRoutes, /OPERATIONS\.UPDATE[\s\S]*createEmailTemplateApi/);
+  assert.match(surveyRoutes, /requireToken:\s*false/);
   assert.match(surveyRoutes, /mark-read/);
   assert.equal(SCHOOL_SECTIONS.SCHOOL_STUDENT_SURVEYS, 'SCHOOL_STUDENT_SURVEYS');
 });
 
-test('survey model normalizes programs and instructor inclusion', () => {
-  const program = surveyModel.normalizeProgramRow({
+test('survey model normalizes enrollments delivery swag and statuses', () => {
+  const enrollment = surveyModel.normalizeEnrollmentRow({
+    enrollmentPeriodId: 'ENR1',
     programId: 'PRG1',
+    classTitle: 'Math 10',
     programLabel: 'Program A',
-    instructors: [
-      { key: 'k1', personId: 'P1', name: 'Teacher One', included: true },
-      { key: 'k2', personId: 'P2', name: 'Teacher Two', included: false }
-    ]
+    teacherName: 'Teacher One',
+    included: true
   });
-  assert.equal(program.programId, 'PRG1');
-  assert.equal(program.instructors.length, 2);
-  assert.equal(program.instructors[0].included, true);
-  assert.equal(program.instructors[1].included, false);
-  assert.ok(surveyModel.POST_TRAINING_SURVEY_STATUSES.includes('new'));
-  assert.ok(surveyModel.POST_TRAINING_SURVEY_STATUSES.includes('read'));
+  assert.equal(enrollment.classTitle, 'Math 10');
+  assert.equal(enrollment.teacherName, 'Teacher One');
+
+  const normalized = surveyModel.normalizeStoredSurvey({
+    id: 'PTS-1',
+    orgId: 'ORG_1',
+    studentId: 'STU1',
+    status: 'draft',
+    notes: 'Follow up',
+    offerSwagAfterCompletion: true,
+    eligibleSwagIds: ['SWAG1'],
+    deliveryMethods: [{ channel: 'email', enabled: true, maxAttempts: 2, sortOrder: 0 }],
+    enrollments: [enrollment]
+  });
+  assert.equal(normalized.status, 'draft');
+  assert.equal(normalized.notes, 'Follow up');
+  assert.ok(normalized.programs.length >= 1);
+  assert.ok(surveyModel.POST_TRAINING_SURVEY_STATUSES.includes('draft'));
+  assert.ok(surveyModel.POST_TRAINING_SURVEY_STATUSES.includes('in_progress'));
+  assert.ok(surveyModel.POST_TRAINING_SURVEY_DELETABLE_STATUSES.includes('new'));
+  assert.equal(surveyModel.defaultDeliveryMethods().length, 3);
+});
+
+test('formatSurveyCreatedDateTimeLabel uses org timezone not raw UTC slice', () => {
+  const tz = 'America/Vancouver';
+  const label = surveyService.formatSurveyCreatedDateTimeLabel('2026-06-15T07:30:00.000Z', {
+    activeOrgTimeZone: tz
+  });
+  assert.notEqual(label, '2026-06-15 07:30:00');
+  assert.match(label, /Jun 15, 2026/);
+  assert.match(label, /12:30:00/);
+});
+
+test('resolveSurveyStatusForSave preserves status on save and blocks draft after assign', () => {
+  assert.equal(surveyService.resolveSurveyStatusForSave('new', 'save'), 'new');
+  assert.equal(surveyService.resolveSurveyStatusForSave('in_progress', 'save'), 'in_progress');
+  assert.equal(surveyService.resolveSurveyStatusForSave('draft', 'assign'), 'new');
+  assert.equal(surveyService.resolveSurveyStatusForSave('new', 'assign'), 'new');
+  assert.equal(surveyService.resolveSurveyStatusForSave('in_progress', 'assign'), 'in_progress');
+  assert.equal(surveyService.resolveSaveMode({ saveMode: 'save' }), 'save');
+});
+
+test('assertSaveModeAllowed rejects draft save after assign', () => {
+  assert.throws(
+    () => surveyService.assertSaveModeAllowed('new', 'draft', { isCreate: false }),
+    /Save Draft is only available/
+  );
+  assert.throws(
+    () => surveyService.assertSaveModeAllowed('new', 'assign', { isCreate: false }),
+    /already been assigned/
+  );
+});
+
+test('assignee history normalizes legacy single assignee', () => {
+  const synced = surveyModel.normalizeAssigneeHistory([], {
+    assigneePersonId: 'P1',
+    assigneeNameSnapshot: 'Alex',
+    audit: { createDateTime: '2026-01-01T12:00:00.000Z' }
+  });
+  assert.equal(synced.activePersonId, 'P1');
+  assert.equal(synced.history.length, 1);
+  assert.equal(synced.history[0].active, true);
+});
+
+test('parseEnrollmentsFromBody reads enrollmentsJson from composer save payload', () => {
+  const rows = surveyService.parseEnrollmentsFromBody({
+    enrollmentsJson: JSON.stringify([{
+      enrollmentPeriodId: 'ENR-1',
+      classTitle: 'Algebra',
+      programLabel: 'STEM',
+      teacherName: 'Taylor',
+      included: true
+    }])
+  });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].classTitle, 'Algebra');
+  assert.equal(rows[0].teacherName, 'Taylor');
+});
+
+test('survey service labels delivery channels and modes', () => {
+  assert.equal(surveyService.statusLabel('draft'), 'Draft');
+  assert.equal(surveyService.statusLabel('in_progress'), 'In Progress');
+  assert.equal(surveyService.deliveryChannelLabel('in_person'), 'In Person');
+  assert.equal(surveyService.resolveSaveMode({ saveMode: 'draft' }), 'draft');
+  assert.equal(surveyService.resolveSaveMode({ saveMode: 'assign' }), 'assign');
+  const readTheme = surveyService.statusPresentation('read');
+  assert.equal(readTheme.chipClass, 'pts-status-chip--read');
+  assert.equal(readTheme.iconClass, 'bi-check-circle-fill');
+});
+
+test('merge enrollments for edit keeps saved program class teacher snapshots', () => {
+  const merged = plannerService.mergeEnrollmentsForEdit(
+    [{
+      enrollmentPeriodId: 'ENR1',
+      classTitle: 'Live Class Title',
+      programLabel: 'Live Program',
+      teacherName: 'Live Teacher',
+      programId: 'PRG1',
+      classId: 'CLS1'
+    }],
+    [{
+      enrollmentPeriodId: 'ENR1',
+      classTitle: 'Saved Class',
+      programLabel: 'Saved Program',
+      teacherName: 'Saved Teacher',
+      programId: 'PRG1',
+      classId: 'CLS1',
+      included: false
+    }]
+  );
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].classTitle, 'Saved Class');
+  assert.equal(merged[0].programLabel, 'Saved Program');
+  assert.equal(merged[0].teacherName, 'Saved Teacher');
+  assert.equal(merged[0].included, false);
+});
+
+test('getSurveyForEdit hydrates enrollments from planner only when stored list is empty', () => {
+  const fnBlock = surveyServiceSrc.match(/async function getSurveyForEdit[\s\S]*?(?=\nasync function |\nfunction [a-z])/);
+  assert.ok(fnBlock, 'getSurveyForEdit should exist in survey service');
+  assert.match(fnBlock[0], /if \(!enrollments\.length/);
+  assert.match(fnBlock[0], /buildComposerPayload/);
+});
+
+test('show detail route does not auto mark surveys read on open', () => {
+  const ctrlSrc = fs.readFileSync(
+    path.join(ROOT, 'MVC', 'controllers', 'school', 'postTrainingSurveyController.js'),
+    'utf8'
+  );
+  assert.doesNotMatch(ctrlSrc, /showDetail[\s\S]*markReadIfAssignee/);
+  assert.match(ctrlSrc, /markSurveyAsRead/);
+});
+
+test('survey list capabilities include mark read for new status participants', () => {
+  const row = { status: 'new', createdByPersonId: 'P1', assigneePersonId: 'P2' };
+  const caps = surveyService.resolveSurveyListCapabilities(row, { personId: 'P2' }, false);
+  assert.equal(caps.canMarkRead, true);
+  assert.equal(surveyService.resolveSurveyListCapabilities({ ...row, status: 'read' }, { personId: 'P2' }, false).canMarkRead, false);
+});
+
+test('survey list capabilities gate open and delete for participant', () => {
+  const row = {
+    status: 'draft',
+    createdByPersonId: 'P_CREATOR',
+    assigneePersonId: 'P_ASSIGNEE'
+  };
+  const creatorCaps = surveyService.resolveSurveyListCapabilities(row, { personId: 'P_CREATOR' }, false);
+  assert.equal(creatorCaps.canOpen, true);
+  assert.equal(creatorCaps.canDelete, true);
+  const assigneeCaps = surveyService.resolveSurveyListCapabilities(row, { personId: 'P_ASSIGNEE' }, false);
+  assert.equal(assigneeCaps.canOpen, true);
+  const outsiderCaps = surveyService.resolveSurveyListCapabilities(row, { personId: 'P_OTHER' }, false);
+  assert.equal(outsiderCaps.canOpen, false);
+  assert.equal(outsiderCaps.canDelete, false);
+  const adminCaps = surveyService.resolveSurveyListCapabilities(row, { personId: 'P_OTHER' }, true);
+  assert.equal(adminCaps.canOpen, true);
+});
+
+test('survey list view exposes row actions and student open control', () => {
+  assert.match(listView, /pts-list-action-open/);
+  assert.match(listView, /pts-list-action-delete/);
+  assert.match(listView, /pts-list-student-open/);
+  assert.match(listView, /btn-row-actions-toggle/);
+  assert.match(listView, /row-actions-menu/);
+  assert.match(listView, /btn-outline-primary btn-sm pts-list-action-open/);
+  assert.match(listView, /btn-outline-danger btn-sm pts-list-action-delete/);
+  assert.match(listView, /bi-three-dots-vertical/);
+  assert.match(listView, /pts-status-chip/);
+  assert.doesNotMatch(surveyModalStyles, /\.pts-list-btn-open/);
+  assert.match(surveyRoutes, /requireAccess\(SURVEYS, OPERATIONS\.READ\)/);
+});
+
+test('survey status chip styles apply on list page not only inside modals', () => {
+  assert.match(surveyModalStyles, /\.pts-status-chip--draft\s*\{/);
+  assert.match(surveyModalStyles, /\.pts-status-chip--new\s*\{/);
+  assert.match(surveyModalStyles, /\.pts-status-chip--progress\s*\{/);
+  assert.match(surveyModalStyles, /\.pts-status-chip--read\s*\{/);
+  assert.doesNotMatch(surveyModalStyles, /\.pts-survey-modal \.pts-status-chip--draft/);
+});
+
+test('survey list view formats created column with formatOrgDateTime', () => {
+  assert.match(listView, /formatOrgDateTime\(row\.audit\.createDateTime\)/);
+});
+
+test('composer hub formats created dates with AppOrgDateTime', () => {
+  assert.match(composerJs, /formatSurveyCreatedDisplay/);
+  assert.match(composerJs, /AppOrgDateTime\.formatInstant/);
+});
+
+test('composer shows save only after survey leaves draft status', () => {
+  assert.match(composerJs, /ptsComposerSave/);
+  assert.match(composerJs, /surveyIsDraftPhase/);
+  assert.match(composerJs, /saveComposer\('save'/);
+  assert.match(composerJs, /reassignAssigneePersonId/);
+});
+
+test('composer mutations use global waiting modal via showLoading', () => {
+  assert.match(composerJs, /beginSurveyOperation/);
+  assert.match(composerJs, /showLoading/);
+  assert.match(composerJs, /saveOperationLabel\(saveMode\)/);
+  assert.match(composerJs, /beginSurveyOperation\('Delete'/);
+  assert.match(listJs, /beginSurveyOperation/);
+});
+
+test('composer modal uses xl layout and save draft assign without assignee search', () => {
+  assert.match(composerModal, /modal-xl/);
+  assert.match(composerActions, /id="ptsComposerSaveDraft"/);
+  assert.match(composerActions, /id="ptsComposerSaveAssign"/);
+  assert.match(composerFields, /id="ptsComposerDeliveryList"/);
+  assert.match(composerFields, /id="ptsComposerEnrollments"/);
+  assert.doesNotMatch(composerFields, /ptsComposerAssigneeSearch/);
+  assert.match(surveyFormPage, /ptsSurveyFormBoot/);
+  assert.match(surveyFormPage, /postTrainingSurveyFormPage\.js/);
+  assert.match(composerJs, /openComposerForSurvey/);
+  assert.match(composerJs, /mountSurveyFormPage/);
+  assert.match(composerJs, /promptInlineSaveSuccess/);
+  assert.match(composerJs, /messageModalReady/);
+  assert.match(composerJs, /saveMode/);
+  assert.match(composerJs, /ptsComposerDelete/);
+});
+
+test('email template service renders placeholders and branded preview html', () => {
+  const reqUser = { activeOrg: { name: 'Test Org' } };
+  const preview = emailTemplateService.buildTemplatePreview(reqUser, {
+    subjectTemplate: 'Survey for {{STUDENT_NAME}}',
+    bodyTextTemplate: 'Link: {{SURVEY_LINK}}',
+    bodyHtmlTemplate: '<p>Hi {{STUDENT_FIRST_NAME}}</p>'
+  });
+  assert.match(preview.subject, /Alex Student/);
+  assert.match(preview.plainText, /sample-preview-link/);
+  assert.ok(preview.htmlBody.length > 50);
+  assert.match(preview.htmlBody, /<html/i);
+  assert.equal(emailTemplateService.PLACEHOLDER_DEFINITIONS.some((row) => row.token === 'SURVEY_LINK'), true);
+});
+
+test('email template model requires template name', () => {
+  assert.throws(() => emailTemplateModel.sanitizeInput({ orgId: '900000' }), /name is required/i);
+});
+
+test('survey list exposes email templates toolbar and modal wiring', () => {
+  assert.match(listView, /optionalToolbarSecondRow: ptsEmailTemplatesSecondRow/);
+  assert.match(listView, /btnPtsEmailTemplates/);
+  assert.match(listView, /canManageEmailTemplates/);
+  assert.match(listView, /postTrainingSurveyEmailTemplatesModal/);
+  assert.match(emailTemplatesModal, /ptsEtplPlainPane/);
+  assert.match(emailTemplatesModal, /ptsEtplHtmlPane/);
+  assert.match(emailTemplatesModal, /ptsEtplPreviewPane/);
+  assert.match(emailTemplatesJs, /API_BASE \+ '\/preview'/);
+  assert.match(emailTemplatesJs, /NotificationCenterEmailPreviewDevices/);
+  assert.match(emailTemplatesJs, /SchoolModalStack/);
+  assert.match(emailTemplatesJs, /showEtplModal/);
+  assert.match(listView, /schoolModalStack\.js/);
 });

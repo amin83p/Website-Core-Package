@@ -1,0 +1,41 @@
+<% const _ptsFormContext = (typeof ptsFormContext !== 'undefined') ? ptsFormContext : 'modal'; %>
+<% const _ptsListUrl = (typeof ptsListUrl !== 'undefined') ? ptsListUrl : '/school/post-training-surveys'; %>
+<% if (_ptsFormContext === 'page') { %>
+  <div class="d-flex flex-wrap align-items-center gap-2 mt-4 pt-3 border-top pts-survey-form-actions">
+    <a href="<%= _ptsListUrl %>" class="btn btn-outline-secondary pts-btn-back">Back to list</a>
+    <button type="button" class="btn pts-btn-mark-read d-none" id="ptsComposerMarkRead">
+      <i class="bi bi-check-circle me-1" aria-hidden="true"></i> Mark as Read
+    </button>
+    <button type="button" class="btn pts-btn-delete ms-auto d-none" id="ptsComposerDelete">
+      <i class="bi bi-trash me-1" aria-hidden="true"></i> Delete
+    </button>
+    <button type="button" class="btn pts-btn-save-draft" id="ptsComposerSaveDraft" disabled>
+      <i class="bi bi-save me-1" aria-hidden="true"></i> Save Draft
+    </button>
+    <button type="button" class="btn pts-btn-save-assign" id="ptsComposerSaveAssign" disabled>
+      <i class="bi bi-check2-circle me-1" aria-hidden="true"></i> Save &amp; Assign
+    </button>
+    <button type="button" class="btn btn-primary pts-btn-save d-none" id="ptsComposerSave" disabled>
+      <i class="bi bi-save me-1" aria-hidden="true"></i> Save
+    </button>
+  </div>
+<% } else { %>
+  <div class="modal-footer pts-survey-modal-footer flex-wrap pts-survey-form-actions">
+    <button type="button" class="btn btn-outline-secondary" id="ptsComposerCancel">Cancel</button>
+    <button type="button" class="btn pts-btn-mark-read d-none" id="ptsComposerMarkRead">
+      <i class="bi bi-check-circle me-1" aria-hidden="true"></i> Mark as Read
+    </button>
+    <button type="button" class="btn pts-btn-delete ms-auto d-none" id="ptsComposerDelete">
+      <i class="bi bi-trash me-1" aria-hidden="true"></i> Delete
+    </button>
+    <button type="button" class="btn pts-btn-save-draft" id="ptsComposerSaveDraft" disabled>
+      <i class="bi bi-save me-1" aria-hidden="true"></i> Save Draft
+    </button>
+    <button type="button" class="btn pts-btn-save-assign" id="ptsComposerSaveAssign" disabled>
+      <i class="bi bi-check2-circle me-1" aria-hidden="true"></i> Save &amp; Assign
+    </button>
+    <button type="button" class="btn btn-primary pts-btn-save d-none" id="ptsComposerSave" disabled>
+      <i class="bi bi-save me-1" aria-hidden="true"></i> Save
+    </button>
+  </div>
+<% } %>

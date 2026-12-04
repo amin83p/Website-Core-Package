@@ -1,35 +1,17 @@
 <div class="modal fade" id="postTrainingSurveyComposerModal" tabindex="-1" aria-labelledby="postTrainingSurveyComposerTitle" aria-hidden="true">
-  <div class="modal-dialog modal-lg modal-dialog-scrollable">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title" id="postTrainingSurveyComposerTitle">New Post Training Survey</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+  <div class="modal-dialog modal-xl modal-dialog-scrollable modal-fullscreen-lg-down">
+    <div class="modal-content pts-survey-modal">
+      <div class="modal-header pts-survey-modal-header border-0">
+        <div class="pe-3">
+          <h5 class="pts-survey-modal-title" id="postTrainingSurveyComposerTitle">New Post Training Survey</h5>
+          <p class="pts-survey-modal-subtitle" id="ptsComposerSubtitle">Configure enrollments, delivery attempts, and follow-up for this student.</p>
+        </div>
+        <button type="button" class="btn-close" id="ptsComposerClose" aria-label="Close"></button>
       </div>
       <div class="modal-body">
-        <div id="ptsComposerLoading" class="d-none text-center py-5">
-          <div class="spinner-border text-primary mb-3" role="status" aria-hidden="true"></div>
-          <div class="text-muted">Preparing program and instructor list…</div>
-        </div>
-        <div id="ptsComposerForm">
-          <div class="alert alert-info py-2 small mb-3" id="ptsComposerStudentBanner" role="status">
-            Select programs and instructors, then assign a staff member for follow-up.
-          </div>
-          <div id="ptsComposerPrograms" class="d-flex flex-column gap-3"></div>
-          <div class="mt-4">
-            <label class="form-label fw-semibold" for="ptsComposerAssigneeSearch">Staff assignee</label>
-            <input type="search" class="form-control form-control-sm mb-2" id="ptsComposerAssigneeSearch" placeholder="Filter staff by name…" autocomplete="off">
-            <select class="form-select" id="ptsComposerAssignee" required>
-              <option value="">Select staff member…</option>
-            </select>
-          </div>
-        </div>
+        <%- include('school/survey/partials/postTrainingSurveyComposerFields') %>
       </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-        <button type="button" class="btn btn-primary" id="ptsComposerSubmit" disabled>
-          <i class="bi bi-check2-circle me-1"></i> Create survey
-        </button>
-      </div>
+      <%- include('school/survey/partials/postTrainingSurveyComposerActions', { ptsFormContext: 'modal' }) %>
     </div>
   </div>
 </div>

@@ -1,0 +1,797 @@
+<style>
+  /* Post-training survey modals — shared tokens */
+  .pts-survey-modal {
+    --pts-accent: #2563eb;
+    --pts-accent-soft: rgba(37, 99, 235, 0.1);
+    --pts-accent-border: rgba(37, 99, 235, 0.22);
+    --pts-surface: #ffffff;
+    --pts-surface-muted: #f8fafc;
+    --pts-surface-elevated: #f1f5f9;
+    --pts-border: rgba(15, 23, 42, 0.08);
+    --pts-border-strong: rgba(15, 23, 42, 0.12);
+    --pts-text-muted: #64748b;
+    --pts-radius-lg: 14px;
+    --pts-radius-md: 10px;
+    --pts-radius-sm: 8px;
+    --pts-shadow: 0 1.25rem 3rem rgba(15, 23, 42, 0.14);
+    --pts-section-gap: 1rem;
+  }
+
+  .modal-content.pts-survey-modal {
+    border: 0;
+    border-radius: var(--pts-radius-lg);
+    overflow: hidden;
+    box-shadow: var(--pts-shadow);
+    background: var(--pts-surface-muted);
+  }
+
+  .form-container.pts-survey-page-form.pts-survey-modal {
+    background: transparent;
+    box-shadow: none;
+    border: 0;
+    border-radius: 0;
+    overflow: visible;
+    padding-top: 0.25rem;
+  }
+
+  .form-container.pts-survey-page-form #ptsComposerForm {
+    gap: var(--pts-section-gap) !important;
+  }
+
+  .pts-survey-modal .pts-survey-modal-header {
+    background: linear-gradient(135deg, #f8fafc 0%, #eef2ff 55%, #f8fafc 100%);
+    border-bottom: 1px solid var(--pts-border);
+    padding: 1.15rem 1.35rem;
+    align-items: flex-start;
+    gap: 0.75rem;
+  }
+
+  .pts-survey-modal .pts-survey-modal-header .btn-close {
+    margin-top: 0.15rem;
+  }
+
+  .pts-survey-modal .pts-survey-modal-title {
+    font-size: 1.35rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.25;
+    color: #0f172a;
+    margin: 0;
+  }
+
+  .pts-survey-modal .pts-survey-modal-subtitle {
+    font-size: 0.9rem;
+    color: var(--pts-text-muted);
+    margin: 0.35rem 0 0;
+    line-height: 1.45;
+    max-width: 42rem;
+  }
+
+  .pts-survey-modal .modal-body {
+    padding: 1.1rem 1.35rem 1.35rem;
+    background: var(--pts-surface-muted);
+  }
+
+  .pts-survey-modal .pts-survey-modal-footer {
+    background: var(--pts-surface);
+    border-top: 1px solid var(--pts-border);
+    padding: 0.85rem 1.35rem;
+    gap: 0.5rem;
+  }
+
+  /* Student identity hero (composer + hub) */
+  .pts-survey-modal .pts-student-hero {
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    padding: 0.85rem 1rem;
+    border-radius: var(--pts-radius-md);
+    border: 1px solid rgba(99, 102, 241, 0.22);
+    background: linear-gradient(118deg, #eef2ff 0%, #f8fafc 42%, #ecfdf5 100%);
+    box-shadow: 0 4px 14px rgba(79, 70, 229, 0.08);
+  }
+
+  .pts-survey-modal .pts-student-hero--hub {
+    background: linear-gradient(118deg, #ecfdf5 0%, #f8fafc 50%, #eef2ff 100%);
+    border-color: rgba(16, 185, 129, 0.28);
+  }
+
+  .pts-survey-modal .pts-student-hero-avatar {
+    --pts-avatar-hue: 220;
+    width: 3.1rem;
+    height: 3.1rem;
+    border-radius: 1rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    font-size: 1rem;
+    letter-spacing: 0.04em;
+    color: #fff;
+    flex-shrink: 0;
+    background: linear-gradient(
+      145deg,
+      hsl(var(--pts-avatar-hue) 72% 48%),
+      hsl(calc(var(--pts-avatar-hue) + 28) 68% 38%)
+    );
+    box-shadow: 0 4px 12px hsl(var(--pts-avatar-hue) 55% 40% / 0.35);
+  }
+
+  .pts-survey-modal .pts-student-hero-body {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .pts-survey-modal .pts-student-hero-kicker {
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #6366f1;
+    margin-bottom: 0.2rem;
+  }
+
+  .pts-survey-modal .pts-student-hero--hub .pts-student-hero-kicker {
+    color: #059669;
+  }
+
+  .pts-survey-modal .pts-student-hero-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem 0.65rem;
+  }
+
+  .pts-survey-modal .pts-student-hero-name {
+    font-size: 1.2rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+    color: #0f172a;
+  }
+
+  .pts-survey-modal .pts-student-hero-name--muted {
+    color: #64748b;
+    font-weight: 600;
+  }
+
+  .pts-survey-modal .pts-student-hero-id,
+  .pts-survey-modal .pts-student-hero-survey {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding: 0.28rem 0.55rem;
+    border-radius: 2rem;
+    white-space: nowrap;
+    max-width: 100%;
+  }
+
+  .pts-survey-modal .pts-student-hero-id {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    color: #4338ca;
+    background: rgba(99, 102, 241, 0.12);
+    border: 1px solid rgba(99, 102, 241, 0.22);
+  }
+
+  .pts-survey-modal .pts-student-hero-survey {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    color: #0f766e;
+    background: rgba(20, 184, 166, 0.12);
+    border: 1px solid rgba(20, 184, 166, 0.28);
+  }
+
+  .pts-survey-modal .pts-student-hero-extra {
+    margin-top: 0.35rem;
+  }
+
+  .pts-survey-modal .pts-survey-loading {
+    padding: 2.5rem 1rem;
+  }
+
+  .pts-survey-modal .pts-survey-loading .spinner-border {
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+
+  /* Composer form layout */
+  .pts-survey-modal #ptsComposerForm {
+    gap: var(--pts-section-gap) !important;
+  }
+
+  .pts-survey-modal .pts-survey-section {
+    border: 1px solid var(--pts-border);
+    border-radius: var(--pts-radius-md);
+    background: var(--pts-surface);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    overflow: hidden;
+  }
+
+  .pts-survey-modal .pts-survey-section-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem 0.75rem;
+    padding: 0.7rem 1rem;
+    background: linear-gradient(180deg, #fafbfc 0%, #ffffff 100%);
+    border-bottom: 1px solid var(--pts-border);
+    font-size: 0.92rem;
+    font-weight: 600;
+    color: #1e293b;
+  }
+
+  .pts-survey-modal .pts-survey-section-header .pts-section-icon {
+    color: var(--pts-accent);
+    margin-right: 0.35rem;
+  }
+
+  .pts-survey-modal .pts-survey-section-header .pts-section-hint {
+    font-size: 0.78rem;
+    font-weight: 500;
+    color: var(--pts-text-muted);
+  }
+
+  .pts-survey-modal .pts-survey-section-body {
+    padding: 0;
+  }
+
+  .pts-survey-modal .pts-survey-section-body.padded {
+    padding: 1rem;
+  }
+
+  .pts-survey-modal .pts-survey-empty {
+    color: var(--pts-text-muted);
+    font-size: 0.875rem;
+    padding: 1rem;
+    text-align: center;
+    background: var(--pts-surface-muted);
+    border-radius: var(--pts-radius-sm);
+    margin: 0.75rem;
+  }
+
+  /* Tables */
+  .pts-survey-modal .pts-survey-table-wrap {
+    max-height: min(320px, 45vh);
+    overflow: auto;
+  }
+
+  .pts-survey-modal .pts-survey-table {
+    margin-bottom: 0;
+    font-size: 0.875rem;
+  }
+
+  .pts-survey-modal .pts-survey-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--pts-text-muted);
+    white-space: nowrap;
+    background: var(--pts-surface-elevated);
+    border-bottom: 1px solid var(--pts-border-strong);
+    padding: 0.55rem 0.75rem;
+  }
+
+  .pts-survey-modal .pts-survey-table tbody td {
+    padding: 0.6rem 0.75rem;
+    vertical-align: middle;
+    border-color: var(--pts-border);
+  }
+
+  .pts-survey-modal .pts-survey-table tbody tr:hover {
+    background: rgba(37, 99, 235, 0.04);
+  }
+
+  .pts-survey-modal .pts-survey-table .form-check-input {
+    width: 1.1rem;
+    height: 1.1rem;
+    cursor: pointer;
+  }
+
+  /* Form controls inside sections */
+  .pts-survey-modal .pts-survey-section .form-control,
+  .pts-survey-modal .pts-survey-section .form-select {
+    border-radius: var(--pts-radius-sm);
+    border-color: var(--pts-border-strong);
+    font-size: 0.9rem;
+  }
+
+  .pts-survey-modal .pts-survey-section .form-control:focus,
+  .pts-survey-modal .pts-survey-section .form-select:focus {
+    border-color: var(--pts-accent);
+    box-shadow: 0 0 0 0.2rem rgba(37, 99, 235, 0.12);
+  }
+
+  .pts-survey-modal .pts-survey-section textarea.form-control {
+    min-height: 5.5rem;
+    resize: vertical;
+  }
+
+  .pts-survey-modal .pts-survey-section .form-text {
+    font-size: 0.8rem;
+    color: var(--pts-text-muted);
+    margin-top: 0.45rem;
+  }
+
+  /* Delivery rows */
+  .pts-survey-modal .pts-delivery-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.65rem;
+    padding: 0.65rem 0.75rem;
+    border: 1px solid var(--pts-border);
+    border-radius: var(--pts-radius-sm);
+    background: var(--pts-surface);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  .pts-survey-modal .pts-delivery-row:hover {
+    border-color: var(--pts-accent-border);
+    box-shadow: 0 2px 8px rgba(37, 99, 235, 0.06);
+  }
+
+  .pts-survey-modal .pts-delivery-row.is-disabled {
+    opacity: 0.72;
+    background: var(--pts-surface-muted);
+  }
+
+  .pts-survey-modal .pts-delivery-channel {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-weight: 600;
+    font-size: 0.9rem;
+    flex: 1 1 8rem;
+    min-width: 0;
+  }
+
+  .pts-survey-modal .pts-delivery-channel .bi {
+    color: var(--pts-accent);
+    font-size: 1rem;
+  }
+
+  .pts-survey-modal .pts-delivery-attempts-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .pts-survey-modal .pts-delivery-attempts-wrap label {
+    font-size: 0.75rem;
+    color: var(--pts-text-muted);
+    margin: 0;
+    white-space: nowrap;
+  }
+
+  .pts-survey-modal .pts-delivery-attempts {
+    width: 4.25rem !important;
+    text-align: center;
+  }
+
+  .pts-survey-modal .pts-delivery-actions .btn {
+    padding: 0.2rem 0.45rem;
+  }
+
+  #ptsComposerDeliveryList {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  /* Swag panel */
+  .pts-survey-modal .pts-swag-panel {
+    border: 1px dashed var(--pts-accent-border);
+    border-radius: var(--pts-radius-md);
+    padding: 0.85rem;
+    background: var(--pts-surface-muted);
+  }
+
+  .pts-survey-modal .pts-swag-tile {
+    cursor: pointer;
+    border: 1px solid var(--pts-border);
+    border-radius: var(--pts-radius-sm);
+    padding: 0.55rem 0.65rem;
+    background: var(--pts-surface);
+    height: 100%;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    margin-bottom: 0;
+  }
+
+  .pts-survey-modal .pts-swag-tile:has(.pts-swag-pick:checked) {
+    border-color: var(--pts-accent);
+    box-shadow: 0 0 0 1px var(--pts-accent-border);
+    background: var(--pts-accent-soft);
+  }
+
+  .pts-survey-modal .pts-swag-thumb {
+    width: 48px;
+    height: 48px;
+    object-fit: cover;
+    border-radius: var(--pts-radius-sm);
+    border: 1px solid var(--pts-border);
+    flex-shrink: 0;
+  }
+
+  .pts-survey-modal .pts-swag-thumb-placeholder {
+    width: 48px;
+    height: 48px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--pts-radius-sm);
+    border: 1px solid var(--pts-border);
+    background: var(--pts-surface);
+    color: var(--pts-text-muted);
+    flex-shrink: 0;
+  }
+
+  /* Hub (picker) */
+  .pts-survey-modal .pts-hub-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 0.75rem;
+  }
+
+  .pts-survey-modal .pts-hub-section-title {
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: #1e293b;
+    letter-spacing: -0.01em;
+  }
+
+  .pts-survey-modal .pts-hub-count-badge {
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 0.35em 0.65em;
+    border-radius: 2rem;
+    background: #334155 !important;
+  }
+
+  .pts-survey-modal .pts-survey-hub-item {
+    position: relative;
+    border-radius: var(--pts-radius-md) !important;
+    margin-bottom: 0.55rem;
+    border: 1px solid var(--pts-border) !important;
+    background: var(--pts-surface) !important;
+    padding: 0.9rem 1rem 0.9rem 1.15rem !important;
+    text-align: left;
+    overflow: hidden;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
+  }
+
+  .pts-survey-modal .pts-survey-hub-item::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 4px;
+    background: var(--pts-hub-accent, #94a3b8);
+  }
+
+  .pts-survey-modal .pts-hub-item--draft {
+    --pts-hub-accent: #94a3b8;
+    background: linear-gradient(90deg, rgba(148, 163, 184, 0.08) 0%, #fff 28%) !important;
+  }
+
+  .pts-survey-modal .pts-hub-item--new {
+    --pts-hub-accent: #3b82f6;
+    background: linear-gradient(90deg, rgba(59, 130, 246, 0.1) 0%, #fff 30%) !important;
+  }
+
+  .pts-survey-modal .pts-hub-item--progress {
+    --pts-hub-accent: #f59e0b;
+    background: linear-gradient(90deg, rgba(245, 158, 11, 0.12) 0%, #fff 30%) !important;
+  }
+
+  .pts-survey-modal .pts-hub-item--read {
+    --pts-hub-accent: #10b981;
+    background: linear-gradient(90deg, rgba(16, 185, 129, 0.1) 0%, #fff 30%) !important;
+  }
+
+  .pts-survey-modal .pts-survey-hub-item:hover,
+  .pts-survey-modal .pts-survey-hub-item:focus {
+    border-color: var(--pts-hub-accent, var(--pts-accent-border)) !important;
+    box-shadow: 0 8px 22px color-mix(in srgb, var(--pts-hub-accent, #3b82f6) 18%, transparent);
+    transform: translateY(-1px);
+    z-index: 1;
+  }
+
+  .pts-survey-modal .pts-hub-item-id {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: #1e293b;
+    word-break: break-all;
+  }
+
+  .pts-survey-modal .pts-hub-item-id .bi {
+    color: var(--pts-hub-accent, #64748b);
+    font-size: 0.9rem;
+  }
+
+  .pts-survey-modal .pts-hub-item-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-top: 0.6rem;
+  }
+
+  .pts-survey-modal .pts-hub-meta-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.76rem;
+    font-weight: 600;
+    padding: 0.32rem 0.55rem;
+    border-radius: 2rem;
+    border: 1px solid transparent;
+    max-width: 100%;
+  }
+
+  .pts-survey-modal .pts-hub-meta-chip .bi {
+    font-size: 0.85rem;
+    opacity: 0.9;
+  }
+
+  .pts-survey-modal .pts-hub-meta-chip--date {
+    color: #6d28d9;
+    background: #f5f3ff;
+    border-color: #ddd6fe;
+  }
+
+  .pts-survey-modal .pts-hub-meta-chip--assignee {
+    color: #1d4ed8;
+    background: #eff6ff;
+    border-color: #bfdbfe;
+  }
+
+  .pts-survey-modal .pts-hub-meta-chip--enroll {
+    color: #0f766e;
+    background: #f0fdfa;
+    border-color: #99f6e4;
+  }
+
+  .pts-survey-modal .pts-hub-meta-chip--delivery {
+    color: #c2410c;
+    background: #fff7ed;
+    border-color: #fed7aa;
+  }
+
+  .pts-survey-modal .pts-hub-item-note {
+    margin-top: 0.5rem;
+    font-size: 0.8rem;
+    color: #475569;
+    padding: 0.45rem 0.6rem;
+    background: #f8fafc;
+    border-radius: var(--pts-radius-sm);
+    border-left: 3px solid var(--pts-hub-accent, var(--pts-accent));
+  }
+
+  .pts-survey-modal #ptsSurveyHubFlash.alert-success {
+    border-radius: var(--pts-radius-sm);
+    background: #ecfdf5;
+    color: #065f46;
+    border: 1px solid rgba(16, 185, 129, 0.25);
+  }
+
+  .pts-survey-modal #ptsSurveyHubEmpty {
+    background: var(--pts-surface);
+    border-style: dashed !important;
+    border-color: var(--pts-border-strong) !important;
+    padding: 1.5rem !important;
+    border-radius: var(--pts-radius-md);
+    color: var(--pts-text-muted);
+  }
+
+  .pts-survey-modal .badge.rounded-pill {
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    padding: 0.4em 0.7em;
+  }
+
+  /* Student search */
+  .pts-survey-modal .pts-student-search-results {
+    max-height: 280px;
+    overflow-y: auto;
+    border-radius: var(--pts-radius-md);
+    border: 1px solid var(--pts-border);
+    margin-top: 0.65rem;
+  }
+
+  .pts-survey-modal .pts-student-search-result {
+    padding: 0.65rem 0.85rem;
+    cursor: pointer;
+    border-color: var(--pts-border) !important;
+    transition: background 0.12s ease;
+  }
+
+  .pts-survey-modal .pts-student-search-result:hover,
+  .pts-survey-modal .pts-student-search-result:focus {
+    background: var(--pts-accent-soft);
+  }
+
+  /* Viewer */
+  .pts-survey-modal .pts-viewer-placeholder {
+    margin: 0;
+    padding: 1.25rem 1.35rem;
+    background: var(--pts-surface-elevated);
+    color: var(--pts-text-muted);
+    border-radius: 0;
+    border-bottom: 1px solid var(--pts-border);
+  }
+
+  .pts-survey-modal #ptsSurveyViewerFrame {
+    min-height: min(520px, 60vh);
+    background: var(--pts-surface);
+  }
+
+  /* Status chips — survey list, detail page, hub, and modals */
+  .pts-status-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 0.38rem 0.65rem;
+    border-radius: 2rem;
+    border: 1px solid transparent;
+    white-space: nowrap;
+    line-height: 1.2;
+  }
+
+  .pts-status-chip .bi {
+    font-size: 0.85rem;
+    line-height: 1;
+  }
+
+  .pts-status-chip--draft {
+    color: #475569;
+    background: #f1f5f9;
+    border-color: #cbd5e1;
+  }
+
+  .pts-status-chip--new {
+    color: #1d4ed8;
+    background: #dbeafe;
+    border-color: #93c5fd;
+  }
+
+  .pts-status-chip--progress {
+    color: #b45309;
+    background: #fef3c7;
+    border-color: #fcd34d;
+  }
+
+  .pts-status-chip--read {
+    color: #047857;
+    background: #d1fae5;
+    border-color: #6ee7b7;
+  }
+
+  /* Survey list page */
+  .pts-list-student-open {
+    text-decoration: none;
+    max-width: 100%;
+  }
+
+  .pts-list-student-open:hover .fw-bold {
+    text-decoration: underline;
+  }
+
+  .pts-list-student-static .fw-semibold {
+    color: #1e293b;
+  }
+
+  #first-table .pts-survey-row--draft td:first-child {
+    box-shadow: inset 4px 0 0 #94a3b8;
+  }
+
+  #first-table .pts-survey-row--new td:first-child {
+    box-shadow: inset 4px 0 0 #3b82f6;
+  }
+
+  #first-table .pts-survey-row--progress td:first-child {
+    box-shadow: inset 4px 0 0 #f59e0b;
+  }
+
+  #first-table .pts-survey-row--read td:first-child {
+    box-shadow: inset 4px 0 0 #10b981;
+  }
+
+  .pts-survey-form-actions .pts-btn-save-draft {
+    color: #475569;
+    border-color: #94a3b8;
+    background: #f8fafc;
+  }
+
+  .pts-survey-form-actions .pts-btn-save-draft:hover:not(:disabled) {
+    background: #e2e8f0;
+    border-color: #64748b;
+    color: #334155;
+  }
+
+  .pts-survey-form-actions .pts-btn-save-assign {
+    color: #fff;
+    background: #2563eb;
+    border-color: #1d4ed8;
+  }
+
+  .pts-survey-form-actions .pts-btn-save-assign:hover:not(:disabled) {
+    background: #1d4ed8;
+    border-color: #1e40af;
+  }
+
+  .pts-survey-form-actions .pts-btn-delete {
+    color: #b91c1c;
+    border-color: #fca5a5;
+    background: #fef2f2;
+  }
+
+  .pts-survey-form-actions .pts-btn-delete:hover:not(:disabled) {
+    background: #fee2e2;
+    border-color: #f87171;
+    color: #991b1b;
+  }
+
+  .pts-survey-form-actions .pts-btn-mark-read {
+    color: #047857;
+    border-color: #6ee7b7;
+    background: #ecfdf5;
+  }
+
+  .pts-survey-form-actions .pts-btn-mark-read:hover:not(:disabled) {
+    background: #d1fae5;
+    border-color: #34d399;
+    color: #065f46;
+  }
+
+  .pts-assignee-history-row {
+    padding: 0.55rem 0.75rem;
+    border-radius: var(--pts-radius-sm, 8px);
+    border: 1px solid rgba(148, 163, 184, 0.45);
+    background: #f8fafc;
+    margin-bottom: 0.45rem;
+  }
+
+  .pts-assignee-history-row:last-child {
+    margin-bottom: 0;
+  }
+
+  .pts-survey-form-actions .pts-btn-save {
+    color: #fff;
+    background: #2563eb;
+    border-color: #1d4ed8;
+  }
+
+  .school-pts-survey-detail-page .pts-status-chip {
+    font-size: 0.8rem;
+  }
+
+  @media (max-width: 575.98px) {
+    .pts-survey-modal .pts-survey-modal-header,
+    .pts-survey-modal .modal-body,
+    .pts-survey-modal .pts-survey-modal-footer {
+      padding-left: 1rem;
+      padding-right: 1rem;
+    }
+
+    .pts-survey-modal .pts-survey-modal-title {
+      font-size: 1.15rem;
+    }
+  }
+</style>

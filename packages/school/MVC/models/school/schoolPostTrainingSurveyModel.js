@@ -10,10 +10,14 @@ const { resolveJsonEntityCreateId } = require('../../services/school/schoolJsonE
 const {
   cleanString,
   cleanId,
+  cleanBoolean,
   buildAudit
 } = require('./libraryEntityCommon');
 
-const POST_TRAINING_SURVEY_STATUSES = Object.freeze(['new', 'read']);
+const POST_TRAINING_SURVEY_STATUSES = Object.freeze(['draft', 'new', 'in_progress', 'read']);
+const POST_TRAINING_SURVEY_DELETABLE_STATUSES = Object.freeze(['draft', 'new', 'in_progress']);
+const POST_TRAINING_SURVEY_EDITABLE_STATUSES = Object.freeze(['draft', 'new', 'in_progress']);
+const DELIVERY_CHANNELS = Object.freeze(['email', 'phone', 'in_person']);
 
 const dataPath = path.join(resolveCoreRoot(), 'data/school/postTrainingSurveys.json');
 
@@ -46,8 +50,178 @@ function normalizeProgramRow(row = {}) {
   return { programId, programLabel, instructors };
 }
 
+function normalizeEnrollmentRow(row = {}) {
+  return {
+    enrollmentPeriodId: cleanId(row?.enrollmentPeriodId, { max: 120, allowEmpty: true }),
+    classId: cleanId(row?.classId, { max: 120, allowEmpty: true }),
+    classTitle: cleanString(row?.classTitle, { max: 300, allowEmpty: true }),
+    programId: cleanId(row?.programId, { max: 120, allowEmpty: true }),
+    programLabel: cleanString(row?.programLabel, { max: 300, allowEmpty: true }),
+    teacherName: cleanString(row?.teacherName, { max: 300, allowEmpty: true }),
+    termLabel: cleanString(row?.termLabel, { max: 300, allowEmpty: true }),
+    included: row?.included !== false
+  };
+}
+
+function normalizeDeliveryMethodRow(row = {}, index = 0) {
+  const channel = normalizeEnum(row?.channel, DELIVERY_CHANNELS, 'email');
+  const maxAttemptsRaw = Number(row?.maxAttempts);
+  const maxAttempts = Number.isFinite(maxAttemptsRaw) && maxAttemptsRaw >= 0
+    ? Math.min(Math.round(maxAttemptsRaw), 99)
+    : 0;
+  const sortOrderRaw = Number(row?.sortOrder);
+  const sortOrder = Number.isFinite(sortOrderRaw) ? Math.round(sortOrderRaw) : index;
+  return {
+    channel,
+    enabled: row?.enabled !== false,
+    maxAttempts,
+    sortOrder
+  };
+}
+
+function defaultDeliveryMethods() {
+  return [
+    { channel: 'email', enabled: true, maxAttempts: 2, sortOrder: 0 },
+    { channel: 'phone', enabled: true, maxAttempts: 3, sortOrder: 1 },
+    { channel: 'in_person', enabled: true, maxAttempts: 1, sortOrder: 2 }
+  ];
+}
+
+function normalizeDeliveryMethods(rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  if (!list.length) return defaultDeliveryMethods();
+  const normalized = list.map((row, index) => normalizeDeliveryMethodRow(row, index));
+  normalized.sort((a, b) => a.sortOrder - b.sortOrder);
+  return normalized.map((row, index) => ({ ...row, sortOrder: index }));
+}
+
+function normalizeEligibleSwagIds(rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  const seen = new Set();
+  const out = [];
+  list.forEach((value) => {
+    const id = cleanId(value, { max: 80, allowEmpty: true });
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    out.push(id);
+  });
+  return out;
+}
+
+function deriveEnrollmentsFromPrograms(programs) {
+  const out = [];
+  const seen = new Set();
+  (Array.isArray(programs) ? programs : []).forEach((program) => {
+    (Array.isArray(program?.instructors) ? program.instructors : []).forEach((instructor) => {
+      const enrollmentPeriodId = cleanId(instructor?.enrollmentPeriodId, { max: 120, allowEmpty: true });
+      const key = enrollmentPeriodId || `${program.programId}|${instructor.classId}|${instructor.key}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push(normalizeEnrollmentRow({
+        enrollmentPeriodId,
+        classId: instructor.classId,
+        classTitle: '',
+        programId: program.programId,
+        programLabel: program.programLabel,
+        teacherName: instructor.name,
+        termLabel: '',
+        included: instructor.included !== false
+      }));
+    });
+  });
+  return out;
+}
+
+function normalizeAssigneeHistoryRow(row = {}) {
+  return {
+    personId: cleanId(row?.personId, { max: 120, allowEmpty: true }),
+    nameSnapshot: cleanString(row?.nameSnapshot, { max: 300, allowEmpty: true }),
+    assignedAt: cleanString(row?.assignedAt, { max: 40, allowEmpty: true }),
+    disabledAt: cleanString(row?.disabledAt, { max: 40, allowEmpty: true }),
+    active: row?.active === true
+  };
+}
+
+function buildLegacyAssigneeHistory(assigneePersonId, assigneeNameSnapshot, assignedAt = '') {
+  const personId = cleanId(assigneePersonId, { max: 120, allowEmpty: true });
+  if (!personId) return [];
+  return [normalizeAssigneeHistoryRow({
+    personId,
+    nameSnapshot: assigneeNameSnapshot,
+    assignedAt,
+    disabledAt: '',
+    active: true
+  })];
+}
+
+function normalizeAssigneeHistory(rows, legacy = {}) {
+  let list = (Array.isArray(rows) ? rows : []).map(normalizeAssigneeHistoryRow);
+  const legacyId = cleanId(legacy.assigneePersonId, { max: 120, allowEmpty: true });
+  if (!list.length && legacyId) {
+    list = buildLegacyAssigneeHistory(
+      legacyId,
+      legacy.assigneeNameSnapshot,
+      legacy.audit?.createDateTime || ''
+    );
+  }
+  let activeSeen = false;
+  list = list.map((row) => {
+    if (!row.active) return row;
+    if (activeSeen) {
+      return {
+        ...row,
+        active: false,
+        disabledAt: row.disabledAt || legacy.nowIso || ''
+      };
+    }
+    activeSeen = true;
+    return row;
+  });
+  const activeRow = list.find((row) => row.active) || null;
+  return {
+    history: list,
+    activePersonId: activeRow?.personId || legacyId || '',
+    activeName: activeRow?.nameSnapshot || legacy.assigneeNameSnapshot || ''
+  };
+}
+
+function enrollmentsToPrograms(enrollments) {
+  const programMap = new Map();
+  (Array.isArray(enrollments) ? enrollments : []).forEach((row) => {
+    const programId = cleanId(row?.programId, { max: 120, allowEmpty: true });
+    if (!programId) return;
+    if (!programMap.has(programId)) {
+      programMap.set(programId, {
+        programId,
+        programLabel: cleanString(row?.programLabel, { max: 300, allowEmpty: true }),
+        instructors: []
+      });
+    }
+    const bucket = programMap.get(programId);
+    bucket.instructors.push(normalizeInstructorRow({
+      enrollmentPeriodId: row.enrollmentPeriodId,
+      classId: row.classId,
+      name: row.teacherName,
+      personId: '',
+      included: row.included !== false
+    }));
+  });
+  return Array.from(programMap.values()).map(normalizeProgramRow);
+}
+
 function normalizeStoredSurvey(row = {}) {
   if (!row || typeof row !== 'object') return row;
+  const programs = (Array.isArray(row.programs) ? row.programs : []).map(normalizeProgramRow);
+  let enrollments = (Array.isArray(row.enrollments) ? row.enrollments : []).map(normalizeEnrollmentRow);
+  if (!enrollments.length && programs.length) {
+    enrollments = deriveEnrollmentsFromPrograms(programs);
+  }
+  const syncedPrograms = programs.length ? programs : enrollmentsToPrograms(enrollments);
+  const assigneeSync = normalizeAssigneeHistory(row.assigneeHistory, {
+    assigneePersonId: row.assigneePersonId,
+    assigneeNameSnapshot: row.assigneeNameSnapshot,
+    audit: row.audit
+  });
   return {
     ...row,
     id: cleanString(row.id, { max: 80, allowEmpty: false }),
@@ -55,30 +229,50 @@ function normalizeStoredSurvey(row = {}) {
     studentId: cleanString(row.studentId, { max: 120, allowEmpty: false }),
     studentNameSnapshot: cleanString(row.studentNameSnapshot, { max: 300, allowEmpty: true }),
     status: normalizeEnum(row.status, POST_TRAINING_SURVEY_STATUSES, 'new'),
-    assigneePersonId: cleanId(row.assigneePersonId, { max: 120, allowEmpty: true }),
-    assigneeNameSnapshot: cleanString(row.assigneeNameSnapshot, { max: 300, allowEmpty: true }),
+    assigneePersonId: assigneeSync.activePersonId,
+    assigneeNameSnapshot: assigneeSync.activeName,
+    assigneeHistory: assigneeSync.history,
     createdByPersonId: cleanId(row.createdByPersonId, { max: 120, allowEmpty: true }),
     createdByNameSnapshot: cleanString(row.createdByNameSnapshot, { max: 300, allowEmpty: true }),
     readAt: cleanString(row.readAt, { max: 40, allowEmpty: true }),
     readByPersonId: cleanId(row.readByPersonId, { max: 120, allowEmpty: true }),
-    programs: (Array.isArray(row.programs) ? row.programs : []).map(normalizeProgramRow),
+    notes: cleanString(row.notes, { max: 4000, allowEmpty: true }),
+    offerSwagAfterCompletion: cleanBoolean(row.offerSwagAfterCompletion, false),
+    eligibleSwagIds: normalizeEligibleSwagIds(row.eligibleSwagIds),
+    deliveryMethods: normalizeDeliveryMethods(row.deliveryMethods),
+    enrollments,
+    programs: syncedPrograms,
     audit: row.audit && typeof row.audit === 'object' ? row.audit : {}
   };
 }
 
 function sanitizeInput(input = {}) {
-  const programs = (Array.isArray(input.programs) ? input.programs : []).map(normalizeProgramRow);
+  const enrollments = (Array.isArray(input.enrollments) ? input.enrollments : []).map(normalizeEnrollmentRow);
+  const programs = enrollments.length
+    ? enrollmentsToPrograms(enrollments)
+    : (Array.isArray(input.programs) ? input.programs : []).map(normalizeProgramRow);
+  const assigneeSync = normalizeAssigneeHistory(input.assigneeHistory, {
+    assigneePersonId: input.assigneePersonId,
+    assigneeNameSnapshot: input.assigneeNameSnapshot,
+    audit: input.audit
+  });
   return {
     orgId: cleanString(input.orgId, { max: 80, allowEmpty: false }),
     studentId: cleanString(input.studentId, { max: 120, allowEmpty: false }),
     studentNameSnapshot: cleanString(input.studentNameSnapshot, { max: 300, allowEmpty: true }),
     status: normalizeEnum(input.status, POST_TRAINING_SURVEY_STATUSES, 'new'),
-    assigneePersonId: cleanId(input.assigneePersonId, { max: 120, allowEmpty: false }),
-    assigneeNameSnapshot: cleanString(input.assigneeNameSnapshot, { max: 300, allowEmpty: true }),
+    assigneePersonId: assigneeSync.activePersonId,
+    assigneeNameSnapshot: assigneeSync.activeName,
+    assigneeHistory: assigneeSync.history,
     createdByPersonId: cleanId(input.createdByPersonId, { max: 120, allowEmpty: true }),
     createdByNameSnapshot: cleanString(input.createdByNameSnapshot, { max: 300, allowEmpty: true }),
     readAt: cleanString(input.readAt, { max: 40, allowEmpty: true }),
     readByPersonId: cleanId(input.readByPersonId, { max: 120, allowEmpty: true }),
+    notes: cleanString(input.notes, { max: 4000, allowEmpty: true }),
+    offerSwagAfterCompletion: cleanBoolean(input.offerSwagAfterCompletion, false),
+    eligibleSwagIds: normalizeEligibleSwagIds(input.eligibleSwagIds),
+    deliveryMethods: normalizeDeliveryMethods(input.deliveryMethods),
+    enrollments,
     programs
   };
 }
@@ -109,7 +303,6 @@ async function addPostTrainingSurvey(payload) {
   return queueWrite(async () => {
     const rows = await getAllPostTrainingSurveys();
     const sanitized = sanitizeInput(payload);
-    if (!sanitized.assigneePersonId) throw new Error('Assignee is required.');
     const existingIds = rows.map((row) => String(row.id || '')).filter(Boolean);
     const userId = String(payload?.audit?.createUser || 'SYSTEM');
     const created = {
@@ -139,6 +332,7 @@ async function updatePostTrainingSurvey(id, payload) {
       ...current,
       ...sanitized,
       orgId: current.orgId,
+      id: current.id,
       audit: buildAudit({ ...current.audit, lastUpdateUser: userId }, userId)
     };
     await fs.writeFile(dataPath, JSON.stringify(rows, null, 2));
@@ -146,14 +340,38 @@ async function updatePostTrainingSurvey(id, payload) {
   });
 }
 
+async function deletePostTrainingSurvey(id) {
+  return queueWrite(async () => {
+    const rows = await getAllPostTrainingSurveys();
+    const index = rows.findIndex((row) => String(row.id) === String(id));
+    if (index < 0) throw new Error('Post training survey not found.');
+    const removed = rows[index];
+    rows.splice(index, 1);
+    await fs.writeFile(dataPath, JSON.stringify(rows, null, 2));
+    return removed;
+  });
+}
+
 module.exports = {
   POST_TRAINING_SURVEY_STATUSES,
+  POST_TRAINING_SURVEY_DELETABLE_STATUSES,
+  POST_TRAINING_SURVEY_EDITABLE_STATUSES,
+  DELIVERY_CHANNELS,
+  defaultDeliveryMethods,
   getAllPostTrainingSurveys,
   getPostTrainingSurveyById,
   addPostTrainingSurvey,
   updatePostTrainingSurvey,
+  deletePostTrainingSurvey,
   normalizeStoredSurvey,
   sanitizeInput,
   normalizeProgramRow,
-  normalizeInstructorRow
+  normalizeInstructorRow,
+  normalizeEnrollmentRow,
+  normalizeDeliveryMethods,
+  deriveEnrollmentsFromPrograms,
+  enrollmentsToPrograms,
+  normalizeAssigneeHistoryRow,
+  normalizeAssigneeHistory,
+  buildLegacyAssigneeHistory
 };

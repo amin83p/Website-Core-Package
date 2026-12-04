@@ -1,4 +1,10 @@
 <% const rows = Array.isArray(data) ? data : []; %>
+<% const statusOptions = ['draft', 'new', 'in_progress', 'read']; %>
+<%
+  const ptsEmailTemplatesSecondRow = (typeof canManageEmailTemplates !== 'undefined' && canManageEmailTemplates)
+    ? ['<div class="w-100 d-flex justify-content-end flex-wrap"><button type="button" class="btn btn-outline-primary btn-md mb-2" id="btnPtsEmailTemplates"><i class="bi bi-envelope-paper me-1"></i>Email templates</button></div>']
+    : [];
+%>
 
 <%- include('partials/tablePages-start', {
   title: title || 'Post Training Surveys',
@@ -8,25 +14,28 @@
   tableName: 'School_Post_Training_Surveys',
   btn_export: true,
   print: true,
-  headerManageBtns: [
-    '<a href="' + (schoolEngagementDashboardHref || schoolSectionDashboardHref) + '" class="school-navigator-dashboard btn btn-filled btn-secondary btn-md mb-2"><i class="bi bi-bag-heart me-1"></i> School Engagement</a>'
-  ],
+  headerManageBtns: [],
   optionalLeadingBtns: (typeof canCreateSurvey !== 'undefined' && canCreateSurvey)
     ? ['<button type="button" class="btn btn-filled btn-add btn-md me-2 mb-2" id="btnPtsNewSurvey"><i class="bi bi-plus-circle me-1"></i> New Survey</button>']
-    : []
+    : [],
+  optionalToolbarSecondRow: ptsEmailTemplatesSecondRow
 }) %>
 
 <%- include('partials/tablePages-search', {
   placeholder: 'Search by student, assignee, or survey ID…',
   fields: [
-    { name: 'status', label: 'Status', type: 'select', options: ['new', 'read'] }
+    { name: 'status', label: 'Status', type: 'select', options: statusOptions }
   ]
 }) %>
 
+<%- include('school/survey/partials/postTrainingSurveyModalStyles') %>
 <%- include('school/survey/partials/postTrainingSurveyComposerModal') %>
 <%- include('school/survey/partials/postTrainingSurveyStudentSearchModal') %>
 <%- include('school/survey/partials/postTrainingSurveyViewerModal') %>
 <%- include('school/survey/partials/postTrainingSurveyPickerModal') %>
+<% if (typeof canManageEmailTemplates !== 'undefined' && canManageEmailTemplates) { %>
+  <%- include('school/survey/partials/postTrainingSurveyEmailTemplatesModal') %>
+<% } %>
 
 <div class="table-scroll-wrapper" data-floating-row-actions="true">
   <table class="table-responsive size-md" id="first-table">
@@ -38,26 +47,70 @@
         <th>Programs</th>
         <th>Created</th>
         <th>Created by</th>
-        <th class="pe-4">Survey ID</th>
+        <th>Survey ID</th>
+        <th class="text-end pe-4">Actions</th>
       </tr>
     </thead>
     <tbody>
       <% if (!rows.length) { %>
-        <tr><td colspan="7" class="text-center py-4 text-muted">No post training surveys yet.</td></tr>
+        <tr><td colspan="8" class="text-center py-4 text-muted">No post training surveys yet.</td></tr>
       <% } %>
-      <% rows.forEach((row) => { %>
-        <% const badgeClass = row.status === 'read' ? 'bg-secondary' : 'bg-primary'; %>
-        <tr class="pts-survey-row" data-survey-id="<%= row.id %>" role="link" tabindex="0" style="cursor:pointer;">
+      <% rows.forEach((row) => {
+        const statusChip = row.statusChipClass || 'pts-status-chip--new';
+        const statusIcon = row.statusIconClass || 'bi-stars';
+        const canOpen = row.canOpen === true;
+        const canDelete = row.canDelete === true;
+        const canMarkRead = row.canMarkRead === true;
+        const rowStatus = String(row.status || '').toLowerCase();
+        const rowStatusClass = rowStatus === 'draft' ? 'pts-survey-row--draft'
+          : rowStatus === 'in_progress' ? 'pts-survey-row--progress'
+          : rowStatus === 'read' ? 'pts-survey-row--read'
+          : 'pts-survey-row--new';
+      %>
+        <tr class="pts-survey-row <%= rowStatusClass %>" data-survey-id="<%= row.id %>" data-can-open="<%= canOpen ? '1' : '0' %>">
           <td class="ps-4">
-            <div class="fw-semibold"><%= row.studentNameSnapshot || row.studentId %></div>
-            <div class="x-small text-muted font-monospace"><%= row.studentId %></div>
+            <% if (canOpen) { %>
+              <button type="button" class="btn btn-link p-0 text-start pts-list-student-open" data-survey-id="<%= row.id %>" title="Open survey for edit">
+                <div class="fw-bold text-primary"><%= row.studentNameSnapshot || row.studentId %></div>
+                <div class="x-small text-muted font-monospace"><%= row.studentId %></div>
+              </button>
+            <% } else { %>
+              <div class="pts-list-student-static">
+                <div class="fw-semibold"><%= row.studentNameSnapshot || row.studentId %></div>
+                <div class="x-small text-muted font-monospace"><%= row.studentId %></div>
+              </div>
+            <% } %>
           </td>
-          <td><span class="badge <%= badgeClass %>"><%= row.statusLabel || row.status %></span></td>
+          <td>
+            <span class="pts-status-chip <%= statusChip %>"><i class="bi <%= statusIcon %>" aria-hidden="true"></i><span><%= row.statusLabel || row.status %></span></span>
+          </td>
           <td><%= row.assigneeNameSnapshot || '—' %></td>
           <td><%= row.programCount || 0 %></td>
-          <td><%= row.createdDateTimeLabel || '—' %></td>
+          <td data-sort-value="<%= row.audit?.createDateTime || '' %>"><%= row.audit?.createDateTime && typeof formatOrgDateTime === 'function' ? formatOrgDateTime(row.audit.createDateTime) : (row.createdDateTimeLabel || '—') %></td>
           <td><%= row.createdByNameSnapshot || '—' %></td>
-          <td class="pe-4 font-monospace x-small"><%= row.id %></td>
+          <td class="font-monospace x-small"><%= row.id %></td>
+          <td class="table-actions text-end pe-4">
+            <% if (canOpen || canDelete || canMarkRead) { %>
+              <div class="row-actions-wrap">
+                <button type="button" class="btn btn-secondary btn-sm btn-row-actions-toggle" data-row-actions-id="<%= row.id %>" title="Survey actions" aria-label="Survey actions">
+                  <i class="bi bi-three-dots-vertical"></i>
+                </button>
+                <div class="row-actions-menu d-none" data-row-actions-id="<%= row.id %>">
+                  <% if (canOpen) { %>
+                    <button type="button" class="btn btn-outline-primary btn-sm pts-list-action-open" data-survey-id="<%= row.id %>"><i class="bi bi-box-arrow-up-right me-2"></i>Open</button>
+                  <% } %>
+                  <% if (canMarkRead) { %>
+                    <button type="button" class="btn btn-outline-secondary btn-sm pts-list-action-mark-read" data-survey-id="<%= row.id %>"><i class="bi bi-check-circle me-2"></i>Mark as Read</button>
+                  <% } %>
+                  <% if (canDelete) { %>
+                    <button type="button" class="btn btn-outline-danger btn-sm pts-list-action-delete" data-survey-id="<%= row.id %>"><i class="bi bi-trash me-2"></i>Delete</button>
+                  <% } %>
+                </div>
+              </div>
+            <% } else { %>
+              <span class="text-muted small">—</span>
+            <% } %>
+          </td>
         </tr>
       <% }) %>
     </tbody>
@@ -69,3 +122,8 @@
 
 <script src="/scripts/postTrainingSurveyComposer.js"></script>
 <script src="/scripts/postTrainingSurveyList.js"></script>
+<% if (typeof canManageEmailTemplates !== 'undefined' && canManageEmailTemplates) { %>
+  <script src="/scripts/schoolModalStack.js"></script>
+  <script src="/scripts/notificationCenterEmailPreviewDevices.js"></script>
+  <script src="/scripts/postTrainingSurveyEmailTemplatesModal.js"></script>
+<% } %>

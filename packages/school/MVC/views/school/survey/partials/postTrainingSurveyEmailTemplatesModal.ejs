@@ -1,0 +1,277 @@
+<%
+  const placeholderRows = Array.isArray(typeof emailTemplatePlaceholders !== 'undefined' ? emailTemplatePlaceholders : null)
+    ? emailTemplatePlaceholders
+    : [];
+%>
+<style>
+  .pts-etpl-modal.modal {
+    z-index: 1060;
+  }
+  .pts-etpl-modal .modal-dialog.pts-etpl-modal__dialog {
+    max-width: 1100px;
+    width: calc(100% - 2rem);
+    height: calc(100vh - 2.5rem);
+    max-height: 920px;
+    margin: 1.25rem auto;
+  }
+  .pts-etpl-modal .modal-content {
+    height: 100%;
+    border: 0;
+    border-radius: 12px;
+    box-shadow: 0 1rem 3rem rgba(0, 0, 0, 0.12);
+    overflow: hidden;
+  }
+  .pts-etpl-modal .modal-body {
+    padding: 1rem 1.25rem;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .pts-etpl-modal .pts-etpl-layout {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    gap: 1rem;
+  }
+  .pts-etpl-modal .pts-etpl-list-panel {
+    flex: 0 0 260px;
+    min-width: 220px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border: 1px solid var(--bs-border-color);
+    border-radius: 10px;
+    background: #fff;
+  }
+  .pts-etpl-modal .pts-etpl-list-head {
+    padding: 0.75rem;
+    border-bottom: 1px solid var(--bs-border-color);
+  }
+  .pts-etpl-modal .pts-etpl-list-body {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding: 0.5rem;
+  }
+  .pts-etpl-modal .pts-etpl-list-item {
+    width: 100%;
+    text-align: left;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 0.55rem 0.65rem;
+    background: transparent;
+    margin-bottom: 0.35rem;
+  }
+  .pts-etpl-modal .pts-etpl-list-item:hover {
+    background: var(--bs-light);
+  }
+  .pts-etpl-modal .pts-etpl-list-item.active {
+    border-color: rgba(var(--bs-primary-rgb), 0.35);
+    background: rgba(var(--bs-primary-rgb), 0.08);
+  }
+  .pts-etpl-modal .pts-etpl-editor-panel {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--bs-border-color);
+    border-radius: 10px;
+    background: #fff;
+    padding: 1rem;
+  }
+  .pts-etpl-modal .pts-etpl-compose-tabs {
+    background: var(--bs-light);
+    border-radius: 8px;
+    padding: 0.25rem;
+    border: 1px solid var(--bs-border-color);
+  }
+  .pts-etpl-modal .pts-etpl-compose-tabs .nav-link {
+    border-radius: 6px;
+    font-weight: 600;
+    font-size: 0.875rem;
+    color: var(--bs-secondary);
+    padding: 0.45rem 1rem;
+  }
+  .pts-etpl-modal .pts-etpl-compose-tabs .nav-link.active {
+    background: #fff;
+    color: var(--bs-primary);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  }
+  .pts-etpl-modal .tab-content {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .pts-etpl-modal .tab-content > .tab-pane {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: none;
+    flex-direction: column;
+  }
+  .pts-etpl-modal .tab-content > .tab-pane.active.show {
+    display: flex;
+  }
+  .pts-etpl-modal .pts-etpl-compose-panel {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .pts-etpl-modal .pts-etpl-preview-toolbar .btn.active {
+    background: var(--bs-primary);
+    color: #fff;
+    border-color: var(--bs-primary);
+  }
+  .pts-etpl-modal .pts-etpl-preview-outer {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    justify-content: center;
+    background: #e9ecef;
+    border-radius: 8px;
+    padding: 12px;
+    overflow: auto;
+  }
+  .pts-etpl-modal .pts-etpl-preview-shell {
+    border: 1px solid var(--bs-border-color);
+    border-radius: 8px;
+    overflow: hidden;
+    background: #f8f9fa;
+    width: 100%;
+    max-width: 100%;
+    min-height: 200px;
+    display: flex;
+    flex-direction: column;
+    transition: max-width 0.2s ease;
+  }
+  .pts-etpl-modal .pts-etpl-preview-shell.nc-preview--mobile { max-width: min(375px, 100%); }
+  .pts-etpl-modal .pts-etpl-preview-shell.nc-preview--tablet { max-width: 768px; }
+  .pts-etpl-modal .pts-etpl-preview-shell.nc-preview--desktop { max-width: 100%; }
+  .pts-etpl-modal #ptsEtplPreviewFrame {
+    display: block;
+    width: 100%;
+    flex: 1 1 auto;
+    min-height: 280px;
+    border: 0;
+    background: #fff;
+  }
+  .pts-etpl-modal .pts-etpl-html-source,
+  .pts-etpl-modal .pts-etpl-plain-source {
+    min-height: min(280px, 32vh);
+    resize: vertical;
+  }
+  @media (max-width: 768px) {
+    .pts-etpl-modal .pts-etpl-layout { flex-direction: column; }
+    .pts-etpl-modal .pts-etpl-list-panel { flex: 0 0 auto; max-height: 180px; }
+  }
+</style>
+
+<div class="modal fade pts-etpl-modal" id="postTrainingSurveyEmailTemplatesModal" tabindex="-1" aria-labelledby="ptsEtplModalLabel" aria-hidden="true" data-bs-backdrop="static">
+  <div class="modal-dialog pts-etpl-modal__dialog modal-dialog-centered">
+    <div class="modal-content d-flex flex-column">
+      <div class="modal-header border-bottom flex-shrink-0">
+        <div>
+          <h5 class="modal-title mb-1" id="ptsEtplModalLabel"><i class="bi bi-envelope-paper me-2 text-primary"></i>Survey email templates</h5>
+          <p class="small text-muted mb-0">Create named templates with placeholders for student survey invitations.</p>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body flex-grow-1 overflow-hidden">
+        <div id="ptsEtplError" class="alert alert-danger d-none mb-2" role="alert"></div>
+        <div class="pts-etpl-layout">
+          <div class="pts-etpl-list-panel">
+            <div class="pts-etpl-list-head">
+              <input type="search" class="form-control form-control-sm mb-2" id="ptsEtplListFilter" placeholder="Filter templates…" autocomplete="off">
+              <button type="button" class="btn btn-outline-primary btn-sm w-100" id="ptsEtplNewBtn"><i class="bi bi-plus-lg me-1"></i>New template</button>
+            </div>
+            <div class="pts-etpl-list-body" id="ptsEtplListBody">
+              <div class="text-muted small px-2">Loading…</div>
+            </div>
+          </div>
+          <div class="pts-etpl-editor-panel">
+            <div id="ptsEtplEditorEmpty" class="text-muted small flex-grow-1 d-flex align-items-center justify-content-center">
+              Select a template or create a new one.
+            </div>
+            <form id="ptsEtplEditorForm" class="d-none flex-grow-1 d-flex flex-column min-h-0">
+              <input type="hidden" id="ptsEtplTemplateId" value="">
+              <div class="row g-2 mb-2 flex-shrink-0">
+                <div class="col-md-6">
+                  <label class="form-label fw-bold small mb-1" for="ptsEtplName">Template name</label>
+                  <input type="text" class="form-control size-md" id="ptsEtplName" maxlength="200" required>
+                </div>
+                <div class="col-md-6">
+                  <label class="form-label fw-bold small mb-1" for="ptsEtplSubject">Email subject</label>
+                  <input type="text" class="form-control size-md" id="ptsEtplSubject" maxlength="500" placeholder="Post training survey for {{STUDENT_NAME}}">
+                </div>
+              </div>
+              <% if (placeholderRows.length) { %>
+                <details class="mb-2 flex-shrink-0">
+                  <summary class="small fw-semibold text-primary">Placeholder reference</summary>
+                  <div class="table-responsive mt-2">
+                    <table class="table table-sm table-bordered mb-0">
+                      <thead><tr><th>Token</th><th>Description</th></tr></thead>
+                      <tbody>
+                        <% placeholderRows.forEach((ph) => { %>
+                          <tr>
+                            <td class="font-monospace text-nowrap"><code>{{<%= ph.token %>}}</code></td>
+                            <td class="small"><%= ph.description %></td>
+                          </tr>
+                        <% }); %>
+                      </tbody>
+                    </table>
+                  </div>
+                </details>
+              <% } %>
+              <ul class="nav nav-pills pts-etpl-compose-tabs mb-2 flex-shrink-0" role="tablist">
+                <li class="nav-item" role="presentation">
+                  <button class="nav-link active" type="button" data-bs-toggle="tab" data-bs-target="#ptsEtplPlainPane" role="tab">Plain text</button>
+                </li>
+                <li class="nav-item" role="presentation">
+                  <button class="nav-link" type="button" data-bs-toggle="tab" data-bs-target="#ptsEtplHtmlPane" role="tab">HTML</button>
+                </li>
+                <li class="nav-item" role="presentation">
+                  <button class="nav-link" type="button" data-bs-toggle="tab" data-bs-target="#ptsEtplPreviewPane" role="tab" id="ptsEtplPreviewTab">Preview</button>
+                </li>
+              </ul>
+              <div class="tab-content flex-grow-1 min-h-0">
+                <div class="tab-pane fade show active" id="ptsEtplPlainPane" role="tabpanel">
+                  <div class="pts-etpl-compose-panel">
+                    <label class="form-label fw-bold small" for="ptsEtplBodyText">Plain-text body</label>
+                    <textarea class="form-control font-monospace pts-etpl-plain-source" id="ptsEtplBodyText" rows="12" maxlength="20000"></textarea>
+                  </div>
+                </div>
+                <div class="tab-pane fade" id="ptsEtplHtmlPane" role="tabpanel">
+                  <div class="pts-etpl-compose-panel">
+                    <label class="form-label fw-bold small" for="ptsEtplBodyHtml">HTML body (inner content)</label>
+                    <textarea class="form-control font-monospace pts-etpl-html-source" id="ptsEtplBodyHtml" rows="12" maxlength="20000" placeholder="<p>Hi {{STUDENT_NAME}},</p>"></textarea>
+                    <div class="form-text small">Branded wrapper is applied when emails are sent and in preview.</div>
+                  </div>
+                </div>
+                <div class="tab-pane fade" id="ptsEtplPreviewPane" role="tabpanel">
+                  <div class="pts-etpl-preview-toolbar d-flex flex-wrap align-items-center gap-2 mb-2 flex-shrink-0" role="group" aria-label="Preview device width">
+                    <span class="small text-muted">Preview as:</span>
+                    <button type="button" class="btn btn-sm btn-outline-secondary pts-etpl-preview-mobile" aria-pressed="false">Mobile</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary pts-etpl-preview-tablet" aria-pressed="false">Tablet</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary pts-etpl-preview-desktop" aria-pressed="true">Desktop</button>
+                    <button type="button" class="btn btn-sm btn-outline-primary ms-auto" id="ptsEtplRefreshPreview"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>
+                  </div>
+                  <div class="pts-etpl-preview-outer flex-grow-1 min-h-0">
+                    <div class="pts-etpl-preview-shell nc-preview--desktop" id="ptsEtplPreviewShell">
+                      <iframe id="ptsEtplPreviewFrame" title="Email HTML preview"></iframe>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer flex-shrink-0">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+        <button type="button" class="btn btn-outline-danger d-none" id="ptsEtplDeleteBtn"><i class="bi bi-trash me-1"></i>Delete</button>
+        <button type="button" class="btn btn-filled btn-primary" id="ptsEtplSaveBtn" disabled><i class="bi bi-check-lg me-1"></i>Save template</button>
+      </div>
+    </div>
+  </div>
+</div>

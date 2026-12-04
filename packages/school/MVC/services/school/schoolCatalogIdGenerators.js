@@ -76,6 +76,11 @@ function candidatePostTrainingSurveyId() {
   return `PTS-${year}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
 }
 
+function candidatePostTrainingSurveyEmailTemplateId() {
+  const year = new Date().getFullYear();
+  return `PTS-EMTPL-${year}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+}
+
 function candidateSwagOptionId(prefix) {
   const token = String(prefix || 'OPT').trim().toUpperCase().slice(0, 3);
   return `${token}-${Math.random().toString(36).slice(2, 9).toUpperCase()}`;
@@ -201,6 +206,7 @@ module.exports = {
   candidateSwagId,
   candidateSwagInventoryId,
   candidatePostTrainingSurveyId,
+  candidatePostTrainingSurveyEmailTemplateId,
   candidateSwagOptionId,
   candidateSessionStatusId,
   candidateSchoolAccountId,
@@ -238,6 +244,7 @@ module.exports = {
   allocateUniqueSwagId: wrapAllocator(candidateSwagId),
   allocateUniqueSwagInventoryId: wrapAllocator(candidateSwagInventoryId),
   allocateUniquePostTrainingSurveyId: wrapAllocator(candidatePostTrainingSurveyId),
+  allocateUniquePostTrainingSurveyEmailTemplateId: wrapAllocator(candidatePostTrainingSurveyEmailTemplateId),
   allocateUniqueSessionStatusId: wrapAllocator(candidateSessionStatusId),
   allocateUniqueSchoolAccountId: wrapAllocator(candidateSchoolAccountId),
   allocateUniqueTransactionDefinitionId: wrapAllocator(candidateTransactionDefinitionId),

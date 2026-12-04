@@ -796,8 +796,6 @@
     hubStudentsGetQuickActionButtons().forEach(function (btn) {
       btn.disabled = !hasStudent;
     });
-    const surveyBtn = document.getElementById('hubStudentsPostTrainingSurveyBtn');
-    if (surveyBtn) surveyBtn.disabled = !hasStudent;
     const surveyQuickBtn = document.getElementById('hubStudentsPostTrainingSurveyQuickBtn');
     if (surveyQuickBtn) surveyQuickBtn.disabled = !hasStudent;
   }
@@ -813,8 +811,6 @@
         void hubStudentsShowSimpleMsg('Survey', 'danger', error.message || 'Unable to open survey.');
       });
     };
-    const btn = document.getElementById('hubStudentsPostTrainingSurveyBtn');
-    if (btn) btn.addEventListener('click', openSurvey);
     const quickBtn = document.getElementById('hubStudentsPostTrainingSurveyQuickBtn');
     if (quickBtn) quickBtn.addEventListener('click', openSurvey);
   }
