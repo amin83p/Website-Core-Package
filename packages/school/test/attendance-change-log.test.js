@@ -6,6 +6,7 @@ const path = require('node:path');
 const ROOT_DIR = path.resolve(__dirname, '..', '..', '..');
 const attendanceChangeLogService = require('../MVC/services/school/attendanceChangeLogService');
 const attendanceChangeLogModel = require('../MVC/models/school/attendanceChangeLogModel');
+const attendanceOperationPolicyService = require('../MVC/services/school/attendanceOperationPolicyService');
 
 function read(relativePath) {
   return fs.readFileSync(path.join(ROOT_DIR, relativePath), 'utf8');
@@ -253,4 +254,34 @@ test('student attendance report view matches matrix legend and history wiring', 
   assert.match(source, /fetchAttendanceChangeLogForCell/);
   assert.match(source, /patchSarAttendanceCellsForHistoryMode/);
   assert.doesNotMatch(source, /studentAttendanceReportLegend/);
+});
+
+test('student attendance report details supports excuse/reference editing through the matrix mutation API', () => {
+  const source = read('packages/school/MVC/views/school/attendance/studentAttendanceReportViewer.ejs');
+  assert.match(source, /id="sar_det_excuseRef_editor"/);
+  assert.match(source, /id="sar_det_excuseRef_input"/);
+  assert.match(source, /id="btnPickSarExcuseReason"/);
+  assert.match(source, /id="btn_sarSaveExcuseReference"/);
+  assert.match(source, /CAN_EDIT_EXCUSE_REFERENCE/);
+  assert.match(source, /attendanceExcuseReasonPickerModal/);
+  assert.match(source, /attendanceExcuseReasonPickerClient\.js/);
+  assert.match(source, /installAttendanceExcuseReasonPicker\(/);
+  assert.match(source, /textareaId: 'sar_det_excuseRef_input'/);
+  assert.match(source, /pickButtonId: 'btnPickSarExcuseReason'/);
+  assert.match(source, /function saveSarExcuseReference/);
+  assert.match(source, /excuseRef: nextExcuseRef/);
+  assert.match(source, /\/school\/attendances\/api\/update-roster-cell/);
+  assert.match(source, /patchSarCellAfterTipSave\(/);
+});
+
+test('attendance editors retain excuse/reference values in filtered matrix payloads', () => {
+  const filtered = attendanceOperationPolicyService.filterMatrixPayloadForScope({
+    matrix: [{ records: [{ excuseRef: 'Doctor note 123' }] }]
+  }, {
+    readAllScopeId: 'SCP_USER',
+    updateScopeId: 'SCP_DEPT'
+  });
+
+  assert.equal(filtered.fieldVisibility.showExcuseRef, true);
+  assert.equal(filtered.matrix[0].records[0].excuseRef, 'Doctor note 123');
 });

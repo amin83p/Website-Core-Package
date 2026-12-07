@@ -842,8 +842,8 @@
                     <div class="text-muted small" id="sar_det_dateLine"></div>
                 </div>
 
-                <div class="sar-readonly-notice mb-3">
-                    This view is read-only. To change attendance, notes, or comments, open the Attendance Matrix page in a new tab.
+                <div class="sar-readonly-notice mb-3" id="sar_det_readonly_notice">
+                    Attendance status changes are available from the cell context menu. Excuse/reference notes can be updated below when permitted.
                 </div>
 
                 <p class="text-warning small mb-2 d-none" id="sar_det_lock_notice">This session is locked.</p>
@@ -873,6 +873,16 @@
                 <div class="mb-3">
                     <div class="sar-detail-label">Excuse / reference</div>
                     <div class="sar-detail-value" id="sar_det_excuseRef"></div>
+                    <div class="d-none" id="sar_det_excuseRef_editor">
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
+                            <label class="form-label small fw-semibold mb-0" for="sar_det_excuseRef_input">Update excuse / reference note</label>
+                            <button type="button" class="btn btn-outline-secondary btn-sm" id="btnPickSarExcuseReason" title="Pick a frequent excuse reason">
+                                <i class="bi bi-ui-checks-grid me-1"></i>Pick reason
+                            </button>
+                        </div>
+                        <textarea class="form-control form-control-sm" id="sar_det_excuseRef_input" rows="3" maxlength="2000" placeholder="Enter an excuse or reference note..."></textarea>
+                        <div class="form-text" id="sar_det_excuseRef_hint">This note is saved with the attendance record.</div>
+                    </div>
                     <div class="small mt-1" id="sar_det_excuseAttachment"></div>
                 </div>
 
@@ -888,6 +898,9 @@
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                <button type="button" class="btn btn-primary d-none" id="btn_sarSaveExcuseReference">
+                    <i class="bi bi-save me-1"></i>Save excuse/reference
+                </button>
                 <button type="button" class="btn btn-primary" id="btn_sarOpenMatrix">
                     <i class="bi bi-box-arrow-up-right me-1"></i> Open in Attendance Matrix
                 </button>
@@ -897,6 +910,7 @@
 </div>
 
 <%- include('partials/modal_GenericPicker') %>
+<%- include('partials/attendanceExcuseReasonPickerModal') %>
 <%- include('school/partials/modal_SchoolEntityPicker') %>
 <%- include('../report/partials/reportMessageHelpers') %>
 <%- include('school/report/partials/reportByFunderModal', { funderPickerOptions: typeof funderPickerOptions !== 'undefined' ? funderPickerOptions : [] }) %>
@@ -904,6 +918,7 @@
 <script src="/scripts/attendanceMarkAppearanceClient.js"></script>
 <script src="/scripts/reportByFunderModal.js"></script>
 <script src="/scripts/attendanceCellHoverTip.js"></script>
+<script src="/scripts/attendanceExcuseReasonPickerClient.js"></script>
 <% if (typeof canShowEnrollmentClaims !== 'undefined' && canShowEnrollmentClaims === true) { %>
 <script src="/scripts/enrollmentClaimToggle.js"></script>
 <% } %>
@@ -929,13 +944,21 @@ window.__schoolRollingEnrollmentAccess = { canOpen: true };
     const canExportAttendanceExcel = <%= (typeof canExportAttendanceExcel !== 'undefined' && canExportAttendanceExcel) ? 'true' : 'false' %>;
     const canExportStudentMatrixExcel = canExportReport || canExportAttendanceExcel;
     const sarActionStateId = '<%= (typeof actionStateId !== 'undefined' && actionStateId) ? actionStateId : '' %>';
+    const attendanceExcuseReasonsInitial = <%- JSON.stringify(
+        Array.isArray(typeof attendanceExcuseReasons !== 'undefined' ? attendanceExcuseReasons : null)
+            ? attendanceExcuseReasons
+            : []
+    ).replace(/</g, '\\u003c') %>;
+    const canManageAttendanceExcuseReasonCatalog = <%= (typeof canManageAttendanceExcuseReasons !== 'undefined' && canManageAttendanceExcuseReasons) ? 'true' : 'false' %>;
     window.CAN_EDIT_ATTENDANCE_ROSTER = <%= (typeof canEditAttendanceRoster !== 'undefined' && canEditAttendanceRoster) ? 'true' : 'false' %>;
     window.CAN_MARK_ATTENDANCE_EXCUSED = <%= (typeof canMarkAttendanceExcused !== 'undefined' && canMarkAttendanceExcused) ? 'true' : 'false' %>;
+    window.CAN_EDIT_EXCUSE_REFERENCE = <%= (typeof canEditExcuseReference !== 'undefined' && canEditExcuseReference) ? 'true' : 'false' %>;
     window.CAN_OVERRIDE_SESSION_LOCK = <%= (typeof canOverrideSessionLock !== 'undefined' && canOverrideSessionLock) ? 'true' : 'false' %>;
 
     let selectedStudents = [];
     const cellDetailByKey = new Map();
     let sarCellDetailModalInstance = null;
+    let sarCurrentCellKey = '';
     let sarCurrentMatrixUrl = '';
     let sarExportPlan = null;
     let sarExportModalInstance = null;
@@ -1659,6 +1682,100 @@ window.__schoolRollingEnrollmentAccess = { canOpen: true };
         return sarCellDetailModalInstance;
     }
 
+    function sarCanEditExcuseReference(detail = {}) {
+        if (window.CAN_EDIT_EXCUSE_REFERENCE !== true || window.CAN_EDIT_ATTENDANCE_ROSTER !== true) return false;
+        if (detail.withinEnrollmentWindow === false) return false;
+        if (detail.applicability === 'makeup_required') return false;
+        if (detail.attendanceEditLocked === true) return false;
+        if (detail.sessionLocked === true && window.CAN_OVERRIDE_SESSION_LOCK !== true) return false;
+        return true;
+    }
+
+    function syncSarExcuseReferenceEditor(detail = {}) {
+        const displayEl = document.getElementById('sar_det_excuseRef');
+        const editorEl = document.getElementById('sar_det_excuseRef_editor');
+        const inputEl = document.getElementById('sar_det_excuseRef_input');
+        const saveBtn = document.getElementById('btn_sarSaveExcuseReference');
+        const canEdit = sarCanEditExcuseReference(detail);
+        const currentValue = String(detail.excuseRef || '').trim();
+
+        if (displayEl) displayEl.innerHTML = formatReadonlyText(currentValue);
+        if (inputEl) {
+            inputEl.value = currentValue;
+            inputEl.disabled = !canEdit;
+        }
+        if (editorEl) editorEl.classList.toggle('d-none', !canEdit);
+        if (displayEl) displayEl.classList.toggle('d-none', canEdit);
+        if (saveBtn) {
+            saveBtn.classList.toggle('d-none', !canEdit);
+            saveBtn.disabled = !canEdit;
+        }
+        window.sarExcuseReasonPicker?.setPickButtonDisabled?.(!canEdit);
+    }
+
+    async function saveSarExcuseReference() {
+        const detail = cellDetailByKey.get(sarCurrentCellKey);
+        if (!detail || !sarCanEditExcuseReference(detail)) return;
+
+        const inputEl = document.getElementById('sar_det_excuseRef_input');
+        const saveBtn = document.getElementById('btn_sarSaveExcuseReference');
+        const nextExcuseRef = String(inputEl?.value || '').trim();
+        const previousExcuseRef = String(detail.excuseRef || '').trim();
+        if (nextExcuseRef === previousExcuseRef) {
+            showReportMessage({ icon: 'info', message: 'There is no excuse/reference change to save.' });
+            return;
+        }
+
+        const payload = {
+            classId: String(detail.classId || '').trim(),
+            sessionId: String(detail.sessionId || '').trim(),
+            studentPersonId: String(detail.personId || '').trim(),
+            excuseRef: nextExcuseRef
+        };
+        if (sarActionStateId) payload.actionStateId = sarActionStateId;
+        if (!payload.classId || !payload.sessionId || !payload.studentPersonId) {
+            showReportMessage({ icon: 'error', message: 'Attendance details are missing the session reference.' });
+            return;
+        }
+
+        if (saveBtn) {
+            saveBtn.disabled = true;
+            saveBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Saving...';
+        }
+        try {
+            const response = await fetch('/school/attendances/api/update-roster-cell', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-AJAX-Request': 'true'
+                },
+                body: JSON.stringify(payload)
+            });
+            const result = await response.json().catch(() => null);
+            if (!result || result.status !== 'success') {
+                throw new Error(result?.message || 'Could not save the excuse/reference note.');
+            }
+
+            const serverRecord = result.record && typeof result.record === 'object' ? result.record : {};
+            detail.excuseRef = String(serverRecord.excuseRef !== undefined ? serverRecord.excuseRef : nextExcuseRef).trim();
+            patchSarCellAfterTipSave({
+                context: { cellKey: sarCurrentCellKey },
+                payload,
+                serverRecord
+            });
+            syncSarExcuseReferenceEditor(detail);
+            showReportMessage({ icon: 'success', message: 'Excuse/reference note saved.' });
+        } catch (error) {
+            showReportMessage({ icon: 'error', message: error.message || 'Could not save the excuse/reference note.' });
+        } finally {
+            if (saveBtn) {
+                saveBtn.disabled = !sarCanEditExcuseReference(detail);
+                saveBtn.innerHTML = '<i class="bi bi-save me-1"></i>Save excuse/reference';
+            }
+        }
+    }
+
     function openCellDetailModal(cellKey = '') {
         const key = String(cellKey || '').trim();
         const detail = cellDetailByKey.get(key);
@@ -1667,6 +1784,7 @@ window.__schoolRollingEnrollmentAccess = { canOpen: true };
             return;
         }
 
+        sarCurrentCellKey = key;
         sarCurrentMatrixUrl = String(detail.matrixUrl || '').trim();
 
         const studentNameEl = document.getElementById('sar_det_studentName');
@@ -1717,6 +1835,7 @@ window.__schoolRollingEnrollmentAccess = { canOpen: true };
 
         const excuseRefEl = document.getElementById('sar_det_excuseRef');
         if (excuseRefEl) excuseRefEl.innerHTML = formatReadonlyText(detail.excuseRef);
+        syncSarExcuseReferenceEditor(detail);
 
         const excuseAttachmentEl = document.getElementById('sar_det_excuseAttachment');
         if (excuseAttachmentEl) {
@@ -1811,6 +1930,35 @@ window.__schoolRollingEnrollmentAccess = { canOpen: true };
         }
         console.error('Message modal is unavailable on this page.');
         return 'OK';
+    }
+
+    async function sarExcuseReasonMessageBox(opts = {}) {
+        if (typeof window.showMessageModal === 'function') {
+            return window.showMessageModal(opts);
+        }
+        if (window.ReportMessaging?.showReportMessage) {
+            return window.ReportMessaging.showReportMessage({
+                title: opts.title || 'Student Attendance Report',
+                icon: opts.icon || 'info',
+                message: opts.message || '',
+                html: opts.html === true,
+                buttons: opts.buttons,
+                buttonClass: opts.icon === 'error' ? 'btn-danger' : 'btn-primary'
+            });
+        }
+        return showReportMessage(opts);
+    }
+
+    if (typeof installAttendanceExcuseReasonPicker === 'function') {
+        window.sarExcuseReasonPicker = installAttendanceExcuseReasonPicker({
+            textareaId: 'sar_det_excuseRef_input',
+            pickButtonId: 'btnPickSarExcuseReason',
+            initialReasons: attendanceExcuseReasonsInitial,
+            canManageCatalog: canManageAttendanceExcuseReasonCatalog,
+            getActionStateId: () => sarActionStateId,
+            escapeHtml,
+            messageBox: sarExcuseReasonMessageBox
+        });
     }
 
     async function confirmOpenAttendanceMatrix(url = '') {
@@ -3907,6 +4055,10 @@ window.__schoolRollingEnrollmentAccess = { canOpen: true };
         confirmOpenAttendanceMatrix(sarCurrentMatrixUrl);
     });
 
+    document.getElementById('btn_sarSaveExcuseReference')?.addEventListener('click', () => {
+        saveSarExcuseReference();
+    });
+
     document.querySelectorAll('#sarExcelExportModal input[name="sarExcelExportTemplate"]').forEach((input) => {
         input.addEventListener('change', syncSarExcelExportModalLayoutOptions);
     });
@@ -4326,6 +4478,8 @@ window.__schoolRollingEnrollmentAccess = { canOpen: true };
         if (server.earlyLeaveExcused !== undefined) detail.earlyLeaveExcused = Boolean(server.earlyLeaveExcused);
         if (server.absenceExcused !== undefined) detail.absenceExcused = Boolean(server.absenceExcused);
         if (server.attendance !== undefined) detail.status = String(server.attendance || detail.status || '').trim();
+        if (payload?.excuseRef !== undefined) detail.excuseRef = String(payload.excuseRef || '').trim();
+        if (server.excuseRef !== undefined) detail.excuseRef = String(server.excuseRef || '').trim();
         const td = document.querySelector(`td[data-sar-cell-key="${CSS.escape(key)}"]`);
         if (!td) return;
         const weekBoundary = td.classList.contains('sar-week-boundary');

@@ -279,7 +279,8 @@ function resolveFieldVisibility({ readAllScopeId, updateScopeId, adminBypass = f
     showStatuses: Boolean(effectiveMode && effectiveMode !== 'user'),
     showLateEarly: Boolean(effectiveMode && effectiveMode !== 'user'),
     showStudentNote,
-    showExcuseRef: scopeInList(readAllScopeId, EXCUSE_REF_READ_ALL_SCOPES),
+    showExcuseRef: scopeInList(readAllScopeId, EXCUSE_REF_READ_ALL_SCOPES)
+      || canEditExcuseReferenceAtScope(updateScopeId),
     showExcuseAttachment: scopeInList(readAllScopeId, ['department', 'division', 'organization', 'admin', 'global']),
     showAdminDiscussion: scopeInList(readAllScopeId, ['department', 'division', 'organization', 'admin', 'global']),
     showAttachedFiles: scopeInList(readAllScopeId, ['department', 'division', 'organization', 'admin', 'global']),

@@ -1810,6 +1810,13 @@ async function showStudentAttendanceReportPage(req, res) {
             initialStudents = await studentAttendanceReportService.resolveSelectedStudents(req, initialStudentIds);
         }
         const activeOrgId = String(req.user?.activeOrgId || '').trim();
+        const attendanceExcuseReasonPolicy = activeOrgId
+            ? await attendanceExcuseReasonPolicyModel.getPolicyForOrg(activeOrgId)
+            : { reasons: [] };
+        const attendanceExcuseReasons = Array.isArray(attendanceExcuseReasonPolicy?.reasons)
+            ? attendanceExcuseReasonPolicy.reasons
+            : [];
+        const canManageAttendanceExcuseReasons = attendanceAccessService.canManageExcuseReasonCatalog(attendanceAccess);
         const policy = studentAttendanceReportPolicyService.resolvePolicy(activeOrgId
             ? await studentAttendanceReportPolicyModel.getPolicyForOrg(activeOrgId)
             : {});
@@ -1856,6 +1863,8 @@ async function showStudentAttendanceReportPage(req, res) {
             canEditStudentRosterNote: Boolean(canEditStudentRosterNote),
             canEditExcuseReference: Boolean(canEditExcuseReference),
             canOverrideSessionLock: Boolean(canOverrideSessionLock),
+            attendanceExcuseReasons,
+            canManageAttendanceExcuseReasons,
             reportTemplateLabel: studentAttendanceReportPolicyService.formatTemplateLabel(
                 reportTemplate,
                 policy.reportTemplateId
