@@ -16,14 +16,27 @@
 
   function showError(message) {
     const el = $('ptsEtplError');
-    if (!el) return;
-    if (!message) {
+    if (el) {
       el.classList.add('d-none');
       el.textContent = '';
-      return;
     }
-    el.textContent = String(message);
-    el.classList.remove('d-none');
+    const value = String(message || '').trim();
+    if (!value) return null;
+    if (typeof global.showMessageModal === 'function' && document.getElementById('messageModal')) {
+      void global.showMessageModal({
+        title: 'School Email Templates',
+        icon: 'error',
+        message: value,
+        buttons: [{ text: 'OK', class: 'btn-danger' }]
+      });
+      return null;
+    }
+    if (global.SchoolMessageUi && typeof global.SchoolMessageUi.showAlert === 'function') {
+      void global.SchoolMessageUi.showAlert('School Email Templates', 'error', value, { html: false });
+      return null;
+    }
+    console.error(value);
+    return null;
   }
 
   function mountModal(el) {
@@ -232,7 +245,8 @@
         : html;
       frame.srcdoc = srcdoc || '<p class="p-3 text-muted">No HTML preview available. Add HTML body content.</p>';
     } catch (err) {
-      frame.srcdoc = `<p class="p-3 text-danger">${String(err.message || 'Preview failed').replace(/</g, '&lt;')}</p>`;
+      frame.srcdoc = '';
+      showError(err.message || 'Preview failed');
     } finally {
       setModalBusy(false);
       setEditorEnabled(!!state.selectedId || state.isNew);

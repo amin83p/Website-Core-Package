@@ -43,6 +43,21 @@ function normalizeActivityLogChangeRow(row = {}) {
   };
 }
 
+function normalizeSurveyEmailActivity(row = {}) {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return null;
+  return {
+    attemptId: cleanString(row.attemptId, { max: 160, allowEmpty: true }),
+    outboxId: cleanString(row.outboxId, { max: 160, allowEmpty: true }),
+    templateId: cleanString(row.templateId, { max: 160, allowEmpty: true }),
+    templateName: cleanString(row.templateName, { max: 240, allowEmpty: true }),
+    recipient: cleanString(row.recipient, { max: 320, allowEmpty: true }),
+    status: cleanString(row.status, { max: 40, allowEmpty: true }).toLowerCase(),
+    sendAt: cleanString(row.sendAt, { max: 40, allowEmpty: true }),
+    sentAt: cleanString(row.sentAt, { max: 40, allowEmpty: true }),
+    error: cleanString(row.error, { max: 1000, allowEmpty: true })
+  };
+}
+
 function normalizeActivityLogEntry(row = {}) {
   if (!row || typeof row !== 'object') return null;
   const at = cleanString(row.at, { max: 40, allowEmpty: true });
@@ -68,6 +83,8 @@ function normalizeActivityLogEntry(row = {}) {
   };
   if (updateChannel) entry.updateChannel = updateChannel;
   if (outcome) entry.outcome = outcome;
+  const email = normalizeSurveyEmailActivity(row.email);
+  if (email) entry.email = email;
   return entry;
 }
 
@@ -295,6 +312,8 @@ function normalizeStoredSurvey(row = {}) {
     createdByNameSnapshot: cleanString(row.createdByNameSnapshot, { max: 300, allowEmpty: true }),
     readAt: cleanString(row.readAt, { max: 40, allowEmpty: true }),
     readByPersonId: cleanId(row.readByPersonId, { max: 120, allowEmpty: true }),
+    completedAt: cleanString(row.completedAt, { max: 40, allowEmpty: true }),
+    completionSource: cleanString(row.completionSource, { max: 80, allowEmpty: true }),
     notes: cleanString(row.notes, { max: 4000, allowEmpty: true }),
     offerSwagAfterCompletion: cleanBoolean(row.offerSwagAfterCompletion, false),
     eligibleSwagIds: normalizeEligibleSwagIds(row.eligibleSwagIds),
@@ -328,6 +347,8 @@ function sanitizeInput(input = {}) {
     createdByNameSnapshot: cleanString(input.createdByNameSnapshot, { max: 300, allowEmpty: true }),
     readAt: cleanString(input.readAt, { max: 40, allowEmpty: true }),
     readByPersonId: cleanId(input.readByPersonId, { max: 120, allowEmpty: true }),
+    completedAt: cleanString(input.completedAt, { max: 40, allowEmpty: true }),
+    completionSource: cleanString(input.completionSource, { max: 80, allowEmpty: true }),
     notes: cleanString(input.notes, { max: 4000, allowEmpty: true }),
     offerSwagAfterCompletion: cleanBoolean(input.offerSwagAfterCompletion, false),
     eligibleSwagIds: normalizeEligibleSwagIds(input.eligibleSwagIds),
@@ -443,5 +464,6 @@ module.exports = {
   buildLegacyAssigneeHistory,
   POST_TRAINING_SURVEY_ACTIVITY_LOG_MAX,
   normalizeActivityLogEntry,
+  normalizeSurveyEmailActivity,
   normalizeActivityLog
 };

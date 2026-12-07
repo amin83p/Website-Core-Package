@@ -62,6 +62,8 @@ function resolveSurveyEventSource(event) {
     if (channel === 'email' || channel === 'phone' || channel === 'meeting') return channel;
     return 'modifications';
   }
+  if (type === 'survey_email' || type === 'survey_email_status') return 'email';
+  if (type === 'survey_response') return 'status_changes';
   if (type === 'updated') {
     const changes = Array.isArray(event?.changes) ? event.changes : [];
     const paths = changes
@@ -86,6 +88,16 @@ function buildSurveyTooltipLines(activityEvent) {
   if (actor && actor !== '—') lines.push('By: ' + actor);
   const detail = normalizeText(activityEvent?.detail);
   if (detail) lines.push(detail);
+  const email = activityEvent?.email && typeof activityEvent.email === 'object' ? activityEvent.email : null;
+  if (email) {
+    const templateName = normalizeText(email.templateName);
+    const recipient = normalizeText(email.recipient);
+    const status = normalizeText(email.status);
+    if (templateName) lines.push(`Template: ${templateName}`);
+    if (recipient) lines.push(`Recipient: ${recipient}`);
+    if (status) lines.push(`Delivery: ${status}`);
+    if (normalizeText(email.error)) lines.push(`Error: ${normalizeText(email.error)}`);
+  }
   const changes = Array.isArray(activityEvent?.changes) ? activityEvent.changes : [];
   changes.forEach((row) => {
     const label = normalizeText(row?.label || row?.path || 'Field');

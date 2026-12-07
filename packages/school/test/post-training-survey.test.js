@@ -69,6 +69,7 @@ const updateAccessServiceSrc = fs.readFileSync(
   'utf8'
 );
 const updateReasonPolicyService = require('../MVC/services/school/postTrainingSurveyUpdateReasonPolicyService');
+const surveyEmailDeliveryService = require('../MVC/services/school/postTrainingSurveyEmailDeliveryService');
 
 function sectionByName(name) {
   return (manifest.sections || []).find((row) => row.name === name);
@@ -571,4 +572,64 @@ test('survey list exposes email templates toolbar and modal wiring', () => {
   assert.match(emailTemplatesJs, /SchoolModalStack/);
   assert.match(emailTemplatesJs, /showEtplModal/);
   assert.match(listView, /schoolModalStack\.js/);
+});
+
+test('survey update modal exposes email delivery, timeline, and responsive preview actions', () => {
+  assert.match(updateModalPartial, /Add Updates\/Actions to Survey/);
+  assert.match(updateModalPartial, /btnPtsViewSurveyTimeline/);
+  assert.match(updateModalPartial, /ptsEmailSentCount/);
+  assert.match(updateModalPartial, /ptsEmailPendingCount/);
+  assert.match(updateModalPartial, /ptsEmailFailedCount/);
+  assert.match(updateModalPartial, /ptsEmailTemplateSelect/);
+  assert.match(updateModalPartial, /ptsSurveyEmailPreviewFrame/);
+  assert.match(updateModalPartial, /data-pts-email-device="mobile"/);
+  assert.match(updateModalJs, /email\/status/);
+  assert.match(updateModalJs, /email\/preview/);
+  assert.match(updateModalJs, /email\/send/);
+  assert.match(updateModalJs, /ptsSurveyEmailSchedule/);
+  assert.match(surveyRoutes, /email\/status/);
+  assert.match(surveyRoutes, /email\/preview/);
+  assert.match(surveyRoutes, /email\/send/);
+});
+
+test('survey email activity is recorded as an email timeline event', () => {
+  const entry = surveyActivityService.buildSurveyEmailActivityEntry({
+    attemptId: 'PST-ATTEMPT',
+    outboxId: 'EMOBX-1',
+    templateName: 'Student invitation',
+    recipient: 'alex@example.com',
+    status: 'sent'
+  }, { id: 'U1', name: 'Staff' });
+  assert.equal(entry.type, 'survey_email');
+  assert.equal(entry.email.status, 'sent');
+  assert.equal(surveyTimelineService.resolveSurveyEventSource(entry), 'email');
+  assert.equal(surveyTimelineService.resolveSurveyEventSource({ type: 'survey_response' }), 'status_changes');
+});
+
+test('public survey completion route is mounted outside authenticated survey routes', () => {
+  const publicRoutes = fs.readFileSync(
+    path.join(ROOT, 'MVC', 'routes', 'schoolPostTrainingSurveyPublicRoutes.js'),
+    'utf8'
+  );
+  assert.match(mainRoute, /post-training-surveys\/public/);
+  assert.match(publicRoutes, /respond\/:token/);
+  assert.match(publicRoutes, /verify/);
+  assert.match(publicRoutes, /complete/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'MVC', 'views', 'school', 'survey', 'postTrainingSurveyPublicResponse.ejs'), 'utf8'), /postTrainingSurveyVerificationForm/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'MVC', 'services', 'school', 'postTrainingSurveyEmailDeliveryService.js'), 'utf8'), /verifyPublicSurvey/);
+  assert.match(surveyFormPage, /notificationCenterEmailPreviewDevices/);
+});
+
+test('survey email recipient resolves the linked person instead of treating student record ID as person ID', () => {
+  assert.equal(
+    surveyEmailDeliveryService.resolveRecipientPersonId({
+      survey: { studentId: 'STU-REC-1' },
+      student: { id: 'STU-REC-1', personId: 'PERSON-1' }
+    }),
+    'PERSON-1'
+  );
+  assert.match(
+    fs.readFileSync(path.join(ROOT, 'MVC', 'services', 'school', 'postTrainingSurveyEmailDeliveryService.js'), 'utf8'),
+    /getDataById\('students', survey\?\.studentId/
+  );
 });

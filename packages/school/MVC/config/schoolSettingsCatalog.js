@@ -121,6 +121,13 @@ const SCHOOL_SETTINGS_GROUPS = Object.freeze([
     order: 49
   }),
   Object.freeze({
+    key: 'post-training-survey-email-settings',
+    title: 'Post Training Survey Email Settings',
+    description: 'Set survey-link validity and optional recipient identity verification.',
+    icon: 'bi-shield-check',
+    order: 48.4
+  }),
+  Object.freeze({
     key: 'school-email-templates',
     title: 'School Email Template',
     description: 'Define reusable HTML and plain-text email templates for school services.',

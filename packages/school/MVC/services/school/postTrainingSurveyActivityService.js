@@ -134,6 +134,7 @@ function mapLogToTimelineEvent(entry, formatAt) {
   };
   if (entry.updateChannel) bag.updateChannel = entry.updateChannel;
   if (entry.outcome) bag.outcome = entry.outcome;
+  if (entry.email) bag.email = entry.email;
   return bag;
 }
 
@@ -317,6 +318,44 @@ function buildSurveyUpdateActivityEntry(payload, reqUser) {
   });
 }
 
+function buildSurveyEmailActivityEntry(payload, reqUser) {
+  const status = normalizeText(payload?.status).toLowerCase() || 'queued';
+  const templateName = normalizeText(payload?.templateName) || 'Email template';
+  const recipient = normalizeText(payload?.recipient);
+  const statusLabel = status === 'sent'
+    ? 'sent'
+    : status === 'failed'
+      ? 'failed'
+      : status === 'scheduled'
+        ? 'scheduled'
+        : 'queued';
+  const { actorUserId, actorName } = resolveActorFromUser(reqUser);
+  const detailParts = [`${templateName} ${statusLabel}`];
+  if (recipient) detailParts.push(`to ${recipient}`);
+  if (payload?.error) detailParts.push(normalizeText(payload.error));
+  return normalizeActivityLogEntry({
+    at: normalizeText(payload?.at) || new Date().toISOString(),
+    type: 'survey_email',
+    actorUserId,
+    actorName,
+    title: status === 'sent' ? 'Survey email sent' : status === 'failed' ? 'Survey email failed' : 'Survey email scheduled',
+    detail: detailParts.join(' · '),
+    updateChannel: 'email',
+    email: {
+      attemptId: payload?.attemptId,
+      outboxId: payload?.outboxId,
+      templateId: payload?.templateId,
+      templateName,
+      recipient,
+      status,
+      sendAt: payload?.sendAt,
+      sentAt: payload?.sentAt,
+      error: payload?.error
+    },
+    changes: []
+  });
+}
+
 function buildAssigneeChangedActivityEntry(assigneeName, reqUser, detailTitle) {
   const name = normalizeText(assigneeName);
   if (!name) return null;
@@ -346,6 +385,7 @@ module.exports = {
   buildStatusChangedActivityEntry,
   buildAssigneeChangedActivityEntry,
   buildSurveyUpdateActivityEntry,
+  buildSurveyEmailActivityEntry,
   buildSemanticChanges,
   synthesizeLegacyEvents,
   updateChannelLabel

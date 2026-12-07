@@ -1,8 +1,29 @@
+<style>
+  #postTrainingSurveyUpdateModal .modal-dialog { max-width: min(980px, calc(100vw - 1rem)); }
+  #postTrainingSurveyUpdateModal .modal-content { max-height: calc(100vh - 1rem); }
+  #postTrainingSurveyUpdateModal .modal-body { overflow-y: auto; }
+  #ptsEmailActionPanel { border: 1px solid #dbe6f2; border-radius: 14px; background: linear-gradient(180deg, #f7fbff, #fff); }
+  #ptsEmailActionPanel .pts-email-stat { border: 1px solid #e1eaf3; border-radius: 10px; background: #fff; padding: .65rem .8rem; }
+  #ptsEmailActionPanel .pts-email-stat strong { display: block; font-size: 1.2rem; line-height: 1.1; }
+  #ptsSurveyEmailPreviewModal .modal-dialog { max-width: min(1180px, calc(100vw - 1rem)); }
+  #ptsSurveyEmailPreviewModal .modal-body { background: #edf3f8; max-height: calc(100vh - 7rem); overflow-y: auto; }
+  #ptsSurveyEmailPreviewShell { margin: 0 auto; transition: width .2s ease; width: 1200px; max-width: 100%; }
+  #ptsSurveyEmailPreviewFrame { width: 100%; min-height: 680px; border: 1px solid #ccd8e5; border-radius: 10px; background: #fff; }
+  #ptsSurveyEmailPreviewPlainText { white-space: pre-wrap; max-height: 260px; overflow: auto; }
+  @media (max-width: 575px) { #ptsSurveyEmailPreviewFrame { min-height: 560px; } }
+</style>
+
 <div class="modal fade" id="postTrainingSurveyUpdateModal" tabindex="-1" aria-labelledby="postTrainingSurveyUpdateModalTitle" aria-hidden="true" data-bs-backdrop="static">
   <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
     <div class="modal-content pts-survey-update-modal">
       <div class="modal-header bg-light">
-        <h5 class="modal-title fw-bold" id="postTrainingSurveyUpdateModalTitle">Add updates to survey</h5>
+        <div>
+          <h5 class="modal-title fw-bold mb-1" id="postTrainingSurveyUpdateModalTitle">Add Updates/Actions to Survey</h5>
+          <div class="small text-muted" id="ptsSurveyUpdateContextLabel">Record an outreach action or send the survey invitation.</div>
+        </div>
+        <button type="button" class="btn btn-sm btn-outline-primary ms-auto me-2" id="btnPtsViewSurveyTimeline">
+          <i class="bi bi-clock-history me-1" aria-hidden="true"></i>View Timeline
+        </button>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
@@ -28,6 +49,27 @@
             </div>
           </div>
         </fieldset>
+        <div id="ptsEmailActionPanel" class="d-none p-3 mb-3">
+          <div class="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-3">
+            <div>
+              <div class="fw-bold"><i class="bi bi-send me-1 text-primary" aria-hidden="true"></i>Survey email delivery</div>
+              <div class="small text-muted" id="ptsEmailRecipient">Recipient will be loaded…</div>
+            </div>
+            <div class="small text-muted" id="ptsEmailCompletionNotice"></div>
+          </div>
+          <div class="row g-2 mb-3">
+            <div class="col-6 col-md-3"><div class="pts-email-stat"><span class="small text-muted">Sent</span><strong id="ptsEmailSentCount">0</strong></div></div>
+            <div class="col-6 col-md-3"><div class="pts-email-stat"><span class="small text-muted">Pending</span><strong id="ptsEmailPendingCount">0</strong></div></div>
+            <div class="col-6 col-md-3"><div class="pts-email-stat"><span class="small text-muted">Failed</span><strong id="ptsEmailFailedCount">0</strong></div></div>
+            <div class="col-6 col-md-3"><div class="pts-email-stat"><span class="small text-muted">Completed</span><strong id="ptsEmailCompletedState">No</strong></div></div>
+          </div>
+          <label class="form-label fw-semibold" for="ptsEmailTemplateSelect">Email template</label>
+          <select class="form-select mb-2" id="ptsEmailTemplateSelect" aria-describedby="ptsEmailTemplateHint"></select>
+          <div class="form-text" id="ptsEmailTemplateHint">Choose an active Post Training Survey template, then preview the actual recipient email.</div>
+          <button type="button" class="btn btn-primary" id="ptsEmailPreviewButton" disabled>
+            <i class="bi bi-eye me-1" aria-hidden="true"></i>Preview Email
+          </button>
+        </div>
         <div class="mb-2">
           <label class="form-label fw-semibold" for="ptsUpdateNotes">Notes</label>
           <textarea class="form-control" id="ptsUpdateNotes" rows="4" maxlength="4000" placeholder="What happened during this outreach?"></textarea>
@@ -47,6 +89,52 @@
         <button type="button" class="btn btn-outline-secondary pts-update-outcome-btn" data-outcome="closed" id="ptsUpdateSaveClosed">
           Save &amp; Mark Closed
         </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="ptsSurveyEmailPreviewModal" tabindex="-1" aria-labelledby="ptsSurveyEmailPreviewTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header bg-light">
+        <div>
+          <h5 class="modal-title fw-bold" id="ptsSurveyEmailPreviewTitle">Preview Survey Email</h5>
+          <div class="small text-muted" id="ptsSurveyEmailPreviewTo"></div>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div class="card border-0 shadow-sm mb-3">
+          <div class="card-body">
+            <div class="small text-muted text-uppercase fw-bold mb-1">Subject</div>
+            <div class="fw-semibold" id="ptsSurveyEmailPreviewSubject"></div>
+          </div>
+        </div>
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+          <div class="small fw-bold text-muted text-uppercase">HTML preview</div>
+          <div class="btn-group btn-group-sm" role="group" aria-label="Preview screen size">
+            <button type="button" class="btn btn-outline-secondary active" data-pts-email-device="desktop">Desktop <span class="d-none d-md-inline">1200px</span></button>
+            <button type="button" class="btn btn-outline-secondary" data-pts-email-device="tablet">Tablet <span class="d-none d-md-inline">768px</span></button>
+            <button type="button" class="btn btn-outline-secondary" data-pts-email-device="mobile">Mobile <span class="d-none d-md-inline">390px</span></button>
+          </div>
+        </div>
+        <div id="ptsSurveyEmailPreviewShell"><iframe id="ptsSurveyEmailPreviewFrame" title="Survey email HTML preview" sandbox="allow-same-origin"></iframe></div>
+        <details class="mt-3">
+          <summary class="small fw-bold">Plain-text preview</summary>
+          <pre id="ptsSurveyEmailPreviewPlainText" class="bg-white border rounded p-3 mt-2 mb-0"></pre>
+        </details>
+      </div>
+      <div class="modal-footer bg-light flex-wrap justify-content-between gap-2">
+        <div class="d-flex align-items-center gap-2">
+          <label class="small text-muted mb-0" for="ptsSurveyEmailScheduleAt">Schedule</label>
+          <input type="datetime-local" class="form-control form-control-sm" id="ptsSurveyEmailScheduleAt" style="max-width: 215px;">
+          <button type="button" class="btn btn-outline-primary" id="ptsSurveyEmailSchedule">Schedule</button>
+        </div>
+        <div class="d-flex gap-2">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="button" class="btn btn-primary" id="ptsSurveyEmailSendNow"><i class="bi bi-send me-1" aria-hidden="true"></i>Send now</button>
+        </div>
       </div>
     </div>
   </div>

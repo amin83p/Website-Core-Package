@@ -9,7 +9,20 @@ function text(value) {
 
 function sampleOrgName(reqUser) {
   const org = reqUser?.activeOrg || reqUser?.org || {};
-  return text(org.name || org.orgName || org.displayName || reqUser?.activeOrgName) || 'Your organization';
+  const activeDisplay = reqUser?.activeOrgDisplay || {};
+  const activeOrgId = text(reqUser?.activeOrgId);
+  const allowed = Array.isArray(reqUser?.allowedOrgs) ? reqUser.allowedOrgs : [];
+  const allowedOrg = allowed.find((row) => text(row?.orgId || row?.id) === activeOrgId) || {};
+  return text(
+    org.name
+    || org.orgName
+    || org.displayName
+    || activeDisplay.name
+    || allowedOrg.name
+    || allowedOrg.orgName
+    || allowedOrg.organizationName
+    || reqUser?.activeOrgName
+  ) || 'Your organization';
 }
 
 function sampleAppName() {

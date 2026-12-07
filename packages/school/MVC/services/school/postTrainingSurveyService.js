@@ -25,6 +25,7 @@ const {
 } = require('../../models/school/schoolPostTrainingSurveyModel');
 const { requireCoreModule } = require('./schoolCoreContracts');
 const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
+const uploadStorage = requireCoreModule('MVC/services/uploadStorageService');
 const adminAuthorityService = requireCoreModule('MVC/services/adminAuthorityService');
 const {
   formatInstantInTimezone,
@@ -35,6 +36,28 @@ const { SCHOOL_SECTIONS, OPERATIONS } = require('../../../config/accessConstants
 
 function normalizeText(value) {
   return String(value || '').trim();
+}
+
+function normalizeSwagImageUrl(value) {
+  const raw = normalizeText(value);
+  if (!raw) return '';
+  if (/^data:image\//i.test(raw) || /^https?:\/\//i.test(raw)) return encodeURI(raw);
+  const candidate = /^uploads\//i.test(raw) ? `/${raw}` : raw;
+  if (/^\/uploads\//i.test(candidate)) return encodeURI(candidate);
+  try {
+    return encodeURI(uploadStorage.normalizeReference(candidate));
+  } catch (_) {
+    return '';
+  }
+}
+
+function firstSwagImageUrl(row = {}) {
+  const images = Array.isArray(row.images) ? row.images : [];
+  const image = images.find((item) => item && typeof item === 'object' && normalizeText(item.url || item.path || item.src))
+    || images.find((item) => typeof item === 'string' && normalizeText(item));
+  return normalizeSwagImageUrl(
+    typeof image === 'string' ? image : image?.url || image?.path || image?.src || row.thumbnailUrl
+  );
 }
 
 function statusLabel(status) {
@@ -618,7 +641,7 @@ async function listSwagOptionsForComposer(orgId, reqUser) {
     .map((row) => ({
       id: String(row.id || ''),
       name: normalizeText(row.name) || row.id,
-      thumbnailUrl: Array.isArray(row.images) && row.images[0]?.url ? String(row.images[0].url) : ''
+      thumbnailUrl: firstSwagImageUrl(row)
     }))
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 }

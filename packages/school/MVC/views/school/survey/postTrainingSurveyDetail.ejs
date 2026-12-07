@@ -106,7 +106,7 @@
         <a href="/school/post-training-surveys" class="btn btn-outline-secondary">Back to list</a>
         <% if (surveyRow.canAddSurveyUpdate) { %>
           <button type="button" class="btn btn-primary" id="ptsComposerAddUpdate" data-survey-id="<%= recordId %>">
-            <i class="bi bi-journal-plus me-1" aria-hidden="true"></i> Add Updates To Survey
+            <i class="bi bi-journal-plus me-1" aria-hidden="true"></i> Add Updates/Actions to Survey
           </button>
         <% } %>
       </div>
@@ -124,6 +124,15 @@
 
 <script src="/scripts/schoolMessageUi.js"></script>
 <script src="/scripts/attendanceExcuseReasonPickerClient.js"></script>
+<script src="/scripts/schoolModalStack.js"></script>
+<%- include('school/studentFileTimeline/partials/assets') %>
+<script>
+  if (window.SchoolTimeline) {
+    SchoolTimeline.configure({ apiBase: '/school/student-timeline/api' });
+    SchoolTimeline.init();
+  }
+</script>
+<script src="/scripts/notificationCenterEmailPreviewDevices.js"></script>
 <script src="/scripts/postTrainingSurveyUpdateModal.js"></script>
 <script src="/scripts/postTrainingSurveyComposer.js"></script>
 <% if (canEditSurvey || surveyRow.canAddSurveyUpdate) { %>

@@ -1,0 +1,67 @@
+<% const canUpdateFlag = typeof canUpdate !== 'undefined' && canUpdate === true; %>
+<% const surveyAccessPolicy = (typeof postTrainingSurveyAccessPolicy !== 'undefined' && postTrainingSurveyAccessPolicy) || { validityDays: 14, authentication: { enabled: false, fields: [] } }; %>
+<% const surveyAccessFields = (typeof postTrainingSurveyAccessFieldCatalog !== 'undefined' && Array.isArray(postTrainingSurveyAccessFieldCatalog)) ? postTrainingSurveyAccessFieldCatalog : []; %>
+<section class="school-settings-panel card border-0 shadow-sm" id="post-training-survey-email-settings" role="tabpanel" aria-labelledby="settings-tab-post-training-survey-email-settings" tabindex="0" hidden>
+  <header class="school-settings-panel-header card-header px-4 py-3">
+    <div class="d-flex align-items-center gap-3">
+      <span class="school-settings-nav-icon"><i class="bi bi-shield-check" aria-hidden="true"></i></span>
+      <div>
+        <h2 class="h5 fw-bold mb-1">Post Training Survey Email Settings</h2>
+        <p class="small text-muted mb-0">Set how long survey links remain valid and whether recipients must verify their identity.</p>
+      </div>
+    </div>
+  </header>
+  <div class="card-body p-4">
+    <div class="alert alert-info border-0 mb-4">
+      These settings apply to Post Training Survey links for the active organization. Changes to validity are applied when an existing link is opened.
+    </div>
+    <form id="postTrainingSurveyEmailSettingsForm" novalidate>
+      <input type="hidden" name="actionStateId" value="<%= actionStateId || '' %>">
+      <div class="row g-4">
+        <div class="col-lg-5">
+          <label class="form-label fw-semibold" for="postTrainingSurveyValidityDays">Days of validity</label>
+          <div class="input-group">
+            <input class="form-control" type="number" min="1" max="365" step="1" id="postTrainingSurveyValidityDays" name="validityDays" value="<%= surveyAccessPolicy.validityDays || 14 %>" <%= canUpdateFlag ? '' : 'disabled' %>>
+            <span class="input-group-text">days</span>
+          </div>
+          <div class="form-text">Use a value from 1 to 365 days.</div>
+        </div>
+        <div class="col-lg-7">
+          <div class="d-flex align-items-center justify-content-between gap-3 border rounded p-3">
+            <div>
+              <label class="form-label fw-semibold mb-1" for="postTrainingSurveyAuthenticationEnabled">Survey recipient verification</label>
+              <div class="form-text">Require the recipient to provide selected profile information before accessing the survey.</div>
+            </div>
+            <div class="form-check form-switch mb-0">
+              <input class="form-check-input" type="checkbox" role="switch" id="postTrainingSurveyAuthenticationEnabled" name="authenticationEnabled" <%= surveyAccessPolicy.authentication?.enabled === true ? 'checked' : '' %> <%= canUpdateFlag ? '' : 'disabled' %>>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="border rounded p-3 mt-4" id="postTrainingSurveyAuthenticationFieldsPanel">
+        <h3 class="h6 fw-semibold mb-1">Information to verify</h3>
+        <p class="small text-muted mb-3">When verification is enabled, all selected fields that have a value on the student record must match.</p>
+        <div class="row g-3">
+          <% surveyAccessFields.forEach((field) => { %>
+            <div class="col-md-6">
+              <div class="form-check">
+                <input class="form-check-input post-training-survey-auth-field" type="checkbox" id="postTrainingSurveyAuth_<%= field.key %>" name="authenticationFields" value="<%= field.key %>" data-read-only="<%= canUpdateFlag ? '0' : '1' %>" <%= surveyAccessPolicy.authentication?.fields?.includes(field.key) ? 'checked' : '' %> <%= canUpdateFlag ? '' : 'disabled' %>>
+                <label class="form-check-label" for="postTrainingSurveyAuth_<%= field.key %>"><%= field.label %></label>
+                <div class="form-text ms-4"><%= field.description %></div>
+              </div>
+            </div>
+          <% }); %>
+        </div>
+      </div>
+      <div class="alert alert-danger d-none mt-4" id="postTrainingSurveyEmailSettingsError" role="alert"></div>
+      <div class="alert alert-success d-none mt-4" id="postTrainingSurveyEmailSettingsSuccess" role="status"></div>
+      <% if (canUpdateFlag) { %>
+        <div class="d-flex justify-content-end mt-4">
+          <button class="btn btn-primary" type="submit" id="btnSavePostTrainingSurveyEmailSettings">
+            <i class="bi bi-save me-1"></i>Save Survey Email Settings
+          </button>
+        </div>
+      <% } %>
+    </form>
+  </div>
+</section>

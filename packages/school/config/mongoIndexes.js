@@ -96,5 +96,22 @@ module.exports = Object.freeze({
       options: { name: 'idx_school_email_templates_org_scope_active_updated' }
     },
     { key: { orgId: 1, updatedAt: -1 }, options: { name: 'idx_school_email_templates_org_updated' } }
+  ],
+  schoolPostTrainingSurveyAccessTokens: [
+    { key: { id: 1 }, options: { name: 'idx_school_pts_access_tokens_id', unique: true } },
+    { key: { tokenHash: 1 }, options: { name: 'idx_school_pts_access_tokens_hash', unique: true } },
+    { key: { orgId: 1, surveyId: 1, createdAt: -1 }, options: { name: 'idx_school_pts_access_tokens_org_survey_created' } },
+    { key: { expiresAt: 1 }, options: { name: 'idx_school_pts_access_tokens_expires' } },
+    { key: { orgId: 1, surveyId: 1, status: 1, completedAt: 1 }, options: { name: 'idx_school_pts_access_tokens_completion' } }
+  ],
+  schoolPostTrainingSurveyAccessPolicies: [
+    { key: { id: 1 }, options: { name: 'idx_school_pts_access_policies_id', unique: true } },
+    { key: { orgId: 1, serviceKey: 1 }, options: { name: 'idx_school_pts_access_policies_org_service', unique: true } },
+    { key: { orgId: 1, updatedAt: -1 }, options: { name: 'idx_school_pts_access_policies_org_updated' } }
+  ],
+  schoolPostTrainingSurveyVerificationAttempts: [
+    { key: { id: 1 }, options: { name: 'idx_school_pts_verify_attempts_id', unique: true } },
+    { key: { tokenHash: 1, sessionHash: 1 }, options: { name: 'idx_school_pts_verify_attempts_token_session', unique: true } },
+    { key: { expiresAt: 1 }, options: { name: 'idx_school_pts_verify_attempts_expiry', expireAfterSeconds: 0 } }
   ]
 });

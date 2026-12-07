@@ -231,7 +231,7 @@
       await global.SchoolMessageUi.showAlert(title, icon, String(message || ''), { html: true });
       return null;
     }
-    alert(String(message || title));
+    console.error(String(message || title));
     return null;
   }
 
@@ -676,8 +676,9 @@
     list.innerHTML = options.map((row) => {
       const id = String(row.id || '');
       const checked = state.eligibleSwagIds.has(id);
-      const thumb = row.thumbnailUrl
-        ? '<img src="' + escapeHtml(row.thumbnailUrl) + '" alt="" class="pts-swag-thumb">'
+      const thumbnailUrl = String(row.thumbnailUrl || '').trim();
+      const thumb = thumbnailUrl
+        ? '<img src="' + escapeHtml(encodeURI(thumbnailUrl)) + '" alt="" class="pts-swag-thumb" loading="lazy" decoding="async">'
         : '<span class="pts-swag-thumb-placeholder"><i class="bi bi-gift" aria-hidden="true"></i></span>';
       return '<div class="col-md-6">'
         + '<label class="d-flex align-items-center gap-2 pts-swag-tile">'
@@ -799,10 +800,8 @@
     const error = document.getElementById('ptsSurveyHubError');
     if (loading) loading.classList.add('d-none');
     if (content) content.classList.add('d-none');
-    if (error) {
-      error.textContent = message || 'Unable to load surveys.';
-      error.classList.remove('d-none');
-    }
+    if (error) error.classList.add('d-none');
+    void showMessageModalAlert(message || 'Unable to load surveys.', 'danger', 'Post Training Surveys');
   }
 
   function persistHubStudentContext(studentId, studentName) {
@@ -1160,6 +1159,7 @@
     }
     global.postTrainingSurveyUpdateModal.open({
       surveyId: state.surveyId,
+      surveyLabel: [state.studentName, state.surveyId].filter(Boolean).join(' · '),
       surveyStatus: state.surveyStatus,
       canEditTimestamp: state.canEditSurveyUpdateTimestamp,
       getActionStateId: () => state.actionStateId,
@@ -1176,6 +1176,18 @@
         } else {
           await showToast('Survey update saved.', 'success');
         }
+      },
+      onEmailSuccess: async () => {
+        try {
+          const response = await fetch(API_BASE + '/' + encodeURIComponent(state.surveyId), { headers: { Accept: 'application/json', 'X-AJAX-Request': 'true' } });
+          const data = await response.json().catch(() => ({}));
+          if (data.status === 'success' && data.survey) {
+            applySurveyToState(data.survey);
+            renderComposerFormFields(data.survey.assigneePersonId || '');
+            updateComposerChrome();
+          }
+        } catch (_) { /* the activity is already persisted; a later refresh will reconcile UI state */ }
+        await showToast('Survey email queued or scheduled successfully.', 'success');
       }
     });
   }
@@ -1193,7 +1205,8 @@
     const loadingToken = beginSurveyLoading('Loading survey…');
     setComposerLoading(true);
     try {
-      await Promise.all([ensureStaffOptions(), ensureSwagOptions()]);
+      const dependencies = await Promise.allSettled([ensureStaffOptions(), ensureSwagOptions()]);
+      const dependencyError = dependencies.find((result) => result.status === 'rejected')?.reason;
       renderStudentHeroBanner(document.getElementById('ptsComposerStudentBanner'), {
         studentId: state.studentId,
         studentName: state.studentName,
@@ -1202,6 +1215,9 @@
       renderComposerFormFields(survey.assigneePersonId || '');
       setComposerLoading(false);
       updateComposerChrome();
+      if (dependencyError) {
+        await showToast(dependencyError.message || 'Some survey options could not be loaded.', 'warning');
+      }
       installSurveyUpdateModalIfNeeded();
       installSurveyReasonPickerIfNeeded();
     } catch (err) {

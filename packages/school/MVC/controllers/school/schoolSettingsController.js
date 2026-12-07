@@ -56,6 +56,7 @@ const wisdomOfDayPolicyModel = require('../../models/school/wisdomOfDayPolicyMod
 const wisdomOfDayPolicyService = require('../../services/school/wisdomOfDayPolicyService');
 const wisdomOfDayAccessService = require('../../services/school/wisdomOfDayAccessService');
 const schoolEmailTemplateRegistry = require('../../services/school/schoolEmailTemplateRegistry');
+const postTrainingSurveyAccessPolicyService = require('../../services/school/postTrainingSurveyAccessPolicyService');
 
 const CONDUCT_LEVEL_CODES = Object.freeze(
   (conductRatingScalePolicyModel.DEFAULT_POLICY?.levels || []).map((row) => String(row.code))
@@ -444,6 +445,7 @@ async function loadSettingsPageData(req) {
     wisdomOfDayPolicy,
     uploadLimitsPolicy,
     schedulingTimePolicy,
+    postTrainingSurveyAccessPolicy,
     canUpdate,
     canConfigureWordOfDay,
     canConfigureWisdomOfDay
@@ -464,6 +466,7 @@ async function loadSettingsPageData(req) {
     wisdomOfDayPolicyModel.getPolicyForOrg(activeOrgId),
     uploadLimitsPolicyModel.getPolicyForOrg(activeOrgId),
     schedulingTimePolicyModel.getPolicyForOrg(activeOrgId),
+    postTrainingSurveyAccessPolicyService.getPolicyForOrg(activeOrgId),
     userCanUpdateSchoolSettings(req.user, req.ip),
     wordOfDayAccessService.userCanConfigureWordOfDay(req.user, req.ip),
     wisdomOfDayAccessService.userCanConfigureWisdomOfDay(req.user, req.ip)
@@ -585,6 +588,8 @@ async function loadSettingsPageData(req) {
     statutoryHolidayMappingDefaultYear: String(currentYear),
     departmentOptions,
     statutoryHolidaySchemes,
+    postTrainingSurveyAccessPolicy,
+    postTrainingSurveyAccessFieldCatalog: postTrainingSurveyAccessPolicyService.getFieldCatalog(),
     studentAttendanceReportTemplateLabel: studentAttendanceReportLabels.reportTemplateLabel,
     studentAttendanceReportTemplateCapabilities: studentAttendanceReportLabels.reportTemplateCapabilities,
     studentAttendanceReportOverallLabel: studentAttendanceReportLabels.overallReportTemplateLabel,
@@ -1292,6 +1297,44 @@ async function saveSchedulingTimePolicy(req, res) {
   }
 }
 
+async function getPostTrainingSurveyAccessPolicy(req, res) {
+  try {
+    const activeOrgId = activeOrgIdOrThrow(req.user);
+    const policy = await postTrainingSurveyAccessPolicyService.getPolicyForOrg(activeOrgId);
+    return res.json({
+      status: 'success',
+      policy,
+      fields: postTrainingSurveyAccessPolicyService.getFieldCatalog()
+    });
+  } catch (error) {
+    return res.status(Number(error?.statusCode) || 500).json({
+      status: 'error',
+      message: error?.message || 'Failed to load Post Training Survey email settings.'
+    });
+  }
+}
+
+async function savePostTrainingSurveyAccessPolicy(req, res) {
+  try {
+    const activeOrgId = activeOrgIdOrThrow(req.user);
+    const policy = await postTrainingSurveyAccessPolicyService.savePolicyForOrg(
+      activeOrgId,
+      req.body || {},
+      req.user?.id || req.user?.userId || 'system'
+    );
+    return res.json({
+      status: 'success',
+      message: 'Post Training Survey email settings were updated.',
+      policy
+    });
+  } catch (error) {
+    return res.status(Number(error?.statusCode) || 400).json({
+      status: 'error',
+      message: error?.message || 'Failed to save Post Training Survey email settings.'
+    });
+  }
+}
+
 function redirectLegacyConductSettings(_req, res) {
   return res.redirect('/school/settings#conduct-rating-scale');
 }
@@ -1326,6 +1369,8 @@ module.exports = {
   saveAutosavePolicy,
   saveUploadLimitsPolicy,
   saveSchedulingTimePolicy,
+  getPostTrainingSurveyAccessPolicy,
+  savePostTrainingSurveyAccessPolicy,
   saveSessionAccessPolicy,
   previewSessionAccessTestNotification,
   sendSessionAccessTestNotification,

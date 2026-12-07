@@ -1,0 +1,111 @@
+<% const ctx = responseContext || {}; %>
+<% const survey = ctx.survey || {}; %>
+<% const completed = ctx.completed === true; %>
+<% const expired = ctx.expired === true; %>
+<% const authenticationRequired = ctx.authenticationRequired === true; %>
+<% const verified = ctx.verified === true; %>
+<% const verificationFields = Array.isArray(ctx.verificationFields) ? ctx.verificationFields : []; %>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="<%= csrfToken || '' %>">
+  <title><%= title || 'Post Training Survey' %></title>
+  <style>
+    :root { color-scheme: light; font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; background: #eef4fb; color: #172b4d; }
+    main { width: min(100%, 680px); background: #fff; border: 1px solid #d8e2ef; border-radius: 18px; box-shadow: 0 18px 44px rgba(18, 48, 88, .12); overflow: hidden; }
+    header { padding: 30px 34px; color: #fff; background: linear-gradient(135deg, #087f8c, #185abd); }
+    header h1 { margin: 8px 0 0; font-size: clamp(1.6rem, 4vw, 2.2rem); }
+    header p { margin: 0; text-transform: uppercase; letter-spacing: .12em; font-size: .75rem; font-weight: 700; opacity: .9; }
+    section { padding: 34px; }
+    .status { padding: 16px 18px; border-radius: 12px; background: #f3f7fb; border-left: 4px solid #185abd; line-height: 1.6; }
+    .status.success { border-left-color: #168a52; background: #eefaf3; }
+    .status.warning { border-left-color: #d38b00; background: #fff9e9; }
+    .muted { color: #5c6f86; }
+    form { margin-top: 24px; }
+    label { display: block; margin-bottom: 6px; font-weight: 600; }
+    input { width: 100%; box-sizing: border-box; padding: 11px 12px; border: 1px solid #cbd7e5; border-radius: 8px; font: inherit; }
+    .field { margin-bottom: 16px; }
+    button { border: 0; border-radius: 8px; padding: 11px 18px; color: #fff; background: #185abd; font: inherit; font-weight: 700; cursor: pointer; }
+    button:disabled { opacity: .65; cursor: wait; }
+    .error { display: none; margin-top: 16px; padding: 12px 14px; color: #842029; background: #f8d7da; border: 1px solid #f1aeb5; border-radius: 8px; }
+    @media (max-width: 520px) { body { padding: 10px; } header, section { padding: 24px 20px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <p>Post Training Survey</p>
+      <h1>We value your feedback</h1>
+    </header>
+    <section>
+      <% if (completed) { %>
+        <div class="status success"><strong>Thank you.</strong><br>This survey has already been completed.</div>
+      <% } else if (expired) { %>
+        <div class="status warning"><strong>This survey link is no longer available.</strong><br>Please contact your training team for a new invitation.</div>
+      <% } else if (authenticationRequired && !verified) { %>
+        <div class="status">
+          <strong>Verify your identity</strong><br>
+          Enter the information requested below before accessing this survey.
+        </div>
+        <form id="postTrainingSurveyVerificationForm" data-api-url="<%= verificationApiUrl %>">
+          <% verificationFields.forEach((field) => { %>
+            <div class="field">
+              <label for="verification_<%= field.key %>"><%= field.label %></label>
+              <input
+                id="verification_<%= field.key %>"
+                name="<%= field.key %>"
+                type="<%= field.inputType || 'text' %>"
+                autocomplete="<%= field.autocomplete || 'off' %>"
+                required
+              >
+            </div>
+          <% }); %>
+          <button type="submit" id="postTrainingSurveyVerifyButton">Continue to survey</button>
+          <div class="error" id="postTrainingSurveyVerificationError" role="alert"></div>
+        </form>
+      <% } else { %>
+        <div class="status">
+          <strong>Hello <%= survey.studentName || 'there' %>.</strong><br>
+          The survey response form will appear here when the Post Training Survey questionnaire is enabled for this invitation.
+        </div>
+        <p class="muted">Survey reference: <%= survey.id || '—' %></p>
+        <div id="postTrainingSurveyResponseMount" data-completion-url="<%= completionApiUrl %>"></div>
+      <% } %>
+    </section>
+  </main>
+  <script>
+    (() => {
+      const form = document.getElementById('postTrainingSurveyVerificationForm');
+      if (!form) return;
+      const button = document.getElementById('postTrainingSurveyVerifyButton');
+      const error = document.getElementById('postTrainingSurveyVerificationError');
+      const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        error.style.display = 'none';
+        button.disabled = true;
+        const values = {};
+        new FormData(form).forEach((value, key) => { values[key] = String(value || ''); });
+        try {
+          const response = await fetch(form.dataset.apiUrl, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'CSRF-Token': csrf, 'X-CSRF-Token': csrf },
+            body: JSON.stringify({ values })
+          });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data.message || 'Unable to verify your identity.');
+          window.location.reload();
+        } catch (requestError) {
+          error.textContent = requestError.message || 'Unable to verify your identity.';
+          error.style.display = 'block';
+          button.disabled = false;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

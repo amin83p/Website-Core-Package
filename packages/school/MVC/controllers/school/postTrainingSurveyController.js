@@ -7,6 +7,7 @@ const postTrainingSurveyUpdateAccessService = require('../../services/school/pos
 const postTrainingSurveyDeleteAccessService = require('../../services/school/postTrainingSurveyDeleteAccessService');
 const postTrainingSurveyPlannerService = require('../../services/school/postTrainingSurveyPlannerService');
 const postTrainingSurveyEmailTemplateService = require('../../services/school/postTrainingSurveyEmailTemplateService');
+const postTrainingSurveyEmailDeliveryService = require('../../services/school/postTrainingSurveyEmailDeliveryService');
 const { requireCoreModule } = require('../../services/school/schoolCoreContracts');
 const paginate = requireCoreModule('MVC/utils/paginationHelper');
 const { isAjax, buildDataServiceQuery } = requireCoreModule('MVC/utils/generalTools');
@@ -237,6 +238,107 @@ exports.getSurveyTimelineApi = async (req, res) => {
     return res.json({ status: 'success', timeline });
   } catch (error) {
     return res.status(400).json({ status: 'error', message: error.message });
+  }
+};
+
+exports.getSurveyEmailStatusApi = async (req, res) => {
+  try {
+    const orgId = getActiveOrgIdOrThrow(req.user);
+    const id = String(req.params.id || '').trim();
+    const survey = await postTrainingSurveyService.getSurveyById(id, orgId, req.user);
+    const deliveryStatus = await postTrainingSurveyEmailDeliveryService.getDeliveryStatus({
+      orgId,
+      surveyId: id,
+      survey
+    });
+    const templates = await postTrainingSurveyEmailTemplateService.listTemplatesForOrg(orgId, req.user);
+    return res.json({ status: 'success', deliveryStatus, templates });
+  } catch (error) {
+    const status = error.statusCode || 400;
+    return res.status(status).json({ status: 'error', message: error.message });
+  }
+};
+
+exports.previewSurveyEmailApi = async (req, res) => {
+  try {
+    const orgId = getActiveOrgIdOrThrow(req.user);
+    const id = String(req.params.id || '').trim();
+    const preview = await postTrainingSurveyEmailDeliveryService.prepareEmail({
+      surveyId: id,
+      orgId,
+      reqUser: req.user,
+      req,
+      templateId: req.body?.templateId
+    });
+    return res.json({ status: 'success', preview });
+  } catch (error) {
+    const status = error.statusCode || 400;
+    return res.status(status).json({ status: 'error', message: error.message, deliveryStatus: error.deliveryStatus });
+  }
+};
+
+exports.sendSurveyEmailApi = async (req, res) => {
+  try {
+    const orgId = getActiveOrgIdOrThrow(req.user);
+    const id = String(req.params.id || '').trim();
+    const result = await postTrainingSurveyEmailDeliveryService.sendPreparedEmail({
+      surveyId: id,
+      orgId,
+      reqUser: req.user,
+      req,
+      draftId: req.body?.draftId,
+      sendNow: req.body?.sendNow !== false,
+      sendAtLocal: req.body?.sendAtLocal
+    });
+    return res.json({ status: 'success', result });
+  } catch (error) {
+    const status = error.statusCode || 400;
+    return res.status(status).json({ status: 'error', message: error.message, deliveryStatus: error.deliveryStatus });
+  }
+};
+
+exports.showPublicSurveyResponse = async (req, res) => {
+  try {
+    const responseContext = await postTrainingSurveyEmailDeliveryService.getPublicResponseContext(req.params.token, req);
+    return res.render('school/survey/postTrainingSurveyPublicResponse', {
+      layout: false,
+      title: 'Post Training Survey',
+      responseContext,
+      completionApiUrl: `/school/post-training-surveys/public/respond/${encodeURIComponent(req.params.token)}/complete`,
+      verificationApiUrl: `/school/post-training-surveys/public/respond/${encodeURIComponent(req.params.token)}/verify`,
+      csrfToken: req.session?.csrfToken || ''
+    });
+  } catch (error) {
+    const status = error.statusCode || 404;
+    return res.status(status).render('error', { title: 'Survey link unavailable', message: error.message });
+  }
+};
+
+exports.verifyPublicSurveyApi = async (req, res) => {
+  try {
+    const result = await postTrainingSurveyEmailDeliveryService.verifyPublicSurvey({
+      token: req.params.token,
+      submittedValues: req.body?.values || req.body || {},
+      req
+    });
+    return res.json({ status: 'success', result });
+  } catch (error) {
+    const status = error.statusCode || 400;
+    return res.status(status).json({
+      status: 'error',
+      message: error.message,
+      retryAt: error.retryAt || ''
+    });
+  }
+};
+
+exports.completePublicSurveyApi = async (req, res) => {
+  try {
+    const result = await postTrainingSurveyEmailDeliveryService.completePublicSurvey(req.params.token, req);
+    return res.json({ status: 'success', result });
+  } catch (error) {
+    const status = error.statusCode || 400;
+    return res.status(status).json({ status: 'error', message: error.message });
   }
 };
 

@@ -1,9 +1,23 @@
 'use strict';
 
+const path = require('path');
 const emailDispatchService = require('./emailDispatchService');
 const resendEmailService = require('./resendEmailService');
 const emailProviderProfileService = require('./emailProviderProfileService');
 const emailOutboxService = require('./emailOutboxService');
+
+async function syncSchoolPostTrainingSurveyStatus(row, status, errorMessage = '') {
+  if (cleanText(row?.meta?.source) !== 'post_training_survey') return;
+  try {
+    const deliveryService = require(path.join(
+      __dirname,
+      '../../packages/school/MVC/services/school/postTrainingSurveyEmailDeliveryService'
+    ));
+    await deliveryService.syncOutboxStatus(row, status, errorMessage);
+  } catch (_) {
+    // Delivery should not be marked failed because an optional survey activity log failed.
+  }
+}
 
 function cleanText(value) {
   return String(value || '').trim();
@@ -76,11 +90,13 @@ const emailOutboxDispatchService = {
       try {
         await emailOutboxService.markSending(id);
         await sendOutboxRow(row);
-        await emailOutboxService.markSent(id);
+        const sentRow = await emailOutboxService.markSent(id);
+        await syncSchoolPostTrainingSurveyStatus({ ...row, ...(sentRow || {}) }, 'sent');
         metrics.sent += 1;
         if (logger) logger.info(`Sent outbox email ${id} to ${cleanText(row.to)}`);
       } catch (error) {
-        await emailOutboxService.markFailed(id, error?.message || String(error));
+        const failedRow = await emailOutboxService.markFailed(id, error?.message || String(error));
+        await syncSchoolPostTrainingSurveyStatus({ ...row, ...(failedRow || {}) }, 'failed', error?.message || String(error));
         metrics.failed += 1;
         if (logger) logger.error(`Failed outbox email ${id}: ${error?.message || error}`);
       }

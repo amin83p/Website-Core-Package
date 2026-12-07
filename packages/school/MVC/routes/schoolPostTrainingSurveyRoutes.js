@@ -101,6 +101,21 @@ router.get('/api/:id/timeline',
   trackActionState(SURVEYS, OPERATIONS.READ, { requireToken: false, keepActive: true }),
   ctrl.getSurveyTimelineApi);
 
+router.get('/api/:id/email/status',
+  requireAccess(SURVEYS, OPERATIONS.READ),
+  trackActionState(SURVEYS, OPERATIONS.READ, { requireToken: false, keepActive: true }),
+  ctrl.getSurveyEmailStatusApi);
+
+router.post('/api/:id/email/preview',
+  requireAccess(SURVEYS, OPERATIONS.UPDATE),
+  trackActionState(SURVEYS, OPERATIONS.UPDATE, mutation),
+  ctrl.previewSurveyEmailApi);
+
+router.post('/api/:id/email/send',
+  requireAccess(SURVEYS, OPERATIONS.UPDATE),
+  trackActionState(SURVEYS, OPERATIONS.UPDATE, mutation),
+  ctrl.sendSurveyEmailApi);
+
 router.get('/api/:id',
   requireAccess(SURVEYS, OPERATIONS.READ),
   trackActionState(SURVEYS, OPERATIONS.READ, { requireToken: false, keepActive: true }),

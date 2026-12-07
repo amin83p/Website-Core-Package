@@ -11472,6 +11472,11 @@
       "collectionName": "schoolEmailTemplates"
     },
     {
+      "entityType": "schoolPostTrainingSurveyAccessTokens",
+      "label": "Post Training Survey Access Tokens",
+      "collectionName": "schoolPostTrainingSurveyAccessTokens"
+    },
+    {
       "entityType": "tasks",
       "label": "Tasks",
       "collectionName": "schoolTasks"

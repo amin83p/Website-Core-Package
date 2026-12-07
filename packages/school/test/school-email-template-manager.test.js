@@ -60,21 +60,40 @@ test('school email service validates, sanitizes, and previews scoped template co
   const normalized = templateService.normalizeInput({
     name: 'Student invite',
     subjectTemplate: 'Hi {{Student_name}}',
-    bodyTextTemplate: 'Open {{Survey_link}}',
+    bodyTextTemplate: '{{ORG_NAME}}: Open {{Survey_link}}',
     bodyHtmlTemplate: '<p onclick="alert(1)">{{ORG_NAME}}</p>'
   });
   assert.equal(normalized.subjectTemplate, 'Hi {{STUDENT_NAME}}');
-  assert.equal(normalized.bodyTextTemplate, 'Open {{SURVEY_LINK}}');
+  assert.equal(normalized.bodyTextTemplate, '{{ORG_NAME}}: Open {{SURVEY_LINK}}');
   assert.doesNotMatch(normalized.bodyHtmlTemplate, /onclick/i);
   const preview = templateService.renderPreview({
     serviceKey: 'POST_TRAINING_SURVEY',
     subsectionKey: 'EMAILS_TO_STUDENTS',
     input: normalized,
-    reqUser: { activeOrgName: 'Demo School' }
+    reqUser: { activeOrgId: '900000', activeOrgDisplay: { orgId: '900000', name: 'Demo School' } }
   });
   assert.match(preview.subject, /Alex Student/);
+  assert.match(preview.plainText, /Demo School/);
   assert.match(preview.plainText, /sample-preview-link/);
   assert.match(preview.html, /<html/i);
+});
+
+test('school email preview banner shows only the registered service section', () => {
+  const input = templateService.normalizeInput({
+    name: 'Post Training Survey – Student Invitation',
+    subjectTemplate: 'Survey invitation',
+    bodyTextTemplate: 'Please complete the survey.',
+    bodyHtmlTemplate: '<p>Please complete the survey.</p>'
+  });
+  const preview = templateService.renderPreview({
+    serviceKey: 'POST_TRAINING_SURVEY',
+    subsectionKey: 'EMAILS_TO_STUDENTS',
+    input,
+    reqUser: { activeOrgId: '900000' }
+  });
+  assert.match(preview.html, />Post Training Survey<\/p>/);
+  assert.doesNotMatch(preview.html, /Post Training Survey – Student Invitation/);
+  assert.doesNotMatch(preview.html, />Emails to Students<\/p>/);
 });
 
 test('school email starter template is responsive and uses the survey CTA and hero image', () => {

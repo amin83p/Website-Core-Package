@@ -194,8 +194,8 @@ function renderPreview({ serviceKey, subsectionKey, input = {}, reqUser, overrid
   const rawHtml = bodyInner
     ? buildBrandedEmailLayout({
       baseUrl: text(reqUser?.baseUrl || reqUser?.appBaseUrl),
-      eyebrow: subsection.label,
-      title: normalized.name,
+      eyebrow: registry.getService(serviceKey)?.label || subsection.label,
+      title: '',
       preheader: subject,
       bodyHtml: bodyInner
     })
