@@ -25,3 +25,11 @@ test('session manager syncs Reports nav badge from report instance state', () =>
   assert.match(source, /function syncPendingReportsHint\(\) \{\s*syncSessionReportsNavBadge\(\);/);
   assert.match(source, /renderSessionReportInstances\(\)[\s\S]*syncPendingReportsHint\(\)/);
 });
+
+test('Reports tab refreshes skill coverage and preserves the bootstrap badge status', () => {
+  const source = read('packages/school/MVC/views/school/class/sessionManager.ejs');
+  assert.match(source, /if \(id === 'assignments'\) \{[\s\S]*includeSkillCoverage: 1/);
+  assert.match(source, /const bootstrapRows = !sessionReportsPanelHydrated/);
+  assert.match(source, /pendingCount/);
+  assert.match(source, /sessionReportNavSummaryInitial\?\.pendingCount/);
+});

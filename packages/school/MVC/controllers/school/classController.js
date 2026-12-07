@@ -5024,8 +5024,12 @@ async function manageSession(req, res) {
         );
         const reportAssignmentCreateAccessResolved = reportAssignmentCreateAccess;
         const sessionConductReadyForReportsNav = sessionConductService.isSessionConductReady(session);
+        const sessionReportPendingCount = (Array.isArray(sessionReportInstanceRows) ? sessionReportInstanceRows : [])
+            .filter((row) => !sessionReportInstanceService.isReportRowSubmitted(row))
+            .length;
         const sessionReportNavSummary = {
             instanceCount: Array.isArray(sessionReportInstanceRows) ? sessionReportInstanceRows.length : 0,
+            pendingCount: sessionReportPendingCount,
             hasAssignments: hasSessionReportsAssigned,
             sessionHasConductRequiredReports,
             conductReadyForReports: sessionConductReadyForReportsNav

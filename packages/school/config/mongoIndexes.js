@@ -84,5 +84,17 @@ module.exports = Object.freeze({
   schoolSessionStudentCases: [
     { key: { id: 1 }, options: { name: 'idx_school_session_student_cases_id', unique: true } },
     { key: { orgId: 1, classId: 1, sessionId: 1 }, options: { name: 'idx_school_session_student_cases_org_class_session' } }
+  ],
+  schoolEmailTemplates: [
+    { key: { id: 1 }, options: { name: 'idx_school_email_templates_id', unique: true } },
+    {
+      key: { orgId: 1, serviceKey: 1, subsectionKey: 1, nameKey: 1 },
+      options: { name: 'idx_school_email_templates_org_scope_name', unique: true }
+    },
+    {
+      key: { orgId: 1, serviceKey: 1, subsectionKey: 1, isActive: 1, updatedAt: -1 },
+      options: { name: 'idx_school_email_templates_org_scope_active_updated' }
+    },
+    { key: { orgId: 1, updatedAt: -1 }, options: { name: 'idx_school_email_templates_org_updated' } }
   ]
 });

@@ -119,6 +119,13 @@ const SCHOOL_SETTINGS_GROUPS = Object.freeze([
     description: 'Define standard daily time frames and earliest/latest class times for teacher availability.',
     icon: 'bi-clock',
     order: 49
+  }),
+  Object.freeze({
+    key: 'school-email-templates',
+    title: 'School Email Template',
+    description: 'Define reusable HTML and plain-text email templates for school services.',
+    icon: 'bi-envelope-paper',
+    order: 48.5
   })
 ]);
 

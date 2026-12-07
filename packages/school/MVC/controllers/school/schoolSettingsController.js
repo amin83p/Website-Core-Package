@@ -55,6 +55,7 @@ const wordOfDayAccessService = require('../../services/school/wordOfDayAccessSer
 const wisdomOfDayPolicyModel = require('../../models/school/wisdomOfDayPolicyModel');
 const wisdomOfDayPolicyService = require('../../services/school/wisdomOfDayPolicyService');
 const wisdomOfDayAccessService = require('../../services/school/wisdomOfDayAccessService');
+const schoolEmailTemplateRegistry = require('../../services/school/schoolEmailTemplateRegistry');
 
 const CONDUCT_LEVEL_CODES = Object.freeze(
   (conductRatingScalePolicyModel.DEFAULT_POLICY?.levels || []).map((row) => String(row.code))
@@ -589,7 +590,8 @@ async function loadSettingsPageData(req) {
     studentAttendanceReportOverallLabel: studentAttendanceReportLabels.overallReportTemplateLabel,
     studentAttendanceReportOverallLabels: studentAttendanceReportLabels.overallReportTemplateLabels,
     semiMonthlyReportTemplateLabels: semiMonthlyReportLabels.reportTemplateLabels,
-    semiMonthlyReportOverallLabels: semiMonthlyReportLabels.overallReportTemplateLabels
+    semiMonthlyReportOverallLabels: semiMonthlyReportLabels.overallReportTemplateLabels,
+    schoolEmailTemplateCatalog: schoolEmailTemplateRegistry.getCatalog()
   };
 }
 

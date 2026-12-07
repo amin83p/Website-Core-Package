@@ -86,7 +86,11 @@ async function streamUploadFromGateway(req, res) {
     return;
   }
 
-  const forceSameOriginStream = isBrowserStreamableMediaPath(relative);
+  // Preview iframes and browser-side preview asset inlining must stay on the
+  // application origin. A redirect to the remote gateway can be blocked by
+  // iframe/CORS policy even though the image would load in a normal page.
+  const forcePreviewStream = String(req.query?.preview || '').trim() === '1';
+  const forceSameOriginStream = forcePreviewStream || isBrowserStreamableMediaPath(relative);
   if (shouldRedirectRemoteUploadRead() && !forceSameOriginStream) {
     const remoteUrl = buildPublicGatewayUploadUrlFromRequest(req);
     if (remoteUrl) {

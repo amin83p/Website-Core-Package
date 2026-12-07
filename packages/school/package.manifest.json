@@ -11467,6 +11467,11 @@
       "collectionName": "schoolPostTrainingSurveyEmailTemplates"
     },
     {
+      "entityType": "schoolEmailTemplates",
+      "label": "School Email Templates",
+      "collectionName": "schoolEmailTemplates"
+    },
+    {
       "entityType": "tasks",
       "label": "Tasks",
       "collectionName": "schoolTasks"

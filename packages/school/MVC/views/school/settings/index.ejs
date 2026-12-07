@@ -2313,6 +2313,8 @@
           </form>
         </div>
       </section>
+
+      <%- include('partials/schoolEmailTemplatesPanel', { canUpdate: canUpdateFlag, actionStateId, schoolEmailTemplateCatalog: (typeof schoolEmailTemplateCatalog !== 'undefined' ? schoolEmailTemplateCatalog : []) }) %>
     </main>
   </div>
 </div>
@@ -2390,7 +2392,12 @@
   </div>
 </div>
 
+<%- include('../../../../../../MVC/views/partials/modal_MediaManager') %>
+
 <script src="/scripts/htmlTemplateEditor.js"></script>
+<script src="/scripts/mediaManagerModal.js"></script>
+<script src="/scripts/schoolSettingsMediaPicker.js"></script>
+<script src="/scripts/schoolEmailTemplates.js?v=preview-assets-20261206-2"></script>
 <script src="/scripts/timesheetDisplayComposer.js"></script>
 <script src="/scripts/schoolSettingsFormPayload.js"></script>
 

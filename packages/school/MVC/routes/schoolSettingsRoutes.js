@@ -1,8 +1,14 @@
 'use strict';
 
 const express = require('express');
+const multer = require('multer');
+const path = require('path');
 const router = express.Router();
 const ctrl = require('../controllers/school/schoolSettingsController');
+const emailTemplateCtrl = require('../controllers/school/schoolEmailTemplateController');
+const { requireCoreModule } = require('../services/school/schoolCoreContracts');
+const uploadStorage = requireCoreModule('MVC/services/uploadStorageService');
+const { IMAGE_EXTENSIONS } = require('../services/school/schoolSettingsMediaLibraryService');
 const {
   requireAuth,
   requireAccess,
@@ -21,10 +27,64 @@ const settingsMutationActionState = Object.freeze({
   allowSectionTokenFallback: true
 });
 
+const schoolSettingsMediaUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: uploadStorage.getMaxUploadFileMb() * 1024 * 1024,
+    files: 10
+  },
+  fileFilter: (req, file, callback) => {
+    const mimeType = String(file?.mimetype || '').toLowerCase();
+    const extension = path.extname(String(file?.originalname || '')).toLowerCase();
+    if (mimeType.startsWith('image/') && IMAGE_EXTENSIONS.has(extension)) return callback(null, true);
+    return callback(new Error('Only image files can be uploaded from the email template image picker.'));
+  }
+});
+
+function handleSchoolSettingsMediaUpload(req, res, next) {
+  return schoolSettingsMediaUpload.array('files', 10)(req, res, (error) => {
+    if (!error) return next();
+    return res.status(400).json({ status: 'error', message: error.message || 'Image upload failed.' });
+  });
+}
+
 router.get('/',
   requireAccess(SECTIONS.SCHOOL_SETTINGS, OPERATIONS.READ_ALL),
   trackActionState(SECTIONS.SCHOOL_SETTINGS, OPERATIONS.UPDATE, { keepActive: true }),
   ctrl.showSchoolSettings);
+
+router.get('/email-templates/catalog',
+  requireAccess(SECTIONS.SCHOOL_SETTINGS, OPERATIONS.READ_ALL),
+  emailTemplateCtrl.catalog);
+router.get('/email-templates',
+  requireAccess(SECTIONS.SCHOOL_SETTINGS, OPERATIONS.READ_ALL),
+  emailTemplateCtrl.list);
+router.get('/email-templates/media/library',
+  requireAccess(SECTIONS.SCHOOL_SETTINGS, OPERATIONS.READ_ALL),
+  emailTemplateCtrl.mediaLibrary);
+router.post('/email-templates/media/upload',
+  requireAccess(SECTIONS.SCHOOL_SETTINGS, OPERATIONS.UPDATE),
+  trackActionState(SECTIONS.SCHOOL_SETTINGS, OPERATIONS.UPDATE, settingsMutationActionState),
+  handleSchoolSettingsMediaUpload,
+  emailTemplateCtrl.mediaUpload);
+router.get('/email-templates/:id',
+  requireAccess(SECTIONS.SCHOOL_SETTINGS, OPERATIONS.READ_ALL),
+  emailTemplateCtrl.get);
+router.post('/email-templates',
+  requireAccess(SECTIONS.SCHOOL_SETTINGS, OPERATIONS.UPDATE),
+  trackActionState(SECTIONS.SCHOOL_SETTINGS, OPERATIONS.UPDATE, settingsMutationActionState),
+  emailTemplateCtrl.create);
+router.post('/email-templates/preview',
+  requireAccess(SECTIONS.SCHOOL_SETTINGS, OPERATIONS.READ_ALL),
+  emailTemplateCtrl.preview);
+router.post('/email-templates/:id',
+  requireAccess(SECTIONS.SCHOOL_SETTINGS, OPERATIONS.UPDATE),
+  trackActionState(SECTIONS.SCHOOL_SETTINGS, OPERATIONS.UPDATE, settingsMutationActionState),
+  emailTemplateCtrl.update);
+router.delete('/email-templates/:id',
+  requireAccess(SECTIONS.SCHOOL_SETTINGS, OPERATIONS.UPDATE),
+  trackActionState(SECTIONS.SCHOOL_SETTINGS, OPERATIONS.UPDATE, settingsMutationActionState),
+  emailTemplateCtrl.remove);
 
 router.post('/conduct-rating-scale',
   requireAccess(SECTIONS.SCHOOL_SETTINGS, OPERATIONS.UPDATE),

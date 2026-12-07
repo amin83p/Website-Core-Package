@@ -2,7 +2,7 @@
 <% const statusOptions = ['draft', 'new', 'in_progress', 'read']; %>
 <%
   const ptsEmailTemplatesSecondRow = (typeof canManageEmailTemplates !== 'undefined' && canManageEmailTemplates)
-    ? ['<div class="w-100 d-flex justify-content-end flex-wrap"><button type="button" class="btn btn-outline-primary btn-md mb-2" id="btnPtsEmailTemplates"><i class="bi bi-envelope-paper me-1"></i>Email templates</button></div>']
+    ? ['<div class="w-100 d-flex justify-content-end flex-wrap"><a class="btn btn-outline-primary btn-md mb-2" id="btnPtsEmailTemplates" href="/school/settings?serviceKey=POST_TRAINING_SURVEY&subsectionKey=EMAILS_TO_STUDENTS#school-email-templates"><i class="bi bi-envelope-paper me-1"></i>Email templates</a></div>']
     : [];
 %>
 
@@ -33,9 +33,6 @@
 <%- include('school/survey/partials/postTrainingSurveyStudentSearchModal') %>
 <%- include('school/survey/partials/postTrainingSurveyViewerModal') %>
 <%- include('school/survey/partials/postTrainingSurveyPickerModal') %>
-<% if (typeof canManageEmailTemplates !== 'undefined' && canManageEmailTemplates) { %>
-  <%- include('school/survey/partials/postTrainingSurveyEmailTemplatesModal') %>
-<% } %>
 <div class="table-scroll-wrapper" data-floating-row-actions="true">
   <table class="table-responsive size-md" id="first-table">
     <thead>
@@ -138,6 +135,5 @@
 <script src="/scripts/postTrainingSurveyComposer.js"></script>
 <script src="/scripts/postTrainingSurveyList.js"></script>
 <% if (typeof canManageEmailTemplates !== 'undefined' && canManageEmailTemplates) { %>
-  <script src="/scripts/notificationCenterEmailPreviewDevices.js"></script>
-  <script src="/scripts/postTrainingSurveyEmailTemplatesModal.js"></script>
+  <!-- postTrainingSurveyEmailTemplatesModal is retired; the compatibility partial and API remain available while Settings owns the UI. -->
 <% } %>

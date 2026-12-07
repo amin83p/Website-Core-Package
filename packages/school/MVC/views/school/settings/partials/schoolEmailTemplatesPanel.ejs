@@ -1,0 +1,380 @@
+<% const emailTemplateCatalogRows = (typeof schoolEmailTemplateCatalog !== 'undefined' && Array.isArray(schoolEmailTemplateCatalog)) ? schoolEmailTemplateCatalog : []; %>
+<% const initialEmailTemplatePlaceholders = emailTemplateCatalogRows[0]?.subsections?.[0]?.placeholders || []; %>
+<style>
+  #schoolEmailTemplateModal .school-email-template-modal-dialog,
+  #schoolEmailTemplatePreviewModal .school-email-template-preview-dialog {
+    width: min(1440px, calc(100vw - 2rem));
+    max-width: none;
+    height: calc(100vh - 2rem);
+    margin: 1rem auto;
+  }
+  #schoolEmailTemplateModal .modal-content,
+  #schoolEmailTemplatePreviewModal .modal-content {
+    min-height: 0;
+    height: 100%;
+    border-radius: 1rem;
+    overflow: hidden;
+  }
+  #schoolEmailTemplateModal .modal-header,
+  #schoolEmailTemplatePreviewModal .modal-header {
+    flex: 0 0 auto;
+    padding: 1.15rem 1.35rem;
+    background: linear-gradient(135deg, #f8fbff 0%, #eef5ff 100%);
+    border-bottom-color: rgba(13, 110, 253, .12);
+  }
+  #schoolEmailTemplateModal .modal-header .modal-title,
+  #schoolEmailTemplatePreviewModal .modal-header .modal-title {
+    letter-spacing: -.015em;
+  }
+  #schoolEmailTemplateForm {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    height: 100%;
+  }
+  #schoolEmailTemplateModal .school-email-template-modal-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 1.35rem 1.5rem 2rem;
+    background: #f8fafc;
+  }
+  #schoolEmailTemplateModal .school-email-template-modal-body > .row > [class*="col-"] {
+    min-width: 0;
+  }
+  #schoolEmailTemplateModal .school-email-template-modal-body .form-label {
+    font-weight: 600;
+    color: #334155;
+  }
+  #schoolEmailTemplateModal .school-email-template-modal-body .form-control,
+  #schoolEmailTemplateModal .school-email-template-modal-body .form-select {
+    border-color: #d7e0ea;
+    box-shadow: 0 .1rem .25rem rgba(15, 23, 42, .025);
+  }
+  #schoolEmailTemplateModal .school-email-template-modal-body .form-control:focus,
+  #schoolEmailTemplateModal .school-email-template-modal-body .form-select:focus {
+    border-color: rgba(13, 110, 253, .55);
+    box-shadow: 0 0 0 .2rem rgba(13, 110, 253, .12);
+  }
+  #schoolEmailTemplateModal .school-email-template-editor-shell {
+    padding: 1rem;
+    border: 1px solid #dbe5ef;
+    border-radius: .85rem;
+    background: #fff;
+    box-shadow: 0 .2rem .65rem rgba(15, 23, 42, .04);
+  }
+  #schoolEmailTemplateModal .school-email-template-editor-shell .html-template-editor {
+    border-color: #cdd9e6;
+    border-radius: .7rem;
+    box-shadow: 0 .2rem .6rem rgba(15, 23, 42, .06);
+  }
+  #schoolEmailTemplateModal .school-email-template-editor-shell .html-template-editor-body {
+    min-height: 0;
+  }
+  #schoolEmailTemplateModal .school-email-template-editor-shell .html-template-editor-visual,
+  #schoolEmailTemplateModal .school-email-template-editor-shell .html-template-editor-code {
+    min-height: clamp(520px, 65vh, 900px);
+    max-height: none;
+  }
+  #schoolEmailTemplateModal .school-email-template-editor-shell .html-template-editor-visual {
+    background: #fff;
+  }
+  #schoolEmailTemplateModal .school-email-template-editor-shell .html-template-editor-code {
+    resize: vertical;
+  }
+  #schoolEmailTemplateModal .school-email-template-editor-shell .html-template-editor-toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+  #schoolEmailTemplateModal .modal-footer {
+    flex: 0 0 auto;
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    padding: .9rem 1.35rem;
+    background: rgba(255, 255, 255, .96);
+    border-top: 1px solid var(--bs-border-color);
+    box-shadow: 0 -.35rem 1rem rgba(15, 23, 42, .05);
+  }
+  #schoolEmailTemplatePreviewModal .modal-body {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+    background: #eaf0f6;
+  }
+  #schoolEmailTemplatePreviewModal .school-email-template-preview-meta {
+    flex: 0 0 auto;
+    padding: 1rem 1.25rem .75rem;
+    background: #fff;
+    border-bottom: 1px solid #dbe5ef;
+  }
+  #schoolEmailTemplatePreviewModal .school-email-template-preview-subject {
+    padding: .75rem .9rem;
+    border: 1px solid #dbe5ef;
+    border-radius: .65rem;
+    background: #f8fafc;
+    overflow-wrap: anywhere;
+  }
+  #schoolEmailTemplatePreviewModal .school-email-template-preview-plain-text {
+    max-height: 180px;
+    overflow: auto;
+  }
+  #schoolEmailTemplatePreviewModal .email-template-preview-stage {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    overflow: auto;
+    padding: 1.5rem;
+    background:
+      linear-gradient(45deg, rgba(255,255,255,.45) 25%, transparent 25%) 0 0 / 1rem 1rem,
+      linear-gradient(-45deg, rgba(255,255,255,.45) 25%, transparent 25%) 0 0 / 1rem 1rem,
+      #eaf0f6;
+  }
+  #schoolEmailTemplatePreviewFrame {
+    display: block;
+    width: 1200px;
+    max-width: 100%;
+    height: max(620px, calc(100vh - 290px));
+    min-height: 620px;
+    border: 0;
+    border-radius: .45rem;
+    background: #fff;
+    box-shadow: 0 .45rem 1.5rem rgba(19, 34, 44, .18);
+  }
+  #schoolEmailTemplatePreviewTokenFields .form-text {
+    min-height: 1.1rem;
+  }
+  @media (max-width: 991.98px) {
+    #schoolEmailTemplateModal .school-email-template-modal-dialog,
+    #schoolEmailTemplatePreviewModal .school-email-template-preview-dialog {
+      width: calc(100vw - .75rem);
+      height: calc(100vh - .75rem);
+      margin: .375rem auto;
+    }
+    #schoolEmailTemplateModal .school-email-template-modal-body {
+      padding: 1rem .85rem 1.5rem;
+    }
+    #schoolEmailTemplateModal .school-email-template-editor-shell {
+      padding: .7rem;
+    }
+    #schoolEmailTemplateModal .school-email-template-editor-shell .html-template-editor-visual,
+    #schoolEmailTemplateModal .school-email-template-editor-shell .html-template-editor-code {
+      min-height: 520px;
+    }
+    #schoolEmailTemplatePreviewModal .modal-header {
+      align-items: flex-start;
+    }
+    #schoolEmailTemplatePreviewModal .modal-header > .d-flex {
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    #schoolEmailTemplatePreviewModal .email-template-preview-stage {
+      padding: 1rem .65rem;
+    }
+  }
+</style>
+<section class="school-settings-panel card border-0 shadow-sm" id="school-email-templates" role="tabpanel" aria-labelledby="settings-tab-school-email-templates" tabindex="0" hidden>
+  <header class="school-settings-panel-header card-header px-4 py-3">
+    <div class="d-flex align-items-center gap-3">
+      <span class="school-settings-nav-icon"><i class="bi bi-envelope-paper" aria-hidden="true"></i></span>
+      <div>
+        <h2 class="h5 fw-bold mb-1">School Email Template</h2>
+        <p class="small text-muted mb-0">Create reusable full-HTML email templates for registered school services.</p>
+      </div>
+    </div>
+  </header>
+
+  <div class="card-body p-4" id="schoolEmailTemplatesManager" data-can-update="<%= canUpdate ? '1' : '0' %>">
+    <input type="hidden" id="schoolEmailTemplatesActionStateId" value="<%= actionStateId || '' %>">
+
+    <div class="alert alert-info small mb-4">
+      Templates are scoped to the selected service and subsection. Recipients and delivery behavior remain owned by that service.
+    </div>
+
+    <div class="row g-3 align-items-end mb-4">
+      <div class="col-md-6">
+        <label class="form-label" for="schoolEmailTemplateService">Service</label>
+        <select class="form-select" id="schoolEmailTemplateService"></select>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label" for="schoolEmailTemplateSubsection">Subsection</label>
+        <select class="form-select" id="schoolEmailTemplateSubsection"></select>
+      </div>
+    </div>
+
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
+      <div>
+        <h3 class="h6 fw-bold mb-1">Saved templates</h3>
+        <p class="small text-muted mb-0">Create multiple templates for the selected service and subsection.</p>
+      </div>
+      <% if (canUpdate) { %>
+        <button type="button" class="btn btn-primary" id="btnNewSchoolEmailTemplate">
+          <i class="bi bi-plus-lg me-1"></i>New template
+        </button>
+      <% } %>
+    </div>
+
+    <div class="table-responsive border rounded" id="schoolEmailTemplateTableWrap">
+      <table class="table table-hover align-middle mb-0" id="schoolEmailTemplateTable">
+        <thead class="table-light">
+          <tr>
+            <th scope="col">Template</th>
+            <th scope="col">Description</th>
+            <th scope="col" style="width: 110px;">Status</th>
+            <th scope="col" style="width: 180px;">Last updated</th>
+            <th scope="col" class="text-end" style="width: 92px;">Action</th>
+          </tr>
+        </thead>
+        <tbody id="schoolEmailTemplateTableBody"></tbody>
+      </table>
+    </div>
+    <div class="small text-muted py-4 text-center d-none" id="schoolEmailTemplateTableEmpty">No templates saved for this subsection.</div>
+
+    <div class="alert alert-danger d-none mt-3" id="schoolEmailTemplateError" role="alert"></div>
+    <div class="alert alert-success d-none mt-3" id="schoolEmailTemplateSuccess" role="status"></div>
+  </div>
+</section>
+
+<div class="modal fade" id="schoolEmailTemplateModal" tabindex="-1" aria-labelledby="schoolEmailTemplateModalTitle" aria-hidden="true">
+  <div class="modal-dialog modal-xl modal-dialog-scrollable school-email-template-modal-dialog">
+    <div class="modal-content border-0 shadow">
+      <div class="modal-header">
+        <div>
+          <h5 class="modal-title" id="schoolEmailTemplateModalTitle">New school email template</h5>
+          <p class="small text-muted mb-0" id="schoolEmailTemplateModalScope"></p>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+
+      <form id="schoolEmailTemplateForm" novalidate>
+        <div class="modal-body school-email-template-modal-body">
+          <input type="hidden" id="schoolEmailTemplateId" value="">
+
+          <div class="row g-3">
+            <div class="col-md-8">
+              <label class="form-label" for="schoolEmailTemplateName">Template name</label>
+              <input class="form-control" id="schoolEmailTemplateName" maxlength="200" required <%= canUpdate ? '' : 'disabled' %>>
+            </div>
+            <div class="col-md-4 d-flex align-items-end">
+              <div class="form-check mb-2">
+                <input class="form-check-input" type="checkbox" id="schoolEmailTemplateActive" checked <%= canUpdate ? '' : 'disabled' %>>
+                <label class="form-check-label" for="schoolEmailTemplateActive">Active</label>
+              </div>
+            </div>
+            <div class="col-12">
+              <label class="form-label" for="schoolEmailTemplateDescription">Description</label>
+              <textarea class="form-control" id="schoolEmailTemplateDescription" rows="2" maxlength="2000" <%= canUpdate ? '' : 'disabled' %>></textarea>
+            </div>
+            <div class="col-12">
+              <label class="form-label" for="schoolEmailTemplateSubject">Subject</label>
+              <input class="form-control font-monospace" id="schoolEmailTemplateSubject" maxlength="1000" required <%= canUpdate ? '' : 'disabled' %>>
+            </div>
+            <div class="col-12">
+              <label class="form-label" for="schoolEmailTemplateBodyText">Plain-text body</label>
+              <textarea class="form-control font-monospace" id="schoolEmailTemplateBodyText" rows="7" maxlength="50000" <%= canUpdate ? '' : 'disabled' %>></textarea>
+            </div>
+
+            <div class="col-12">
+              <div class="border rounded p-3 bg-light-subtle" id="schoolEmailTemplatePlaceholderPanel">
+                <div class="small fw-semibold mb-2">Available tokens / keys</div>
+                <div class="d-flex flex-wrap gap-2" id="schoolEmailTemplatePlaceholders">
+                  <% initialEmailTemplatePlaceholders.forEach((placeholder) => { %>
+                    <button type="button" class="btn btn-sm btn-outline-secondary font-monospace" title="<%= placeholder.description %>" data-template-placeholder="{{<%= placeholder.token %>}}">{{<%= placeholder.token %>}}</button>
+                  <% }); %>
+                </div>
+                <div class="small text-muted mt-2">Click a token to insert it into the focused subject, plain-text, or HTML field.</div>
+              </div>
+            </div>
+
+            <div class="col-12">
+              <div class="school-email-template-editor-shell">
+                <%- include('../../../../../../../MVC/views/partials/htmlTemplateEditor', {
+                  id: 'schoolEmailTemplateBodyHtmlEditor',
+                  sourceId: 'schoolEmailTemplateBodyHtml',
+                  name: 'bodyHtmlTemplate',
+                  label: 'HTML body',
+                  value: '',
+                  rows: 28,
+                  mode: 'design',
+                  preview: false,
+                  helper: 'Use the image button to choose an existing school image or upload a new one. Unsafe HTML is removed when saved.',
+                  tokenPlaceholderText: 'Type or paste a token (for example {{STUDENT_NAME}})'
+                }) %>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" id="btnPreviewSchoolEmailTemplate"><i class="bi bi-eye me-1"></i>Preview</button>
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+          <% if (canUpdate) { %>
+            <button type="submit" class="btn btn-primary" id="btnSaveSchoolEmailTemplate"><i class="bi bi-save me-1"></i>Save template</button>
+          <% } %>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="schoolEmailTemplatePreviewTokenModal" tabindex="-1" aria-labelledby="schoolEmailTemplatePreviewTokenModalTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content border-0 shadow">
+      <div class="modal-header">
+        <div>
+          <h5 class="modal-title" id="schoolEmailTemplatePreviewTokenModalTitle">Preview values</h5>
+          <p class="small text-muted mb-0">Enter sample values for the tokens used in this template.</p>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <form id="schoolEmailTemplatePreviewTokenForm" novalidate>
+        <div class="modal-body">
+          <div id="schoolEmailTemplatePreviewTokenFields"></div>
+          <div class="alert alert-danger d-none mt-3 mb-0" id="schoolEmailTemplatePreviewTokenError" role="alert"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="btnContinueSchoolEmailTemplatePreview"><i class="bi bi-eye me-1"></i>Show preview</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="schoolEmailTemplatePreviewModal" tabindex="-1" aria-labelledby="schoolEmailTemplatePreviewModalTitle" aria-hidden="true">
+  <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable school-email-template-preview-dialog">
+    <div class="modal-content border-0 shadow">
+      <div class="modal-header">
+        <div>
+          <h5 class="modal-title" id="schoolEmailTemplatePreviewModalTitle">Template preview</h5>
+          <p class="small text-muted mb-0" id="schoolEmailTemplatePreviewScope"></p>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+          <div class="btn-group btn-group-sm" role="group" aria-label="Preview screen size">
+            <button type="button" class="btn btn-outline-secondary active" data-email-preview-device="desktop" data-preview-width="1200">Desktop</button>
+            <button type="button" class="btn btn-outline-secondary" data-email-preview-device="tablet" data-preview-width="768">Tablet</button>
+            <button type="button" class="btn btn-outline-secondary" data-email-preview-device="mobile" data-preview-width="390">Mobile</button>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+      </div>
+      <div class="modal-body p-0">
+        <div class="school-email-template-preview-meta">
+          <div class="small school-email-template-preview-subject"><strong>Subject:</strong> <span id="schoolEmailTemplatePreviewSubject"></span></div>
+          <details class="mb-3">
+            <summary class="small fw-semibold">Plain-text preview</summary>
+            <pre class="small bg-light border rounded p-2 mt-2 mb-0 school-email-template-preview-plain-text" id="schoolEmailTemplatePreviewText" style="white-space:pre-wrap;"></pre>
+          </details>
+        </div>
+        <div class="email-template-preview-stage">
+          <iframe id="schoolEmailTemplatePreviewFrame" title="School email template preview" sandbox="allow-same-origin"></iframe>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

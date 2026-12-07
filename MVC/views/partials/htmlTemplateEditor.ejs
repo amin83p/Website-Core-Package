@@ -8,6 +8,7 @@
   const helperText = String(helper || '').trim();
   const rowsValue = Math.max(8, Number.parseInt(String(rows || 14), 10) || 14);
   const defaultMode = String(mode === 'code' ? 'code' : 'design');
+  const showPreview = typeof preview === 'undefined' ? true : preview !== false;
 %>
 
 <style>
@@ -126,7 +127,9 @@
       <div class="vr mx-1"></div>
 
       <button type="button" class="btn btn-outline-secondary" data-html-editor-action="toggle-mode" aria-pressed="false" title="Switch to HTML code editor">Code</button>
-      <button type="button" class="btn btn-outline-secondary" data-html-editor-action="toggle-preview" title="Open preview in a separate modal">Preview</button>
+      <% if (showPreview) { %>
+        <button type="button" class="btn btn-outline-secondary" data-html-editor-action="toggle-preview" title="Open preview in a separate modal">Preview</button>
+      <% } %>
     </div>
 
     <div class="html-template-editor-body">

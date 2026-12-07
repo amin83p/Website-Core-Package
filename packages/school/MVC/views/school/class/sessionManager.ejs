@@ -3032,19 +3032,27 @@
                         ? sessionReportNavSummary
                         : {
                             instanceCount: sessionReportRowsInitial.length,
+                            pendingCount: sessionReportRowsInitial.filter((row) => {
+                              const status = String(row?.status || '').trim().toLowerCase();
+                              return row?.isPending || (status !== 'submitted' && status !== 'locked');
+                            }).length,
                             hasAssignments: hasSessionReportsAssignedFlag,
                             sessionHasConductRequiredReports: sessionHasConductRequiredReportsResolved,
                             conductReadyForReports: conductReadyForReports === true
                           };
                       const reportNavInstanceCount = Number(sessionReportNavResolved.instanceCount || 0);
+                      const reportNavPendingCount = Number.isFinite(Number(sessionReportNavResolved.pendingCount))
+                        ? Math.max(0, Number(sessionReportNavResolved.pendingCount))
+                        : reportNavInstanceCount;
                       const reportNavConductOnly = Boolean(sessionReportNavResolved.sessionHasConductRequiredReports) && reportNavInstanceCount === 0;
                       const reportNavConductComplete = sessionReportNavResolved.conductReadyForReports === true;
+                      const reportNavHasPending = reportNavPendingCount > 0;
                     %>
                     <span class="spinner-border spinner-border-sm text-primary session-nav-loading d-none" role="status" aria-hidden="true" data-session-nav-loading="assignments"></span>
                     <span id="sessionReportsNavBadge"
-                      class="badge rounded-pill session-nav-badge<%= reportNavInstanceCount > 0 ? '' : (reportNavConductOnly ? ' session-nav-badge--dot ' + (reportNavConductComplete ? 'bg-success' : 'bg-danger') : ' d-none') %>"
+                      class="badge rounded-pill session-nav-badge session-reports-nav-badge<%= reportNavInstanceCount > 0 ? ' ' + (reportNavHasPending ? 'bg-danger' : 'bg-success') : (reportNavConductOnly ? ' session-nav-badge--dot ' + (reportNavConductComplete ? 'bg-success' : 'bg-danger') : ' d-none') %>"
                       aria-hidden="<%= (reportNavInstanceCount > 0 || reportNavConductOnly) ? 'false' : 'true' %>"
-                      title="<%= reportNavInstanceCount > 0 ? (reportNavInstanceCount + ' report instance(s)') : (reportNavConductOnly ? (reportNavConductComplete ? 'Class conduct saved for this session' : 'Class conduct required — not yet complete') : '') %>"><% if (reportNavInstanceCount > 0) { %><%= reportNavInstanceCount %><% } else if (reportNavConductOnly) { %>&nbsp;<% } %></span>
+                      title="<%= reportNavInstanceCount > 0 ? (reportNavHasPending ? (reportNavPendingCount + ' report(s) still pending submission') : 'All report instances submitted') : (reportNavConductOnly ? (reportNavConductComplete ? 'Class conduct saved for this session' : 'Class conduct required — not yet complete') : '') %>"><% if (reportNavInstanceCount > 0) { %><%= reportNavInstanceCount %><% } else if (reportNavConductOnly) { %>&nbsp;<% } %></span>
                 </button>
                 <% if (canViewBookCoveringReport && isInstructionalInactive !== true) { %>
                 <button type="button" class="session-manager-nav-item" data-session-panel="book-covering" role="tab" aria-selected="false">
@@ -7955,7 +7963,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!res.ok || result.status === 'error') throw new Error(result.message || 'Could not remove report instance.');
             const token = String(result.actionStateId || '').trim();
             if (token) actionStateId = token;
-            await refreshSessionReportInstances();
+            await refreshSessionReportInstances({ includeSkillCoverage: 1 });
             await showStudentCaseMessage('Report Removed', result.message || 'Report removed from this session.', 'success');
         } catch (error) {
             await showStudentCaseMessage('Remove Failed', error.message || 'Could not remove report instance.', 'error');
@@ -8169,8 +8177,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     renderSessionStatusButtons();
                     syncSessionReportsNavBadge();
                     syncReportWorkflowStepUi();
+                    await fetchSessionGradebookSkillCoverage({ renderAlert: false }).catch(() => {});
                 } else {
-                    await refreshSessionReportInstances();
+                    await refreshSessionReportInstances({ includeSkillCoverage: 1 });
                 }
             }
         });
@@ -8345,7 +8354,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('btnRefreshSessionReportInstances')?.addEventListener('click', () => {
         void runLazyPanelLoad('assignments', () => refreshSessionReportInstances({
             showGlobalLoading: false,
-            includeSkillCoverage: 0
+            includeSkillCoverage: 1
         }), { title: 'Session reports', message: 'Refreshing report instances…' }).catch((error) => {
             showStudentCaseMessage('Refresh Failed', error.message, 'error');
         });
@@ -9050,11 +9059,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     showStudentCaseMessage('Load Failed', error.message, 'error');
                 });
             }
-            if (id === 'assignments' && deferSessionReportsPanelLoad && !sessionReportsPanelHydrated) {
+            if (id === 'assignments') {
                 void runLazyPanelLoad('assignments', async () => {
-                    if (!hydrateSessionReportsFromBootstrap()) {
-                        await refreshSessionReportInstances({ showGlobalLoading: false, includeSkillCoverage: 0 });
-                    }
+                    await refreshSessionReportInstances({ showGlobalLoading: false, includeSkillCoverage: 1 });
                 }, { title: 'Session reports' }).catch(() => {});
             }
             if (id === 'book-covering' && deferSessionBookCoveringSummary && !sessionBookCoveringSummaryHydrated) {
@@ -9177,8 +9184,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const status = String(row?.status || '').trim().toLowerCase();
         return status === 'submitted' || status === 'locked';
     }
-    function getUnsubmittedSessionReports() {
-        return (Array.isArray(sessionReportInstancesState) ? sessionReportInstancesState : [])
+    function getUnsubmittedSessionReports(rows = sessionReportInstancesState) {
+        return (Array.isArray(rows) ? rows : [])
             .filter((row) => !isReportRowSubmitted(row));
     }
     function getUnmarkedRosterAttendanceRows() {
@@ -9264,7 +9271,12 @@ document.addEventListener('DOMContentLoaded', () => {
     function syncSessionReportsNavBadge() {
         const badge = document.getElementById('sessionReportsNavBadge');
         if (!badge) return;
-        const rows = Array.isArray(sessionReportInstancesState) ? sessionReportInstancesState : [];
+        const bootstrapRows = !sessionReportsPanelHydrated
+            && sessionReportPanelBootstrap
+            && Array.isArray(sessionReportPanelBootstrap.rows)
+            ? sessionReportPanelBootstrap.rows
+            : null;
+        const rows = bootstrapRows || (Array.isArray(sessionReportInstancesState) ? sessionReportInstancesState : []);
         let total = rows.length;
         const navFallback = !sessionReportsPanelHydrated && sessionReportNavSummaryInitial;
         if (!total && navFallback) {
@@ -9272,7 +9284,11 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         if (total > 0) {
-            const pending = getUnsubmittedSessionReports().length;
+            const pending = rows.length
+                ? getUnsubmittedSessionReports(rows).length
+                : (Number.isFinite(Number(sessionReportNavSummaryInitial?.pendingCount))
+                    ? Math.max(0, Number(sessionReportNavSummaryInitial.pendingCount))
+                    : total);
             const allSubmitted = pending === 0;
             badge.classList.remove('d-none', 'bg-danger', 'bg-success', 'session-nav-badge--dot');
             badge.classList.add(allSubmitted ? 'bg-success' : 'bg-danger');

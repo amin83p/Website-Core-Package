@@ -266,10 +266,16 @@ function prepareEmailHtmlForInAppPreview(html = '', previewOrigin = '') {
   const origin = String(previewOrigin || '').trim().replace(/\/$/, '');
   let doc = String(html || '');
   if (!doc || !origin) return doc;
-  doc = doc.replace(/\bsrc=(["'])(\/[^"']+)\1/gi, (_, quote, path) => `src=${quote}${origin}${path}${quote}`);
+  const previewAssetUrl = (assetPath) => {
+    if (/[?&]preview=1(?:&|$)/i.test(assetPath)) return `${origin}${assetPath}`;
+    const separator = assetPath.includes('?') ? '&' : '?';
+    return `${origin}${assetPath}${separator}preview=1`;
+  };
+  doc = doc.replace(/\bsrc=(["'])(\/uploads\/[^"']+)\1/gi, (_, quote, assetPath) => `src=${quote}${previewAssetUrl(assetPath)}${quote}`);
+  doc = doc.replace(/\bsrc=(["'])(\/[^"']+)\1/gi, (_, quote, assetPath) => `src=${quote}${origin}${assetPath}${quote}`);
   doc = doc.replace(
     /\bsrc=(["'])https?:\/\/[^"']+(\/uploads\/[^"']+)\1/gi,
-    (_, quote, path) => `src=${quote}${origin}${path}${quote}`
+    (_, quote, assetPath) => `src=${quote}${previewAssetUrl(assetPath)}${quote}`
   );
   return injectEmailPreviewBaseHref(doc, `${origin}/`);
 }
