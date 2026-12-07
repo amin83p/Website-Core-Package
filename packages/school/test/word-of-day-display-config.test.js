@@ -103,6 +103,22 @@ test('display schedule suggested API and UI hooks exist', () => {
   assert.match(scheduleModalJs, /hasSuggestions/);
 });
 
+test('word of day display modal owns the shared generic picker bootstrap', () => {
+  const listView = require('fs').readFileSync(
+    require('path').join(__dirname, '..', 'MVC', 'views', 'school', 'wordOfDay', 'list.ejs'),
+    'utf8'
+  );
+  const displayModal = require('fs').readFileSync(
+    require('path').join(__dirname, '..', 'MVC', 'views', 'school', 'wordOfDay', 'partials', 'displayScheduleModal.ejs'),
+    'utf8'
+  );
+  const pickerIndex = listView.indexOf("include('partials/modal_GenericPicker'");
+  const scheduleScriptIndex = listView.indexOf('/scripts/wordOfDayDisplayScheduleModal.js');
+  assert.equal(pickerIndex, -1, 'Picker ownership stays with the display schedule modal');
+  assert.ok(scheduleScriptIndex >= 0, 'Word of Day list loads the display schedule client');
+  assert.match(displayModal, /include\('partials\/modal_GenericPicker'/, 'Display schedule modal includes the shared Generic Picker');
+});
+
 test('configure display modal uses calendar UI hosts and day actions', () => {
   const modalEjs = require('fs').readFileSync(
     require('path').join(__dirname, '..', 'MVC', 'views', 'school', 'wordOfDay', 'partials', 'displayScheduleModal.ejs'),

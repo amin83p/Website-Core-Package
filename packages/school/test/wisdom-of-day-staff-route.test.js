@@ -30,6 +30,7 @@ const modalPartial = fs.readFileSync(
   'utf8'
 );
 assert.match(modalPartial, /wisdomOfDayDisplayScheduleCalendar\.css/);
+assert.match(modalPartial, /include\('partials\/modal_GenericPicker'/);
 assert.ok(fs.existsSync(pkgCss), 'package wisdom display schedule CSS should exist');
 assert.ok(fs.existsSync(servedCss), 'root public wisdom display schedule CSS should exist');
 assert.match(fs.readFileSync(pkgCss, 'utf8'), /#wisdomOfDayDisplayScheduleModal/);
