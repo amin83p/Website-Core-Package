@@ -88,6 +88,27 @@ test('make-up-required originals are not exposed to an unassigned teacher', () =
   assert.equal(policy.scheduleDisplayOnly, false);
 });
 
+test('previous-teacher takeover and merge sessions stay visible without blocking that teacher', () => {
+  const previousTeacherPolicy = scheduleController.resolveClassSessionSchedulePolicy(buildStatusMap(), {
+    status: 'scheduled'
+  }, {
+    teacherAssigned: true,
+    viewerIsPreviousTeacher: true
+  });
+  const mainTeacherPolicy = scheduleController.resolveClassSessionSchedulePolicy(buildStatusMap(), {
+    status: 'scheduled'
+  }, {
+    teacherAssigned: true,
+    viewerIsPreviousTeacher: false
+  });
+
+  assert.equal(previousTeacherPolicy.teacherVisible, true);
+  assert.equal(previousTeacherPolicy.scheduleDisplayOnly, false);
+  assert.equal(previousTeacherPolicy.countsTowardHours, true);
+  assert.equal(previousTeacherPolicy.blocksConflicts, false);
+  assert.equal(mainTeacherPolicy.blocksConflicts, true);
+});
+
 test('schedule builder exposes zero-hour originals to main, co-, and fallback teachers only', async () => {
   const people = [
     ['PER-MAIN', 'Main', 'school_teacher'],

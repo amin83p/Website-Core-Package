@@ -465,6 +465,7 @@ test('saved session bulk edit exposes markup and applies schedule per session wi
   assert.match(bulkApplyBlock, /postBulkSavedSessionScheduleUpdates/);
   assert.match(bulkApplyBlock, /patchBulkSavedSessionScheduleResults/);
   assert.match(bulkApplyBlock, /SESSION_METADATA_CONFLICTS/);
+  assert.match(bulkApplyBlock, /if \(!confirmed\) \{[\s\S]*errorEl\.textContent = result\.message/);
 });
 
 test('commit staged sessions and bulk delete update state without reloading schedule', () => {

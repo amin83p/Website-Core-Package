@@ -132,6 +132,8 @@ test('buildRosterEnrollmentContextBatch exposes closing and closed-on dates', as
       startDate: '2026-06-01',
       endDate: '2026-10-21',
       targetSessionCount: 10,
+      funderId: 'FUN_1',
+      funderType: 'funder',
       notes: '',
       transactionSummary: {
         lastCloseSnapshot: {
@@ -143,7 +145,8 @@ test('buildRosterEnrollmentContextBatch exposes closing and closed-on dates', as
     students: [{ id: 'STU_1', personId: 'PER_1' }],
     sessions: [],
     reqUser: { activeOrgId: 'ORG_1' },
-    registrationMode: 'rolling'
+    registrationMode: 'rolling',
+    funderOptions: [{ id: 'FUN_1', label: 'IRCC' }]
   });
 
   const context = map.get('PER_1');
@@ -151,6 +154,9 @@ test('buildRosterEnrollmentContextBatch exposes closing and closed-on dates', as
   assert.equal(context.enrollmentExpectedFinishDate, '2026-10-21');
   assert.equal(context.enrollmentClosingDate, '2026-10-21');
   assert.equal(context.enrollmentClosedOnDate, '2026-10-08');
+  assert.equal(context.enrollmentFunderId, 'FUN_1');
+  assert.equal(context.enrollmentFunderType, 'funder');
+  assert.equal(context.enrollmentFunderLabel, 'IRCC');
 });
 
 test('listRelatedEnrollmentsForSession includes linked extension and excludes current period', () => {

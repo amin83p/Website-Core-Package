@@ -14,6 +14,12 @@ const rollingEnrollmentSessionAlignmentService = require('./rollingEnrollmentSes
 const activityWorkSessionService = require('./activityWorkSessionService');
 const sessionManagementService = require('./sessionManagementService');
 
+/**
+ * Master Schedule's single session-schedule mutation boundary.
+ * Controllers delegate here; conflict detection, management blockers, and persistence
+ * stay behind this service instead of being reimplemented by individual schedule surfaces.
+ */
+
 function normalizeDateOnly(value) {
   const token = String(value || '').trim();
   if (!token) return '';
@@ -135,8 +141,9 @@ async function assertSessionWithinWindows(classData, session, reqUser) {
 }
 
 async function persistClassSessions(classId, sessions, reqUser) {
-  await schoolDataService.saveClassSessions(classId, sessions, reqUser);
+  const savedSessions = await schoolDataService.saveClassSessions(classId, sessions, reqUser);
   await schoolIndexService.rebuildIndexesForClass(classId);
+  return Array.isArray(savedSessions) ? savedSessions : sessions;
 }
 
 function applyScheduleFields(session, { date, startTime, endTime }) {
@@ -175,20 +182,27 @@ async function detectAndMaybeBlockConflicts({
   if (!Array.isArray(conflicts) || !conflicts.length || forceConflicts === true) {
     return { conflicts: Array.isArray(conflicts) ? conflicts : [] };
   }
-  const warningMessage = 'Schedule conflicts were detected for the updated session date, time, or teacher.';
-  const error = new Error(warningMessage);
+  throw buildScheduleConflictError(
+    conflicts,
+    'Schedule conflicts were detected for the updated session date, time, or teacher.',
+    session?.date
+  );
+}
+
+function buildScheduleConflictError(conflicts = [], message = 'Schedule conflicts were detected.', fallbackDate = '') {
+  const error = new Error(message);
   error.statusCode = 409;
   error.code = 'SESSION_METADATA_CONFLICTS';
   error.data = {
     requiresConfirmation: true,
-    conflicts: conflicts.slice(0, 12).map((row) => ({
-      date: row?.date || session.date,
+    conflicts: (Array.isArray(conflicts) ? conflicts : []).slice(0, 12).map((row) => ({
+      date: row?.date || fallbackDate,
       teacherName: row?.teacherName || '',
       conflictClass: row?.conflictClass || 'schedule conflict',
       existTime: row?.existTime || ''
     }))
   };
-  throw error;
+  return error;
 }
 
 function isMakeUpRequiredSessionByMap(statusMap, session = {}) {
@@ -260,8 +274,9 @@ async function updateClassSessionSchedule(input = {}, req = {}) {
     lastUpdateDateTime: new Date().toISOString()
   };
   sessions[sessionIndex] = workingSession;
-  await persistClassSessions(classId, sessions, req.user);
-  return { classId, sessionId, session: workingSession };
+  const savedSessions = await persistClassSessions(classId, sessions, req.user);
+  const persistedSession = savedSessions[sessionIndex] || workingSession;
+  return { classId, sessionId, session: persistedSession };
 }
 
 async function bulkUpdateClassSessionSchedule(input = {}, req = {}) {
@@ -340,26 +355,16 @@ async function bulkUpdateClassSessionSchedule(input = {}, req = {}) {
     externalFocusSessionIds: updatedSessionIds
   });
   if (Array.isArray(conflicts) && conflicts.length && forceConflicts !== true) {
-    const warningMessage = 'Schedule conflicts were detected for one or more updated sessions.';
-    const error = new Error(warningMessage);
-    error.statusCode = 409;
-    error.code = 'SESSION_METADATA_CONFLICTS';
-    error.data = {
-      requiresConfirmation: true,
-      conflicts: conflicts.slice(0, 12).map((conflictRow) => ({
-        date: conflictRow?.date || '',
-        teacherName: conflictRow?.teacherName || '',
-        conflictClass: conflictRow?.conflictClass || 'schedule conflict',
-        existTime: conflictRow?.existTime || ''
-      }))
-    };
-    throw error;
+    throw buildScheduleConflictError(
+      conflicts,
+      'Schedule conflicts were detected for one or more updated sessions.'
+    );
   }
 
-  await persistClassSessions(classId, sessions, req.user);
+  const savedSessions = await persistClassSessions(classId, sessions, req.user);
   const updatedSessions = updatedSessionIds.map((sessionId) => {
-    const { session } = findSessionInList(sessions, sessionId);
-    return session;
+    const persisted = findSessionInList(savedSessions, sessionId).session;
+    return persisted || findSessionInList(sessions, sessionId).session;
   }).filter(Boolean);
   return {
     classId,
@@ -438,8 +443,8 @@ async function updateClassSessionStatus(input = {}, req = {}) {
     lastUpdateDateTime: new Date().toISOString()
   };
   sessions[sessionIndex] = workingSession;
-  await persistClassSessions(classId, sessions, req.user);
-  return { classId, sessionId, session: workingSession };
+  const savedSessions = await persistClassSessions(classId, sessions, req.user);
+  return { classId, sessionId, session: savedSessions[sessionIndex] || workingSession };
 }
 
 async function updateWorkSessionFromSchedule(input = {}, req = {}) {

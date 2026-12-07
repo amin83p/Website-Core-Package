@@ -65,6 +65,44 @@ test('master schedule bulk edit uses bulk update API instead of per-session post
   assert.doesNotMatch(bulkFnSlice, /applySavedSessionScheduleUpdate\(/);
 });
 
+test('saved session edit confirms persistence before closing and reports failures in the modal', () => {
+  const viewerSource = read('public/scripts/masterScheduleViewer.js');
+  const updateStart = viewerSource.indexOf('async function applySavedSessionScheduleUpdate');
+  const updateEnd = viewerSource.indexOf('async function applyClassSessionStatusUpdate', updateStart);
+  const updateBlock = viewerSource.slice(updateStart, updateEnd);
+
+  assert.match(updateBlock, /const session = result\.session \|\| \{\};/);
+  assert.match(updateBlock, /hideScheduleDraftEditOverlay\(\);/);
+  assert.match(updateBlock, /await uiAlert\(/);
+  assert.match(updateBlock, /'Session updated'/);
+  assert.match(updateBlock, /errorEl\.textContent = message;/);
+  assert.match(updateBlock, /revertSavedSessionScheduleInState\(event, sessionLookupDate\);/);
+
+  const stagingSource = read('public/scripts/masterScheduleViewerStaging.js');
+  assert.equal(
+    (stagingSource.match(/btn_scheduleDraftEditApply.*addEventListener/g) || []).length,
+    0,
+    'the saved edit Apply button must be handled by the overlay delegate only'
+  );
+});
+
+test('right-click saved session editing does not require on-screen drag mode', () => {
+  const viewerSource = read('public/scripts/masterScheduleViewer.js');
+  const updateStart = viewerSource.indexOf('async function applySavedSessionScheduleUpdate');
+  const updateEnd = viewerSource.indexOf('async function applyClassSessionStatusUpdate', updateStart);
+  const updateBlock = viewerSource.slice(updateStart, updateEnd);
+
+  assert.match(updateBlock, /if \(!canDragCreateSessions \|\| !event\) return false;/);
+  assert.doesNotMatch(updateBlock, /if \(!isScheduleOnScreenManageEnabled\(\) \|\| !event\)/);
+});
+
+test('schedule mutation returns the session produced by persistence', () => {
+  const source = read('MVC/services/school/scheduleSessionMutationService.js');
+  assert.match(source, /const savedSessions = await schoolDataService\.saveClassSessions/);
+  assert.match(source, /return Array\.isArray\(savedSessions\) \? savedSessions : sessions;/);
+  assert.match(source, /const persistedSession = savedSessions\[sessionIndex\] \|\| workingSession;/);
+});
+
 test('master schedule status changes are not limited to scheduled sessions', () => {
   const viewerSource = read('public/scripts/masterScheduleViewer.js');
   assert.match(viewerSource, /function isClassSessionEligibleForStatusChange\(/);

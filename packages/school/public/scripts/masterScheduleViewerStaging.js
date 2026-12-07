@@ -2527,6 +2527,11 @@
                 startEl.readOnly = !canChangeTime;
                 startEl.title = canChangeTime ? '' : 'This session time cannot be changed.';
             }
+            const errorEl = document.getElementById('scheduleDraftEditError');
+            if (errorEl) {
+                errorEl.classList.add('d-none');
+                errorEl.textContent = '';
+            }
             const durationHours = nearestScheduleStageDurationChip(event.duration || event.scheduledDuration || 1);
             overlay.querySelectorAll('[data-draft-edit-duration]').forEach((btn) => {
                 const hours = Number(btn.getAttribute('data-draft-edit-duration'));
@@ -3060,11 +3065,6 @@
                 }
             });
     
-            document.getElementById('btn_scheduleDraftMoveApply')?.addEventListener('click', (clickEvent) => {
-                clickEvent.preventDefault();
-                applyScheduleDraftMoveOverlay();
-            });
-    
             document.getElementById('scheduleDraftEditOverlay')?.addEventListener('click', (clickEvent) => {
                 if (clickEvent.target.closest('[data-draft-edit-dismiss]')) {
                     hideScheduleDraftEditOverlay();
@@ -3081,11 +3081,6 @@
                         btn.classList.toggle('active', btn === durationBtn);
                     });
                 }
-            });
-    
-            document.getElementById('btn_scheduleDraftEditApply')?.addEventListener('click', (clickEvent) => {
-                clickEvent.preventDefault();
-                applyScheduleDraftEditOverlay();
             });
     
             document.getElementById('scheduleDraftBulkEditOverlay')?.addEventListener('click', (clickEvent) => {

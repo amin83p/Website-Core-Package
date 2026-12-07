@@ -2548,6 +2548,7 @@
         });
         const res = await fetch(SCHEDULE_REFRESH_SESSIONS_API, {
             method: 'POST',
+            cache: 'no-store',
             credentials: 'same-origin',
             headers: {
                 'Content-Type': 'application/json',
@@ -2796,7 +2797,7 @@
         skipLoading = false,
         errorElementId = ''
     } = {}) {
-        if (!isScheduleOnScreenManageEnabled() || !event) return false;
+        if (!canDragCreateSessions || !event) return false;
         const sessionId = String(event.sessionId || '').trim();
         const sessionLookupDate = String(lookupSessionDate || event.date || '').trim();
         const resolvedEnd = endTime || (scheduleCalendarCore?.addDurationToTime
@@ -2868,6 +2869,11 @@
                         errorElementId
                     });
                 }
+                const message = result.message || 'Schedule conflicts were detected. No changes were applied.';
+                if (errorEl) {
+                    errorEl.textContent = message;
+                    errorEl.classList.remove('d-none');
+                }
                 revertSavedSessionScheduleInState(event, sessionLookupDate);
                 return false;
             }
@@ -2904,6 +2910,13 @@
                 refreshScheduleActiveView();
                 const person = activeSchedulePerson();
                 if (person?.id) await acknowledgeLocalScheduleMutation(person);
+                if (typeof uiAlert === 'function') {
+                    await uiAlert(
+                        result.message || 'Session schedule updated.',
+                        'Session updated',
+                        { icon: 'success' }
+                    );
+                }
             }
             return true;
         } catch (error) {
@@ -5473,7 +5486,13 @@
                         confirmClass: 'btn-warning btn-md'
                     })
                     : false;
-                if (!confirmed) return;
+                if (!confirmed) {
+                    if (errorEl) {
+                        errorEl.textContent = result.message || 'Schedule conflicts were detected. No changes were applied.';
+                        errorEl.classList.remove('d-none');
+                    }
+                    return;
+                }
                 ({ res, result } = await postBulkSavedSessionScheduleUpdates(selectedEvents, validation, { forceConflicts: true }));
             }
             if (!res.ok || result.status !== 'success') {
@@ -5944,6 +5963,7 @@
         try {
             const params = buildScheduleVersionQuery(person);
             const res = await fetch(`/school/schedules/api/person-schedule-version?${params.toString()}`, {
+                cache: 'no-store',
                 headers: { 'X-AJAX-Request': 'true', Accept: 'application/json' },
                 credentials: 'same-origin'
             });
@@ -7740,6 +7760,7 @@
             bumpManageLoadProgress(35, 'Loading session edit rules');
             startManageLoadProgressPulse(36, 78);
             const res = await fetch(`/school/schedules/api/person-schedule?${params.toString()}`, {
+                cache: 'no-store',
                 headers: { 'X-AJAX-Request': 'true', Accept: 'application/json' },
                 credentials: 'same-origin'
             });

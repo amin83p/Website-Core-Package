@@ -7,6 +7,7 @@ const classEnrollmentPeriodProgressService = require('./classEnrollmentPeriodPro
 const rollingEnrollmentSessionAlignmentService = require('./rollingEnrollmentSessionAlignmentService');
 const sessionStatusPolicyService = require('./sessionStatusPolicyService');
 const enrollmentFinishAlertPolicyService = require('./enrollmentFinishAlertPolicyService');
+const rollingEnrollmentFunderService = require('./rollingEnrollmentFunderService');
 const { requireCoreModule } = require('./schoolCoreContracts');
 const { toPublicId, idsEqual } = requireCoreModule('MVC/utils/idAdapter');
 
@@ -36,6 +37,38 @@ function buildClbContextFromStudent(studentRecord = null) {
     enrollmentClbCurrent: entry.current && typeof entry.current === 'object' ? entry.current : {},
     enrollmentClbGoal: entry.goal && typeof entry.goal === 'object' ? entry.goal : {},
     enrollmentClbRecordedAt: String(entry.recordedAt || '').trim()
+  };
+}
+
+function buildFunderLabelByIdMap(funderOptions = []) {
+  return new Map(
+    (Array.isArray(funderOptions) ? funderOptions : [])
+      .map((row) => [
+        toPublicId(row?.id || row?.funderId),
+        String(row?.label || row?.name || row?.id || row?.funderId || '').trim()
+      ])
+      .filter(([id, label]) => id && label)
+  );
+}
+
+function resolveEnrollmentFunderContext(period = null, funderLabelById = new Map()) {
+  if (!period || !toPublicId(period?.id)) {
+    return {
+      enrollmentFunderId: '',
+      enrollmentFunderType: '',
+      enrollmentFunderLabel: ''
+    };
+  }
+
+  const selection = rollingEnrollmentFunderService.normalizeEnrollmentFunderSelection(period);
+  return {
+    enrollmentFunderId: selection.funderId,
+    enrollmentFunderType: selection.funderType,
+    enrollmentFunderLabel: String(
+      period?.funderLabel
+      || rollingEnrollmentFunderService.resolveEnrollmentFunderLabel(period, funderLabelById)
+      || ''
+    ).trim()
   };
 }
 
@@ -101,6 +134,9 @@ function resolveExpectedFinishDate({ period = null, sessions = [], statusMap = {
 function emptyEnrollmentContext() {
   return {
     enrollmentPeriodId: '',
+    enrollmentFunderId: '',
+    enrollmentFunderType: '',
+    enrollmentFunderLabel: '',
     enrollmentClbCurrent: {},
     enrollmentClbGoal: {},
     enrollmentClbRecordedAt: '',
@@ -298,7 +334,8 @@ async function buildRosterEnrollmentContextBatch({
   sessions = [],
   reqUser = null,
   registrationMode = '',
-  alertPolicy = null
+  alertPolicy = null,
+  funderOptions = []
 } = {}) {
   const mode = String(registrationMode || classData?.registrationMode || '').trim().toLowerCase();
   const people = Array.from(personIds instanceof Set ? personIds : new Set(personIds || []))
@@ -306,6 +343,7 @@ async function buildRosterEnrollmentContextBatch({
     .filter(Boolean);
   const map = new Map();
   if (!people.length) return map;
+  const funderLabelById = buildFunderLabelByIdMap(funderOptions);
 
   const studentToPersonMap = new Map(
     (Array.isArray(students) ? students : [])
@@ -400,6 +438,7 @@ async function buildRosterEnrollmentContextBatch({
 
     const enrichedPeriod = progressByPeriodId.get(periodId) || period;
     const clbContext = map.get(personId) || buildClbContextFromStudent(findStudentByPersonId(students, personId));
+    const funderContext = resolveEnrollmentFunderContext(period, funderLabelById);
     const finishDate = resolveExpectedFinishDate({
       period,
       sessions,
@@ -440,6 +479,7 @@ async function buildRosterEnrollmentContextBatch({
     map.set(personId, {
       ...clbContext,
       enrollmentPeriodId: periodId,
+      ...funderContext,
       enrollmentExpectedFinishDate: finishDate,
       enrollmentClosingDate: isScheduledEnrollmentClose(period) ? closingDate : normalizeDateOnly(period?.endDate),
       enrollmentClosedOnDate: closedOnDate,
@@ -491,6 +531,8 @@ async function updateEnrollmentPeriodNotes({ periodId, notes, reqUser, updatedBy
 
 module.exports = {
   buildClbContextFromStudent,
+  buildFunderLabelByIdMap,
+  resolveEnrollmentFunderContext,
   resolveExpectedFinishDate,
   isScheduledEnrollmentClose,
   resolveScheduledClosingDate,

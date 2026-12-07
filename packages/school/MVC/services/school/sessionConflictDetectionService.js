@@ -91,6 +91,19 @@ function resolveDeliveryPersonDisplayName(sessionRow = {}, personId = '') {
   return normalizedPersonId;
 }
 
+function isSessionDeliveryConflictRelevantForPerson(sessionRow = {}, personId = '', teacherIdentityLookup = {}) {
+  const teacherPersonMap = teacherIdentityLookup?.teacherToPerson instanceof Map
+    ? teacherIdentityLookup.teacherToPerson
+    : teacherIdentityLookup;
+  return !sessionDeliveryTeamService.isPersonPreviousTeacher(sessionRow, personId, teacherPersonMap);
+}
+
+// Central schedule-conflict policy: previous-teacher delivery rows are visible,
+// but they do not reserve the teacher's time for conflict detection.
+function isSessionConflictExcludedForPerson(sessionRow = {}, personId = '', teacherIdentityLookup = {}) {
+  return !isSessionDeliveryConflictRelevantForPerson(sessionRow, personId, teacherIdentityLookup);
+}
+
 async function buildTeacherIdentityLookup({ activeOrgId = '', reqUser } = {}) {
   const rows = await schoolDataService.fetchAllData('teachers', {}, reqUser).catch(() => []);
   const teacherToPerson = new Map();
@@ -437,6 +450,7 @@ async function detectSessionConflicts({
       );
       deliveryPersonIds.forEach((tid) => {
         if (!tid) return;
+        if (isSessionConflictExcludedForPerson(sessionRow, tid, teacherIdentityLookup)) return;
         const key = `${tid}::${date}`;
         if (!teacherDayMap.has(key)) teacherDayMap.set(key, []);
         teacherDayMap.get(key).push({
@@ -646,7 +660,10 @@ async function detectSessionConflicts({
         const otherPersonIds = Array.isArray(otherSes.resolvedDeliveryPersonIds)
           ? otherSes.resolvedDeliveryPersonIds
           : [otherSes.resolvedPersonId].filter(Boolean);
-        if (!otherPersonIds.some((otherId) => idsEqual(otherId, tid))) continue;
+        if (!otherPersonIds.some((otherId) => (
+          idsEqual(otherId, tid)
+          && !isSessionConflictExcludedForPerson(otherSes, otherId, teacherIdentityLookup)
+        ))) continue;
         if (otherSes.date !== ses.date) continue;
         if (!otherSes.startTime || !otherSes.endTime) continue;
 
@@ -1067,6 +1084,7 @@ function buildEnrollmentGapConflictReview({
 
 module.exports = {
   detectSessionConflicts,
+  isSessionConflictExcludedForPerson,
   detectStudentScheduleConflicts,
   evaluateEnrollmentGapBatchConflicts,
   evaluateMasterScheduleStagedSessionConflicts,

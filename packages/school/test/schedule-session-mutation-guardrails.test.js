@@ -6,6 +6,7 @@ const bookCoveringReportService = require('../MVC/services/school/bookCoveringRe
 const scheduleSessionMutationService = require('../MVC/services/school/scheduleSessionMutationService');
 const scheduleAccessService = require('../MVC/services/school/scheduleAccessService');
 const schoolRecordAccessService = require('../MVC/services/school/schoolRecordAccessService');
+const schoolIndexService = require('../MVC/services/school/schoolIndexService');
 
 const CLASS_ID = 'CLASS/1';
 const SESSION_ID = 'SESSION/1';
@@ -33,6 +34,7 @@ function stubScheduleMutationDeps() {
   const originalFetchData = schoolDataService.fetchData;
   const originalFetchAll = schoolDataService.fetchAllData;
   const originalSave = schoolDataService.saveClassSessions;
+  const originalRebuildIndexes = schoolIndexService.rebuildIndexesForClass;
   const originalCaps = scheduleAccessService.buildScheduleCapabilities;
   const originalAccessible = schoolRecordAccessService.assertSessionAccessible;
   const originalFindReport = bookCoveringReportService.findReportForSession;
@@ -46,7 +48,12 @@ function stubScheduleMutationDeps() {
   schoolDataService.getClassSessions = async () => [session];
   schoolDataService.fetchData = async () => [];
   schoolDataService.fetchAllData = async () => [];
-  schoolDataService.saveClassSessions = async () => {};
+  let savedSessions = null;
+  schoolDataService.saveClassSessions = async (_classId, sessions) => {
+    savedSessions = sessions.map((row) => ({ ...row }));
+    return savedSessions;
+  };
+  schoolIndexService.rebuildIndexesForClass = async () => {};
   bookCoveringReportService.findReportForSession = async () => null;
   scheduleAccessService.buildScheduleCapabilities = async () => ({ canDragCreateSessions: true });
   schoolRecordAccessService.assertSessionAccessible = () => {};
@@ -58,10 +65,12 @@ function stubScheduleMutationDeps() {
       schoolDataService.fetchData = originalFetchData;
       schoolDataService.fetchAllData = originalFetchAll;
       schoolDataService.saveClassSessions = originalSave;
+      schoolIndexService.rebuildIndexesForClass = originalRebuildIndexes;
       scheduleAccessService.buildScheduleCapabilities = originalCaps;
       schoolRecordAccessService.assertSessionAccessible = originalAccessible;
       bookCoveringReportService.findReportForSession = originalFindReport;
-    }
+    },
+    getSavedSessions: () => savedSessions
   };
 }
 
@@ -79,6 +88,27 @@ test('updateClassSessionSchedule rejects cross-day move when gradebook activity 
       }, buildReq()),
       (error) => error.code === 'SESSION_DATE_MOVE_BLOCKED'
     );
+  } finally {
+    restore();
+  }
+});
+
+test('updateClassSessionSchedule returns the persisted time after a successful edit', async () => {
+  const { restore, getSavedSessions } = stubScheduleMutationDeps();
+  try {
+    const result = await scheduleSessionMutationService.updateClassSessionSchedule({
+      classId: CLASS_ID,
+      sessionId: SESSION_ID,
+      sessionDate: '2026-03-01',
+      date: '2026-03-01',
+      startTime: '12:30',
+      endTime: '15:30'
+    }, buildReq());
+
+    assert.equal(getSavedSessions()?.[0]?.startTime, '12:30');
+    assert.equal(getSavedSessions()?.[0]?.endTime, '15:30');
+    assert.equal(result.session.startTime, '12:30');
+    assert.equal(result.session.endTime, '15:30');
   } finally {
     restore();
   }

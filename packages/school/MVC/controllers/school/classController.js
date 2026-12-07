@@ -53,6 +53,7 @@ const attendanceEnrollmentNaLockService = require('../../services/school/attenda
 const sessionAccessPolicyModel = require('../../models/school/sessionAccessPolicyModel');
 const sessionNaVisibilityService = require('../../services/school/sessionNaVisibilityService');
 const sessionEnrollmentContextService = require('../../services/school/sessionEnrollmentContextService');
+const scheduleEnrollStudentsService = require('../../services/school/scheduleEnrollStudentsService');
 const enrollmentFinishAlertPolicyModel = require('../../models/school/enrollmentFinishAlertPolicyModel');
 const gradesMatrixController = require('./gradesMatrixController');
 const accessService = requireCoreModule('MVC/services/security/index');
@@ -1838,7 +1839,8 @@ async function buildEnrichedSessionRosterForMutation({
     prefetchedPeriodRows = null,
     prefetchedNaVisibility = null,
     prefetchedStatusMap = null,
-    enrollmentFinishAlertPolicy = null
+    enrollmentFinishAlertPolicy = null,
+    prefetchedFunderOptions = null
 } = {}) {
     const hasPrefetch = Array.isArray(prefetchedPersons) && Array.isArray(prefetchedStudents);
     const identityData = hasPrefetch
@@ -2019,7 +2021,8 @@ async function buildEnrichedSessionRosterForMutation({
         sessions: Array.isArray(prefetchedSessions) ? prefetchedSessions : [workingSession],
         reqUser,
         registrationMode: getClassRegistrationModeKey(classData),
-        alertPolicy: enrollmentFinishAlertPolicy
+        alertPolicy: enrollmentFinishAlertPolicy,
+        funderOptions: prefetchedFunderOptions
     });
     filteredRoster.forEach((row) => {
         const pid = cleanPersonId(row?.personId);
@@ -4782,11 +4785,14 @@ async function manageSession(req, res) {
 
         // 2. Prefetch enrollment periods, then scoped identity + curriculum subjects.
         const prefetchStart = Date.now();
-        const [enrollmentPeriodRows, enrollmentFinishAlertPolicy] = await Promise.all([
+        const [enrollmentPeriodRows, enrollmentFinishAlertPolicy, enrollmentFunderOptions] = await Promise.all([
             isRollingClass
                 ? schoolDataService.getClassEnrollmentPeriodsByClassId(classId, req.user)
                 : Promise.resolve(null),
-            enrollmentFinishAlertPolicyModel.getPolicyForOrg(orgIdForPolicies)
+            enrollmentFinishAlertPolicyModel.getPolicyForOrg(orgIdForPolicies),
+            isRollingClass
+                ? scheduleEnrollStudentsService.loadActiveFunderOptions(req.user, orgIdForPolicies).catch(() => [])
+                : Promise.resolve([])
         ]);
         const [allSubjects, rosterIdentityData] = await Promise.all([
             loadCurriculumSubjectsForClass(classData, req.user),
@@ -4820,7 +4826,8 @@ async function manageSession(req, res) {
             prefetchedPeriodRows: enrollmentPeriodRows,
             prefetchedNaVisibility: prefetchedNaVisibilityForRoster,
             prefetchedStatusMap: completedSessionStatusMap,
-            enrollmentFinishAlertPolicy
+            enrollmentFinishAlertPolicy,
+            prefetchedFunderOptions: enrollmentFunderOptions
         });
         const attendanceRosterNicknamesForClass = classAttendanceRosterOrderService.normalizeAttendanceRosterNicknames(
             classData?.attendanceRosterNicknames

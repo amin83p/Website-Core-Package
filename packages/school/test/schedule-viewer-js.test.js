@@ -93,6 +93,8 @@ test('schedule events expose co-teacher card metadata and viewer wires badges', 
   const controller = read('MVC/controllers/school/scheduleController.js');
   assert.match(controller, /hasCoTeachers:\s*sessionCoTeachers\.length\s*>\s*0/);
   assert.match(controller, /viewerIsSessionCoTeacher:\s*Boolean\(coTeacherEntry\)/);
+  assert.match(controller, /viewerIsPreviousTeacher/);
+  assert.match(controller, /blocksConflicts:\s*!scheduleDisplayOnly\s*&&\s*viewerIsPreviousTeacher !== true/);
   assert.match(controller, /viewerCoTeacherPaid:/);
 
   const viewer = readMasterScheduleViewerJs();

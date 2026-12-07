@@ -121,6 +121,18 @@ function findCoTeacherEntry(session, personId, teacherPersonMap = null) {
   }) || null;
 }
 
+function isPersonPreviousTeacher(session, personId, teacherPersonMap = null) {
+  const normalizedPersonId = toPublicId(personId) || cleanPersonId(personId);
+  if (!normalizedPersonId) return false;
+
+  const coTeacher = findCoTeacherEntry(session, normalizedPersonId, teacherPersonMap);
+  if (String(coTeacher?.roleLabel || '').trim().toLowerCase() === 'previous teacher') return true;
+
+  if (session?.merged?.isMergedSession !== true) return false;
+  const previousTeacherId = resolveMappedPersonId(session?.merged?.previousTeacherId, teacherPersonMap);
+  return Boolean(previousTeacherId && idsEqual(previousTeacherId, normalizedPersonId));
+}
+
 function isPersonSessionMainTeacher(session, personId, teacherPersonMap = null) {
   const normalizedPersonId = toPublicId(personId) || cleanPersonId(personId);
   if (!normalizedPersonId) return false;
@@ -183,6 +195,7 @@ module.exports = {
   isPersonSessionViewer,
   isPersonSessionEditor,
   findCoTeacherEntry,
+  isPersonPreviousTeacher,
   applyCoTeachersToDelivery,
   resolveCoTeacherTimesheetHours
 };

@@ -324,6 +324,33 @@ test('conflict detection resolves delivery person ids for main and co-teachers',
   assert.match(conflictSource, /getSessionDeliveryPersonIds/);
 });
 
+test('previous-teacher detection distinguishes takeover and merge ownership', () => {
+  const takenOver = {
+    delivery: {
+      deliveredBy: 'MAIN',
+      coTeachers: [{ personId: 'PREVIOUS', roleLabel: 'Previous Teacher' }]
+    }
+  };
+  const mergedWithoutCoTeacherRow = {
+    merged: {
+      isMergedSession: true,
+      previousTeacherId: 'PREVIOUS'
+    },
+    delivery: { deliveredBy: 'MAIN' }
+  };
+  const ordinaryCoTeacher = {
+    delivery: {
+      deliveredBy: 'MAIN',
+      coTeachers: [{ personId: 'CO', roleLabel: 'Co-Teacher' }]
+    }
+  };
+
+  assert.equal(sessionDeliveryTeamService.isPersonPreviousTeacher(takenOver, 'PREVIOUS'), true);
+  assert.equal(sessionDeliveryTeamService.isPersonPreviousTeacher(takenOver, 'MAIN'), false);
+  assert.equal(sessionDeliveryTeamService.isPersonPreviousTeacher(mergedWithoutCoTeacherRow, 'PREVIOUS'), true);
+  assert.equal(sessionDeliveryTeamService.isPersonPreviousTeacher(ordinaryCoTeacher, 'CO'), false);
+});
+
 test('schoolRecordAccessService access denied helpers return 403 errors', () => {
   const denied = schoolRecordAccessService.createAccessDeniedError(
     schoolRecordAccessService.CLASS_ACCESS_DENIED

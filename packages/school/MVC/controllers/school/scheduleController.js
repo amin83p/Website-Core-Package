@@ -20,6 +20,7 @@ const leaveRequestService = require('../../services/school/leaveRequestService')
 const activityService = require('../../services/school/activityService');
 const teacherIdentityService = require('../../services/school/teacherIdentityService');
 const sessionDeliveryTeamService = require('../../services/school/sessionDeliveryTeamService');
+const sessionConflictDetectionService = require('../../services/school/sessionConflictDetectionService');
 const sessionNavigationService = require('../../services/school/sessionNavigationService');
 const schoolPersonAccessService = require('../../services/school/schoolPersonAccessService');
 const classSessionCapacityService = require('../../services/school/classSessionCapacityService');
@@ -455,7 +456,11 @@ function computeDurationHours(session) {
     return Number(((endMinutes - startMinutes) / 60).toFixed(2));
 }
 
-function resolveClassSessionSchedulePolicy(statusMap, session, { teacherAssigned = false } = {}) {
+function resolveClassSessionSchedulePolicy(
+    statusMap,
+    session,
+    { teacherAssigned = false, viewerIsPreviousTeacher = false } = {}
+) {
     const makeUpRequired = sessionStatusPolicyService.isMakeUpRequiredByMap(statusMap, {
         status: session?.status,
         notes: session?.notes
@@ -477,7 +482,7 @@ function resolveClassSessionSchedulePolicy(statusMap, session, { teacherAssigned
         studentVisible: !excludedFromStudentIndex,
         scheduleDisplayOnly,
         countsTowardHours: !scheduleDisplayOnly,
-        blocksConflicts: !scheduleDisplayOnly
+        blocksConflicts: !scheduleDisplayOnly && viewerIsPreviousTeacher !== true
     };
 }
 
@@ -2398,7 +2403,15 @@ async function buildEventsForPersonAndRange({
                     ? isOnDeliveryTeam
                     : classHasInstructor
             );
-            const schedulePolicy = resolveClassSessionSchedulePolicy(effectiveStatusMap, session, { teacherAssigned });
+            const viewerIsPreviousTeacher = sessionConflictDetectionService.isSessionConflictExcludedForPerson(
+                session,
+                normalizedPersonId,
+                teacherPersonMap
+            );
+            const schedulePolicy = resolveClassSessionSchedulePolicy(effectiveStatusMap, session, {
+                teacherAssigned,
+                viewerIsPreviousTeacher
+            });
             const isInstructorEvent = schedulePolicy.teacherVisible;
             const isStudentEvent = schedulePolicy.studentVisible && (await isStudentActiveOnDate({
                 classId,
@@ -2942,6 +2955,11 @@ async function saveScheduleViewerPreferences(req, res) {
 
 async function getPersonSchedule(req, res) {
     try {
+        if (typeof res.set === 'function') {
+            res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+            res.set('Pragma', 'no-cache');
+            res.set('Expires', '0');
+        }
         const requestStartedAt = performance.now();
         const {
             effectivePersonId,
@@ -3046,6 +3064,11 @@ async function getPersonSchedule(req, res) {
 
 async function getPersonScheduleVersion(req, res) {
     try {
+        if (typeof res.set === 'function') {
+            res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+            res.set('Pragma', 'no-cache');
+            res.set('Expires', '0');
+        }
         const {
             effectivePersonId,
             effectiveRole,

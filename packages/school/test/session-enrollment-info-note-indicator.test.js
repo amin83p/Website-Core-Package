@@ -58,3 +58,11 @@ test('enrollment info modal shows current CLB only', () => {
   assert.doesNotMatch(block, /goalSkills/);
   assert.match(block, /currentSkills/);
 });
+
+test('enrollment info modal shows the current enrollment funder', () => {
+  assert.match(viewSource, /data-enrollment-funder-label/);
+  assert.match(viewSource, /id="attendanceEnrollmentInfoFunderHeading"/);
+  assert.match(viewSource, /id="attendanceEnrollmentInfoFunderText"/);
+  assert.match(viewSource, /funderLabel: String\(trigger\.dataset\.enrollmentFunderLabel/);
+  assert.match(viewSource, /const funderLabel = payload\.funderLabel \|\| 'Not available'/);
+});
