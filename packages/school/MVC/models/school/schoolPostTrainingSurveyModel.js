@@ -261,6 +261,44 @@ function normalizeAssigneeHistory(rows, legacy = {}) {
   };
 }
 
+function normalizeStudentResponseAnswer(row = {}) {
+  if (!row || typeof row !== 'object') return null;
+  const questionId = cleanId(row.questionId, { max: 120, allowEmpty: true });
+  const answerType = cleanString(row.answerType, { max: 40, allowEmpty: true });
+  const value = cleanString(row.value, { max: 4000, allowEmpty: true });
+  if (!questionId || !answerType) return null;
+  const markRaw = Number(row.mark);
+  const out = { questionId, answerType, value };
+  if (answerType === 'rating_10' && Number.isFinite(markRaw)) {
+    out.mark = Math.min(10, Math.max(1, Math.round(markRaw)));
+  }
+  const comment = cleanString(row.comment, { max: 4000, allowEmpty: true });
+  if (comment) out.comment = comment;
+  return out;
+}
+
+function normalizeStudentResponse(row = {}) {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return null;
+  const answers = (Array.isArray(row.answers) ? row.answers : [])
+    .map(normalizeStudentResponseAnswer)
+    .filter(Boolean);
+  if (!answers.length && !row.submittedAt) return null;
+  const versionRaw = Number(row.questionnaireVersion);
+  const questionnaireVersion = Number.isFinite(versionRaw) ? Math.floor(versionRaw) : 0;
+  const markRaw = Number(row.overallMark);
+  const overallMark = Number.isFinite(markRaw) ? Math.round(markRaw * 10) / 10 : null;
+  const snapshot = Array.isArray(row.questionsSnapshot) ? row.questionsSnapshot : [];
+  return {
+    questionnaireVersion,
+    submittedAt: cleanString(row.submittedAt, { max: 40, allowEmpty: true }),
+    answers,
+    overallMark,
+    lowRatingFeedback: cleanString(row.lowRatingFeedback, { max: 4000, allowEmpty: true }),
+    lowRatingFeedbackDeclined: row.lowRatingFeedbackDeclined === true,
+    questionsSnapshot: snapshot
+  };
+}
+
 function enrollmentsToPrograms(enrollments) {
   const programMap = new Map();
   (Array.isArray(enrollments) ? enrollments : []).forEach((row) => {
@@ -321,6 +359,7 @@ function normalizeStoredSurvey(row = {}) {
     enrollments,
     programs: syncedPrograms,
     activityLog: normalizeActivityLog(row.activityLog),
+    studentResponse: normalizeStudentResponse(row.studentResponse),
     audit: row.audit && typeof row.audit === 'object' ? row.audit : {}
   };
 }
@@ -465,5 +504,7 @@ module.exports = {
   POST_TRAINING_SURVEY_ACTIVITY_LOG_MAX,
   normalizeActivityLogEntry,
   normalizeSurveyEmailActivity,
-  normalizeActivityLog
+  normalizeActivityLog,
+  normalizeStudentResponse,
+  normalizeStudentResponseAnswer
 };

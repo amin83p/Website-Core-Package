@@ -8,6 +8,9 @@ const postTrainingSurveyDeleteAccessService = require('../../services/school/pos
 const postTrainingSurveyPlannerService = require('../../services/school/postTrainingSurveyPlannerService');
 const postTrainingSurveyEmailTemplateService = require('../../services/school/postTrainingSurveyEmailTemplateService');
 const postTrainingSurveyEmailDeliveryService = require('../../services/school/postTrainingSurveyEmailDeliveryService');
+const schoolPostTrainingSurveyQuestionnaireModel = require('../../models/school/schoolPostTrainingSurveyQuestionnaireModel');
+const postTrainingSurveyQuestionnaireAccessService = require('../../services/school/postTrainingSurveyQuestionnaireAccessService');
+const postTrainingSurveyQuestionnaireService = require('../../services/school/postTrainingSurveyQuestionnaireService');
 const { requireCoreModule } = require('../../services/school/schoolCoreContracts');
 const paginate = requireCoreModule('MVC/utils/paginationHelper');
 const { isAjax, buildDataServiceQuery } = requireCoreModule('MVC/utils/generalTools');
@@ -46,6 +49,7 @@ exports.listSurveys = async (req, res) => {
     const orgId = getActiveOrgIdOrThrow(req.user);
     const canCreate = await canCreateSurvey(req.user, req.ip);
     const canManageTemplates = await canManageEmailTemplates(req.user, req.ip);
+    const canManageQuestionnaire = await postTrainingSurveyQuestionnaireAccessService.evaluateCanManageQuestionnaire(req.user, req.ip);
     const query = await buildDataServiceQuery(req.query, { allowedExactKeys: ['status', 'studentId', 'assigneePersonId'] });
     const searchDefaultKeyword = settingService.getValue('app', 'searchDefaultKeyword') || 'aaa';
     if (query.q === searchDefaultKeyword) query.q = '';
@@ -63,6 +67,7 @@ exports.listSurveys = async (req, res) => {
       user: req.user,
       canCreateSurvey: canCreate,
       canManageEmailTemplates: canManageTemplates,
+      canManageQuestionnaire,
       emailTemplatePlaceholders: postTrainingSurveyEmailTemplateService.PLACEHOLDER_DEFINITIONS,
       includeModal: true,
       includeModal_Table: true,
@@ -169,6 +174,40 @@ exports.getSurveyUpdateReasonsApi = async (req, res) => {
     });
   } catch (error) {
     return res.status(400).json({ status: 'error', message: error.message });
+  }
+};
+
+exports.getQuestionnaireApi = async (req, res) => {
+  try {
+    const orgId = getActiveOrgIdOrThrow(req.user);
+    const questionnaire = await schoolPostTrainingSurveyQuestionnaireModel.getQuestionnaireForOrg(orgId);
+    const canManage = await postTrainingSurveyQuestionnaireAccessService.evaluateCanManageQuestionnaire(req.user, req.ip);
+    return res.json({
+      status: 'success',
+      questionnaire: postTrainingSurveyQuestionnaireService.buildPublicQuestionnairePayload(questionnaire),
+      canManage
+    });
+  } catch (error) {
+    return res.status(400).json({ status: 'error', message: error.message });
+  }
+};
+
+exports.saveQuestionnaireApi = async (req, res) => {
+  try {
+    await postTrainingSurveyQuestionnaireAccessService.assertCanManageQuestionnaire(req.user, req.ip);
+    const orgId = getActiveOrgIdOrThrow(req.user);
+    const saved = await schoolPostTrainingSurveyQuestionnaireModel.saveQuestionnaireForOrg(
+      orgId,
+      { questions: Array.isArray(req.body?.questions) ? req.body.questions : [] },
+      req.user?.id || req.user?._id || 'system'
+    );
+    return res.json({
+      status: 'success',
+      questionnaire: postTrainingSurveyQuestionnaireService.buildPublicQuestionnairePayload(saved)
+    });
+  } catch (error) {
+    const status = error.statusCode || 400;
+    return res.status(status).json({ status: 'error', message: error.message });
   }
 };
 
@@ -332,9 +371,19 @@ exports.verifyPublicSurveyApi = async (req, res) => {
   }
 };
 
+exports.getPublicQuestionnaireApi = async (req, res) => {
+  try {
+    const result = await postTrainingSurveyEmailDeliveryService.getPublicQuestionnairePayload(req.params.token, req);
+    return res.json({ status: 'success', ...result });
+  } catch (error) {
+    const status = error.statusCode || 400;
+    return res.status(status).json({ status: 'error', message: error.message });
+  }
+};
+
 exports.completePublicSurveyApi = async (req, res) => {
   try {
-    const result = await postTrainingSurveyEmailDeliveryService.completePublicSurvey(req.params.token, req);
+    const result = await postTrainingSurveyEmailDeliveryService.completePublicSurvey(req.params.token, req, req.body || {});
     return res.json({ status: 'success', result });
   } catch (error) {
     const status = error.statusCode || 400;

@@ -1,0 +1,45 @@
+<% const resp = typeof studentResponse !== 'undefined' && studentResponse ? studentResponse : null; %>
+<% if (resp) { %>
+<% const snapshot = Array.isArray(resp.questionsSnapshot) ? resp.questionsSnapshot : []; %>
+<% const answers = Array.isArray(resp.answers) ? resp.answers : []; %>
+<% const answerById = new Map(answers.map((row) => [String(row.questionId || ''), row])); %>
+<div class="card border-0 shadow-sm mb-4">
+  <div class="card-header bg-light fw-bold d-flex flex-wrap align-items-center gap-2">
+    <span><i class="bi bi-clipboard-check me-2"></i>Student survey response</span>
+    <% if (resp.overallMark != null) { %>
+      <span class="badge rounded-pill text-bg-primary ms-auto">Overall <%= resp.overallMark %>/10</span>
+    <% } %>
+  </div>
+  <div class="card-body p-4">
+    <% if (resp.submittedAt) { %>
+      <p class="text-muted small mb-3">Submitted <%= typeof formatOrgDateTime === 'function' ? formatOrgDateTime(resp.submittedAt) : resp.submittedAt %></p>
+    <% } %>
+    <% if (resp.lowRatingFeedback) { %>
+      <div class="alert alert-light border mb-3">
+        <div class="fw-semibold small text-uppercase text-muted mb-1">Additional feedback (low ratings)</div>
+        <div><%= resp.lowRatingFeedback %></div>
+      </div>
+    <% } %>
+    <div class="vstack gap-3">
+      <% snapshot.forEach((question, index) => {
+        const answer = answerById.get(String(question.id || '')) || null;
+        const label = question.prompt || question.id || ('Question ' + (index + 1));
+      %>
+        <div class="border rounded p-3">
+          <div class="fw-semibold mb-1"><%= index + 1 %>. <%= label %></div>
+          <% if (!answer) { %>
+            <div class="text-muted small">No answer recorded</div>
+          <% } else if (question.answerType === 'rating_10') { %>
+            <div>Rating: <strong><%= answer.mark != null ? answer.mark : answer.value %></strong> / 10</div>
+          <% } else { %>
+            <div><%= answer.value || '—' %></div>
+          <% } %>
+          <% if (answer && answer.comment) { %>
+            <div class="mt-2 small text-muted"><span class="fw-semibold">Comment:</span> <%= answer.comment %></div>
+          <% } %>
+        </div>
+      <% }); %>
+    </div>
+  </div>
+</div>
+<% } %>

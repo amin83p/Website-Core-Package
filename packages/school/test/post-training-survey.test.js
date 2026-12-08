@@ -615,9 +615,25 @@ test('public survey completion route is mounted outside authenticated survey rou
   assert.match(publicRoutes, /respond\/:token/);
   assert.match(publicRoutes, /verify/);
   assert.match(publicRoutes, /complete/);
+  assert.match(publicRoutes, /respond\/:token\/questionnaire/);
   assert.match(fs.readFileSync(path.join(ROOT, 'MVC', 'views', 'school', 'survey', 'postTrainingSurveyPublicResponse.ejs'), 'utf8'), /postTrainingSurveyVerificationForm/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'MVC', 'views', 'school', 'survey', 'postTrainingSurveyPublicResponse.ejs'), 'utf8'), /wod-public-page/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'MVC', 'views', 'school', 'survey', 'postTrainingSurveyPublicResponse.ejs'), 'utf8'), /postTrainingSurveyPublicForm\.js/);
+  assert.match(surveyRoutes, /\/api\/questionnaire/);
   assert.match(fs.readFileSync(path.join(ROOT, 'MVC', 'services', 'school', 'postTrainingSurveyEmailDeliveryService.js'), 'utf8'), /verifyPublicSurvey/);
   assert.match(surveyFormPage, /notificationCenterEmailPreviewDevices/);
+});
+
+test('manifest registers post training survey questionnaire entity', () => {
+  const entity = (manifest.dataEntities || []).find((row) => row.entityType === 'postTrainingSurveyQuestionnaire');
+  assert.equal(entity?.collectionName, 'schoolPostTrainingSurveyQuestionnaires');
+});
+
+test('survey list exposes questionnaire manager when permitted', () => {
+  assert.match(listView, /canManageQuestionnaire/);
+  assert.match(listView, /btnPtsSurveyQuestions/);
+  assert.match(listView, /postTrainingSurveyQuestionnaireModal/);
+  assert.match(surveyFormPage, /postTrainingSurveyStudentResponseSummary/);
 });
 
 test('survey email recipient resolves the linked person instead of treating student record ID as person ID', () => {

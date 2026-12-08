@@ -113,5 +113,13 @@ module.exports = Object.freeze({
     { key: { id: 1 }, options: { name: 'idx_school_pts_verify_attempts_id', unique: true } },
     { key: { tokenHash: 1, sessionHash: 1 }, options: { name: 'idx_school_pts_verify_attempts_token_session', unique: true } },
     { key: { expiresAt: 1 }, options: { name: 'idx_school_pts_verify_attempts_expiry', expireAfterSeconds: 0 } }
+  ],
+  schoolPostTrainingSurveyQuestionnaires: [
+    { key: { id: 1 }, options: { name: 'idx_school_pts_questionnaires_id', unique: true } },
+    { key: { updatedAt: -1 }, options: { name: 'idx_school_pts_questionnaires_updated' } }
+  ],
+  schoolPostTrainingSurveyUpdateReasonPolicy: [
+    { key: { id: 1 }, options: { name: 'idx_school_pts_update_reason_policy_id', unique: true } },
+    { key: { updatedAt: -1 }, options: { name: 'idx_school_pts_update_reason_policy_updated' } }
   ]
 });

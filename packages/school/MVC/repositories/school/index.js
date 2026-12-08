@@ -1949,6 +1949,16 @@ const schoolRepositories = {
     create: schoolPostTrainingSurveyModel.addPostTrainingSurvey,
     update: schoolPostTrainingSurveyModel.updatePostTrainingSurvey,
     remove: schoolPostTrainingSurveyModel.deletePostTrainingSurvey,
+    transformList: (rows) => (Array.isArray(rows) ? rows : []).map((row) => schoolPostTrainingSurveyModel.normalizeStoredSurvey(row)),
+    transformItem: (row) => schoolPostTrainingSurveyModel.normalizeStoredSurvey(row),
+    normalizePayload: (data) => {
+      if (!data || typeof data !== 'object' || Array.isArray(data)) return data;
+      const out = { ...data };
+      if (Object.prototype.hasOwnProperty.call(out, 'studentResponse')) {
+        out.studentResponse = schoolPostTrainingSurveyModel.normalizeStudentResponse(out.studentResponse);
+      }
+      return out;
+    },
     generateMongoCreateId: mongoCreateIdFromAllocator(schoolCatalogEntityIdService.allocateUniquePostTrainingSurveyId),
     defaultSearchFields: [
       'id',

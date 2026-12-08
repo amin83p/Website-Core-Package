@@ -1,8 +1,15 @@
 <% const rows = Array.isArray(data) ? data : []; %>
 <% const statusOptions = ['draft', 'new', 'in_progress', 'read']; %>
 <%
-  const ptsEmailTemplatesSecondRow = (typeof canManageEmailTemplates !== 'undefined' && canManageEmailTemplates)
-    ? ['<div class="w-100 d-flex justify-content-end flex-wrap"><a class="btn btn-outline-primary btn-md mb-2" id="btnPtsEmailTemplates" href="/school/settings?serviceKey=POST_TRAINING_SURVEY&subsectionKey=EMAILS_TO_STUDENTS#school-email-templates"><i class="bi bi-envelope-paper me-1"></i>Email templates</a></div>']
+  const ptsToolbarSecondRowButtons = [];
+  if (typeof canManageQuestionnaire !== 'undefined' && canManageQuestionnaire) {
+    ptsToolbarSecondRowButtons.push('<button type="button" class="btn btn-outline-primary btn-md mb-2 me-2" id="btnPtsSurveyQuestions"><i class="bi bi-ui-checks me-1"></i>Survey questions</button>');
+  }
+  if (typeof canManageEmailTemplates !== 'undefined' && canManageEmailTemplates) {
+    ptsToolbarSecondRowButtons.push('<a class="btn btn-outline-primary btn-md mb-2" id="btnPtsEmailTemplates" href="/school/settings?serviceKey=POST_TRAINING_SURVEY&subsectionKey=EMAILS_TO_STUDENTS#school-email-templates"><i class="bi bi-envelope-paper me-1"></i>Email templates</a>');
+  }
+  const ptsEmailTemplatesSecondRow = ptsToolbarSecondRowButtons.length
+    ? [`<div class="w-100 d-flex justify-content-end flex-wrap">${ptsToolbarSecondRowButtons.join('')}</div>`]
     : [];
 %>
 
@@ -135,6 +142,10 @@
 <script src="/scripts/postTrainingSurveyUpdateModal.js"></script>
 <script src="/scripts/postTrainingSurveyComposer.js"></script>
 <script src="/scripts/postTrainingSurveyList.js"></script>
+<% if (typeof canManageQuestionnaire !== 'undefined' && canManageQuestionnaire) { %>
+  <%- include('school/survey/partials/postTrainingSurveyQuestionnaireModal') %>
+  <script src="/scripts/postTrainingSurveyQuestionnaireModal.js"></script>
+<% } %>
 <% if (typeof canManageEmailTemplates !== 'undefined' && canManageEmailTemplates) { %>
   <!-- postTrainingSurveyEmailTemplatesModal is retired; the compatibility partial and API remain available while Settings owns the UI. -->
 <% } %>

@@ -1,0 +1,111 @@
+<style>
+  .pts-qnr-modal.modal { z-index: 1060; }
+  .pts-qnr-modal .modal-dialog { max-width: 960px; }
+  .pts-qnr-modal .pts-qnr-list { max-height: 220px; overflow-y: auto; }
+  .pts-qnr-modal .pts-qnr-list-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    padding: 0.5rem 0.65rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: 8px;
+    margin-bottom: 0.4rem;
+    cursor: pointer;
+  }
+  .pts-qnr-modal .pts-qnr-list-item.active {
+    border-color: rgba(var(--bs-primary-rgb), 0.45);
+    background: rgba(var(--bs-primary-rgb), 0.06);
+  }
+  .pts-qnr-modal .pts-qnr-rating-preview {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+  .pts-qnr-modal .pts-qnr-option-row {
+    display: flex;
+    gap: 0.35rem;
+    margin-bottom: 0.35rem;
+  }
+</style>
+<div class="modal fade pts-qnr-modal" id="postTrainingSurveyQuestionnaireModal" tabindex="-1" aria-labelledby="postTrainingSurveyQuestionnaireModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5 fw-bold" id="postTrainingSurveyQuestionnaireModalLabel">Survey questions</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p class="text-muted small">These questions appear on the student survey for your organization. Saving creates a new version; students must reload if questions change while they are answering.</p>
+        <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+          <span class="fw-semibold">Questions <span class="text-muted fw-normal" id="ptsQnrVersionLabel"></span></span>
+          <button type="button" class="btn btn-sm btn-outline-primary" id="ptsQnrAddBtn"><i class="bi bi-plus-lg me-1"></i>Add question</button>
+        </div>
+        <div class="pts-qnr-list mb-3" id="ptsQnrListBody" aria-live="polite"></div>
+        <div class="border rounded p-3 bg-light-subtle" id="ptsQnrEditorPanel">
+          <div class="mb-2">
+            <label class="form-label fw-semibold" for="ptsQnrPrompt">Question</label>
+            <textarea class="form-control" id="ptsQnrPrompt" rows="2" maxlength="2000" placeholder="Enter the question students will see"></textarea>
+          </div>
+          <div class="row g-2 mb-2">
+            <div class="col-md-6">
+              <label class="form-label fw-semibold" for="ptsQnrAnswerType">Answer type</label>
+              <select class="form-select" id="ptsQnrAnswerType">
+                <option value="rating_10">Rating (1–10)</option>
+                <option value="yes_no">Yes / No</option>
+                <option value="single_choice">Single choice</option>
+                <option value="text">Free text</option>
+              </select>
+            </div>
+            <div class="col-md-6 d-flex align-items-end gap-1">
+              <button type="button" class="btn btn-outline-secondary btn-sm" id="ptsQnrMoveUpBtn" title="Move up"><i class="bi bi-arrow-up"></i></button>
+              <button type="button" class="btn btn-outline-secondary btn-sm" id="ptsQnrMoveDownBtn" title="Move down"><i class="bi bi-arrow-down"></i></button>
+              <button type="button" class="btn btn-outline-danger btn-sm ms-auto" id="ptsQnrRemoveBtn"><i class="bi bi-trash me-1"></i>Remove</button>
+            </div>
+          </div>
+          <div class="mb-2 d-none" id="ptsQnrOptionsWrap">
+            <label class="form-label fw-semibold">Choices</label>
+            <div id="ptsQnrOptionsList"></div>
+            <button type="button" class="btn btn-sm btn-link px-0" id="ptsQnrAddOptionBtn">Add choice</button>
+          </div>
+          <div class="border-top pt-2 mt-2 d-none" id="ptsQnrCommentRuleWrap">
+            <div class="form-check mb-2">
+              <input class="form-check-input" type="checkbox" id="ptsQnrCommentEnabled">
+              <label class="form-check-label fw-semibold" for="ptsQnrCommentEnabled">Ask for a comment when a condition is met</label>
+            </div>
+            <div id="ptsQnrCommentWhenWrap" class="d-none">
+              <div id="ptsQnrSelectiveConditionWrap" class="d-none mb-2">
+                <label class="form-label small text-muted">When the answer is</label>
+                <div id="ptsQnrCommentWhenValues"></div>
+              </div>
+              <div id="ptsQnrRatingConditionWrap" class="d-none mb-2 row g-2 align-items-end">
+                <div class="col-sm-7">
+                  <label class="form-label small text-muted" for="ptsQnrRatingConditionType">When the rating is</label>
+                  <select class="form-select form-select-sm" id="ptsQnrRatingConditionType">
+                    <option value="rating_lt">Less than</option>
+                    <option value="rating_lte">Less than or equal to</option>
+                    <option value="rating_eq">Equal to</option>
+                    <option value="rating_gte">Greater than or equal to</option>
+                    <option value="rating_gt">Greater than</option>
+                  </select>
+                </div>
+                <div class="col-sm-5">
+                  <label class="form-label small text-muted" for="ptsQnrRatingThreshold">Value (1–10)</label>
+                  <input type="number" class="form-control form-control-sm" id="ptsQnrRatingThreshold" min="1" max="10" step="1" value="7">
+                </div>
+              </div>
+              <label class="form-label fw-semibold" for="ptsQnrCommentMode">Comment for the student</label>
+              <select class="form-select form-select-sm" id="ptsQnrCommentMode" style="max-width: 280px;">
+                <option value="optional">Suggest (optional — student may skip)</option>
+                <option value="mandatory">Required (student must fill in)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+        <button type="button" class="btn btn-primary" id="ptsQnrSaveAllBtn"><i class="bi bi-check-lg me-1"></i>Save questions</button>
+      </div>
+    </div>
+  </div>
+</div>

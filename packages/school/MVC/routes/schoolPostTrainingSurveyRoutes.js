@@ -86,6 +86,17 @@ router.post('/api/update-reasons',
   trackActionState(SURVEYS, OPERATIONS.UPDATE, mutation),
   ctrl.saveSurveyUpdateReasonsApi);
 
+router.get('/api/questionnaire',
+  requireAccess(SURVEYS, OPERATIONS.READ),
+  trackActionState(SURVEYS, OPERATIONS.READ, { requireToken: false, keepActive: true }),
+  ctrl.getQuestionnaireApi);
+
+router.put('/api/questionnaire',
+  requireAccess(SURVEYS, OPERATIONS.CREATE),
+  trackActionState(SURVEYS, OPERATIONS.CREATE, mutation),
+  express.json(),
+  ctrl.saveQuestionnaireApi);
+
 router.post('/api/:id/updates',
   requireAccess(SURVEYS, OPERATIONS.UPDATE),
   trackActionState(SURVEYS, OPERATIONS.UPDATE, mutation),

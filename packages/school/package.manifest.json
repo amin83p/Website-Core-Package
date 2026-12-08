@@ -11467,6 +11467,11 @@
       "collectionName": "schoolPostTrainingSurveyEmailTemplates"
     },
     {
+      "entityType": "postTrainingSurveyQuestionnaire",
+      "label": "Post Training Survey Questionnaire",
+      "collectionName": "schoolPostTrainingSurveyQuestionnaires"
+    },
+    {
       "entityType": "schoolEmailTemplates",
       "label": "School Email Templates",
       "collectionName": "schoolEmailTemplates"

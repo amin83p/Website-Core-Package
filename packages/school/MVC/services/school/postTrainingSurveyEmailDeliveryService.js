@@ -6,6 +6,8 @@ const postTrainingSurveyEmailTemplateService = require('./postTrainingSurveyEmai
 const postTrainingSurveyActivityService = require('./postTrainingSurveyActivityService');
 const postTrainingSurveyService = require('./postTrainingSurveyService');
 const accessPolicyService = require('./postTrainingSurveyAccessPolicyService');
+const schoolPostTrainingSurveyQuestionnaireModel = require('../../models/school/schoolPostTrainingSurveyQuestionnaireModel');
+const postTrainingSurveyQuestionnaireService = require('./postTrainingSurveyQuestionnaireService');
 const schoolPersonAccessService = require('./schoolPersonAccessService');
 const schoolDataService = require('./schoolDataService');
 const { requireCoreModule, constants } = require('./schoolCoreContracts');
@@ -449,16 +451,50 @@ async function syncOutboxStatus(row, status, errorMessage = '') {
   });
 }
 
-function buildCompletionActivityEntry(survey, at) {
+function buildCompletionActivityEntry(survey, at, studentResponse) {
   const from = text(survey?.status).toLowerCase() || 'new';
+  const mark = studentResponse && Number.isFinite(studentResponse.overallMark)
+    ? studentResponse.overallMark
+    : null;
+  const detail = mark == null
+    ? 'Student submitted the survey response.'
+    : `Student submitted the survey response. Overall mark: ${mark}/10.`;
   return {
     at,
     type: 'survey_response',
     actorUserId: 'STUDENT',
     actorName: 'Student',
     title: 'Survey completed',
-    detail: 'Student submitted the survey response.',
+    detail,
     changes: [{ path: 'status', label: 'Status', type: 'changed', from, to: 'Completed' }]
+  };
+}
+
+async function loadQuestionnaireForOrg(orgId) {
+  return schoolPostTrainingSurveyQuestionnaireModel.getQuestionnaireForOrg(orgId);
+}
+
+function assertPublicCanAccessQuestionnaire(scope, req, token) {
+  const { row, survey, policy } = scope;
+  if (row.status === 'completed' || text(survey.status).toLowerCase() === 'completed') {
+    const error = new Error('This survey has already been completed.');
+    error.statusCode = 410;
+    throw error;
+  }
+  assertPublicSurveyIsAvailable(scope);
+  if (policy.authentication.enabled === true && !accessPolicyService.isSessionVerified(req, token)) {
+    const error = new Error('Verify your identity before accessing the survey.');
+    error.statusCode = 403;
+    throw error;
+  }
+}
+
+async function getPublicQuestionnairePayload(token, req) {
+  const scope = await loadPublicSurveyScope(token);
+  assertPublicCanAccessQuestionnaire(scope, req, token);
+  const questionnaire = await loadQuestionnaireForOrg(scope.row.orgId);
+  return {
+    questionnaire: postTrainingSurveyQuestionnaireService.buildPublicQuestionnairePayload(questionnaire)
   };
 }
 
@@ -562,7 +598,7 @@ async function verifyPublicSurvey({ token, submittedValues = {}, req } = {}) {
   };
 }
 
-async function completePublicSurvey(token, req) {
+async function completePublicSurvey(token, req, body = {}) {
   const scope = await loadPublicSurveyScope(token);
   const { row, policy } = scope;
   if (row.status === 'completed') {
@@ -574,6 +610,8 @@ async function completePublicSurvey(token, req) {
     error.statusCode = 403;
     throw error;
   }
+  const questionnaire = await loadQuestionnaireForOrg(row.orgId);
+  const studentResponse = postTrainingSurveyQuestionnaireService.validateSubmissionPayload(questionnaire, body);
   const completed = await tokenRepository.completeByToken(token, {
     issuedAtAfter: row.issuedAt
       ? subtractDays(new Date().toISOString(), policy.validityDays)
@@ -591,12 +629,13 @@ async function completePublicSurvey(token, req) {
   const completedAt = completed.completedAt || new Date().toISOString();
   const activityLog = postTrainingSurveyActivityService.appendActivityLog(
     survey.activityLog,
-    buildCompletionActivityEntry(survey, completedAt)
+    buildCompletionActivityEntry(survey, completedAt, studentResponse)
   );
   await schoolDataService.updateData('postTrainingSurveys', survey.id, {
     status: 'completed',
     completedAt,
     completionSource: 'student_submission',
+    studentResponse,
     activityLog,
     audit: {
       ...(survey.audit || {}),
@@ -604,12 +643,27 @@ async function completePublicSurvey(token, req) {
       lastUpdateDateTime: completedAt
     }
   }, constants.SYSTEM_CONTEXT);
-  return { surveyId: survey.id, alreadyCompleted: false, completedAt };
+  return {
+    surveyId: survey.id,
+    alreadyCompleted: false,
+    completedAt,
+    overallMark: studentResponse.overallMark
+  };
 }
 
 async function getPublicResponseContext(token, req) {
   const { row, survey, policy, effectiveExpiresAt } = await loadPublicSurveyScope(token);
   const authenticationRequired = policy.authentication.enabled === true;
+  const verified = !authenticationRequired || accessPolicyService.isSessionVerified(req, token);
+  const completed = row.status === 'completed' || text(survey.status).toLowerCase() === 'completed';
+  let questionnaire = null;
+  if (verified && !completed) {
+    const orgQuestionnaire = await loadQuestionnaireForOrg(row.orgId);
+    questionnaire = postTrainingSurveyQuestionnaireService.buildPublicQuestionnairePayload(orgQuestionnaire);
+  }
+  const existingResponse = survey.studentResponse && typeof survey.studentResponse === 'object'
+    ? survey.studentResponse
+    : null;
   return {
     token: row,
     survey: {
@@ -620,9 +674,11 @@ async function getPublicResponseContext(token, req) {
     expired: row.status !== 'issued' || !effectiveExpiresAt || new Date(effectiveExpiresAt).getTime() <= Date.now(),
     effectiveExpiresAt,
     validityDays: policy.validityDays,
-    completed: row.status === 'completed' || text(survey.status).toLowerCase() === 'completed',
+    completed,
     authenticationRequired,
-    verified: !authenticationRequired || accessPolicyService.isSessionVerified(req, token),
+    verified,
+    questionnaire,
+    studentResponse: completed ? existingResponse : null,
     verificationFields: authenticationRequired
       ? policy.authentication.fields
         .map((key) => accessPolicyService.getFieldCatalog().find((field) => field.key === key))
@@ -642,6 +698,7 @@ module.exports = {
   syncOutboxStatus,
   verifyPublicSurvey,
   completePublicSurvey,
+  getPublicQuestionnairePayload,
   getPublicResponseContext,
   appendEmailActivity,
   buildSurveyLink,

@@ -34,6 +34,10 @@
       <span class="pts-status-chip pts-page-status-chip <%= statusChip %>"><i class="bi <%= statusIcon %>" aria-hidden="true"></i><span class="pts-page-status-label"><%= surveyRow.statusLabel || surveyRow.status %></span></span>
     </div>
 
+    <%- include('school/survey/partials/postTrainingSurveyStudentResponseSummary', {
+      studentResponse: surveyRow.studentResponse
+    }) %>
+
     <% if (canEditSurvey) { %>
       <%- include('school/survey/partials/postTrainingSurveyComposerFields') %>
       <%- include('school/survey/partials/postTrainingSurveyComposerActions', { ptsFormContext: 'page', ptsListUrl: '/school/post-training-surveys' }) %>
