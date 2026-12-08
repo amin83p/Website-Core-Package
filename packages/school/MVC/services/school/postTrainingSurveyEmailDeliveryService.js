@@ -77,9 +77,11 @@ function buildExpiryDateLabel(expiresAt, timeZone) {
 
 function addDays(iso, days) {
   const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return new Date(Date.now() + days * 86400000).toISOString();
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString();
+  const amount = Number(days);
+  const ms = (Number.isFinite(amount) ? amount : 0) * 86400000;
+  // Use millisecond math so fractional days (e.g. draft TTL of 1/48 ≈ 30 minutes) work.
+  if (Number.isNaN(date.getTime())) return new Date(Date.now() + ms).toISOString();
+  return new Date(date.getTime() + ms).toISOString();
 }
 
 function subtractDays(iso, days) {
