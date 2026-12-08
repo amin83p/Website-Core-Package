@@ -5,12 +5,14 @@ const schoolFileService = require('../../services/school/schoolFileService');
 const uploadLimitsPolicyService = require('../../services/school/uploadLimitsPolicyService');
 const { requireCoreModule } = require('../../services/school/schoolCoreContracts');
 const paginate = requireCoreModule('MVC/utils/paginationHelper');
+const { stripPaginationFromQuery } = require('../../services/school/schoolPaginationUtils');
 const { isAjax, buildDataServiceQuery } = requireCoreModule('MVC/utils/generalTools');
 const { applyGenericFilter } = requireCoreModule('MVC/utils/queryEngine');
+const accessService = requireCoreModule('MVC/services/security');
 const settingService = requireCoreModule('MVC/services/settingService');
 const { getActiveOrgIdOrThrow, canCreateOrgScopedItem } = requireCoreModule('MVC/utils/orgContextUtils');
 const { respondSchoolDeleteError } = require('../../utils/schoolDeleteErrorResponse');
-const { SCHOOL_SECTIONS } = require('../../../config/accessConstants');
+const { SCHOOL_SECTIONS, OPERATIONS } = require('../../../config/accessConstants');
 
 function engagementDashboardHref() {
   return `/dashboard/section-nav/${encodeURIComponent(SCHOOL_SECTIONS.SCHOOL_ENGAGEMENT)}`;
@@ -19,21 +21,29 @@ function engagementDashboardHref() {
 exports.listSwag = async (req, res) => {
   try {
     const orgId = getActiveOrgIdOrThrow(req.user);
-    const canCreate = await canCreateOrgScopedItem(req.user, { scopeLabel: 'swag items' });
+    const sectionId = SCHOOL_SECTIONS.SCHOOL_SWAG;
+    const accessContext = await schoolSwagService.getListAccessContext(req, sectionId);
     const query = await buildDataServiceQuery(req.query, { allowedExactKeys: null });
     const searchDefaultKeyword = settingService.getValue('app', 'searchDefaultKeyword') || 'aaa';
     if (query.q === searchDefaultKeyword) query.q = '';
-    let rows = await schoolSwagService.listOrgSwag(orgId, req.user);
-    rows = applyGenericFilter(rows, query, { defaultSearchFields: ['name', 'description', 'comments', 'id'] });
+    let rows = await schoolSwagService.listOrgSwag(orgId, req.user, accessContext);
+    rows = applyGenericFilter(rows, stripPaginationFromQuery(query), { defaultSearchFields: ['name', 'description', 'comments', 'id'] });
     const { data, pagination } = paginate(rows, query.page, query.limit);
     if (isAjax(req)) return res.json({ status: 'success', results: data, pagination });
+    const [createAccess, updateAccess, deleteAccess] = await Promise.all(
+      [OPERATIONS.CREATE, OPERATIONS.UPDATE, OPERATIONS.DELETE].map((operationId) => (
+        accessService.evaluateAccess({ user: req.user, sectionId, operationId, ipAddress: req.ip })
+      ))
+    );
     return res.render('school/swag/swagList', {
       title: 'School Swag',
       data,
       pagination,
       filters: req.query,
       user: req.user,
-      canCreateSwag: canCreate,
+      canCreateSwag: createAccess.allowed && await canCreateOrgScopedItem(req.user, { scopeLabel: 'swag items' }),
+      canEditSwag: updateAccess.allowed,
+      canDeleteSwag: deleteAccess.allowed,
       includeModal: true,
       includeModal_Table: true,
       includeModal_FileImport: false,
@@ -42,8 +52,9 @@ exports.listSwag = async (req, res) => {
       schoolEngagementDashboardHref: engagementDashboardHref()
     });
   } catch (error) {
-    if (isAjax(req)) return res.status(400).json({ status: 'error', message: error.message });
-    return res.status(400).render('error', { title: 'Error', message: error.message, user: req.user });
+    const status = error.statusCode || 400;
+    if (isAjax(req)) return res.status(status).json({ status: 'error', message: error.message });
+    return res.status(status).render('error', { title: 'Error', message: error.message, user: req.user });
   }
 };
 

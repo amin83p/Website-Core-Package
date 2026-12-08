@@ -70,54 +70,67 @@ async function getQuestionnaireForOrg(activeOrgId) {
   }, 'school.postTrainingSurveyQuestionnaire.getQuestionnaireForOrg');
 }
 
+function questionnaireChangedError() {
+  const error = new Error('The survey questions changed. Reload the questionnaire and try again.');
+  error.statusCode = 409;
+  return error;
+}
+
 async function saveQuestionnaireForOrg(activeOrgId, patch, auditUserId) {
-  const current = await getQuestionnaireForOrg(activeOrgId);
-  const normalized = questionnaireService.normalizeQuestionnaireFromForm(patch, {
-    currentVersion: current.version
-  });
-  await runByRepositoryBackend({}, {
-    json: async () => {
-      await queueWrite(async () => {
-        const doc = await readFileParsed();
-        if (!doc.byOrgId || typeof doc.byOrgId !== 'object') doc.byOrgId = {};
-        doc.byOrgId[orgKey(activeOrgId)] = {
-          ...normalized,
-          audit: {
-            lastUpdateUser: String(auditUserId || 'system'),
-            lastUpdateDateTime: new Date().toISOString()
-          }
-        };
-        await fs.mkdir(path.dirname(dataPath), { recursive: true });
-        await fs.writeFile(dataPath, JSON.stringify(doc, null, 2), 'utf8');
-      });
-    },
-    mongo: async () => {
-      const collection = getMongoCollection(MONGO_COLLECTION);
-      const existing = await readMongoDoc();
-      if (!existing.byOrgId || typeof existing.byOrgId !== 'object') existing.byOrgId = {};
-      const byOrgId = { ...existing.byOrgId };
-      byOrgId[orgKey(activeOrgId)] = {
-        ...normalized,
+  const key = orgKey(activeOrgId);
+  function prepareUpdate(doc) {
+    const { version } = effectiveFromDoc(doc, activeOrgId);
+    if (patch?.expectedVersion !== undefined && patch.expectedVersion !== version) {
+      throw questionnaireChangedError();
+    }
+    const questionnaire = questionnaireService.normalizeQuestionnaireFromForm(patch, { currentVersion: version });
+    const updatedAt = new Date().toISOString();
+    const currentByOrgId = doc.byOrgId && typeof doc.byOrgId === 'object' ? doc.byOrgId : {};
+    const byOrgId = {
+      ...currentByOrgId,
+      [key]: {
+        ...questionnaire,
         audit: {
           lastUpdateUser: String(auditUserId || 'system'),
-          lastUpdateDateTime: new Date().toISOString()
+          lastUpdateDateTime: updatedAt
         }
-      };
-      const nowIso = new Date().toISOString();
-      await collection.updateOne(
-        { id: MONGO_DOC_ID },
-        {
-          $set: {
-            id: MONGO_DOC_ID,
-            byOrgId,
-            updatedAt: nowIso
+      }
+    };
+    return { questionnaire, byOrgId, updatedAt };
+  }
+
+  return runByRepositoryBackend({}, {
+    json: async () => queueWrite(async () => {
+      const doc = await readFileParsed();
+      const { questionnaire, byOrgId } = prepareUpdate(doc);
+      await fs.mkdir(path.dirname(dataPath), { recursive: true });
+      await fs.writeFile(dataPath, JSON.stringify({ ...doc, byOrgId }, null, 2), 'utf8');
+      return questionnaire;
+    }),
+    mongo: async () => {
+      const collection = getMongoCollection(MONGO_COLLECTION);
+      const selector = { id: MONGO_DOC_ID };
+      // Match the stored snapshot so simultaneous writes for different organizations are preserved.
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const doc = await collection.findOne(selector);
+        const { questionnaire, byOrgId, updatedAt } = prepareUpdate(doc || {});
+        const update = { byOrgId, updatedAt };
+        if (doc) {
+          const original = doc.byOrgId === undefined ? { $exists: false } : { $eq: doc.byOrgId };
+          const result = await collection.updateOne({ ...selector, byOrgId: original }, { $set: update });
+          if (result.matchedCount) return questionnaire;
+        } else {
+          try {
+            const result = await collection.updateOne(selector, { $setOnInsert: update }, { upsert: true });
+            if (result.upsertedCount) return questionnaire;
+          } catch (error) {
+            if (error.code !== 11000) throw error;
           }
-        },
-        { upsert: true }
-      );
+        }
+      }
+      throw questionnaireChangedError();
     }
   }, 'school.postTrainingSurveyQuestionnaire.saveQuestionnaireForOrg');
-  return normalized;
 }
 
 module.exports = {

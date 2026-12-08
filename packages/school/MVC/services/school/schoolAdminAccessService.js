@@ -153,6 +153,17 @@ function isFamilyABypassAdminAuthority(authority = {}) {
   return Boolean(authority?.isSuperAdmin || authority?.isSectionAdmin);
 }
 
+async function resolveOperationAdminAccess(evaluation = {}) {
+  if (!evaluation?.allowed) return { adminFamily: null, scopeMode: '' };
+  const operation = evaluation.effectiveAccess?.operation;
+  if (isFamilyABypassAdminAuthority(evaluation.adminContext) || operation?.accessType === 'full_access') {
+    return { adminFamily: 'A', scopeMode: '' };
+  }
+  const scopeId = operation?.scopeId || evaluation.scopeId;
+  const scopeMode = scopeId ? await effectiveAccessResolverService.getScopeMode(scopeId) : '';
+  return { adminFamily: scopeMode === 'admin' ? 'B' : null, scopeMode };
+}
+
 function isFamilyBReadAllOrgOrAdminScope(scopeMode = '') {
   return scopeMode === 'organization' || scopeMode === 'admin';
 }
@@ -402,5 +413,6 @@ module.exports = {
   canLockAndReopenReportInstancesAsync,
   canRevertCompletedSessionStatusAsync,
   isFamilyABypassAdminAuthority,
+  resolveOperationAdminAccess,
   isFamilyBReadAllOrgOrAdminScope
 };

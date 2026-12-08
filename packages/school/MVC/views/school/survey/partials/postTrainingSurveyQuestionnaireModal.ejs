@@ -1,53 +1,80 @@
 <style>
-  .pts-qnr-modal.modal { z-index: 1060; }
-  .pts-qnr-modal .modal-dialog { max-width: 960px; }
-  .pts-qnr-modal .pts-qnr-list { max-height: 220px; overflow-y: auto; }
-  .pts-qnr-modal .pts-qnr-list-item {
-    display: flex;
-    align-items: flex-start;
+  .pts-qnr-table { table-layout: fixed; }
+  .pts-qnr-table .pts-qnr-order { width: 4.25rem; }
+  .pts-qnr-table .pts-qnr-answer-type { width: 8rem; }
+  .pts-qnr-table .pts-qnr-actions { width: 10rem; }
+  .pts-qnr-table .pts-qnr-prompt { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .pts-qnr-option-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
     gap: 0.5rem;
-    padding: 0.5rem 0.65rem;
-    border: 1px solid var(--bs-border-color);
-    border-radius: 8px;
-    margin-bottom: 0.4rem;
-    cursor: pointer;
+    margin-bottom: 0.5rem;
   }
-  .pts-qnr-modal .pts-qnr-list-item.active {
-    border-color: rgba(var(--bs-primary-rgb), 0.45);
-    background: rgba(var(--bs-primary-rgb), 0.06);
+  @media (min-width: 576px) {
+    #postTrainingSurveyQuestionnaireModal .modal-dialog { max-width: min(800px, calc(100% - 2rem)); }
   }
-  .pts-qnr-modal .pts-qnr-rating-preview {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.25rem;
-  }
-  .pts-qnr-modal .pts-qnr-option-row {
-    display: flex;
-    gap: 0.35rem;
-    margin-bottom: 0.35rem;
+  @media (max-width: 575.98px) {
+    .pts-qnr-table > :not(caption) > * > * { padding: 0.55rem 0.35rem; }
+    .pts-qnr-table .pts-qnr-order { width: 3.25rem; }
+    .pts-qnr-table .pts-qnr-actions { width: 4.5rem; }
   }
 </style>
-<div class="modal fade pts-qnr-modal" id="postTrainingSurveyQuestionnaireModal" tabindex="-1" aria-labelledby="postTrainingSurveyQuestionnaireModalLabel" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-scrollable modal-lg">
+
+<div class="modal" id="postTrainingSurveyQuestionnaireModal" tabindex="-1" aria-labelledby="postTrainingSurveyQuestionnaireModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
     <div class="modal-content">
       <div class="modal-header">
         <h2 class="modal-title fs-5 fw-bold" id="postTrainingSurveyQuestionnaireModalLabel">Survey questions</h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
-        <p class="text-muted small">These questions appear on the student survey for your organization. Saving creates a new version; students must reload if questions change while they are answering.</p>
-        <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
-          <span class="fw-semibold">Questions <span class="text-muted fw-normal" id="ptsQnrVersionLabel"></span></span>
-          <button type="button" class="btn btn-sm btn-outline-primary" id="ptsQnrAddBtn"><i class="bi bi-plus-lg me-1"></i>Add question</button>
-        </div>
-        <div class="pts-qnr-list mb-3" id="ptsQnrListBody" aria-live="polite"></div>
-        <div class="border rounded p-3 bg-light-subtle" id="ptsQnrEditorPanel">
-          <div class="mb-2">
-            <label class="form-label fw-semibold" for="ptsQnrPrompt">Question</label>
-            <textarea class="form-control" id="ptsQnrPrompt" rows="2" maxlength="2000" placeholder="Enter the question students will see"></textarea>
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+          <div class="d-flex align-items-center gap-2">
+            <span class="small text-body-secondary" id="ptsQnrVersionLabel"></span>
+            <span class="spinner-border spinner-border-sm text-primary d-none" id="ptsQnrListBusy" role="status" aria-label="Updating questions"></span>
           </div>
-          <div class="row g-2 mb-2">
-            <div class="col-md-6">
+          <div class="d-flex flex-wrap gap-2">
+            <a class="btn btn-outline-primary btn-sm" href="/school/post-training-surveys/questionnaire/preview" target="_blank" rel="noopener" data-no-wait="true">Preview survey<span class="visually-hidden"> (opens in a new tab)</span></a>
+            <button type="button" class="btn btn-primary btn-sm" id="ptsQnrAddBtn" disabled><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add question</button>
+          </div>
+        </div>
+        <button type="button" class="btn btn-outline-secondary btn-sm mb-3 d-none" id="ptsQnrRetryBtn" data-no-wait="true">Reload questions</button>
+        <div class="border rounded overflow-hidden">
+          <table class="table table-hover align-middle mb-0 pts-qnr-table" aria-label="Saved survey questions">
+            <thead class="table-light">
+              <tr>
+                <th scope="col" class="pts-qnr-order text-center">Order</th>
+                <th scope="col">Question</th>
+                <th scope="col" class="pts-qnr-answer-type d-none d-sm-table-cell">Answer type</th>
+                <th scope="col" class="pts-qnr-actions text-end">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="ptsQnrListBody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="postTrainingSurveyQuestionEditorModal" tabindex="-1" aria-labelledby="ptsQnrEditorTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+    <form class="modal-content" id="ptsQnrEditorForm" novalidate>
+      <div class="modal-header">
+        <h2 class="modal-title fs-5 fw-bold" id="ptsQnrEditorTitle">Add question</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <fieldset id="ptsQnrEditorFields">
+          <div class="mb-3">
+            <label class="form-label fw-semibold" for="ptsQnrPrompt">Question</label>
+            <textarea class="form-control" id="ptsQnrPrompt" rows="3" maxlength="2000" required></textarea>
+          </div>
+          <div class="row g-3">
+            <div class="col">
               <label class="form-label fw-semibold" for="ptsQnrAnswerType">Answer type</label>
               <select class="form-select" id="ptsQnrAnswerType">
                 <option value="rating_10">Rating (1–10)</option>
@@ -56,31 +83,30 @@
                 <option value="text">Free text</option>
               </select>
             </div>
-            <div class="col-md-6 d-flex align-items-end gap-1">
-              <button type="button" class="btn btn-outline-secondary btn-sm" id="ptsQnrMoveUpBtn" title="Move up"><i class="bi bi-arrow-up"></i></button>
-              <button type="button" class="btn btn-outline-secondary btn-sm" id="ptsQnrMoveDownBtn" title="Move down"><i class="bi bi-arrow-down"></i></button>
-              <button type="button" class="btn btn-outline-danger btn-sm ms-auto" id="ptsQnrRemoveBtn"><i class="bi bi-trash me-1"></i>Remove</button>
+            <div class="col-4 d-none" id="ptsQnrPositionWrap">
+              <label class="form-label fw-semibold" for="ptsQnrPosition">Order</label>
+              <select class="form-select" id="ptsQnrPosition"></select>
             </div>
           </div>
-          <div class="mb-2 d-none" id="ptsQnrOptionsWrap">
-            <label class="form-label fw-semibold">Choices</label>
+          <fieldset class="d-none mt-3" id="ptsQnrOptionsWrap">
+            <legend class="form-label fw-semibold fs-6">Choices</legend>
             <div id="ptsQnrOptionsList"></div>
-            <button type="button" class="btn btn-sm btn-link px-0" id="ptsQnrAddOptionBtn">Add choice</button>
-          </div>
-          <div class="border-top pt-2 mt-2 d-none" id="ptsQnrCommentRuleWrap">
-            <div class="form-check mb-2">
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="ptsQnrAddOptionBtn"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add choice</button>
+          </fieldset>
+          <div class="border-top pt-3 mt-3 d-none" id="ptsQnrCommentRuleWrap">
+            <div class="form-check">
               <input class="form-check-input" type="checkbox" id="ptsQnrCommentEnabled">
-              <label class="form-check-label fw-semibold" for="ptsQnrCommentEnabled">Ask for a comment when a condition is met</label>
+              <label class="form-check-label" for="ptsQnrCommentEnabled">Ask for a comment when a condition is met</label>
             </div>
-            <div id="ptsQnrCommentWhenWrap" class="d-none">
-              <div id="ptsQnrSelectiveConditionWrap" class="d-none mb-2">
-                <label class="form-label small text-muted">When the answer is</label>
+            <div id="ptsQnrCommentWhenWrap" class="d-none mt-3">
+              <fieldset id="ptsQnrSelectiveConditionWrap" class="d-none mb-3">
+                <legend class="form-label fw-semibold fs-6">When the answer is</legend>
                 <div id="ptsQnrCommentWhenValues"></div>
-              </div>
-              <div id="ptsQnrRatingConditionWrap" class="d-none mb-2 row g-2 align-items-end">
-                <div class="col-sm-7">
-                  <label class="form-label small text-muted" for="ptsQnrRatingConditionType">When the rating is</label>
-                  <select class="form-select form-select-sm" id="ptsQnrRatingConditionType">
+              </fieldset>
+              <div id="ptsQnrRatingConditionWrap" class="d-none mb-3 row g-2 align-items-end">
+                <div class="col-sm-8">
+                  <label class="form-label fw-semibold" for="ptsQnrRatingConditionType">When the rating is</label>
+                  <select class="form-select" id="ptsQnrRatingConditionType">
                     <option value="rating_lt">Less than</option>
                     <option value="rating_lte">Less than or equal to</option>
                     <option value="rating_eq">Equal to</option>
@@ -88,24 +114,26 @@
                     <option value="rating_gt">Greater than</option>
                   </select>
                 </div>
-                <div class="col-sm-5">
-                  <label class="form-label small text-muted" for="ptsQnrRatingThreshold">Value (1–10)</label>
-                  <input type="number" class="form-control form-control-sm" id="ptsQnrRatingThreshold" min="1" max="10" step="1" value="7">
+                <div class="col-sm-4">
+                  <label class="form-label fw-semibold" for="ptsQnrRatingThreshold">Value (1–10)</label>
+                  <input type="number" class="form-control" id="ptsQnrRatingThreshold" min="1" max="10" step="1" value="7" required disabled>
                 </div>
               </div>
-              <label class="form-label fw-semibold" for="ptsQnrCommentMode">Comment for the student</label>
-              <select class="form-select form-select-sm" id="ptsQnrCommentMode" style="max-width: 280px;">
-                <option value="optional">Suggest (optional — student may skip)</option>
-                <option value="mandatory">Required (student must fill in)</option>
+              <label class="form-label fw-semibold" for="ptsQnrCommentMode">Student comment</label>
+              <select class="form-select" id="ptsQnrCommentMode">
+                <option value="optional">Optional</option>
+                <option value="mandatory">Required</option>
               </select>
             </div>
           </div>
-        </div>
+        </fieldset>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
-        <button type="button" class="btn btn-primary" id="ptsQnrSaveAllBtn"><i class="bi bi-check-lg me-1"></i>Save questions</button>
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="ptsQnrEditorSaveBtn" data-no-wait="true">
+          <span class="spinner-border spinner-border-sm me-1 d-none" id="ptsQnrEditorBusy" aria-hidden="true"></span>Save question
+        </button>
       </div>
-    </div>
+    </form>
   </div>
 </div>

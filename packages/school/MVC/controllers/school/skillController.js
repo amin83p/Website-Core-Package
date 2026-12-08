@@ -7,6 +7,7 @@ const idempotencyGuardService = require('../../services/school/idempotencyGuardS
 const { getDefaultSkillDefinition, normalizeSkillCode } = require('../../../config/skillDefinitions');
 const { requireCoreModule } = require('../../services/school/schoolCoreContracts');
 const paginate = requireCoreModule('MVC/utils/paginationHelper');
+const { stripPaginationFromQuery } = require('../../services/school/schoolPaginationUtils');
 const { isAjax, buildDataServiceQuery } = requireCoreModule('MVC/utils/generalTools');
 const { applyGenericFilter } = requireCoreModule('MVC/utils/queryEngine');
 const settingService = requireCoreModule('MVC/services/settingService');
@@ -90,7 +91,7 @@ exports.listSkills = async (req, res) => {
     });
 
     const searchableFields = ['code', 'label', 'kind'];
-    rows = applyGenericFilter(rows, query, { defaultSearchFields: searchableFields });
+    rows = applyGenericFilter(rows, stripPaginationFromQuery(query), { defaultSearchFields: searchableFields });
     const { data, pagination } = paginate(rows, query.page, query.limit);
 
     if (isAjax(req)) return res.json({ status: 'success', results: data, pagination });

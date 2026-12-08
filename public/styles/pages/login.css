@@ -198,7 +198,7 @@ main.pte-public-main.home-public-main.login-page-main {
   margin-bottom: 0.35rem;
 }
 
-.login-panel-header h2 {
+.login-panel-header :is(h1, h2) {
   font-size: 1.45rem;
   font-weight: 800;
   letter-spacing: -0.02em;

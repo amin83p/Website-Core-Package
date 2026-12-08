@@ -75,23 +75,6 @@ function isUserScope(scopeId) {
   return normalizeScopeMode(scopeId) === 'user';
 }
 
-function buildWisdomOfDayOrgContext(user) {
-  return {
-    orgId: user?.activeOrgId || null,
-    section: { id: SECTIONS.SCHOOL_WISDOM_OF_THE_DAY, category: 'SCHOOL' }
-  };
-}
-
-async function isWisdomOfDayAdminBypass(user, operationId) {
-  if (!user) return false;
-  return schoolAdminAccessService.isAdminForRequestAsync(
-    user,
-    SECTIONS.SCHOOL_WISDOM_OF_THE_DAY,
-    operationId,
-    buildWisdomOfDayOrgContext(user)
-  );
-}
-
 async function applyOperationPolicy({
   user,
   operationId,
@@ -101,8 +84,8 @@ async function applyOperationPolicy({
   const normalizedOperationId = String(operationId || '').trim();
   const evalSectionId = String(sectionId || SECTIONS.SCHOOL_WISDOM_OF_THE_DAY).trim();
 
-  if (evalSectionId === SECTIONS.SCHOOL_WISDOM_OF_THE_DAY
-    && await isWisdomOfDayAdminBypass(user, normalizedOperationId)) {
+  const { adminFamily } = await schoolAdminAccessService.resolveOperationAdminAccess(evaluation);
+  if (user && evalSectionId === SECTIONS.SCHOOL_WISDOM_OF_THE_DAY && adminFamily === 'A') {
     return {
       allowed: true,
       operationId: normalizedOperationId,
@@ -137,7 +120,7 @@ async function applyOperationPolicy({
     allowed: true,
     operationId: normalizedOperationId,
     evaluation,
-    scopeId: evaluation.scopeId || null,
+    scopeId: adminFamily === 'B' ? 'SCP_ADMIN' : evaluation.scopeId || null,
     adminBypass: false,
     sectionId: evalSectionId
   };
@@ -247,7 +230,5 @@ module.exports = {
   canReadAtScope,
   canReadAllAtScope,
   canMutateAtScope,
-  canConfigureAtScope,
-  isWisdomOfDayAdminBypass,
-  buildWisdomOfDayOrgContext
+  canConfigureAtScope
 };

@@ -1,5 +1,6 @@
 'use strict';
 
+const { normalizeDeliveryAddress } = require('./postTrainingSurveyDeliveryAddress');
 const { requireCoreModule, resolveCoreRoot } = require('../../services/school/schoolCoreModuleResolver');
 const fs = require('fs').promises;
 const fsSync = require('fs');
@@ -277,6 +278,28 @@ function normalizeStudentResponseAnswer(row = {}) {
   return out;
 }
 
+function normalizeSwagOffer(offer) {
+  if (!offer || !['pending', 'selected', 'skipped'].includes(offer.status)) return null;
+  const selection = offer.selection;
+  return {
+    status: offer.status,
+    itemIds: normalizeEligibleSwagIds(offer.itemIds),
+    resolvedAt: cleanString(offer.resolvedAt, { max: 40, allowEmpty: true }),
+    deliveryAddress: offer.status === 'selected' ? normalizeDeliveryAddress(offer.deliveryAddress) : null,
+    deliveryAddressVersion: Number.isSafeInteger(offer.deliveryAddressVersion) && offer.deliveryAddressVersion >= 0
+      ? offer.deliveryAddressVersion
+      : 0,
+    selection: offer.status === 'selected' && selection ? {
+      itemId: cleanId(selection.itemId, { max: 120, allowEmpty: true }),
+      itemName: cleanString(selection.itemName, { max: 200, allowEmpty: true }),
+      sizeId: cleanId(selection.sizeId, { max: 120, allowEmpty: true }),
+      sizeName: cleanString(selection.sizeName, { max: 80, allowEmpty: true }),
+      colorId: cleanId(selection.colorId, { max: 120, allowEmpty: true }),
+      colorName: cleanString(selection.colorName, { max: 80, allowEmpty: true })
+    } : null
+  };
+}
+
 function normalizeStudentResponse(row = {}) {
   if (!row || typeof row !== 'object' || Array.isArray(row)) return null;
   const answers = (Array.isArray(row.answers) ? row.answers : [])
@@ -285,7 +308,7 @@ function normalizeStudentResponse(row = {}) {
   if (!answers.length && !row.submittedAt) return null;
   const versionRaw = Number(row.questionnaireVersion);
   const questionnaireVersion = Number.isFinite(versionRaw) ? Math.floor(versionRaw) : 0;
-  const markRaw = Number(row.overallMark);
+  const markRaw = row.overallMark == null || row.overallMark === '' ? NaN : Number(row.overallMark);
   const overallMark = Number.isFinite(markRaw) ? Math.round(markRaw * 10) / 10 : null;
   const snapshot = Array.isArray(row.questionsSnapshot) ? row.questionsSnapshot : [];
   return {
@@ -293,6 +316,8 @@ function normalizeStudentResponse(row = {}) {
     submittedAt: cleanString(row.submittedAt, { max: 40, allowEmpty: true }),
     answers,
     overallMark,
+    completionTokenId: cleanId(row.completionTokenId, { max: 120, allowEmpty: true }),
+    swagOffer: normalizeSwagOffer(row.swagOffer),
     lowRatingFeedback: cleanString(row.lowRatingFeedback, { max: 4000, allowEmpty: true }),
     lowRatingFeedbackDeclined: row.lowRatingFeedbackDeclined === true,
     questionsSnapshot: snapshot
@@ -441,12 +466,16 @@ async function addPostTrainingSurvey(payload) {
   });
 }
 
-async function updatePostTrainingSurvey(id, payload) {
+async function updatePostTrainingSurvey(id, payload, { buildPatch } = {}) {
   return queueWrite(async () => {
     const rows = await getAllPostTrainingSurveys();
     const index = rows.findIndex((row) => String(row.id) === String(id));
     if (index < 0) throw new Error('Post training survey not found.');
     const current = rows[index];
+    if (buildPatch) {
+      payload = buildPatch(current);
+      if (!payload) return null;
+    }
     const sanitized = sanitizeInput({ ...current, ...payload, orgId: current.orgId });
     const userId = String(payload?.audit?.lastUpdateUser || 'SYSTEM');
     const activityLog = payload?.activityLog !== undefined
@@ -458,6 +487,9 @@ async function updatePostTrainingSurvey(id, payload) {
       orgId: current.orgId,
       id: current.id,
       activityLog,
+      studentResponse: payload.studentResponse === undefined
+        ? current.studentResponse
+        : normalizeStudentResponse(payload.studentResponse),
       audit: buildAudit({ ...current.audit, lastUpdateUser: userId }, userId)
     };
     await fs.writeFile(dataPath, JSON.stringify(rows, null, 2));

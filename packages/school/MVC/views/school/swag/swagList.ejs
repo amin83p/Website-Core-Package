@@ -1,8 +1,7 @@
 <%- include('partials/tablePages-start', {
   title: title || 'School Swag',
   newUrl: 'school/swag',
-  newLabel: 'New Swag Item',
-  newHref: (typeof canCreateSwag !== 'undefined' && canCreateSwag) ? '/school/swag/new' : '',
+  newLabel: canCreateSwag ? 'New Swag Item' : null,
   user,
   tableName: 'School_Swag',
   btn_export: true,
@@ -54,15 +53,21 @@
           <td><%= images.length %></td>
           <td><%= updated %></td>
           <td class="table-actions text-end pe-4">
-            <div class="row-actions-wrap">
-              <button type="button" class="btn btn-secondary btn-sm btn-row-actions-toggle" data-row-actions-id="<%= item.id %>" title="Swag actions">
-                <i class="bi bi-three-dots-vertical"></i>
-              </button>
-              <div class="row-actions-menu d-none" data-row-actions-id="<%= item.id %>">
-                <a href="/school/swag/edit/<%= item.id %>" class="btn btn-outline-primary btn-sm"><i class="bi bi-pencil-square me-2"></i>Edit</a>
-                <button type="button" class="btn btn-outline-danger btn-sm delete-swag-btn" data-id="<%= item.id %>" data-label="<%= item.name %>"><i class="bi bi-trash me-2"></i>Delete</button>
+            <% if (canEditSwag || canDeleteSwag) { %>
+              <div class="row-actions-wrap">
+                <button type="button" class="btn btn-secondary btn-sm btn-row-actions-toggle" data-row-actions-id="<%= item.id %>" title="Swag actions">
+                  <i class="bi bi-three-dots-vertical"></i>
+                </button>
+                <div class="row-actions-menu d-none" data-row-actions-id="<%= item.id %>">
+                  <% if (canEditSwag) { %>
+                    <a href="/school/swag/edit/<%= item.id %>" class="btn btn-outline-primary btn-sm"><i class="bi bi-pencil-square me-2"></i>Edit</a>
+                  <% } %>
+                  <% if (canDeleteSwag) { %>
+                    <button type="button" class="btn btn-outline-danger btn-sm delete-swag-btn" data-id="<%= item.id %>" data-label="<%= item.name %>"><i class="bi bi-trash me-2"></i>Delete</button>
+                  <% } %>
+                </div>
               </div>
-            </div>
+            <% } %>
           </td>
         </tr>
       <% }) %>

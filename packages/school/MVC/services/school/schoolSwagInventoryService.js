@@ -10,8 +10,8 @@ function findSwagOption(swag, optionId, listKey) {
   return list.find((row) => String(row.id) === String(optionId)) || null;
 }
 
-async function listTransactions(orgId, reqUser) {
-  const rows = await schoolSwagService.listInventoryForOrg(orgId, reqUser);
+async function listTransactions(orgId, reqUser, accessContext) {
+  const rows = await schoolSwagService.listInventoryForOrg(orgId, reqUser, accessContext);
   return rows.sort((a, b) => {
     const dateCmp = String(b.transactionDate || '').localeCompare(String(a.transactionDate || ''));
     if (dateCmp !== 0) return dateCmp;

@@ -21,6 +21,7 @@ test('access policy validates validity days and authentication selections', () =
     {
       serviceKey: 'POST_TRAINING_SURVEY',
       validityDays: 30,
+      minimumSwagAverageMark: null,
       authentication: { enabled: false, fields: [] },
       schemaVersion: 1
     }
@@ -30,6 +31,7 @@ test('access policy validates validity days and authentication selections', () =
     {
       serviceKey: 'POST_TRAINING_SURVEY',
       validityDays: 7,
+      minimumSwagAverageMark: null,
       authentication: { enabled: true, fields: ['EMAIL', 'FIRST_NAME'] },
       schemaVersion: 1
     }
@@ -42,6 +44,17 @@ test('access policy validates validity days and authentication selections', () =
     () => service.normalizePolicyInput({ validityDays: 14, authentication: { enabled: true, fields: [] } }),
     /at least one identity field/i
   );
+});
+
+test('SWAG minimum is optional and accepts marks from 1 through 10 in tenths', () => {
+  const readMinimum = (value) => service.normalizePolicyInput({ minimumSwagAverageMark: value }).minimumSwagAverageMark;
+  assert.equal(readMinimum(''), null);
+  assert.equal(readMinimum(1), 1);
+  assert.equal(readMinimum('7.5'), 7.5);
+  assert.equal(readMinimum(10), 10);
+  for (const invalid of [false, 0.9, 7.55, 10.1, 'invalid']) {
+    assert.throws(() => readMinimum(invalid), { statusCode: 400 });
+  }
 });
 
 test('identity values normalize and compare all selected fields', () => {
@@ -83,6 +96,7 @@ test('settings UI and Mongo index declarations are registered', () => {
   assert.match(catalog, /post-training-survey-email-settings/);
   assert.match(panel, /postTrainingSurveyValidityDays/);
   assert.match(panel, /postTrainingSurveyAuthenticationEnabled/);
+  assert.match(panel, /postTrainingSurveyMinimumSwagAverageMark/);
   assert.match(script, /post-training-survey-email-settings/);
   assert.ok(indexes.schoolPostTrainingSurveyAccessPolicies.some((row) => row.options?.unique && row.key?.orgId));
   assert.ok(indexes.schoolPostTrainingSurveyVerificationAttempts.some((row) => row.options?.expireAfterSeconds === 0));

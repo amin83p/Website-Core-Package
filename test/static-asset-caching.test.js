@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
+const ejs = require('ejs');
 
 const {
   resolveCacheControl,
@@ -84,6 +85,25 @@ test('app wires compression and static asset middleware', () => {
 test('layout uses versioned static asset URLs when helper is available', () => {
   const layout = read('MVC/views/layouts/layout.ejs');
   assert.match(layout, /staticAssetUrl\('/);
+});
+
+test('pages with pagination load the same stylesheet as the Student Directory', async () => {
+  const file = path.join(ROOT_DIR, 'MVC/views/layouts/layout.ejs');
+  const locals = {
+    title: 'School list',
+    body: '',
+    staticAssetUrl: (asset) => buildStaticAssetUrl(asset, 'abc123')
+  };
+  const pagination = { totalPages: 3 };
+  const [studentDirectory, paginatedList, unpaginatedPage] = await Promise.all([
+    ejs.renderFile(file, { ...locals, tableName: 'Students_Directory', pagination }),
+    ejs.renderFile(file, { ...locals, pagination }),
+    ejs.renderFile(file, locals)
+  ]);
+  for (const html of [studentDirectory, paginatedList]) {
+    assert.equal((html.match(/href="\/styles\/pagination\.css\?v=abc123"/g) || []).length, 1);
+  }
+  assert.doesNotMatch(unpaginatedPage, /href="\/styles\/pagination\.css/);
 });
 
 test('static asset middleware serves files with cache and vary headers', async () => {

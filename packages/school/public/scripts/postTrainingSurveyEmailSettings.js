@@ -7,8 +7,7 @@
   const enabledInput = document.getElementById('postTrainingSurveyAuthenticationEnabled');
   const fieldInputs = [...document.querySelectorAll('.post-training-survey-auth-field')];
   const fieldsPanel = document.getElementById('postTrainingSurveyAuthenticationFieldsPanel');
-  const errorEl = document.getElementById('postTrainingSurveyEmailSettingsError');
-  const successEl = document.getElementById('postTrainingSurveyEmailSettingsSuccess');
+  const minimumInput = document.getElementById('postTrainingSurveyMinimumSwagAverageMark');
   const saveButton = document.getElementById('btnSavePostTrainingSurveyEmailSettings');
 
   function csrfToken() {
@@ -17,10 +16,8 @@
       || '';
   }
 
-  function setMessage(element, message) {
-    if (!element) return;
-    element.textContent = message || '';
-    element.classList.toggle('d-none', !message);
+  function showMessage(icon, message) {
+    return global.showMessageModal({ title: 'Post Training Survey settings', icon, message, html: false });
   }
 
   function syncFieldsState() {
@@ -37,21 +34,27 @@
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    setMessage(errorEl, '');
-    setMessage(successEl, '');
+    event.stopPropagation();
+    if (saveButton?.disabled) return;
     if (saveButton) saveButton.disabled = true;
     const fields = enabledInput?.checked
       ? fieldInputs.filter((input) => input.checked).map((input) => input.value)
       : [];
     const body = {
       validityDays: document.getElementById('postTrainingSurveyValidityDays')?.value || '',
+      minimumSwagAverageMark: minimumInput?.value,
       authentication: {
         enabled: Boolean(enabledInput?.checked),
         fields
       }
     };
     const actionStateId = form.querySelector('input[name="actionStateId"]')?.value || '';
+    let focusAfterSave = saveButton;
     try {
+      if (minimumInput && !minimumInput.validity.valid) {
+        focusAfterSave = minimumInput;
+        throw new Error('Enter a SWAG minimum from 1 to 10 with up to one decimal place.');
+      }
       const headers = {
         'Content-Type': 'application/json',
         Accept: 'application/json',
@@ -72,12 +75,13 @@
         const stateInput = form.querySelector('input[name="actionStateId"]');
         if (stateInput) stateInput.value = nextActionStateId;
       }
-      if (!response.ok) throw new Error(data.message || 'Failed to save Post Training Survey email settings.');
-      setMessage(successEl, data.message || 'Post Training Survey email settings were updated.');
+      if (!response.ok || data.status !== 'success') throw new Error(data.message || 'Failed to save Post Training Survey email settings.');
+      await showMessage('success', data.message || 'Post Training Survey email settings were updated.');
     } catch (requestError) {
-      setMessage(errorEl, requestError.message || 'Failed to save Post Training Survey email settings.');
+      await showMessage('error', requestError.message || 'Failed to save Post Training Survey email settings.');
     } finally {
       if (saveButton) saveButton.disabled = false;
+      focusAfterSave?.focus();
     }
   });
 

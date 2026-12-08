@@ -11,6 +11,7 @@
   const layoutHtmlClass = (typeof htmlClass !== 'undefined' && htmlClass) ? String(htmlClass).trim() : '';
   const layoutBodyClass = (typeof bodyClass !== 'undefined' && bodyClass) ? String(bodyClass).trim() : '';
   const layoutMainClass = (typeof mainClass !== 'undefined' && mainClass) ? String(mainClass).trim() : 'container my-4';
+  const layoutPageStyles = typeof pageCss === 'undefined' || !pageCss ? [] : [pageCss].flat();
   const layoutCanUsePageDiagnostics = (typeof canUsePageDiagnostics !== 'undefined' && canUsePageDiagnostics);
   const layoutPageDiagnosticsEnabled = (typeof pageDiagnosticsEnabled === 'undefined' || pageDiagnosticsEnabled);
   const layoutNewsUnreadSideControl = (typeof user !== 'undefined' && user)
@@ -83,15 +84,15 @@
     }
   </style>
 
-  <% if (typeof pageCss !== 'undefined' && pageCss) { %>
-    <link rel="stylesheet" href="<%= typeof staticAssetUrl === 'function' ? staticAssetUrl('/styles/' + pageCss) : '/styles/' + pageCss %>">
-  <% } %>
+  <% layoutPageStyles.forEach((style) => { %>
+    <link rel="stylesheet" href="<%= typeof staticAssetUrl === 'function' ? staticAssetUrl('/styles/' + style) : '/styles/' + style %>">
+  <% }); %>
 
   <% if (typeof includeModal !== 'undefined' && includeModal) { %>
     <link rel="stylesheet" href="<%= typeof staticAssetUrl === 'function' ? staticAssetUrl('/styles/modal.css') : '/styles/modal.css' %>">
   <% } %>
 
-  <% if (typeof tableName !== 'undefined' && tableName) { %>
+  <% if ((typeof pagination !== 'undefined' && pagination) || (typeof tableName !== 'undefined' && tableName)) { %>
     <link rel="stylesheet" href="<%= typeof staticAssetUrl === 'function' ? staticAssetUrl('/styles/pagination.css') : '/styles/pagination.css' %>">
   <% } %>
 

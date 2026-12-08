@@ -1,0 +1,92 @@
+<section class="pts-survey-page pts-fulfillment-page" aria-labelledby="ptsPublicTitle">
+  <header class="pts-survey-hero">
+    <div class="pts-public-kicker">Post Training Survey<% if (isPreview) { %> <span class="pts-public-preview">Preview</span><% } %></div>
+    <h1 id="ptsPublicTitle" tabindex="-1">Choose your SWAG</h1>
+    <p id="ptsSwagIntro"><%= usesSampleItems
+      ? 'The catalog has no active items. Choose a sample to try the delivery address step.'
+      : 'Thank you for completing the survey. Choose one item below.' %></p>
+    <p id="ptsDeliveryIntro" hidden>Enter the address where you’d like your item delivered.</p>
+  </header>
+
+  <form id="ptsPublicSwagForm" method="post" novalidate>
+    <fieldset class="pts-swag-grid">
+      <legend class="visually-hidden">Available SWAG items</legend>
+      <% items.forEach((item, index) => {
+        const variants = [['Size', 'sizeId', item.sizes], ['Color', 'colorId', item.colors]];
+        const fixedVariants = variants.filter(([, , options]) => options.length === 1);
+        const firstImage = item.images[0];
+      %>
+        <article class="pts-swag-item">
+          <div class="pts-swag-media" <% if (firstImage) { %>data-swag-gallery="<%= JSON.stringify(item.images) %>"<% } %>>
+            <% if (firstImage) { %>
+              <button class="pts-swag-photo" type="button" data-swag-preview data-no-wait="true" aria-label="Preview image of <%= item.name %>" aria-haspopup="dialog">
+                <img src="<%= firstImage.url %>" alt="" loading="lazy" width="400" height="300">
+                <span class="pts-swag-expand" aria-hidden="true"><i class="bi bi-arrows-angle-expand"></i></span>
+              </button>
+            <% } %>
+            <div class="pts-swag-placeholder" aria-hidden="true" <%= firstImage ? 'hidden' : '' %>><i class="bi bi-gift"></i></div>
+            <% if (item.images.length > 1) { %>
+              <button class="pts-swag-arrow pts-swag-prev" type="button" data-swag-direction="-1" data-no-wait="true" aria-label="Previous photo of <%= item.name %>"><i class="bi bi-chevron-left" aria-hidden="true"></i></button>
+              <button class="pts-swag-arrow pts-swag-next" type="button" data-swag-direction="1" data-no-wait="true" aria-label="Next photo of <%= item.name %>"><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+              <span class="pts-swag-count" aria-live="polite" aria-atomic="true"><span class="visually-hidden">Photo </span><span data-swag-position>1</span> / <%= item.images.length %></span>
+            <% } %>
+          </div>
+
+          <label class="pts-swag-name" for="ptsSwagItem<%= index %>">
+            <input class="form-check-input" id="ptsSwagItem<%= index %>" type="radio" name="itemId" value="<%= item.id %>">
+            <span data-swag-item-name><%= item.name %></span>
+          </label>
+          <% if (fixedVariants.length) { %>
+            <dl class="pts-swag-details">
+              <% fixedVariants.forEach(([label, , options]) => { %>
+                <div><dt><%= label %></dt><dd><%= options[0].name %></dd></div>
+              <% }); %>
+            </dl>
+          <% } %>
+          <% if (item.sizes.length || item.colors.length) { %>
+            <fieldset class="pts-swag-variants" data-swag-variants hidden disabled>
+              <legend class="visually-hidden">Options for <%= item.name %></legend>
+              <% variants.forEach(([label, name, options]) => { %>
+                <% if (options.length === 1) { %>
+                  <input type="hidden" name="<%= name %>" value="<%= options[0].id %>" data-option-label="<%= options[0].name %>">
+                <% } else if (options.length > 1) { %>
+                  <div class="pts-swag-option">
+                    <label class="form-label" for="<%= name + index %>"><%= label %></label>
+                    <select class="form-select" id="<%= name + index %>" name="<%= name %>" required>
+                      <option value="">Choose <%= label.toLowerCase() %></option>
+                      <% options.forEach((option) => { %><option value="<%= option.id %>"><%= option.name %></option><% }); %>
+                    </select>
+                  </div>
+                <% } %>
+              <% }); %>
+            </fieldset>
+          <% } %>
+        </article>
+      <% }); %>
+    </fieldset>
+    <div class="pts-public-actions pts-survey-submit pts-fulfillment-actions">
+      <button type="submit" class="btn btn-primary">Continue to delivery address <i class="bi bi-arrow-right" aria-hidden="true"></i></button>
+      <button type="submit" name="skip" value="true" class="btn btn-outline-secondary">No thanks</button>
+    </div>
+  </form>
+
+  <form class="pts-delivery-layout" id="ptsPublicSwagAddressForm" method="post" novalidate hidden>
+    <aside class="pts-delivery-summary" aria-label="Selected item">
+      <i class="bi bi-gift pts-delivery-icon" aria-hidden="true"></i>
+      <div>
+        <h2>Selected item</h2>
+        <p id="ptsSwagSelectedItem"></p>
+        <p id="ptsSwagSelectedOptions" hidden></p>
+      </div>
+    </aside>
+    <div class="pts-delivery-panel">
+      <%- include('postTrainingSurveyDeliveryAddressFields', {
+        fields: deliveryAddressFields, fieldPrefix: 'ptsDelivery_', address: null, allowShippingAutofill: !isPreview
+      }) %>
+      <div class="pts-public-actions pts-fulfillment-actions">
+        <button type="button" class="btn btn-outline-secondary" id="ptsSwagBack"><i class="bi bi-arrow-left" aria-hidden="true"></i> Back to items</button>
+        <button type="submit" class="btn btn-primary"><%= isPreview ? 'Finish preview' : 'Save selection and address' %></button>
+      </div>
+    </div>
+  </form>
+</section>

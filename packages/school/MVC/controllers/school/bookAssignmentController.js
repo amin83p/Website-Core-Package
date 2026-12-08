@@ -5,6 +5,7 @@ const bookAssignmentService = require('../../services/school/bookAssignmentServi
 const idempotencyGuardService = require('../../services/school/idempotencyGuardService');
 const { requireCoreModule } = require('../../services/school/schoolCoreContracts');
 const paginate = requireCoreModule('MVC/utils/paginationHelper');
+const { stripPaginationFromQuery } = require('../../services/school/schoolPaginationUtils');
 const { isAjax, buildDataServiceQuery } = requireCoreModule('MVC/utils/generalTools');
 const { applyGenericFilter } = requireCoreModule('MVC/utils/queryEngine');
 const settingService = requireCoreModule('MVC/services/settingService');
@@ -108,7 +109,7 @@ exports.listAssignments = async (req, res) => {
     rows = rows.sort((a, b) => String(a.classTitle || '').localeCompare(String(b.classTitle || '')));
 
     const searchableFields = ['id', 'classTitle', 'bookTitleSummary', 'status', 'notes', 'bookCount'];
-    rows = applyGenericFilter(rows, query, { defaultSearchFields: searchableFields });
+    rows = applyGenericFilter(rows, stripPaginationFromQuery(query), { defaultSearchFields: searchableFields });
     const { data, pagination } = paginate(rows, query.page, query.limit);
 
     if (isAjax(req)) return res.json({ status: 'success', results: data, pagination });

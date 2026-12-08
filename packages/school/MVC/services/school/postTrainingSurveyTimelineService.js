@@ -134,10 +134,10 @@ function mapActivityToAxisEvent(activityEvent, surveyId, timeZone, index) {
   };
 }
 
-async function loadSurveyAxisEvents(surveyId, orgId, reqUser) {
-  const row = await postTrainingSurveyService.getSurveyById(surveyId, orgId, reqUser);
+async function loadSurveyAxisEvents(surveyId, orgId, reqUser, ipAddress) {
+  const row = await postTrainingSurveyService.getSurveyById(surveyId, orgId, reqUser, { ipAddress });
   const timeZone = resolveSurveyDisplayTimeZone(reqUser);
-  const timeline = await postTrainingSurveyService.getSurveyActivityTimeline(surveyId, orgId, reqUser);
+  const timeline = await postTrainingSurveyService.getSurveyActivityTimeline(surveyId, orgId, reqUser, ipAddress);
 
   const events = [];
   (Array.isArray(timeline.events) ? timeline.events : []).forEach((activityEvent, index) => {
@@ -160,8 +160,8 @@ function buildSurveyTimelineSourceCatalog() {
   return buildSourceCatalog(SURVEY_TIMELINE_SOURCE_KEYS, SURVEY_TIMELINE_SOURCE_LABELS);
 }
 
-async function buildSurveyTimelineLoadOptions(surveyId, orgId, reqUser) {
-  const collected = await loadSurveyAxisEvents(surveyId, orgId, reqUser);
+async function buildSurveyTimelineLoadOptions(surveyId, orgId, reqUser, ipAddress) {
+  const collected = await loadSurveyAxisEvents(surveyId, orgId, reqUser, ipAddress);
   const sorted = sortTimelineEvents(collected.events);
   return {
     fullRange: computeTimelineDateRange(sorted),
@@ -171,8 +171,8 @@ async function buildSurveyTimelineLoadOptions(surveyId, orgId, reqUser) {
 }
 
 async function buildSurveyTimeline(surveyId, orgId, reqUser, options = {}) {
-  const collected = await loadSurveyAxisEvents(surveyId, orgId, reqUser);
   const opt = options && typeof options === 'object' ? options : {};
+  const collected = await loadSurveyAxisEvents(surveyId, orgId, reqUser, opt.ipAddress);
   const sourceList = normalizeTimelineSources(opt.sources, SURVEY_TIMELINE_SOURCE_KEYS);
   const startDate = isValidTimelineDate(opt.startDate) ? normalizeText(opt.startDate) : '';
   const endDate = isValidTimelineDate(opt.endDate) ? normalizeText(opt.endDate) : '';

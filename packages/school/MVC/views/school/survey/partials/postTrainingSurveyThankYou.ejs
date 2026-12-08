@@ -1,0 +1,33 @@
+<section class="pts-survey-page" id="ptsPublicThankYou" aria-labelledby="ptsPublicTitle">
+  <header class="pts-survey-hero">
+    <div class="pts-public-kicker">Post Training Survey<% if (isPreview) { %> <span class="pts-public-preview">Preview</span><% } %></div>
+    <h1 id="ptsPublicTitle" tabindex="-1">Thank you for your feedback</h1>
+    <p>Your feedback helps us improve future training.</p>
+  </header>
+
+  <div class="pts-completion-panel">
+    <div class="pts-completion-confirmation">
+      <i class="bi bi-check2-circle pts-completion-icon" aria-hidden="true"></i>
+      <h2><%= isPreview ? 'Survey complete' : 'Your responses have been recorded' %></h2>
+    </div>
+    <% if (ctx.overallMark != null || ctx.swagSelection) { %>
+      <dl class="pts-completion-details">
+        <% if (ctx.overallMark != null) { %>
+          <div>
+            <dt>Average rating</dt>
+            <dd><strong><%= ctx.overallMark %></strong> / 10</dd>
+          </div>
+        <% } %>
+        <% if (ctx.swagSelection) { %>
+          <div>
+            <dt>SWAG selected</dt>
+            <dd><strong><%= ctx.swagSelection.itemName %></strong></dd>
+            <% const options = [ctx.swagSelection.sizeName, ctx.swagSelection.colorName].filter(Boolean); %>
+            <% if (options.length) { %><dd><%= options.join(' · ') %></dd><% } %>
+            <% if (ctx.swagDeliveryAddressSaved) { %><dd>Your delivery address was saved.</dd><% } %>
+          </div>
+        <% } %>
+      </dl>
+    <% } %>
+  </div>
+</section>

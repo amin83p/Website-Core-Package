@@ -2,11 +2,24 @@
 
 (function (global) {
   const API_BASE = '/school/post-training-surveys/api/questionnaire';
+  const LIST_MODAL = 'postTrainingSurveyQuestionnaireModal';
+  const EDITOR_MODAL = 'postTrainingSurveyQuestionEditorModal';
+  const ANSWER_TYPES = {
+    rating_10: 'Rating 1–10',
+    yes_no: 'Yes / No',
+    single_choice: 'Single choice',
+    text: 'Free text'
+  };
+  const YES_NO_OPTIONS = [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }];
 
   const state = {
-    version: 0,
-    questions: [],
-    selectedIndex: -1
+    questionnaire: null,
+    loading: false,
+    saving: false,
+    showingMessage: false,
+    editIndex: -1,
+    returnFocus: '',
+    refreshAfterEdit: false
   };
 
   function $(id) {
@@ -14,374 +27,416 @@
   }
 
   function escapeHtml(value) {
-    return String(value || '')
+    return String(value ?? '')
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
   }
 
-  function newId() {
-    return `PTS-Q-${Math.random().toString(36).slice(2, 10).toUpperCase()}${Date.now().toString(36).slice(-4).toUpperCase()}`;
+  function setHidden(id, hidden) {
+    $(id).classList.toggle('d-none', hidden);
   }
 
-  function answerTypeLabel(type) {
-    const map = {
-      rating_10: 'Rating 1–10',
-      yes_no: 'Yes / No',
-      single_choice: 'Single choice',
-      text: 'Free text'
-    };
-    return map[type] || type;
-  }
-
-  function defaultQuestion() {
-    return {
-      id: newId(),
-      sortOrder: state.questions.length,
-      prompt: '',
-      answerType: 'rating_10',
-      options: [],
-      commentRule: null
-    };
-  }
-
-  async function fetchJson(url, options) {
-    const res = await fetch(url, {
+  async function fetchQuestionnaire(options = {}) {
+    const response = await fetch(API_BASE, {
       credentials: 'same-origin',
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-        ...(options && options.headers ? options.headers : {})
-      },
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
       ...options
     });
-    let data = {};
-    try {
-      data = await res.json();
-    } catch (_) {
-      data = {};
+    const data = await response.json().catch(() => null);
+    if (!response.ok || data?.status !== 'success' || !Array.isArray(data.questionnaire?.questions)) {
+      const error = new Error(data?.message || `Questionnaire request failed (${response.status}).`);
+      error.status = response.status;
+      throw error;
     }
-    if (!res.ok || data.status === 'error') {
-      throw new Error(data.message || `Request failed (${res.status})`);
-    }
-    return data;
+    return data.questionnaire;
   }
 
-  function selectedQuestion() {
-    if (state.selectedIndex < 0 || state.selectedIndex >= state.questions.length) return null;
-    return state.questions[state.selectedIndex];
+  function updateListControls() {
+    const disabled = !state.questionnaire || state.saving;
+    $('ptsQnrAddBtn').disabled = disabled;
+    $('ptsQnrListBody').querySelectorAll('[data-action]').forEach((button) => { button.disabled = disabled; });
+    setHidden('ptsQnrListBusy', !state.loading && !state.saving);
   }
 
-  function selectiveOptionsForQuestion(q) {
-    if (!q) return [];
-    if (q.answerType === 'yes_no') {
-      return [
-        { value: 'yes', label: 'Yes' },
-        { value: 'no', label: 'No' }
-      ];
-    }
-    return Array.isArray(q.options) ? q.options : [];
-  }
-
-  function syncList() {
-    const body = $('ptsQnrListBody');
-    const versionLabel = $('ptsQnrVersionLabel');
-    if (versionLabel) versionLabel.textContent = state.version ? `(version ${state.version})` : '(not saved yet)';
-    if (!body) return;
-    if (!state.questions.length) {
-      body.innerHTML = '<div class="text-muted small">No questions yet. Click <strong>Add question</strong> to begin.</div>';
-      return;
-    }
-    body.innerHTML = state.questions.map((row, index) => {
-      const active = index === state.selectedIndex ? ' active' : '';
-      const prompt = escapeHtml(row.prompt || 'Untitled question');
-      const type = escapeHtml(answerTypeLabel(row.answerType));
-      return `<button type="button" class="pts-qnr-list-item${active}" data-index="${index}"><div class="flex-grow-1 text-start"><div class="fw-semibold">${prompt}</div><div class="small text-muted">${type}</div></div><span class="badge text-bg-light">#${index + 1}</span></button>`;
-    }).join('');
-    body.querySelectorAll('.pts-qnr-list-item').forEach((el) => {
-      el.addEventListener('click', () => {
-        commitEditorToSelected();
-        state.selectedIndex = Number.parseInt(el.getAttribute('data-index'), 10);
-        renderEditor();
-        syncList();
-      });
+  function renderList() {
+    const { questions = [], version } = state.questionnaire || {};
+    $('ptsQnrVersionLabel').textContent = state.questionnaire
+      ? (version ? `Version ${version}` : 'No saved version')
+      : '';
+    const rows = questions.map((question, index) => {
+      const answerType = escapeHtml(ANSWER_TYPES[question.answerType] || question.answerType);
+      return `
+      <tr>
+        <td class="text-center text-body-secondary">${index + 1}</td>
+        <th scope="row" class="fw-normal">
+          <div class="pts-qnr-prompt">${escapeHtml(question.prompt)}</div>
+          <div class="d-sm-none small text-body-secondary mt-1">${answerType}</div>
+        </th>
+        <td class="small d-none d-sm-table-cell">${answerType}</td>
+        <td>
+          <div class="d-flex flex-column flex-sm-row justify-content-end gap-1">
+            <button type="button" class="btn btn-sm btn-outline-primary" data-action="edit" data-index="${index}" aria-label="Edit question ${index + 1}"><i class="bi bi-pencil me-1 d-none d-sm-inline" aria-hidden="true"></i>Edit</button>
+            <button type="button" class="btn btn-sm btn-outline-danger" data-action="delete" data-index="${index}" data-no-wait="true" aria-label="Delete question ${index + 1}"><i class="bi bi-trash me-1 d-none d-sm-inline" aria-hidden="true"></i>Delete</button>
+          </div>
+        </td>
+      </tr>`;
     });
-  }
-
-  function commitEditorToSelected() {
-    const q = selectedQuestion();
-    if (!q) return;
-    q.prompt = String($('ptsQnrPrompt')?.value || '').trim();
-    q.answerType = String($('ptsQnrAnswerType')?.value || 'rating_10');
-    if (q.answerType === 'yes_no') {
-      q.options = [
-        { value: 'yes', label: 'Yes' },
-        { value: 'no', label: 'No' }
-      ];
-    } else if (q.answerType === 'single_choice') {
-      const rows = [];
-      document.querySelectorAll('#ptsQnrOptionsList .pts-qnr-option-row').forEach((row) => {
-        const label = String(row.querySelector('[data-opt-label]')?.value || '').trim();
-        const value = String(row.querySelector('[data-opt-value]')?.value || label).trim().toLowerCase();
-        if (label && value) rows.push({ value, label });
-      });
-      q.options = rows;
-    } else {
-      q.options = [];
-    }
-    const commentEnabled = $('ptsQnrCommentEnabled')?.checked === true;
-    const mode = String($('ptsQnrCommentMode')?.value || 'optional');
-    if (commentEnabled && q.answerType === 'rating_10') {
-      const conditionType = String($('ptsQnrRatingConditionType')?.value || 'rating_lt');
-      const ratingThreshold = Number.parseInt(String($('ptsQnrRatingThreshold')?.value || ''), 10);
-      q.commentRule = {
-        enabled: true,
-        mode,
-        conditionType,
-        ratingThreshold: Number.isFinite(ratingThreshold) ? ratingThreshold : 7
-      };
-    } else if (commentEnabled && (q.answerType === 'yes_no' || q.answerType === 'single_choice')) {
-      const whenValues = [];
-      document.querySelectorAll('#ptsQnrCommentWhenValues input[type="checkbox"]:checked').forEach((input) => {
-        whenValues.push(String(input.value || '').trim());
-      });
-      q.commentRule = {
-        enabled: true,
-        whenValues,
-        mode,
-        conditionType: 'answer_in'
-      };
-    } else {
-      q.commentRule = null;
-    }
-  }
-
-  function renderOptionsEditor(q) {
-    const list = $('ptsQnrOptionsList');
-    if (!list) return;
-    const options = q.answerType === 'single_choice' && Array.isArray(q.options) && q.options.length
-      ? q.options
-      : [{ value: 'option_a', label: '' }, { value: 'option_b', label: '' }];
-    list.innerHTML = options.map((opt, index) => `
-      <div class="pts-qnr-option-row">
-        <input type="text" class="form-control form-control-sm" data-opt-label placeholder="Label" value="${escapeHtml(opt.label)}">
-        <input type="text" class="form-control form-control-sm" data-opt-value placeholder="Value" value="${escapeHtml(opt.value)}">
-        <button type="button" class="btn btn-sm btn-outline-danger" data-remove-opt="${index}"><i class="bi bi-x"></i></button>
-      </div>
-    `).join('');
-    list.querySelectorAll('[data-remove-opt]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        btn.closest('.pts-qnr-option-row')?.remove();
-      });
-    });
-  }
-
-  function renderCommentRuleEditor(q) {
-    const wrap = $('ptsQnrCommentRuleWrap');
-    const whenWrap = $('ptsQnrCommentWhenWrap');
-    const enabled = $('ptsQnrCommentEnabled');
-    const valuesEl = $('ptsQnrCommentWhenValues');
-    const selectiveWrap = $('ptsQnrSelectiveConditionWrap');
-    const ratingWrap = $('ptsQnrRatingConditionWrap');
-    const isText = q.answerType === 'text';
-    const isSelective = q.answerType === 'yes_no' || q.answerType === 'single_choice';
-    const isRating = q.answerType === 'rating_10';
-    if (wrap) wrap.classList.toggle('d-none', isText);
-    if (isText) return;
-    const rule = q.commentRule && q.commentRule.enabled ? q.commentRule : null;
-    if (enabled) enabled.checked = Boolean(rule);
-    if (whenWrap) whenWrap.classList.toggle('d-none', !enabled?.checked);
-    if (selectiveWrap) selectiveWrap.classList.toggle('d-none', !isSelective);
-    if (ratingWrap) ratingWrap.classList.toggle('d-none', !isRating);
-    const options = selectiveOptionsForQuestion(q);
-    if (valuesEl && isSelective) {
-      const selected = new Set(rule?.whenValues || []);
-      valuesEl.innerHTML = options.map((opt) => {
-        const id = `ptsQnrWhen_${escapeHtml(opt.value)}`;
-        return `<div class="form-check">
-          <input class="form-check-input" type="checkbox" value="${escapeHtml(opt.value)}" id="${id}"${selected.has(opt.value) ? ' checked' : ''}>
-          <label class="form-check-label" for="${id}">${escapeHtml(opt.label)}</label>
-        </div>`;
-      }).join('');
-    }
-    if (isRating) {
-      const typeEl = $('ptsQnrRatingConditionType');
-      const thresholdEl = $('ptsQnrRatingThreshold');
-      if (typeEl) typeEl.value = rule?.conditionType || 'rating_lt';
-      if (thresholdEl) thresholdEl.value = String(rule?.ratingThreshold != null ? rule.ratingThreshold : 7);
-    }
-    const modeEl = $('ptsQnrCommentMode');
-    if (modeEl) modeEl.value = rule?.mode === 'mandatory' ? 'mandatory' : 'optional';
-  }
-
-  function renderEditor() {
-    const q = selectedQuestion();
-    const panel = $('ptsQnrEditorPanel');
-    if (!panel) return;
-    if (!q) {
-      panel.classList.add('opacity-50');
-      panel.querySelectorAll('input, textarea, select, button').forEach((el) => { el.disabled = true; });
-      return;
-    }
-    panel.classList.remove('opacity-50');
-    panel.querySelectorAll('input, textarea, select, button').forEach((el) => { el.disabled = false; });
-    if ($('ptsQnrPrompt')) $('ptsQnrPrompt').value = q.prompt || '';
-    if ($('ptsQnrAnswerType')) $('ptsQnrAnswerType').value = q.answerType || 'rating_10';
-    const optionsWrap = $('ptsQnrOptionsWrap');
-    if (optionsWrap) optionsWrap.classList.toggle('d-none', q.answerType !== 'single_choice');
-    renderOptionsEditor(q);
-    renderCommentRuleEditor(q);
-  }
-
-  function loadQuestionsFromServer(questionnaire) {
-    state.version = Number(questionnaire?.version) || 0;
-    state.questions = (Array.isArray(questionnaire?.questions) ? questionnaire.questions : []).map((row, index) => ({
-      id: row.id || newId(),
-      sortOrder: index,
-      prompt: row.prompt || '',
-      answerType: row.answerType || 'rating_10',
-      options: Array.isArray(row.options) ? row.options.map((opt) => ({ ...opt })) : [],
-      commentRule: row.commentRule ? { ...row.commentRule, whenValues: [...(row.commentRule.whenValues || [])] } : null
-    }));
-    state.selectedIndex = state.questions.length ? 0 : -1;
-    syncList();
-    renderEditor();
+    $('ptsQnrListBody').innerHTML = rows.join('');
+    updateListControls();
   }
 
   async function loadFromApi() {
-    const data = await fetchJson(API_BASE);
-    loadQuestionsFromServer(data.questionnaire || {});
+    if (!$(LIST_MODAL) || state.loading || state.saving || state.returnFocus || state.showingMessage) return;
+    state.loading = true;
+    state.questionnaire = null;
+    setHidden('ptsQnrRetryBtn', true);
+    renderList();
+
+    let loadError;
+    try {
+      state.questionnaire = await fetchQuestionnaire();
+    } catch (error) {
+      loadError = error;
+    } finally {
+      state.loading = false;
+      renderList();
+    }
+    if (loadError) {
+      setHidden('ptsQnrRetryBtn', false);
+      await showMessage({ icon: 'error', message: loadError.message }, '#ptsQnrRetryBtn');
+    }
+    return Boolean(state.questionnaire);
   }
 
-  async function saveAll() {
-    commitEditorToSelected();
-    const questions = state.questions.map((row, index) => ({
-      id: row.id,
-      sortOrder: index,
-      prompt: row.prompt,
-      answerType: row.answerType,
-      options: row.options,
-      commentRule: row.commentRule
-    }));
-    const hide = global.showLoading
-      ? global.showLoading({ title: 'Post Training Survey', operation: 'Save', note: 'Saving survey questions…' })
-      : null;
+  function setSaving(saving) {
+    state.saving = saving;
+    $('ptsQnrEditorFields').disabled = saving;
+    $('ptsQnrEditorSaveBtn').disabled = saving || state.refreshAfterEdit;
+    setHidden('ptsQnrEditorBusy', !saving);
+    updateListControls();
+  }
+
+  async function saveQuestions(questions) {
+    setSaving(true);
     try {
-      const saveRes = await fetch(API_BASE, {
+      state.questionnaire = await fetchQuestionnaire({
         method: 'PUT',
-        credentials: 'same-origin',
-        headers: {
-          Accept: 'application/json',
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ questions })
+        body: JSON.stringify({
+          expectedVersion: state.questionnaire.version,
+          questions: questions.map((question, sortOrder) => ({ ...question, sortOrder }))
+        })
       });
-      let data = {};
-      try { data = await saveRes.json(); } catch (_) { data = {}; }
-      if (!saveRes.ok || data.status === 'error' || data.status === 'access_required') {
-        throw new Error(data.message || `Request failed (${saveRes.status})`);
-      }
-      loadQuestionsFromServer(data.questionnaire || {});
-      if (global.showMessageModal) {
-        await global.showMessageModal({
-          title: 'Survey questions',
-          icon: 'success',
-          message: 'Questions saved.',
-          buttons: [{ text: 'OK', class: 'btn-primary' }]
-        });
-      }
+      renderList();
     } finally {
-      if (typeof hide === 'function') hide();
+      setSaving(false);
     }
   }
 
-  function bindEditorEvents() {
-    $('ptsQnrAnswerType')?.addEventListener('change', () => {
-      const q = selectedQuestion();
-      if (!q) return;
-      q.answerType = String($('ptsQnrAnswerType').value || 'rating_10');
-      if (q.answerType === 'yes_no') {
-        q.options = [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }];
+  function getModal(id) {
+    return global.bootstrap.Modal.getOrCreateInstance($(id));
+  }
+
+  function showModal(id) {
+    global.SchoolModalStack?.mountModalToBody($(id));
+    getModal(id).show();
+  }
+
+  async function showMessage(options, focusSelector) {
+    const origin = [LIST_MODAL, EDITOR_MODAL].find((id) => $(id).classList.contains('show'));
+    const focused = document.activeElement;
+    state.showingMessage = true;
+    try {
+      // Pause the current modal so Bootstrap can move focus to the shared message.
+      if (origin) getModal(origin).hide();
+      return await global.showMessageModal({ title: 'Survey questions', html: false, ...options });
+    } finally {
+      state.showingMessage = false;
+      if (origin) showModal(origin);
+      if (origin === LIST_MODAL && focusSelector) {
+        focusList(focusSelector);
+      } else {
+        const target = origin && focusSelector ? $(origin).querySelector(focusSelector) : focused;
+        if (target?.isConnected && !target.disabled) target.focus();
       }
-      renderEditor();
-    });
-    $('ptsQnrCommentEnabled')?.addEventListener('change', () => {
-      const whenWrap = $('ptsQnrCommentWhenWrap');
-      if (whenWrap) whenWrap.classList.toggle('d-none', !$('ptsQnrCommentEnabled').checked);
-    });
-    $('ptsQnrAddOptionBtn')?.addEventListener('click', () => {
-      const list = $('ptsQnrOptionsList');
-      if (!list) return;
-      const row = document.createElement('div');
-      row.className = 'pts-qnr-option-row';
-      row.innerHTML = '<input type="text" class="form-control form-control-sm" data-opt-label placeholder="Label"><input type="text" class="form-control form-control-sm" data-opt-value placeholder="Value"><button type="button" class="btn btn-sm btn-outline-danger"><i class="bi bi-x"></i></button>';
-      row.querySelector('button')?.addEventListener('click', () => row.remove());
-      list.appendChild(row);
-    });
-    $('ptsQnrAddBtn')?.addEventListener('click', () => {
-      commitEditorToSelected();
-      state.questions.push(defaultQuestion());
-      state.selectedIndex = state.questions.length - 1;
-      syncList();
-      renderEditor();
-    });
-    $('ptsQnrRemoveBtn')?.addEventListener('click', () => {
-      if (state.selectedIndex < 0) return;
-      state.questions.splice(state.selectedIndex, 1);
-      state.selectedIndex = Math.min(state.selectedIndex, state.questions.length - 1);
-      syncList();
-      renderEditor();
-    });
-    $('ptsQnrMoveUpBtn')?.addEventListener('click', () => {
-      const i = state.selectedIndex;
-      if (i <= 0) return;
-      commitEditorToSelected();
-      const tmp = state.questions[i - 1];
-      state.questions[i - 1] = state.questions[i];
-      state.questions[i] = tmp;
-      state.selectedIndex = i - 1;
-      syncList();
-      renderEditor();
-    });
-    $('ptsQnrMoveDownBtn')?.addEventListener('click', () => {
-      const i = state.selectedIndex;
-      if (i < 0 || i >= state.questions.length - 1) return;
-      commitEditorToSelected();
-      const tmp = state.questions[i + 1];
-      state.questions[i + 1] = state.questions[i];
-      state.questions[i] = tmp;
-      state.selectedIndex = i + 1;
-      syncList();
-      renderEditor();
-    });
-    $('ptsQnrSaveAllBtn')?.addEventListener('click', () => {
-      void saveAll().catch((err) => {
-        if (global.showMessageModal) {
-          void global.showMessageModal({ title: 'Survey questions', icon: 'error', message: err.message, buttons: [{ text: 'OK', class: 'btn-danger' }] });
-        } else {
-          console.error(err);
+    }
+  }
+
+  function showSavedMessage(message, focusSelector) {
+    return showMessage({
+      icon: 'success',
+      message: `${message} Students with the survey open will need to reload.`
+    }, focusSelector);
+  }
+
+  function rowAction(action, index) {
+    return `[data-action="${action}"][data-index="${index}"]`;
+  }
+
+  function focusList(selector) {
+    const list = $(LIST_MODAL);
+    if (!list.classList.contains('show')) return;
+    const button = (selector && list.querySelector(selector)) || $('ptsQnrAddBtn');
+    (button.disabled ? list : button).focus();
+  }
+
+  // Bootstrap handles focus and scroll locking for one visible modal at a time.
+  function returnToList() {
+    const selector = state.returnFocus;
+    state.returnFocus = '';
+    showModal(LIST_MODAL);
+    focusList(selector);
+  }
+
+  function choiceRow(option = {}) {
+    return `<div class="pts-qnr-option-row">
+      <input type="text" class="form-control" data-choice-label aria-label="Choice label" placeholder="Label" maxlength="200" value="${escapeHtml(option.label)}">
+      <input type="text" class="form-control" data-choice-value aria-label="Choice value (optional)" placeholder="Value" maxlength="80" value="${escapeHtml(option.value)}">
+      <button type="button" class="btn btn-outline-secondary" data-remove-choice data-no-wait="true" aria-label="Remove choice">&times;</button>
+    </div>`;
+  }
+
+  function readChoices() {
+    return Array.from($('ptsQnrOptionsList').children, (row) => {
+      const label = row.querySelector('[data-choice-label]').value.trim();
+      const value = (row.querySelector('[data-choice-value]').value.trim() || label).toLowerCase().slice(0, 80);
+      return { label, value };
+    }).filter((option) => option.label);
+  }
+
+  function checkedAnswers() {
+    return Array.from($('ptsQnrCommentWhenValues').querySelectorAll('input:checked'), (input) => input.value);
+  }
+
+  function updateCommentAnswers(selected = checkedAnswers()) {
+    const type = $('ptsQnrAnswerType').value;
+    const options = type === 'yes_no' ? YES_NO_OPTIONS : readChoices();
+    $('ptsQnrCommentWhenValues').innerHTML = options.map((option, index) => `
+      <div class="form-check">
+        <input class="form-check-input" type="checkbox" id="ptsQnrWhen${index}" value="${escapeHtml(option.value)}"${selected.includes(option.value) ? ' checked' : ''}>
+        <label class="form-check-label" for="ptsQnrWhen${index}">${escapeHtml(option.label)}</label>
+      </div>
+    `).join('');
+    setHidden('ptsQnrSelectiveConditionWrap', type === 'rating_10' || !options.length);
+  }
+
+  function updateEditorVisibility() {
+    const type = $('ptsQnrAnswerType').value;
+    const hasRating = type === 'rating_10';
+    const hasCommentRule = type !== 'text' && $('ptsQnrCommentEnabled').checked;
+    setHidden('ptsQnrOptionsWrap', type !== 'single_choice');
+    setHidden('ptsQnrCommentRuleWrap', type === 'text');
+    setHidden('ptsQnrCommentWhenWrap', !hasCommentRule);
+    setHidden('ptsQnrRatingConditionWrap', !hasRating);
+    $('ptsQnrRatingThreshold').disabled = !hasRating || !hasCommentRule;
+  }
+
+  function openEditor(index = -1) {
+    if (state.saving || state.returnFocus || !state.questionnaire) return;
+    const { questions } = state.questionnaire;
+    const question = questions[index];
+    const rule = question?.commentRule;
+    state.editIndex = index;
+    state.returnFocus = question ? rowAction('edit', index) : '#ptsQnrAddBtn';
+
+    $('ptsQnrEditorForm').reset();
+    $('ptsQnrEditorTitle').textContent = question ? 'Edit question' : 'Add question';
+    $('ptsQnrPrompt').value = question?.prompt || '';
+    $('ptsQnrAnswerType').value = question?.answerType || 'rating_10';
+    $('ptsQnrPosition').innerHTML = questions.map((_, i) => `<option value="${i + 1}">${i + 1}</option>`).join('');
+    $('ptsQnrPosition').value = String(index + 1);
+    setHidden('ptsQnrPositionWrap', !question || questions.length < 2);
+
+    const options = question?.answerType === 'single_choice' ? question.options : [{}, {}];
+    $('ptsQnrOptionsList').innerHTML = options.map(choiceRow).join('');
+    $('ptsQnrCommentEnabled').checked = Boolean(rule?.enabled);
+    $('ptsQnrCommentMode').value = rule?.mode || 'optional';
+    if (rule?.ratingThreshold != null) {
+      $('ptsQnrRatingConditionType').value = rule.conditionType;
+      $('ptsQnrRatingThreshold').value = rule.ratingThreshold;
+    }
+    updateCommentAnswers(rule?.whenValues || []);
+    updateEditorVisibility();
+
+    getModal(LIST_MODAL).hide();
+    showModal(EDITOR_MODAL);
+    $('ptsQnrPrompt').focus();
+  }
+
+  function invalidQuestion(message, focusSelector) {
+    const error = new Error(message);
+    error.focusSelector = focusSelector;
+    return error;
+  }
+
+  function readQuestion() {
+    const prompt = $('ptsQnrPrompt').value.trim();
+    const answerType = $('ptsQnrAnswerType').value;
+    const options = answerType === 'single_choice' ? readChoices() : [];
+    if (!prompt) throw invalidQuestion('Enter a question.', '#ptsQnrPrompt');
+    if (answerType === 'single_choice' && options.length < 2) {
+      throw invalidQuestion('Enter at least two choices.', '[data-choice-label], #ptsQnrAddOptionBtn');
+    }
+
+    let commentRule = null;
+    if (answerType !== 'text' && $('ptsQnrCommentEnabled').checked) {
+      const mode = $('ptsQnrCommentMode').value;
+      if (answerType === 'rating_10') {
+        const ratingThreshold = $('ptsQnrRatingThreshold').valueAsNumber;
+        if (!Number.isInteger(ratingThreshold) || ratingThreshold < 1 || ratingThreshold > 10) {
+          throw invalidQuestion('Enter a whole-number rating from 1 to 10.', '#ptsQnrRatingThreshold');
         }
-      });
-    });
+        commentRule = {
+          enabled: true,
+          mode,
+          conditionType: $('ptsQnrRatingConditionType').value,
+          ratingThreshold
+        };
+      } else {
+        const whenValues = checkedAnswers();
+        if (!whenValues.length) {
+          throw invalidQuestion('Select at least one answer that asks for a comment.', '#ptsQnrCommentWhenValues input');
+        }
+        commentRule = { enabled: true, mode, conditionType: 'answer_in', whenValues };
+      }
+    }
+
+    return { prompt, answerType, options, commentRule };
+  }
+
+  async function saveEditorQuestion(event) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (state.saving || state.showingMessage || state.refreshAfterEdit || !state.returnFocus || !state.questionnaire) return;
+
+    let question;
+    try {
+      question = readQuestion();
+    } catch (error) {
+      await showMessage({ icon: 'error', message: error.message }, error.focusSelector);
+      return;
+    }
+
+    const questions = [...state.questionnaire.questions];
+    const index = state.editIndex;
+    const position = index < 0 ? questions.length : Number($('ptsQnrPosition').value) - 1;
+    if (index >= 0) {
+      const [previous] = questions.splice(index, 1);
+      question.id = previous.id;
+    }
+    questions.splice(position, 0, question);
+
+    try {
+      await saveQuestions(questions);
+    } catch (error) {
+      state.refreshAfterEdit = error.status === 409;
+      $('ptsQnrEditorSaveBtn').disabled = state.refreshAfterEdit;
+      await showMessage({
+        icon: state.refreshAfterEdit ? 'warning' : 'error',
+        message: state.refreshAfterEdit
+          ? 'The questions changed while this form was open. Close it to refresh the list.'
+          : error.message
+      }, state.refreshAfterEdit ? '#ptsQnrEditorForm .modal-footer [data-bs-dismiss]' : '#ptsQnrEditorSaveBtn');
+      return;
+    }
+    state.returnFocus = rowAction('edit', position);
+    getModal(EDITOR_MODAL).hide();
+    await showSavedMessage(index < 0 ? 'Question added.' : 'Question updated.');
+  }
+
+  async function deleteQuestion(index) {
+    if (state.saving || state.returnFocus || !state.questionnaire) return;
+    const questions = state.questionnaire.questions;
+    const question = questions[index];
+    if (!question) return;
+
+    const selector = rowAction('delete', index);
+    const answer = await showMessage({
+      title: 'Delete question?',
+      icon: 'warning',
+      message: `Delete “${question.prompt}” from the student survey?`,
+      buttons: [{ text: 'Cancel', class: 'btn-outline-secondary' }, { text: 'Delete', class: 'btn-danger' }]
+    }, selector);
+    if (answer !== 'Delete') return;
+
+    try {
+      await saveQuestions(questions.filter((_, rowIndex) => rowIndex !== index));
+    } catch (error) {
+      if (error.status !== 409) {
+        await showMessage({ icon: 'error', message: error.message }, selector);
+      } else if (await loadFromApi()) {
+        await showMessage({
+          icon: 'warning',
+          message: 'The questions changed. Review the refreshed list.'
+        }, '#ptsQnrAddBtn');
+      }
+      return;
+    }
+    await showSavedMessage('Question deleted.', rowAction('edit', Math.min(index, questions.length - 2)));
   }
 
   function openModal() {
-    const el = $('postTrainingSurveyQuestionnaireModal');
-    if (!el || !global.bootstrap?.Modal) return;
-    if (global.SchoolModalStack?.mountModalToBody) global.SchoolModalStack.mountModalToBody(el);
-    const instance = global.bootstrap.Modal.getOrCreateInstance(el);
-    instance.show();
-    void loadFromApi().catch((err) => {
-      if (global.showMessageModal) {
-        void global.showMessageModal({ title: 'Survey questions', icon: 'error', message: err.message, buttons: [{ text: 'OK', class: 'btn-danger' }] });
-      }
-    });
+    if (!$(LIST_MODAL) || !global.bootstrap?.Modal || state.showingMessage || state.returnFocus || $(LIST_MODAL).classList.contains('show')) return;
+    void loadFromApi();
+    showModal(LIST_MODAL);
   }
 
   function init() {
-    bindEditorEvents();
+    if (!$(LIST_MODAL)) return;
+    [LIST_MODAL, EDITOR_MODAL].forEach((id) => {
+      const modal = $(id);
+      modal.addEventListener('hide.bs.modal', (event) => {
+        if (state.saving) {
+          event.preventDefault();
+        } else if (modal.contains(document.activeElement)) {
+          document.activeElement.blur();
+        }
+      });
+    });
+    $(LIST_MODAL).addEventListener('hidden.bs.modal', () => {
+      if (!state.showingMessage && !state.returnFocus) $('btnPtsSurveyQuestions')?.focus();
+    });
+    $(EDITOR_MODAL).addEventListener('hidden.bs.modal', () => {
+      if (state.showingMessage) return;
+      const refresh = state.refreshAfterEdit;
+      state.refreshAfterEdit = false;
+      $('ptsQnrEditorSaveBtn').disabled = false;
+      returnToList();
+      if (refresh) void loadFromApi().then((loaded) => { if (loaded) focusList('#ptsQnrAddBtn'); });
+    });
     $('btnPtsSurveyQuestions')?.addEventListener('click', openModal);
+    $('ptsQnrRetryBtn').addEventListener('click', async () => {
+      if (await loadFromApi()) focusList('#ptsQnrAddBtn');
+    });
+    $('ptsQnrAddBtn').addEventListener('click', () => openEditor());
+    $('ptsQnrListBody').addEventListener('click', (event) => {
+      const button = event.target.closest('[data-action]');
+      if (!button) return;
+      const index = Number(button.dataset.index);
+      if (button.dataset.action === 'edit') openEditor(index);
+      if (button.dataset.action === 'delete') void deleteQuestion(index);
+    });
+    $('ptsQnrAnswerType').addEventListener('change', () => {
+      updateCommentAnswers([]);
+      updateEditorVisibility();
+    });
+    $('ptsQnrCommentEnabled').addEventListener('change', updateEditorVisibility);
+    $('ptsQnrOptionsList').addEventListener('input', () => updateCommentAnswers());
+    $('ptsQnrOptionsList').addEventListener('click', (event) => {
+      const remove = event.target.closest('[data-remove-choice]');
+      if (remove) {
+        remove.closest('.pts-qnr-option-row').remove();
+        updateCommentAnswers();
+        $('ptsQnrAddOptionBtn').focus();
+      }
+    });
+    $('ptsQnrAddOptionBtn').addEventListener('click', () => {
+      const list = $('ptsQnrOptionsList');
+      list.insertAdjacentHTML('beforeend', choiceRow());
+      list.lastElementChild.querySelector('[data-choice-label]').focus();
+    });
+    $('ptsQnrEditorForm').addEventListener('submit', saveEditorQuestion);
   }
 
   if (document.readyState === 'loading') {
@@ -391,4 +446,4 @@
   }
 
   global.postTrainingSurveyQuestionnaireModal = { open: openModal, loadFromApi };
-})(typeof window !== 'undefined' ? window : globalThis);
+})(window);

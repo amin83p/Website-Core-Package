@@ -379,6 +379,7 @@ function buildAssigneeChangedActivityEntry(assigneeName, reqUser, detailTitle) {
 
 module.exports = {
   appendActivityLog,
+  resolveActorFromUser,
   buildSurveyActivityTimeline,
   buildCreatedActivityEntry,
   buildUpdatedActivityEntry,

@@ -133,10 +133,11 @@ async function promotePrepared(id, patch = {}, options = {}) {
 async function completeByToken(token, options = {}) {
   const collection = getMongoCollection(COLLECTION_NAME);
   const now = nowIso();
+  const completedAt = text(options.completedAt) || now;
   const validityBoundary = text(options.issuedAtAfter);
   const expiryFilter = validityBoundary
     ? { issuedAt: { $gt: validityBoundary } }
-    : { expiresAt: { $gt: now } };
+    : { expiresAt: { $gt: completedAt } };
   const result = await collection.updateOne(
     {
       tokenHash: hashToken(token),
@@ -147,7 +148,7 @@ async function completeByToken(token, options = {}) {
     {
       $set: {
         status: 'completed',
-        completedAt: now,
+        completedAt,
         updatedAt: now
       }
     }

@@ -1,6 +1,7 @@
 'use strict';
 
 const schoolDataService = require('./schoolDataService');
+const { resolveOperationAdminAccess } = require('./schoolAdminAccessService');
 const schoolPersonAccessService = require('./schoolPersonAccessService');
 const postTrainingSurveyPlannerService = require('./postTrainingSurveyPlannerService');
 const postTrainingSurveyActivityService = require('./postTrainingSurveyActivityService');
@@ -26,7 +27,7 @@ const {
 const { requireCoreModule } = require('./schoolCoreContracts');
 const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 const uploadStorage = requireCoreModule('MVC/services/uploadStorageService');
-const adminAuthorityService = requireCoreModule('MVC/services/adminAuthorityService');
+const accessService = requireCoreModule('MVC/services/security');
 const {
   formatInstantInTimezone,
   resolveActiveOrgTimezoneFromUser,
@@ -41,7 +42,14 @@ function normalizeText(value) {
 function normalizeSwagImageUrl(value) {
   const raw = normalizeText(value);
   if (!raw) return '';
-  if (/^data:image\//i.test(raw) || /^https?:\/\//i.test(raw)) return encodeURI(raw);
+  if (/^data:image\//i.test(raw)) return raw;
+  if (/^https?:\/\//i.test(raw)) {
+    try {
+      return new URL(raw).href;
+    } catch (_) {
+      return '';
+    }
+  }
   const candidate = /^uploads\//i.test(raw) ? `/${raw}` : raw;
   if (/^\/uploads\//i.test(candidate)) return encodeURI(candidate);
   try {
@@ -51,13 +59,31 @@ function normalizeSwagImageUrl(value) {
   }
 }
 
+function swagImageReference(image) {
+  return typeof image === 'string' ? image : image?.url || image?.path || image?.src;
+}
+
 function firstSwagImageUrl(row = {}) {
   const images = Array.isArray(row.images) ? row.images : [];
-  const image = images.find((item) => item && typeof item === 'object' && normalizeText(item.url || item.path || item.src))
+  const image = images.find((item) => item && typeof item === 'object' && normalizeText(swagImageReference(item)))
     || images.find((item) => typeof item === 'string' && normalizeText(item));
-  return normalizeSwagImageUrl(
-    typeof image === 'string' ? image : image?.url || image?.path || image?.src || row.thumbnailUrl
-  );
+  return normalizeSwagImageUrl(swagImageReference(image) || row.thumbnailUrl);
+}
+
+function listSwagImages(row) {
+  const images = Array.isArray(row.images) ? row.images : [];
+  const gallery = images.map((image, index) => {
+    const sortOrder = Number(image?.sortOrder);
+    return {
+      url: normalizeSwagImageUrl(swagImageReference(image)),
+      mimeType: normalizeText(image?.mimeType),
+      sortOrder: Number.isFinite(sortOrder) ? sortOrder : index
+    };
+  }).filter(({ url }) => url).sort((a, b) => a.sortOrder - b.sortOrder);
+  if (gallery.length) return gallery.map(({ url, mimeType }) => ({ url, mimeType }));
+
+  const url = normalizeSwagImageUrl(row.thumbnailUrl);
+  return url ? [{ url, mimeType: '' }] : [];
 }
 
 function statusLabel(status) {
@@ -107,13 +133,13 @@ function getActorPersonId(user) {
   return toPublicId(user?.personId || user?.person?.id || '');
 }
 
-async function userHasReadAll(user) {
-  return adminAuthorityService.isAdminForRequestAsync(
-    user,
-    SCHOOL_SECTIONS.SCHOOL_STUDENT_SURVEYS,
-    OPERATIONS.READ_ALL,
-    { orgId: user?.activeOrgId, section: { id: SCHOOL_SECTIONS.SCHOOL_STUDENT_SURVEYS, category: 'SCHOOL' } }
-  );
+async function userHasReadAll(user, ipAddress = '') {
+  if (!user) return false;
+  const evaluation = await accessService.evaluateAccess({
+    user, sectionId: SCHOOL_SECTIONS.SCHOOL_STUDENT_SURVEYS, operationId: OPERATIONS.READ_ALL, ipAddress
+  });
+  const { adminFamily } = await resolveOperationAdminAccess(evaluation);
+  return Boolean(adminFamily);
 }
 
 function countIncludedEnrollments(enrollments) {
@@ -168,8 +194,8 @@ function resolveSurveyListCapabilities(row, reqUser, readAll = false) {
   };
 }
 
-async function assertSurveyParticipantAccess(row, reqUser) {
-  const readAll = await userHasReadAll(reqUser);
+async function assertSurveyParticipantAccess(row, reqUser, ipAddress) {
+  const readAll = await userHasReadAll(reqUser, ipAddress);
   if (readAll) return;
   const actorPersonId = getActorPersonId(reqUser);
   const { isParticipant } = resolveSurveyParticipantRole(row, actorPersonId);
@@ -230,14 +256,14 @@ function decorateListRow(row, capabilities = null, reqUser = null, updateAccess 
   };
 }
 
-async function listOrgSurveys(orgId, reqUser, filters = {}) {
+async function listOrgSurveys(orgId, reqUser, filters = {}, ipAddress = '') {
   const rows = await schoolDataService.fetchAllData(
     'postTrainingSurveys',
     {},
     reqUser,
     schoolDataService.buildRouteAccessContext({ user: reqUser })
   );
-  const readAll = await userHasReadAll(reqUser);
+  const readAll = await userHasReadAll(reqUser, ipAddress);
   const actorPersonId = getActorPersonId(reqUser);
 
   let scoped = (Array.isArray(rows) ? rows : []).filter((row) => idsEqual(row.orgId, orgId));
@@ -273,8 +299,8 @@ async function listOrgSurveys(orgId, reqUser, filters = {}) {
 
   const decorated = [];
   for (const row of scoped) {
-    const updateAccess = await postTrainingSurveyUpdateAccessService.evaluateSurveyUpdateAccess(reqUser, row);
-    const deleteAccess = await postTrainingSurveyDeleteAccessService.evaluateSurveyDeleteAccess(reqUser, row);
+    const updateAccess = await postTrainingSurveyUpdateAccessService.evaluateSurveyUpdateAccess(reqUser, row, ipAddress);
+    const deleteAccess = await postTrainingSurveyDeleteAccessService.evaluateSurveyDeleteAccess(reqUser, row, ipAddress);
     decorated.push(decorateListRow(
       row,
       resolveSurveyListCapabilities(row, reqUser, readAll),
@@ -286,17 +312,17 @@ async function listOrgSurveys(orgId, reqUser, filters = {}) {
   return decorated;
 }
 
-async function getSurveyById(id, orgId, reqUser, { enforceParticipantAccess = true } = {}) {
+async function getSurveyById(id, orgId, reqUser, { enforceParticipantAccess = true, ipAddress } = {}) {
   const row = await schoolDataService.getDataById('postTrainingSurveys', id, reqUser);
   assertOrgRow(row, orgId);
   if (enforceParticipantAccess) {
-    await assertSurveyParticipantAccess(row, reqUser);
+    await assertSurveyParticipantAccess(row, reqUser, ipAddress);
   }
   return row;
 }
 
-async function listSurveysForStudent(orgId, studentId, reqUser) {
-  return listOrgSurveys(orgId, reqUser, { studentId });
+async function listSurveysForStudent(orgId, studentId, reqUser, ipAddress) {
+  return listOrgSurveys(orgId, reqUser, { studentId }, ipAddress);
 }
 
 async function resolvePersonDisplayName(reqUser, personId, fallback = '') {
@@ -559,7 +585,7 @@ async function createSurvey(orgId, body, reqUser, options = {}) {
 }
 
 async function updateSurvey(surveyId, orgId, body, reqUser, options = {}) {
-  const current = await getSurveyById(surveyId, orgId, reqUser);
+  const current = await getSurveyById(surveyId, orgId, reqUser, { ipAddress: options.ipAddress });
   assertEditableStatus(current.status);
   const mode = options.mode || resolveSaveMode(body);
   assertSaveModeAllowed(current.status, mode, { isCreate: false });
@@ -603,16 +629,16 @@ async function updateSurvey(surveyId, orgId, body, reqUser, options = {}) {
   }, reqUser);
 }
 
-async function deleteSurvey(surveyId, orgId, reqUser) {
-  const current = await getSurveyById(surveyId, orgId, reqUser);
-  await postTrainingSurveyDeleteAccessService.assertCanDeleteSurvey(reqUser, current);
+async function deleteSurvey(surveyId, orgId, reqUser, ipAddress) {
+  const current = await getSurveyById(surveyId, orgId, reqUser, { ipAddress });
+  await postTrainingSurveyDeleteAccessService.assertCanDeleteSurvey(reqUser, current, ipAddress);
   await schoolDataService.deleteData('postTrainingSurveys', surveyId, reqUser);
   return current;
 }
 
-async function getSurveyForEdit(surveyId, orgId, reqUser) {
-  const row = await getSurveyById(surveyId, orgId, reqUser);
-  const readAll = await userHasReadAll(reqUser);
+async function getSurveyForEdit(surveyId, orgId, reqUser, ipAddress) {
+  const row = await getSurveyById(surveyId, orgId, reqUser, { ipAddress });
+  const readAll = await userHasReadAll(reqUser, ipAddress);
   const capabilities = resolveSurveyListCapabilities(row, reqUser, readAll);
   let enrollments = (Array.isArray(row.enrollments) ? row.enrollments : [])
     .map(normalizeEnrollmentRow);
@@ -623,8 +649,8 @@ async function getSurveyForEdit(surveyId, orgId, reqUser) {
       row.enrollments
     );
   }
-  const updateAccess = await postTrainingSurveyUpdateAccessService.evaluateSurveyUpdateAccess(reqUser, row);
-  const deleteAccess = await postTrainingSurveyDeleteAccessService.evaluateSurveyDeleteAccess(reqUser, row);
+  const updateAccess = await postTrainingSurveyUpdateAccessService.evaluateSurveyUpdateAccess(reqUser, row, ipAddress);
+  const deleteAccess = await postTrainingSurveyDeleteAccessService.evaluateSurveyDeleteAccess(reqUser, row, ipAddress);
   return decorateListRow({
     ...row,
     enrollments,
@@ -646,13 +672,13 @@ async function listSwagOptionsForComposer(orgId, reqUser) {
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 }
 
-async function markSurveyAsRead(surveyId, orgId, reqUser) {
-  const row = await getSurveyById(surveyId, orgId, reqUser);
+async function markSurveyAsRead(surveyId, orgId, reqUser, ipAddress) {
+  const row = await getSurveyById(surveyId, orgId, reqUser, { ipAddress });
   const status = normalizeText(row.status).toLowerCase();
   if (status !== 'new') {
     throw new Error('Only surveys with New status can be marked as read.');
   }
-  const readAll = await userHasReadAll(reqUser);
+  const readAll = await userHasReadAll(reqUser, ipAddress);
   const actorPersonId = getActorPersonId(reqUser);
   const { isParticipant } = resolveSurveyParticipantRole(row, actorPersonId);
   if (!readAll && !isParticipant) {
@@ -676,8 +702,8 @@ async function markSurveyAsRead(surveyId, orgId, reqUser) {
   }, reqUser);
 }
 
-async function getSurveyActivityTimeline(surveyId, orgId, reqUser) {
-  const row = await getSurveyById(surveyId, orgId, reqUser);
+async function getSurveyActivityTimeline(surveyId, orgId, reqUser, ipAddress) {
+  const row = await getSurveyById(surveyId, orgId, reqUser, { ipAddress });
   const formatAt = (iso) => formatSurveyCreatedDateTimeLabel(iso, reqUser) || iso || '—';
   const timeline = postTrainingSurveyActivityService.buildSurveyActivityTimeline(row, reqUser, formatAt);
   const readById = normalizeText(row.readByPersonId);
@@ -730,9 +756,9 @@ function parseRecordedAtIso(body, canEditTimestamp) {
   return new Date(ms).toISOString();
 }
 
-async function addSurveyUpdate(surveyId, orgId, reqUser, body) {
-  const current = await getSurveyById(surveyId, orgId, reqUser);
-  const access = await postTrainingSurveyUpdateAccessService.assertCanAddSurveyUpdate(reqUser, current);
+async function addSurveyUpdate(surveyId, orgId, reqUser, body, ipAddress) {
+  const current = await getSurveyById(surveyId, orgId, reqUser, { ipAddress });
+  const access = await postTrainingSurveyUpdateAccessService.assertCanAddSurveyUpdate(reqUser, current, ipAddress);
   const updateChannel = parseSurveyUpdateChannel(body);
   const outcome = parseSurveyUpdateOutcome(body);
   const notes = normalizeText(body?.notes).slice(0, 4000);
@@ -774,7 +800,7 @@ async function addSurveyUpdate(surveyId, orgId, reqUser, body) {
   }
 
   await schoolDataService.updateData('postTrainingSurveys', surveyId, patch, reqUser);
-  return getSurveyForEdit(surveyId, orgId, reqUser);
+  return getSurveyForEdit(surveyId, orgId, reqUser, ipAddress);
 }
 
 module.exports = {
@@ -793,6 +819,8 @@ module.exports = {
   deleteSurvey,
   getSurveyForEdit,
   listSwagOptionsForComposer,
+  firstSwagImageUrl,
+  listSwagImages,
   markSurveyAsRead,
   getSurveyActivityTimeline,
   addSurveyUpdate,

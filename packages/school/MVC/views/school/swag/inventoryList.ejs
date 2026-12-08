@@ -12,9 +12,9 @@ const picker = Array.isArray(swagOptions) ? swagOptions : []; %>
     '<a href="' + (schoolEngagementDashboardHref || schoolSectionDashboardHref) + '" class="btn btn-filled btn-secondary btn-md mb-2"><i class="bi bi-bag-heart me-1"></i> School Engagement</a>',
     '<a href="/school/swag" class="btn btn-filled btn-secondary btn-md mb-2"><i class="bi bi-box-seam me-1"></i> School Swag</a>'
   ],
-  optionalLeadingBtns: [
-    '<button type="button" class="btn btn-filled btn-add btn-md me-2 mb-2" id="btnSwagRecordTransaction" data-bs-toggle="modal" data-bs-target="#swagInventoryModal"><i class="bi bi-plus-circle me-1"></i> New Transaction</button>'
-  ]
+  optionalLeadingBtns: canCreateInventoryTransaction
+    ? ['<button type="button" class="btn btn-filled btn-add btn-md me-2 mb-2" id="btnSwagRecordTransaction" data-bs-toggle="modal" data-bs-target="#swagInventoryModal"><i class="bi bi-plus-circle me-1"></i> New Transaction</button>']
+    : []
 }) %>
 
 <%- include('partials/tablePages-search', {
@@ -59,6 +59,7 @@ const picker = Array.isArray(swagOptions) ? swagOptions : []; %>
 <%- include('partials/pagination', { pagination, filters, baseUrlPath: 'school/swag/inventory' }) %>
 <%- include('partials/tablePages-end') %>
 
+<% if (canCreateInventoryTransaction) { %>
 <div class="modal fade" id="swagInventoryModal" tabindex="-1" aria-labelledby="swagInventoryModalLabel" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content">
@@ -120,3 +121,4 @@ const picker = Array.isArray(swagOptions) ? swagOptions : []; %>
   window.__SWAG_INVENTORY_BOOT__ = { swagOptions: <%- JSON.stringify(picker) %> };
 </script>
 <script src="/scripts/schoolSwagInventoryList.js"></script>
+<% } %>

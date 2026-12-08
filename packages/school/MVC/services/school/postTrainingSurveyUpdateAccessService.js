@@ -1,10 +1,8 @@
 'use strict';
 
 const { requireCoreModule } = require('./schoolCoreContracts');
-const adminAuthorityService = requireCoreModule('MVC/services/adminAuthorityService');
 const accessService = requireCoreModule('MVC/services/security');
-const effectiveAccessResolverService = requireCoreModule('MVC/services/security/effectiveAccessResolverService');
-const schoolAdminAccessService = require('./schoolAdminAccessService');
+const { resolveOperationAdminAccess } = require('./schoolAdminAccessService');
 const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 const { SCHOOL_SECTIONS, OPERATIONS } = require('../../../config/accessConstants');
 
@@ -26,57 +24,37 @@ function surveyAllowsUpdates(status) {
   return token !== 'draft';
 }
 
-async function evaluateSurveyUpdateAccess(user, surveyRow) {
+async function evaluateSurveyUpdateAccess(user, surveyRow, ipAddress = '') {
   const bag = {
     canAddSurveyUpdate: false,
     canEditSurveyUpdateTimestamp: false,
-    canManageSurveyUpdateReasons: false
+    canManageSurveyUpdateReasons: false,
+    canManageSurveySwagDelivery: false
   };
   if (!user || !surveyRow) return bag;
   if (!surveyAllowsUpdates(surveyRow.status)) return bag;
 
-  const orgId = user?.activeOrgId;
   const sectionId = SCHOOL_SECTIONS.SCHOOL_STUDENT_SURVEYS;
   const actorPersonId = getActorPersonId(user);
   const assignee = isActiveAssignee(surveyRow, actorPersonId);
 
-  const authority = await adminAuthorityService.resolveAdminAuthorityAsync({
-    user,
-    sectionId,
-    operationId: OPERATIONS.UPDATE,
-    orgId,
-    section: { id: sectionId, category: 'SCHOOL' }
-  });
-  const familyA = schoolAdminAccessService.isFamilyABypassAdminAuthority(authority);
-
-  let adminScopeUpdate = false;
   const evaluation = await accessService.evaluateAccess({
     user,
     sectionId,
     operationId: OPERATIONS.UPDATE,
-    orgId,
-    ipAddress: ''
+    ipAddress
   });
-  if (evaluation?.allowed) {
-    if (schoolAdminAccessService.isFamilyABypassAdminAuthority(evaluation.adminContext || {})) {
-      adminScopeUpdate = true;
-    } else {
-      const scopeId = String(
-        evaluation.scopeId || evaluation.effectiveAccess?.operation?.scopeId || ''
-      ).trim();
-      const scopeMode = scopeId ? await effectiveAccessResolverService.getScopeMode(scopeId) : '';
-      adminScopeUpdate = schoolAdminAccessService.isFamilyBReadAllOrgOrAdminScope(scopeMode);
-    }
-  }
-
-  bag.canAddSurveyUpdate = assignee || familyA || adminScopeUpdate;
-  bag.canEditSurveyUpdateTimestamp = familyA || adminScopeUpdate;
-  bag.canManageSurveyUpdateReasons = familyA || adminScopeUpdate;
+  const { adminFamily, scopeMode } = await resolveOperationAdminAccess(evaluation);
+  const canManage = Boolean(adminFamily) || scopeMode === 'organization';
+  bag.canAddSurveyUpdate = assignee || canManage;
+  bag.canEditSurveyUpdateTimestamp = canManage;
+  bag.canManageSurveyUpdateReasons = canManage;
+  bag.canManageSurveySwagDelivery = canManage;
   return bag;
 }
 
-async function assertCanAddSurveyUpdate(user, surveyRow) {
-  const access = await evaluateSurveyUpdateAccess(user, surveyRow);
+async function assertCanAddSurveyUpdate(user, surveyRow, ipAddress) {
+  const access = await evaluateSurveyUpdateAccess(user, surveyRow, ipAddress);
   if (!access.canAddSurveyUpdate) {
     const error = new Error('<b>Access denied</b><br>You cannot add updates to this survey.');
     error.statusCode = 403;

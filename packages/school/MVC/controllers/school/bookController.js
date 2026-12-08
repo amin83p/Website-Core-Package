@@ -6,6 +6,7 @@ const skillCatalogService = require('../../services/school/skillCatalogService')
 const idempotencyGuardService = require('../../services/school/idempotencyGuardService');
 const { requireCoreModule } = require('../../services/school/schoolCoreContracts');
 const paginate = requireCoreModule('MVC/utils/paginationHelper');
+const { stripPaginationFromQuery } = require('../../services/school/schoolPaginationUtils');
 const { isAjax, buildDataServiceQuery } = requireCoreModule('MVC/utils/generalTools');
 const { applyGenericFilter } = requireCoreModule('MVC/utils/queryEngine');
 const settingService = requireCoreModule('MVC/services/settingService');
@@ -280,7 +281,7 @@ exports.listBooks = async (req, res) => {
     });
 
     const searchableFields = ['title', 'subtitle', 'authors', 'publisher', 'isbn', 'subjectArea', 'edition'];
-    rows = applyGenericFilter(rows, query, { defaultSearchFields: searchableFields });
+    rows = applyGenericFilter(rows, stripPaginationFromQuery(query), { defaultSearchFields: searchableFields });
     const { data, pagination } = paginate(rows, query.page, query.limit);
 
     if (isAjax(req)) return res.json({ status: 'success', results: data, pagination });

@@ -1,0 +1,54 @@
+<%
+  const brand = typeof appBrand !== 'undefined' && appBrand ? appBrand : {};
+  const logoUrl = brand.logoUrl || '/uploads/GLOBAL/logo/Logo1.png';
+  const logoAlt = brand.footerLogoAlt || brand.appName || 'Site logo';
+  const fieldIcons = {
+    PHONE: 'bi-telephone',
+    POSTAL_CODE: 'bi-geo-alt',
+    FIRST_NAME: 'bi-person',
+    FAMILY_NAME: 'bi-person',
+    EMAIL: 'bi-envelope'
+  };
+%>
+<section class="login-scene pts-verification" id="ptsPublicVerification" aria-labelledby="ptsPublicVerificationTitle">
+  <div class="login-card">
+    <aside class="login-hero">
+      <div class="login-hero-inner">
+        <div class="login-logo-shell">
+          <span class="login-logo-ring" aria-hidden="true"></span>
+          <div class="login-logo-frame">
+            <img src="<%= logoUrl %>" alt="<%= logoAlt %>" class="login-hero-logo" onerror="this.closest('.login-logo-shell').hidden = true">
+          </div>
+        </div>
+        <p class="login-hero-title">Post Training Survey</p>
+        <p class="login-hero-tagline mb-0">Contact your training team if the details on your student profile have changed.</p>
+      </div>
+    </aside>
+
+    <div class="login-panel">
+      <div class="login-panel-mobile-brand">
+        <img src="<%= logoUrl %>" alt="<%= logoAlt %>" class="login-mobile-logo" onerror="this.hidden = true">
+        <div class="fw-bold text-dark">Post Training Survey</div>
+      </div>
+      <header class="login-panel-header">
+        <% if (isPreview) { %><span class="pts-public-preview">Preview</span><% } %>
+        <h1 id="ptsPublicVerificationTitle">Verify your identity</h1>
+        <p>Enter the details your training team has on file.</p>
+      </header>
+      <form id="postTrainingSurveyVerificationForm" method="post" novalidate>
+        <% (ctx.verificationFields || []).forEach((field) => { %>
+          <div class="mb-3">
+            <label class="form-label" for="verification_<%= field.key %>"><%= field.label %></label>
+            <div class="input-group">
+              <span class="input-group-text border-end-0 ps-3" aria-hidden="true"><i class="bi <%= fieldIcons[field.key] || 'bi-person' %>"></i></span>
+              <input class="form-control border-start-0" id="verification_<%= field.key %>" name="<%= field.key %>" type="<%= field.inputType %>" autocomplete="<%= isPreview ? 'off' : field.autocomplete %>" <%= isPreview ? 'readonly' : 'required' %>>
+            </div>
+          </div>
+        <% }); %>
+        <div class="d-grid mt-4">
+          <button type="submit" class="btn btn-primary login-submit-btn"><%= ctx.pendingSwag ? 'Continue to SWAG' : 'Continue to survey' %></button>
+        </div>
+      </form>
+    </div>
+  </div>
+</section>

@@ -1,280 +1,281 @@
 'use strict';
 
 (function () {
-  function escapeHtml(value) {
-    return String(value || '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+  const boot = JSON.parse(document.getElementById('ptsPublicSurveyBoot').textContent);
+  const previewIdentity = {
+    PHONE: '555-0100',
+    POSTAL_CODE: 'A1A 1A1',
+    FIRST_NAME: 'Jordan',
+    FAMILY_NAME: 'Lee',
+    EMAIL: 'student@example.com'
+  };
+
+  function invalid(message, field) {
+    const error = new Error(message);
+    error.field = field;
+    return error;
   }
 
-  function readBoot() {
-    const el = document.getElementById('ptsPublicSurveyBoot');
-    if (!el) return {};
-    try {
-      return JSON.parse(el.textContent || '{}');
-    } catch (_) {
-      return {};
-    }
-  }
-
-  function csrfHeaders() {
-    const token = document.querySelector('meta[name="csrf-token"]')?.content || '';
-    return {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      'CSRF-Token': token,
-      'X-CSRF-Token': token
-    };
-  }
-
-  function selectiveValues(question) {
-    if (question.answerType === 'yes_no') {
-      return [
-        { value: 'yes', label: 'Yes' },
-        { value: 'no', label: 'No' }
-      ];
-    }
-    return Array.isArray(question.options) ? question.options : [];
-  }
-
-  function commentRuleActive(question, answerValue) {
-    const rule = question?.commentRule;
-    if (!rule?.enabled) return false;
-    if (question.answerType === 'rating_10') {
-      const mark = Number(answerValue);
-      if (!Number.isFinite(mark)) return false;
-      const threshold = Number(rule.ratingThreshold);
-      if (!Number.isFinite(threshold)) return false;
-      const type = String(rule.conditionType || 'rating_lt');
-      switch (type) {
-        case 'rating_lte':
-          return mark <= threshold;
-        case 'rating_gt':
-          return mark > threshold;
-        case 'rating_gte':
-          return mark >= threshold;
-        case 'rating_eq':
-          return mark === threshold;
-        case 'rating_lt':
-        default:
-          return mark < threshold;
-      }
-    }
-    const value = String(answerValue || '').trim().toLowerCase();
-    return (rule.whenValues || []).includes(value);
-  }
-
-  function commentLabelForQuestion(question) {
-    return question?.commentRule?.mode === 'mandatory'
-      ? 'Please add a comment (required)'
-      : 'Would you like to add a comment? (optional)';
-  }
-
-  function syncCommentVisibility(question, base, answerValue) {
-    const wrap = base?.querySelector('[data-pts-comment-wrap]');
-    if (!wrap || !question) return;
-    const show = commentRuleActive(question, answerValue);
-    wrap.classList.toggle('d-none', !show);
-    const label = wrap.querySelector('[data-pts-comment-label]');
-    if (label && show) label.textContent = commentLabelForQuestion(question);
-  }
-
-  function collectAnswers(questions) {
-    const answers = [];
-    let invalid = '';
-    (questions || []).forEach((question) => {
-      const base = document.querySelector(`[data-pts-question="${question.id}"]`);
-      if (!base) return;
-      let value = '';
-      if (question.answerType === 'rating_10') {
-        const selected = base.querySelector('.pts-public-rating-btn.is-selected');
-        value = selected ? selected.getAttribute('data-value') : '';
-        if (!value) invalid = `Please rate: ${question.prompt}`;
-      } else if (question.answerType === 'text') {
-        value = String(base.querySelector('textarea')?.value || '').trim();
-        if (!value) invalid = `Please answer: ${question.prompt}`;
-      } else {
-        const checked = base.querySelector('input[type="radio"]:checked');
-        value = checked ? checked.value : '';
-        if (!value) invalid = `Please select an option for: ${question.prompt}`;
-      }
-      let comment = '';
-      const commentEl = base.querySelector('[data-pts-comment]');
-      if (commentEl && !commentEl.closest('.d-none')) {
-        comment = String(commentEl.value || '').trim();
-      }
-      if (!invalid && commentRuleActive(question, value)) {
-        if (question.commentRule.mode === 'mandatory' && !comment) {
-          invalid = `A comment is required for: ${question.prompt}`;
-        }
-      }
-      answers.push({ questionId: question.id, value, comment });
-    });
-    if (invalid) throw new Error(invalid);
-    return answers;
-  }
-
-  function bindQuestionInteractions(root, questions) {
-    root.querySelectorAll('.pts-public-rating-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const base = btn.closest('[data-pts-question]');
-        const questionId = base?.getAttribute('data-pts-question');
-        const question = (questions || []).find((row) => row.id === questionId);
-        base?.querySelectorAll('.pts-public-rating-btn').forEach((el) => el.classList.remove('is-selected'));
-        btn.classList.add('is-selected');
-        syncCommentVisibility(question, base, btn.getAttribute('data-value'));
-      });
-    });
-    root.querySelectorAll('[data-pts-question] input[type="radio"]').forEach((input) => {
-      input.addEventListener('change', () => {
-        const base = input.closest('[data-pts-question]');
-        const questionId = base?.getAttribute('data-pts-question');
-        const question = (questions || []).find((row) => row.id === questionId);
-        syncCommentVisibility(question, base, input.value);
-      });
-    });
-  }
-
-  function renderQuestions(mount, questionnaire) {
-    const questions = Array.isArray(questionnaire?.questions) ? questionnaire.questions : [];
-    if (!questions.length) {
-      mount.innerHTML = '<div class="wod-public-empty-card reveal"><p class="text-muted mb-0">This survey is not ready yet. Please contact your training team.</p></div>';
-      return;
-    }
-    const html = questions.map((question, index) => {
-      const qid = escapeHtml(question.id);
-      const prompt = escapeHtml(question.prompt);
-      let control = '';
-      if (question.answerType === 'rating_10') {
-        control = `<div class="pts-public-rating-row" role="group" aria-label="Rate 1 to 10">${Array.from({ length: 10 }, (_, i) => {
-          const n = i + 1;
-          return `<button type="button" class="pts-public-rating-btn" data-value="${n}">${n}</button>`;
-        }).join('')}</div>`;
-      } else if (question.answerType === 'text') {
-        control = '<textarea class="form-control" rows="3" maxlength="4000" placeholder="Your answer"></textarea>';
-      } else {
-        const options = selectiveValues(question);
-        control = `<div class="pts-public-choice-row">${options.map((opt) => `
-          <div class="form-check">
-            <input class="form-check-input" type="radio" name="pts_q_${qid}" id="pts_q_${qid}_${escapeHtml(opt.value)}" value="${escapeHtml(opt.value)}">
-            <label class="form-check-label" for="pts_q_${qid}_${escapeHtml(opt.value)}">${escapeHtml(opt.label)}</label>
-          </div>
-        `).join('')}</div>`;
-      }
-      const commentHidden = ' d-none';
-      return `<fieldset class="pts-public-question reveal" data-pts-question="${qid}" style="animation-delay:${Math.min(index * 0.04, 0.35)}s">
-        <legend>${index + 1}. ${prompt}</legend>
-        ${control}
-        <div class="pts-public-comment-box${commentHidden}" data-pts-comment-wrap>
-          <label class="form-label small fw-semibold" data-pts-comment-label>Comment</label>
-          <textarea class="form-control form-control-sm" data-pts-comment rows="2" maxlength="4000"></textarea>
-        </div>
-      </fieldset>`;
-    }).join('');
-    mount.innerHTML = html;
-    bindQuestionInteractions(mount, questions);
-  }
-
-  async function postCompletion(url, payload) {
+  async function postJson(url, payload) {
+    const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
     const response = await fetch(url, {
       method: 'POST',
       credentials: 'same-origin',
-      headers: csrfHeaders(),
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'CSRF-Token': csrfToken,
+        'X-CSRF-Token': csrfToken
+      },
       body: JSON.stringify(payload)
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok || data.status === 'error') {
-      throw new Error(data.message || 'Unable to submit the survey.');
+    if (!response.ok || data.status !== 'success') {
+      const error = new Error(data.message || 'We could not complete your request.');
+      error.status = response.status;
+      throw error;
     }
-    return data;
+    return data.result;
   }
 
-  function showThankYou(mount, overallMark) {
-    const markHtml = Number.isFinite(overallMark)
-      ? `<p class="pts-public-thanks-mark text-primary mb-2">${overallMark}<span class="fs-5 text-muted">/10</span></p><p class="text-muted">Your overall rating average</p>`
-      : '';
-    mount.innerHTML = `<div class="wod-public-empty-card reveal text-center py-4">
-      <h2 class="h4 mb-2">Thank you</h2>
-      <p class="mb-3">Your responses have been recorded.</p>
-      ${markHtml}
-    </div>`;
-    const form = document.getElementById('ptsPublicSurveyForm');
-    if (form) form.classList.add('d-none');
-  }
-
-  function initSurveyForm(boot) {
-    const mount = document.getElementById('postTrainingSurveyResponseMount');
-    const form = document.getElementById('ptsPublicSurveyForm');
-    if (!mount || !form) return;
-    const questionnaire = boot.questionnaire || {};
-    renderQuestions(mount, questionnaire);
+  function bindSubmission(form, submit) {
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
-      const errorEl = document.getElementById('postTrainingSurveyFormError');
-      const submitBtn = document.getElementById('ptsPublicSurveySubmit');
-      if (errorEl) {
-        errorEl.classList.add('d-none');
-        errorEl.textContent = '';
-      }
-      if (submitBtn) submitBtn.disabled = true;
+      event.stopPropagation();
+      if (form.getAttribute('aria-busy') === 'true') return;
+      const buttons = [...form.querySelectorAll('button[type="submit"]')];
+      form.setAttribute('aria-busy', 'true');
+      buttons.forEach((button) => { button.disabled = true; });
+      let focus = event.submitter;
       try {
-        const questions = questionnaire.questions || [];
-        const answers = collectAnswers(questions);
-        const data = await postCompletion(boot.completionApiUrl, {
-          questionnaireVersion: questionnaire.version,
-          answers
-        });
-        showThankYou(mount, data.result?.overallMark);
-      } catch (err) {
-        if (errorEl) {
-          errorEl.textContent = err.message || 'Unable to submit.';
-          errorEl.classList.remove('d-none');
+        const nextUrl = await submit(event);
+        if (nextUrl) {
+          window.location.assign(nextUrl);
+          return;
         }
-        if (submitBtn) submitBtn.disabled = false;
+      } catch (error) {
+        const allowReload = error.status === 409 || error.status === 403;
+        const answer = await window.showMessageModal({
+          title: 'Post Training Survey',
+          message: error.message,
+          icon: 'error',
+          html: false,
+          buttons: allowReload
+            ? [{ text: 'OK', class: 'btn-outline-secondary' }, { text: 'Reload page', class: 'btn-primary' }]
+            : [{ text: 'OK', class: 'btn-primary' }]
+        });
+        if (answer === 'Reload page') {
+          window.location.reload();
+          return;
+        }
+        focus = error.field || focus;
       }
+      buttons.forEach((button) => { button.disabled = false; });
+      form.removeAttribute('aria-busy');
+      if (!form.closest('[hidden]')) focus?.focus();
     });
   }
 
-  function initVerification() {
-    const form = document.getElementById('postTrainingSurveyVerificationForm');
-    if (!form) return;
-    const button = document.getElementById('postTrainingSurveyVerifyButton');
-    const error = document.getElementById('postTrainingSurveyVerificationError');
-    form.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      error?.classList.add('d-none');
-      if (button) button.disabled = true;
+  function commentRuleActive(question, value) {
+    const rule = question.commentRule;
+    if (!rule?.enabled || !value) return false;
+    if (question.answerType !== 'rating_10') return (rule.whenValues || []).includes(value);
+    const mark = Number(value);
+    const threshold = rule.ratingThreshold;
+    switch (rule.conditionType) {
+      case 'rating_lte': return mark <= threshold;
+      case 'rating_gt': return mark > threshold;
+      case 'rating_gte': return mark >= threshold;
+      case 'rating_eq': return mark === threshold;
+      default: return mark < threshold;
+    }
+  }
+
+  function initSurveyForm(form) {
+    const fields = [...form.querySelectorAll('[data-question]')].map((field, index) => ({
+      field,
+      question: boot.questionnaire.questions[index],
+      comment: field.querySelector('[data-comment]'),
+      commentWrap: field.querySelector('[data-comment-wrap]')
+    }));
+    const progress = document.getElementById('ptsPublicProgress');
+    const progressCount = document.getElementById('ptsPublicProgressCount');
+
+    function answerFor(field) {
+      return field.querySelector('[data-answer]:checked, textarea[data-answer]')?.value.trim() || '';
+    }
+
+    function syncAnswers() {
+      let answered = 0;
+      for (const { field, question, comment, commentWrap } of fields) {
+        const value = answerFor(field);
+        field.toggleAttribute('data-answered', Boolean(value));
+        if (value) answered += 1;
+        if (comment) {
+          const showComment = commentRuleActive(question, value);
+          commentWrap.hidden = !showComment;
+          comment.disabled = !showComment;
+          comment.required = showComment && question.commentRule.mode === 'mandatory';
+        }
+      }
+      progress.value = answered;
+      progressCount.textContent = answered + ' of ' + fields.length;
+    }
+
+    form.addEventListener('input', syncAnswers);
+    form.addEventListener('change', syncAnswers);
+    syncAnswers();
+
+    bindSubmission(form, async () => {
+      const answers = fields.map(({ field, question, comment }) => {
+        const value = answerFor(field);
+        if (!value) throw invalid('Please answer: ' + question.prompt, field.querySelector('[data-answer]'));
+        const note = comment && !comment.disabled ? comment.value.trim() : '';
+        if (comment?.required && !note) throw invalid('A comment is required for: ' + question.prompt, comment);
+        return { questionId: question.id, value, comment: note };
+      });
+      if (boot.preview) return boot.previewSwagUrl;
+      const result = await postJson(boot.completionApiUrl, { questionnaireVersion: boot.questionnaire.version, answers });
+      return result.nextUrl;
+    });
+  }
+
+  function initVerification(form) {
+    if (boot.preview) {
+      for (const field of form.querySelectorAll('input')) field.value = previewIdentity[field.name] || '';
+    }
+    bindSubmission(form, async () => {
+      if (boot.preview) {
+        const verification = document.getElementById('ptsPublicVerification');
+        verification.hidden = true;
+        document.documentElement.classList.remove('login-page-html');
+        document.body.classList.remove('login-page-body');
+        verification.closest('main').classList.remove('container', 'login-page-main');
+        document.getElementById('ptsPublicQuestions').hidden = false;
+        document.getElementById('ptsPublicTitle').focus();
+        return '';
+      }
       const values = {};
-      new FormData(form).forEach((value, key) => { values[key] = String(value || ''); });
-      try {
-        const response = await fetch(form.dataset.apiUrl, {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: csrfHeaders(),
-          body: JSON.stringify({ values })
-        });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(data.message || 'Unable to verify your identity.');
-        window.location.reload();
-      } catch (requestError) {
-        if (error) {
-          error.textContent = requestError.message || 'Unable to verify your identity.';
-          error.classList.remove('d-none');
+      for (const field of form.querySelectorAll('input')) {
+        if (!field.value.trim() || !field.validity.valid) {
+          throw invalid('Enter the information requested to verify your identity.', field);
         }
-        if (button) button.disabled = false;
+        values[field.name] = field.value.trim();
       }
+      await postJson(boot.verificationApiUrl, { values });
+      return window.location.href;
     });
   }
 
-  document.addEventListener('DOMContentLoaded', () => {
-    const boot = readBoot();
-    initVerification();
-    if (boot.readyForSurvey) initSurveyForm(boot);
-    if (boot.completed && boot.studentResponse) {
-      const mount = document.getElementById('postTrainingSurveyResponseMount');
-      if (mount) showThankYou(mount, boot.studentResponse.overallMark);
+  function initSwagGalleries(form) {
+    const viewer = document.getElementById('imageViewerModal');
+    for (const media of form.querySelectorAll('[data-swag-gallery]')) {
+      const preview = media.querySelector('[data-swag-preview]');
+      const image = preview.querySelector('img');
+      const placeholder = media.querySelector('.pts-swag-placeholder');
+      const position = media.querySelector('[data-swag-position]');
+      const name = media.closest('.pts-swag-item').querySelector('[data-swag-item-name]').textContent.trim();
+      const gallery = JSON.parse(media.dataset.swagGallery).map(({ url, mimeType }) => ({
+        url,
+        name,
+        mimeType: mimeType.startsWith('image/') ? mimeType : url.match(/^data:(image\/[^;,]+)/i)?.[1] || 'image/jpeg'
+      }));
+      let index = 0;
+
+      function showPlaceholder() {
+        preview.hidden = true;
+        placeholder.hidden = false;
+      }
+      if (image.complete && !image.naturalWidth) showPlaceholder();
+      image.addEventListener('error', showPlaceholder);
+
+      for (const arrow of media.querySelectorAll('[data-swag-direction]')) {
+        arrow.addEventListener('click', () => {
+          index = (index + Number(arrow.dataset.swagDirection) + gallery.length) % gallery.length;
+          image.src = gallery[index].url;
+          preview.hidden = false;
+          placeholder.hidden = true;
+          position.textContent = index + 1;
+        });
+      }
+      preview.addEventListener('click', () => {
+        const { url, mimeType } = gallery[index];
+        viewer.addEventListener('hidden.bs.modal', () => preview.focus(), { once: true });
+        window.ImageViewer.open(url, name, mimeType, { gallery, index });
+      });
     }
-  });
+  }
+
+  function initSwag(form) {
+    const addressForm = document.getElementById('ptsPublicSwagAddressForm');
+    const selectedItemLabel = document.getElementById('ptsSwagSelectedItem');
+    const selectedOptionsLabel = document.getElementById('ptsSwagSelectedOptions');
+    const title = document.getElementById('ptsPublicTitle');
+    const swagIntro = document.getElementById('ptsSwagIntro');
+    const deliveryIntro = document.getElementById('ptsDeliveryIntro');
+    let selection;
+
+    function showAddress(show) {
+      form.hidden = show;
+      addressForm.hidden = !show;
+      swagIntro.hidden = show;
+      deliveryIntro.hidden = !show;
+      title.textContent = show ? 'Delivery address' : 'Choose your SWAG';
+      title.focus();
+    }
+
+    async function finishSwag(payload) {
+      if (boot.preview) return boot.previewThankYouUrl;
+      return (await postJson(boot.swagApiUrl, payload)).nextUrl;
+    }
+
+    initSwagGalleries(form);
+    function updateVariants() {
+      for (const card of form.querySelectorAll('.pts-swag-item')) {
+        const selected = card.querySelector('input[name="itemId"]').checked;
+        const variants = card.querySelector('[data-swag-variants]');
+        if (variants) {
+          variants.disabled = !selected;
+          variants.hidden = !selected;
+        }
+      }
+    }
+    form.addEventListener('change', updateVariants);
+    updateVariants();
+    document.getElementById('ptsSwagBack').addEventListener('click', () => showAddress(false));
+    bindSubmission(form, async (event) => {
+      if (event.submitter?.name === 'skip') return finishSwag({ skip: true });
+      const item = form.querySelector('input[name="itemId"]:checked');
+      if (!item) throw invalid('Choose one item or select No thanks.', form.querySelector('input[name="itemId"]'));
+      const card = item.closest('.pts-swag-item');
+      const options = [];
+      for (const field of card.querySelectorAll('[name="sizeId"], [name="colorId"]')) {
+        if (!field.value) {
+          throw invalid('Choose a ' + (field.name === 'sizeId' ? 'size' : 'color') + ' for your item.', field);
+        }
+        options.push(field.dataset.optionLabel || field.selectedOptions[0].textContent);
+      }
+      selection = Object.fromEntries(new FormData(form));
+      selectedItemLabel.textContent = card.querySelector('[data-swag-item-name]').textContent.trim();
+      selectedOptionsLabel.textContent = options.join(' · ');
+      selectedOptionsLabel.hidden = !options.length;
+      showAddress(true);
+      return '';
+    });
+
+    bindSubmission(addressForm, async () => {
+      const incomplete = [...addressForm.querySelectorAll('input[required]')].find((field) => !field.value.trim());
+      if (incomplete) {
+        throw invalid('Enter the street address, city, and country.', incomplete);
+      }
+      return finishSwag({ ...selection, deliveryAddress: Object.fromEntries(new FormData(addressForm)) });
+    });
+  }
+
+  const verification = document.getElementById('postTrainingSurveyVerificationForm');
+  const questionnaire = document.getElementById('ptsPublicSurveyForm');
+  const swag = document.getElementById('ptsPublicSwagForm');
+  if (verification) initVerification(verification);
+  if (questionnaire) initSurveyForm(questionnaire);
+  if (swag) initSwag(swag);
 })();

@@ -11638,11 +11638,22 @@
     "active": true
   },
   "assets": {
-    "id": "school-package-public-scripts",
-    "path": "packages/school/public/scripts",
-    "publicPath": "/scripts",
-    "metadataOnly": false,
-    "active": true
+    "items": [
+      {
+        "id": "school-package-public-scripts",
+        "path": "packages/school/public/scripts",
+        "publicPath": "/scripts",
+        "metadataOnly": false,
+        "active": true
+      },
+      {
+        "id": "school-package-public-styles",
+        "path": "packages/school/public/styles",
+        "publicPath": "/styles",
+        "metadataOnly": false,
+        "active": true
+      }
+    ]
   },
   "dependencies": []
 }

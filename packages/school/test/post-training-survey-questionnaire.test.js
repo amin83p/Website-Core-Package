@@ -126,5 +126,5 @@ test('questionnaire access service encodes admin scope helpers', () => {
   assert.match(accessServiceSrc, /evaluateCanManageQuestionnaire/);
   assert.match(accessServiceSrc, /OPERATIONS\.CREATE/);
   assert.match(accessServiceSrc, /OPERATIONS\.UPDATE/);
-  assert.match(accessServiceSrc, /isFamilyBReadAllOrgOrAdminScope/);
+  assert.match(accessServiceSrc, /resolveOperationAdminAccess/);
 });

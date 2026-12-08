@@ -616,10 +616,10 @@ test('public survey completion route is mounted outside authenticated survey rou
   assert.match(publicRoutes, /verify/);
   assert.match(publicRoutes, /complete/);
   assert.match(publicRoutes, /respond\/:token\/questionnaire/);
-  assert.match(fs.readFileSync(path.join(ROOT, 'MVC', 'views', 'school', 'survey', 'postTrainingSurveyPublicResponse.ejs'), 'utf8'), /postTrainingSurveyVerificationForm/);
-  assert.match(fs.readFileSync(path.join(ROOT, 'MVC', 'views', 'school', 'survey', 'postTrainingSurveyPublicResponse.ejs'), 'utf8'), /wod-public-page/);
-  assert.match(fs.readFileSync(path.join(ROOT, 'MVC', 'views', 'school', 'survey', 'postTrainingSurveyPublicResponse.ejs'), 'utf8'), /postTrainingSurveyPublicForm\.js/);
+  assert.match(publicRoutes, /respond\/:token\/swag/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'MVC', 'views', 'school', 'survey', 'partials', 'postTrainingSurveyVerification.ejs'), 'utf8'), /postTrainingSurveyVerificationForm/);
   assert.match(surveyRoutes, /\/api\/questionnaire/);
+  assert.match(surveyRoutes, /\/questionnaire\/preview/);
   assert.match(fs.readFileSync(path.join(ROOT, 'MVC', 'services', 'school', 'postTrainingSurveyEmailDeliveryService.js'), 'utf8'), /verifyPublicSurvey/);
   assert.match(surveyFormPage, /notificationCenterEmailPreviewDevices/);
 });

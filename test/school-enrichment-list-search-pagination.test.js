@@ -29,8 +29,8 @@ function assertEnrichmentSearchStripsPagination(source, marker, label = marker) 
 
   const pageIdx = block.search(/delete\s+\w+\.page\b/);
   const limitIdx = block.search(/delete\s+\w+\.limit\b/);
-  const fetchIdx = block.search(/fetchData\s*\(/);
-  assert.ok(fetchIdx > pageIdx && fetchIdx > limitIdx, `${label} must delete page/limit before fetchData`);
+  const fetchIdx = block.search(/\bfetch(?:All)?Data\s*\(/);
+  assert.ok(fetchIdx > pageIdx && fetchIdx > limitIdx, `${label} must delete page/limit before fetching rows`);
 }
 
 test('student/teacher/staff enrichment list handlers strip page/limit before fetchData', () => {

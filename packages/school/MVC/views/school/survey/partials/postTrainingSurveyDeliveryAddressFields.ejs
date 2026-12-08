@@ -1,0 +1,8 @@
+<div class="row g-3">
+  <% fields.forEach((field) => { const id = fieldPrefix + field.key; %>
+    <div class="<%= ['line1', 'line2'].includes(field.key) ? 'col-12' : 'col-12 col-sm-6' %>">
+      <label class="form-label" for="<%= id %>"><%= field.label %><% if (!field.required) { %> <span class="text-body-secondary fw-normal">(optional)</span><% } %></label>
+      <input class="form-control" id="<%= id %>" name="<%= field.key %>" value="<%= address?.[field.key] || '' %>" maxlength="<%= field.maxLength %>" autocomplete="<%= allowShippingAutofill ? 'shipping ' + field.autocomplete : 'off' %>" <%= field.required ? 'required' : '' %>>
+    </div>
+  <% }); %>
+</div>

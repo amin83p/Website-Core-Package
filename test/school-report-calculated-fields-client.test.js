@@ -89,6 +89,6 @@ test('report pages load and wire the shared live calculation runtime', () => {
   assert.match(controller, /mergedData = preparedForRender\.displayAnswers/);
   assert.match(controller, /validateCalculatedFieldExpressions\(payload,\s*\{ strict: true \}\)/);
   assert.match(templateModel, /validateCalculatedFieldExpressions\(\{ schema: \{ fields \} \},\s*\{ strict: true \}\)/);
-  assert.equal(manifest.assets.publicPath, '/scripts');
-  assert.equal(manifest.assets.metadataOnly, false);
+  const scriptAssets = manifest.assets.items.find((asset) => asset.publicPath === '/scripts');
+  assert.equal(scriptAssets.metadataOnly, false);
 });

@@ -7,6 +7,7 @@ const { requireCoreModule } = require('../../services/school/schoolCoreContracts
 const { isAjax, buildDataServiceQuery, inferSearchableFields } = requireCoreModule('MVC/utils/generalTools');
 const { applyGenericFilter } = requireCoreModule('MVC/utils/queryEngine');
 const paginate = requireCoreModule('MVC/utils/paginationHelper');
+const { stripPaginationFromQuery } = require('../../services/school/schoolPaginationUtils');
 const settingService = requireCoreModule('MVC/services/settingService');
 const { idsEqual } = requireCoreModule('MVC/utils/idAdapter');
 
@@ -82,7 +83,7 @@ exports.listDashboard = async (req, res) => {
     }));
 
     const searchableFields = ['levelTitle', 'levelCode', 'levelId', 'skillLabel'];
-    dataRows = applyGenericFilter(dataRows, query, { defaultSearchFields: searchableFields });
+    dataRows = applyGenericFilter(dataRows, stripPaginationFromQuery(query), { defaultSearchFields: searchableFields });
     const { data, pagination } = paginate(dataRows, query.page, query.limit);
     const filters = { ...req.query, skillId: selectedSkillId };
 

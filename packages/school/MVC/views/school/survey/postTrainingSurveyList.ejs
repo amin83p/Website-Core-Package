@@ -21,7 +21,9 @@
   tableName: 'School_Post_Training_Surveys',
   btn_export: true,
   print: true,
-  headerManageBtns: [],
+  headerManageBtns: [
+    '<a href="' + schoolEngagementDashboardHref + '" class="school-navigator-dashboard btn btn-filled btn-secondary btn-md"><i class="bi bi-bag-heart me-1"></i> School Engagement</a>'
+  ],
   optionalLeadingBtns: (typeof canCreateSurvey !== 'undefined' && canCreateSurvey)
     ? ['<button type="button" class="btn btn-filled btn-add btn-md me-2 mb-2" id="btnPtsNewSurvey"><i class="bi bi-plus-circle me-1"></i> New Survey</button>']
     : [],

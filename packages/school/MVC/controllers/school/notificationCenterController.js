@@ -31,6 +31,7 @@ const notificationCenterOperationPolicyService = require('../../services/school/
 const { requireCoreModule } = require('../../services/school/schoolCoreContracts');
 
 const paginate = requireCoreModule('MVC/utils/paginationHelper');
+const { stripPaginationFromQuery } = require('../../services/school/schoolPaginationUtils');
 
 const { isAjax, buildDataServiceQuery } = requireCoreModule('MVC/utils/generalTools');
 
@@ -257,7 +258,7 @@ async function showHome(req, res) {
 
     const searchableFields = ['label', 'ruleType', 'legacyKey'];
 
-    rows = applyGenericFilter(rows, query, { defaultSearchFields: searchableFields });
+    rows = applyGenericFilter(rows, stripPaginationFromQuery(query), { defaultSearchFields: searchableFields });
 
     const { data, pagination } = paginate(rows, query.page, query.limit);
 

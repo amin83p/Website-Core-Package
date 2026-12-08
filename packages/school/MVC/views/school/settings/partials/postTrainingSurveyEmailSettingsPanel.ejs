@@ -7,7 +7,7 @@
       <span class="school-settings-nav-icon"><i class="bi bi-shield-check" aria-hidden="true"></i></span>
       <div>
         <h2 class="h5 fw-bold mb-1">Post Training Survey Email Settings</h2>
-        <p class="small text-muted mb-0">Set how long survey links remain valid and whether recipients must verify their identity.</p>
+        <p class="small text-muted mb-0">Manage survey link validity, recipient verification, and the minimum rating for SWAG.</p>
       </div>
     </div>
   </header>
@@ -38,6 +38,14 @@
           </div>
         </div>
       </div>
+      <div class="mt-4">
+        <label class="form-label fw-semibold" for="postTrainingSurveyMinimumSwagAverageMark">Minimum average mark for SWAG</label>
+        <div class="input-group" style="max-width: 12rem;">
+          <input class="form-control" type="number" min="1" max="10" step="0.1" id="postTrainingSurveyMinimumSwagAverageMark" name="minimumSwagAverageMark" value="<%= surveyAccessPolicy.minimumSwagAverageMark ?? '' %>" aria-describedby="postTrainingSurveyMinimumSwagAverageMarkHelp" <%= canUpdateFlag ? '' : 'disabled' %>>
+          <span class="input-group-text">/ 10</span>
+        </div>
+        <div class="form-text" id="postTrainingSurveyMinimumSwagAverageMarkHelp">Students must meet this average to choose an item from an enabled SWAG offer. Leave blank to skip SWAG.</div>
+      </div>
       <div class="border rounded p-3 mt-4" id="postTrainingSurveyAuthenticationFieldsPanel">
         <h3 class="h6 fw-semibold mb-1">Information to verify</h3>
         <p class="small text-muted mb-3">When verification is enabled, all selected fields that have a value on the student record must match.</p>
@@ -53,11 +61,9 @@
           <% }); %>
         </div>
       </div>
-      <div class="alert alert-danger d-none mt-4" id="postTrainingSurveyEmailSettingsError" role="alert"></div>
-      <div class="alert alert-success d-none mt-4" id="postTrainingSurveyEmailSettingsSuccess" role="status"></div>
       <% if (canUpdateFlag) { %>
         <div class="d-flex justify-content-end mt-4">
-          <button class="btn btn-primary" type="submit" id="btnSavePostTrainingSurveyEmailSettings">
+          <button class="btn btn-primary" type="submit" id="btnSavePostTrainingSurveyEmailSettings" data-no-wait="true">
             <i class="bi bi-save me-1"></i>Save Survey Email Settings
           </button>
         </div>

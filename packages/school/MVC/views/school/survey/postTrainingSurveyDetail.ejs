@@ -35,7 +35,10 @@
     </div>
 
     <%- include('school/survey/partials/postTrainingSurveyStudentResponseSummary', {
-      studentResponse: surveyRow.studentResponse
+      studentResponse: surveyRow.studentResponse,
+      surveyId: recordId,
+      canManageSwagDelivery: typeof canManageSwagDelivery !== 'undefined' && canManageSwagDelivery,
+      studentFile: typeof studentFile === 'undefined' ? null : studentFile
     }) %>
 
     <% if (canEditSurvey) { %>
@@ -139,6 +142,6 @@
 <script src="/scripts/notificationCenterEmailPreviewDevices.js"></script>
 <script src="/scripts/postTrainingSurveyUpdateModal.js"></script>
 <script src="/scripts/postTrainingSurveyComposer.js"></script>
-<% if (canEditSurvey || surveyRow.canAddSurveyUpdate) { %>
+<% if (canEditSurvey || surveyRow.canAddSurveyUpdate || (typeof canManageSwagDelivery !== 'undefined' && canManageSwagDelivery)) { %>
   <script src="/scripts/postTrainingSurveyFormPage.js"></script>
 <% } %>

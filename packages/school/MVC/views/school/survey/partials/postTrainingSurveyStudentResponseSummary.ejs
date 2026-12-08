@@ -20,6 +20,52 @@
         <div><%= resp.lowRatingFeedback %></div>
       </div>
     <% } %>
+    <% if (resp.swagOffer?.selection) { %>
+      <% const { selection: swag, deliveryAddress: address, deliveryAddressVersion } = resp.swagOffer; %>
+      <div class="border rounded p-3 mb-3">
+        <div class="fw-semibold">SWAG selection</div>
+        <div><%= [swag.itemName, swag.sizeName, swag.colorName].filter(Boolean).join(' · ') %></div>
+        <div class="row g-3 mt-1">
+          <div class="col-12 <%= studentFile ? 'col-md-6' : '' %>">
+            <div class="fw-semibold">Delivery address on this survey</div>
+            <% if (address) { %>
+              <address class="mb-0">
+                <div><%= address.line1 %></div>
+                <% if (address.line2) { %><div><%= address.line2 %></div><% } %>
+                <div><%= [address.city, address.province, address.postalCode].filter(Boolean).join(', ') %></div>
+                <div><%= address.country %></div>
+              </address>
+            <% } else { %>
+              <p class="text-body-secondary mb-0">No delivery address recorded.</p>
+            <% } %>
+          </div>
+          <% if (studentFile) { %>
+            <div class="col-12 col-md-6">
+              <div class="fw-semibold">Student file addresses</div>
+              <% if (studentFile.addresses.length) { %>
+                <ul class="list-unstyled mb-1">
+                  <% studentFile.addresses.forEach((entry) => { %><li><strong><%= entry.label %></strong> <%= entry.value %></li><% }); %>
+                </ul>
+              <% } else { %>
+                <p class="text-body-secondary mb-1">No address recorded in the student file.</p>
+              <% } %>
+              <a href="<%= studentFile.href %>" target="_blank" rel="noopener" data-no-wait="true">Open student file<span class="visually-hidden"> (opens in a new tab)</span></a>
+            </div>
+          <% } %>
+        </div>
+        <% if (canManageSwagDelivery) { %>
+          <details class="mt-3">
+            <summary class="fw-semibold text-primary">Edit delivery address</summary>
+            <form id="ptsAdminSwagAddress" class="border rounded p-3 mt-2" method="post" novalidate data-api-url="/school/post-training-surveys/api/<%= encodeURIComponent(surveyId) %>/swag-address" data-address-version="<%= deliveryAddressVersion ?? 0 %>">
+              <%- include('school/survey/partials/postTrainingSurveyDeliveryAddressFields', {
+                fields: deliveryAddressFields, fieldPrefix: 'ptsAdminDelivery_', address, allowShippingAutofill: false
+              }) %>
+              <button type="submit" class="btn btn-primary mt-3" data-no-wait="true">Save delivery address</button>
+            </form>
+          </details>
+        <% } %>
+      </div>
+    <% } %>
     <div class="vstack gap-3">
       <% snapshot.forEach((question, index) => {
         const answer = answerById.get(String(question.id || '')) || null;

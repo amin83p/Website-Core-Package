@@ -57,6 +57,7 @@ const FIELD_CATALOG = Object.freeze([
 const DEFAULT_POLICY = Object.freeze({
   serviceKey: SERVICE_KEY,
   validityDays: DEFAULT_VALIDITY_DAYS,
+  minimumSwagAverageMark: null,
   authentication: Object.freeze({
     enabled: false,
     fields: Object.freeze([])
@@ -107,6 +108,15 @@ function parseValidityDays(value) {
   return parsed;
 }
 
+function parseSwagMinimum(value) {
+  if (value == null || (typeof value === 'string' && !value.trim())) return null;
+  const mark = typeof value === 'string' || typeof value === 'number' ? Number(value) : NaN;
+  if (mark >= 1 && mark <= 10 && Number.isInteger(mark * 10)) return mark;
+  const error = new Error('Enter a SWAG minimum from 1 to 10 with up to one decimal place.');
+  error.statusCode = 400;
+  throw error;
+}
+
 function normalizePolicyInput(input = {}, { allowDefaults = true } = {}) {
   const source = input && typeof input === 'object' ? input : {};
   const authentication = source.authentication && typeof source.authentication === 'object'
@@ -127,6 +137,7 @@ function normalizePolicyInput(input = {}, { allowDefaults = true } = {}) {
   return {
     serviceKey: SERVICE_KEY,
     validityDays,
+    minimumSwagAverageMark: parseSwagMinimum(source.minimumSwagAverageMark),
     authentication: {
       enabled,
       fields: enabled ? fields : []
@@ -145,6 +156,11 @@ function normalizeStoredPolicy(row, orgId) {
     });
   } catch (_) {
     normalized = normalizePolicyInput(DEFAULT_POLICY);
+  }
+  try {
+    normalized.minimumSwagAverageMark = parseSwagMinimum(source.minimumSwagAverageMark);
+  } catch (_) {
+    normalized.minimumSwagAverageMark = null;
   }
   return {
     ...normalized,
@@ -169,9 +185,10 @@ async function getPolicyForOrg(orgId) {
 async function savePolicyForOrg(orgId, input, auditUserId) {
   const key = orgKey(orgId);
   if (!key) throw new Error('Organization is required to save survey access settings.');
-  const normalized = normalizePolicyInput(input, { allowDefaults: false });
   const collection = getMongoCollection(POLICY_COLLECTION);
   const existing = await collection.findOne({ orgId: key, serviceKey: SERVICE_KEY });
+  const normalized = normalizePolicyInput(input, { allowDefaults: false });
+  if (input?.minimumSwagAverageMark === undefined) delete normalized.minimumSwagAverageMark;
   const now = nowIso();
   const audit = {
     ...(existing?.audit && typeof existing.audit === 'object' ? existing.audit : {}),
@@ -194,7 +211,7 @@ async function savePolicyForOrg(orgId, input, auditUserId) {
     { $set: document },
     { upsert: true }
   );
-  return normalizeStoredPolicy(document, key);
+  return normalizeStoredPolicy({ ...existing, ...document }, key);
 }
 
 function computeEffectiveExpiry(issuedAt, validityDays) {
@@ -207,6 +224,12 @@ function computeEffectiveExpiry(issuedAt, validityDays) {
 
 function getFieldCatalog() {
   return FIELD_CATALOG.map((row) => ({ ...row }));
+}
+
+function getVerificationFields(policy) {
+  if (!policy.authentication.enabled) return [];
+  const catalog = catalogMap();
+  return policy.authentication.fields.map((key) => catalog.get(key)).filter(Boolean);
 }
 
 function normalizeIdentityValue(fieldKey, value) {
@@ -376,6 +399,7 @@ module.exports = {
   VERIFICATION_SESSION_MS,
   FIELD_CATALOG,
   getFieldCatalog,
+  getVerificationFields,
   normalizePolicyInput,
   getPolicyForOrg,
   savePolicyForOrg,

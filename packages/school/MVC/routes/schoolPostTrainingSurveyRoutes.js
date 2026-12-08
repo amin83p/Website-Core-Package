@@ -91,6 +91,21 @@ router.get('/api/questionnaire',
   trackActionState(SURVEYS, OPERATIONS.READ, { requireToken: false, keepActive: true }),
   ctrl.getQuestionnaireApi);
 
+router.get('/questionnaire/preview',
+  requireAccess(SURVEYS, OPERATIONS.READ),
+  trackActionState(SURVEYS, OPERATIONS.READ, { requireToken: false, keepActive: true }),
+  ctrl.showQuestionnairePreview);
+
+router.get('/questionnaire/preview/swag',
+  requireAccess(SURVEYS, OPERATIONS.READ),
+  trackActionState(SURVEYS, OPERATIONS.READ, { requireToken: false, keepActive: true }),
+  ctrl.showQuestionnaireSwagPreview);
+
+router.get('/questionnaire/preview/thank-you',
+  requireAccess(SURVEYS, OPERATIONS.READ),
+  trackActionState(SURVEYS, OPERATIONS.READ, { requireToken: false, keepActive: true }),
+  ctrl.showQuestionnaireThankYouPreview);
+
 router.put('/api/questionnaire',
   requireAccess(SURVEYS, OPERATIONS.CREATE),
   trackActionState(SURVEYS, OPERATIONS.CREATE, mutation),
@@ -101,6 +116,12 @@ router.post('/api/:id/updates',
   requireAccess(SURVEYS, OPERATIONS.UPDATE),
   trackActionState(SURVEYS, OPERATIONS.UPDATE, mutation),
   ctrl.addSurveyUpdateApi);
+
+router.post('/api/:id/swag-address',
+  requireAccess(SURVEYS, OPERATIONS.UPDATE),
+  trackActionState(SURVEYS, OPERATIONS.UPDATE, mutation),
+  express.json(),
+  ctrl.updateSwagDeliveryAddressApi);
 
 router.get('/api/:id/timeline/load-options',
   requireAccess(SURVEYS, OPERATIONS.READ),

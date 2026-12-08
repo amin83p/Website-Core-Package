@@ -1,7 +1,42 @@
 'use strict';
 
 (function () {
+  function bindDeliveryAddress() {
+    const form = document.getElementById('ptsAdminSwagAddress');
+    if (!form) return;
+    const submit = form.querySelector('button[type="submit"]');
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (submit.disabled) return;
+      const incomplete = [...form.querySelectorAll('input[required]')].find((field) => !field.value.trim());
+      submit.disabled = true;
+      try {
+        if (incomplete) throw new Error('Enter the street address, city, and country.');
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || '';
+        const response = await fetch(form.dataset.apiUrl, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'CSRF-Token': csrfToken },
+          body: JSON.stringify({
+            deliveryAddress: Object.fromEntries(new FormData(form)),
+            deliveryAddressVersion: Number(form.dataset.addressVersion)
+          })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || data.status !== 'success') throw new Error(data.message || 'Could not save the delivery address.');
+        await window.showMessageModal({ title: 'SWAG delivery address', message: 'Delivery address saved.', icon: 'success', html: false });
+        window.location.reload();
+      } catch (error) {
+        await window.showMessageModal({ title: 'SWAG delivery address', message: error.message, icon: 'error', html: false });
+        submit.disabled = false;
+        (incomplete || submit).focus();
+      }
+    });
+  }
+
   document.addEventListener('DOMContentLoaded', async () => {
+    bindDeliveryAddress();
     const composer = window.postTrainingSurveyComposer;
     if (!composer) return;
 

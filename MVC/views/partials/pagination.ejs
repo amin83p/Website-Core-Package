@@ -10,14 +10,10 @@
     <% if (pagination.totalPages > 1) { %>
       
       <% 
-         // Helper function using the required variable: baseUrlPath
          function buildUrl(pageNum) {
            const params = new URLSearchParams(filters);
            params.set('page', pageNum);
            params.set('limit', pagination.limit);
-           // Using baseUrlPath passed by the main view
-           //return `${baseUrlPath}?${params.toString()}`;
-           console.log(`?${params.toString()}`);
            return `?${params.toString()}`;
          }
       %>
@@ -55,7 +51,7 @@
 
         <% for(let i = startPage; i <= endPage; i++) { %>
           <a href="<%= buildUrl(i) %>" 
-             class="btn-circle <%= pagination.currentPage === i ? 'active' : '' %>">
+             class="btn-circle <%= pagination.currentPage === i ? 'active' : '' %>"<% if (pagination.currentPage === i) { %> aria-current="page"<% } %>>
              <%= i %>
           </a>
         <% } %>
@@ -124,7 +120,7 @@
         if (link.classList.contains('disabled') || link.getAttribute('href') === '#') return;
 
         e.preventDefault(); // Stop immediate navigation
-        showLoading();
+        if (typeof showLoading === 'function') showLoading();
         const delay = (typeof DELAY_MS !== 'undefined') ? DELAY_MS : 0;
         
         const targetUrl = link.getAttribute('href');

@@ -12,6 +12,7 @@ const schoolFileService = require('../../services/school/schoolFileService');
 const schoolDailyFeatureMediaLibraryService = require('../../services/school/schoolDailyFeatureMediaLibraryService');
 const { requireCoreModule } = require('../../services/school/schoolCoreModuleResolver');
 const paginate = requireCoreModule('MVC/utils/paginationHelper');
+const { stripPaginationFromQuery } = require('../../services/school/schoolPaginationUtils');
 const { isAjax, buildDataServiceQuery } = requireCoreModule('MVC/utils/generalTools');
 const { applyGenericFilter } = requireCoreModule('MVC/utils/queryEngine');
 const settingService = requireCoreModule('MVC/services/settingService');
@@ -209,7 +210,11 @@ async function showList(req, res) {
       view: listView
     }, access);
     const searchableFields = ['word', 'meaning', 'pronunciation', 'status', 'authorName', 'difficulty'];
-    rows = applyGenericFilter(rows, query, { defaultSearchFields: searchableFields });
+    const rowQuery = stripPaginationFromQuery(query);
+    delete rowQuery.view;
+    delete rowQuery.openReview;
+    delete rowQuery.openEntry;
+    rows = applyGenericFilter(rows, rowQuery, { defaultSearchFields: searchableFields });
     rows = rows.sort((a, b) => String(a?.quoteText || '').localeCompare(String(b?.quoteText || ''), undefined, { sensitivity: 'base' }));
     const { data, pagination } = paginate(rows, query.page, query.limit);
 
