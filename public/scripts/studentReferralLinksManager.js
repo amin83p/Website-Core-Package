@@ -23,6 +23,7 @@
   let context = { studentId: '', studentLabel: '', onSaved: null, persistMode: 'api' };
   let modalController = null;
   let wired = false;
+  const REFERRAL_LINKS_MAX = 50;
 
   function qs(id) {
     return document.getElementById(id);
@@ -49,6 +50,20 @@
     return row ? String(row.label || id).trim() : id;
   }
 
+  function resolveReferralContact(entry) {
+    const refOpt = findReferralOption(entry?.referralId);
+    return {
+      email: String(entry?.referralEmail || refOpt?.email || '').trim(),
+      phone: String(entry?.referralPhone || refOpt?.phone || '').trim()
+    };
+  }
+
+  function formatContactEmailCell(email) {
+    const value = String(email || '').trim();
+    if (!value) return '<span class="text-muted">—</span>';
+    return `<a href="mailto:${htmlEscape(value)}">${htmlEscape(value)}</a>`;
+  }
+
   function resolveRowDisplay(entry) {
     const referralLabel = String(entry?.referralLabel || '').trim()
       || (findReferralOption(entry?.referralId)?.label || entry?.referralId || '—');
@@ -56,10 +71,13 @@
       || entry?.organizationId || '—';
     const programLabel = String(entry?.programLabel || '').trim()
       || findProgramLabel(entry?.programId);
-  return {
+    const contact = resolveReferralContact(entry);
+    return {
       referralLabel,
       organizationLabel,
       programLabel,
+      referralEmail: contact.email,
+      referralPhone: contact.phone,
       linkDate: String(entry?.linkDate || '').trim(),
       comment: String(entry?.comment || '').trim()
     };
@@ -85,7 +103,9 @@
         id,
         label: String(item.label).trim(),
         organizationIds: Array.isArray(item.organizationIds) ? item.organizationIds.map(String) : [],
-        organizationOptions: item.organizationOptions
+        organizationOptions: item.organizationOptions,
+        email: String(item.email || item.referralEmail || '').trim(),
+        phone: String(item.phone || item.referralPhone || '').trim()
       };
     }
     const first = String(item?.firstName || item?.name?.first || '').trim();
@@ -97,7 +117,14 @@
     const orgCatalog = Array.isArray(pickerOptions.referringOrganizations) ? pickerOptions.referringOrganizations : [];
     const orgOptionById = new Map(orgCatalog.map((row) => [String(row.id), row]));
     const organizationOptions = orgIds.map((oid) => orgOptionById.get(oid) || { id: oid, label: oid });
-    return { id, label, organizationIds: orgIds, organizationOptions };
+    return {
+      id,
+      label,
+      organizationIds: orgIds,
+      organizationOptions,
+      email: String(item.email || item.contact?.email || '').trim(),
+      phone: String(item.phone || item.contact?.phone || '').trim()
+    };
   }
 
   function upsertReferralOption(opt) {
@@ -115,30 +142,92 @@
     if (qs('rollingRefLink_referralLabel')) qs('rollingRefLink_referralLabel').value = selectedReferralOption?.label || '';
   }
 
-  function renderProgramSelect(selectedProgramId = '') {
+  function normalizeProgramIdList(value) {
+    if (Array.isArray(value)) {
+      return value.map((id) => String(id || '').trim()).filter(Boolean);
+    }
+    const single = String(value || '').trim();
+    return single ? [single] : [];
+  }
+
+  function referralLinkDuplicateKey(entry) {
+    return [
+      String(entry?.referralId || '').trim(),
+      String(entry?.organizationId || '').trim(),
+      String(entry?.linkDate || '').trim(),
+      String(entry?.programId || '').trim()
+    ].join('\u0001');
+  }
+
+  function updateProgramFieldLabel(multiple) {
+    const labelEl = qs('rollingRefLink_programLabel');
+    if (!labelEl) return;
+    labelEl.textContent = multiple ? 'Program(s) *' : 'Program *';
+  }
+
+  function setProgramSelectMode({ multiple = false, selectedProgramIds = [] } = {}) {
+    const select = qs('rollingRefLink_programId');
+    const helpEl = qs('rollingRefLink_programHelp');
+    if (!select) return;
+    const selectedIds = normalizeProgramIdList(selectedProgramIds);
+    if (multiple) {
+      select.multiple = true;
+      select.size = 5;
+      if (helpEl) helpEl.classList.remove('d-none');
+    } else {
+      select.removeAttribute('multiple');
+      select.size = 1;
+      if (helpEl) helpEl.classList.add('d-none');
+    }
+    updateProgramFieldLabel(multiple);
+    renderProgramSelect(selectedIds, { allowEmptyOption: !multiple });
+  }
+
+  function renderProgramSelect(selectedProgramIds = [], options = {}) {
     const select = qs('rollingRefLink_programId');
     if (!select) return;
+    const allowEmptyOption = options.allowEmptyOption !== false && !select.multiple;
     const programs = Array.isArray(pickerOptions.programs) ? pickerOptions.programs : [];
-    const selected = String(selectedProgramId || '').trim();
-    const opts = ['<option value="">— Select —</option>'];
+    const selectedSet = new Set(normalizeProgramIdList(selectedProgramIds));
+    const opts = [];
+    if (allowEmptyOption) {
+      opts.push('<option value="">— Select —</option>');
+    }
     programs.forEach((row) => {
       const id = String(row?.id || '').trim();
       if (!id) return;
-      opts.push(`<option value="${htmlEscape(id)}"${selected === id ? ' selected' : ''}>${htmlEscape(String(row.label || id))}</option>`);
+      opts.push(`<option value="${htmlEscape(id)}"${selectedSet.has(id) ? ' selected' : ''}>${htmlEscape(String(row.label || id))}</option>`);
     });
     select.innerHTML = opts.join('');
-    if (selected && !programs.some((row) => String(row?.id || '').trim() === selected)) {
-      const label = findProgramLabel(selected) || selected;
-      select.insertAdjacentHTML(
-        'beforeend',
-        `<option value="${htmlEscape(selected)}" selected>${htmlEscape(label)}</option>`
-      );
+    selectedSet.forEach((selected) => {
+      if (!programs.some((row) => String(row?.id || '').trim() === selected)) {
+        const label = findProgramLabel(selected) || selected;
+        select.insertAdjacentHTML(
+          'beforeend',
+          `<option value="${htmlEscape(selected)}" selected>${htmlEscape(label)}</option>`
+        );
+      }
+    });
+    if (!select.multiple && selectedSet.size === 1) {
+      select.value = Array.from(selectedSet)[0];
     }
-    if (selected) select.value = selected;
+  }
+
+  function readSelectedProgramIds() {
+    const select = qs('rollingRefLink_programId');
+    if (!select) return [];
+    if (select.multiple) {
+      return Array.from(select.selectedOptions)
+        .map((opt) => String(opt.value || '').trim())
+        .filter(Boolean);
+    }
+    const single = String(select.value || '').trim();
+    return single ? [single] : [];
   }
 
   function setSelectedProgram(programId) {
-    renderProgramSelect(programId);
+    const multiple = !String(editingId || '').trim();
+    setProgramSelectMode({ multiple, selectedProgramIds: normalizeProgramIdList(programId) });
   }
 
   function openReferralPicker() {
@@ -229,7 +318,11 @@
     setSelectedReferral(refOpt);
     syncOrganizationFieldForReferral(referralId, entry?.organizationId);
     if (qs('rollingRefLink_linkDate')) qs('rollingRefLink_linkDate').value = String(entry?.linkDate || '').trim();
-    setSelectedProgram(entry?.programId);
+    const isEdit = Boolean(editingId);
+    setProgramSelectMode({
+      multiple: !isEdit,
+      selectedProgramIds: isEdit ? normalizeProgramIdList(entry?.programId) : []
+    });
     if (qs('rollingRefLink_comment')) qs('rollingRefLink_comment').value = String(entry?.comment || '').trim();
     panel.classList.remove('d-none');
     qs('btn_rollingRefLinkPickReferral')?.focus();
@@ -262,7 +355,8 @@
           </td>
           <td>${htmlEscape(display.organizationLabel)}</td>
           <td class="text-nowrap">${htmlEscape(display.linkDate || '—')}</td>
-          <td>${htmlEscape(display.programLabel)}</td>
+          <td class="small">${formatContactEmailCell(display.referralEmail)}</td>
+          <td class="text-nowrap small">${display.referralPhone ? htmlEscape(display.referralPhone) : '<span class="text-muted">—</span>'}</td>
           <td class="text-end">
             <button type="button" class="btn btn-sm btn-outline-secondary btn-rolling-reflink-edit" data-reflink-id="${htmlEscape(id)}" title="Edit"><i class="bi bi-pencil"></i></button>
             <button type="button" class="btn btn-sm btn-outline-danger btn-rolling-reflink-delete" data-reflink-id="${htmlEscape(id)}" title="Delete"><i class="bi bi-trash"></i></button>
@@ -281,7 +375,9 @@
     if (!Array.isArray(pickerOptions.referrals)) pickerOptions.referrals = [];
     if (!Array.isArray(pickerOptions.programs)) pickerOptions.programs = [];
     if (!Array.isArray(pickerOptions.referringOrganizations)) pickerOptions.referringOrganizations = [];
-    renderProgramSelect(qs('rollingRefLink_programId')?.value);
+    const select = qs('rollingRefLink_programId');
+    const selectedIds = select ? readSelectedProgramIds() : [];
+    renderProgramSelect(selectedIds, { allowEmptyOption: select ? !select.multiple : true });
   }
 
   async function fetchStudentReferralLinks(studentId) {
@@ -346,7 +442,7 @@
   async function applyEditor() {
     const referralId = String(qs('rollingRefLink_referralId')?.value || selectedReferralOption?.id || '').trim();
     const linkDate = String(qs('rollingRefLink_linkDate')?.value || '').trim();
-    const programId = String(qs('rollingRefLink_programId')?.value || '').trim();
+    const programIds = readSelectedProgramIds();
     const comment = String(qs('rollingRefLink_comment')?.value || '').trim();
     if (!referralId) {
       setRollingRefLinkAlert('Select a referral contact.');
@@ -358,7 +454,7 @@
       setRollingRefLinkAlert('This referral has no organizations; update the referral contact first.');
       return;
     }
-  let organizationId = String(qs('rollingRefLink_organizationId')?.value || '').trim();
+    let organizationId = String(qs('rollingRefLink_organizationId')?.value || '').trim();
     if (orgMeta.orgCount === 1) {
       organizationId = String(refOpt.organizationOptions[0]?.id || '').trim();
     } else if (!organizationId) {
@@ -369,35 +465,102 @@
       setRollingRefLinkAlert('Date is required.');
       return;
     }
-    if (!programId) {
-      setRollingRefLinkAlert('Select a program.');
+    if (!programIds.length) {
+      setRollingRefLinkAlert(editingId ? 'Select a program.' : 'Select at least one program.');
       return;
     }
-    setRollingRefLinkAlert('');
-    const display = {
-      referralLabel: refOpt.label,
-      organizationLabel: (refOpt.organizationOptions || []).find((o) => String(o.id) === organizationId)?.label || organizationId,
-      programLabel: findProgramLabel(programId)
-    };
-    const entry = {
-      id: editingId || `reflink_${Date.now()}`,
-      referralId,
-      organizationId,
-      linkDate,
-      programId,
-      comment,
-      ...display
-    };
+    if (editingId && programIds.length > 1) {
+      setRollingRefLinkAlert('Edit one program at a time.');
+      return;
+    }
+    const organizationLabel = (refOpt.organizationOptions || []).find((o) => String(o.id) === organizationId)?.label || organizationId;
+    const contact = resolveReferralContact({ referralId, referralEmail: refOpt.email, referralPhone: refOpt.phone });
+    const existingKeys = new Set(referralLinks.map((row) => referralLinkDuplicateKey(row)));
+
     if (editingId) {
+      const programId = programIds[0];
+      setRollingRefLinkAlert('');
+      const entry = {
+        id: editingId,
+        referralId,
+        organizationId,
+        linkDate,
+        programId,
+        comment,
+        referralLabel: refOpt.label,
+        organizationLabel,
+        programLabel: findProgramLabel(programId),
+        referralEmail: contact.email,
+        referralPhone: contact.phone
+      };
+      const nextKey = referralLinkDuplicateKey(entry);
+      const duplicateElsewhere = referralLinks.some((row) => (
+        String(row.id) !== String(editingId) && referralLinkDuplicateKey(row) === nextKey
+      ));
+      if (duplicateElsewhere) {
+        setRollingRefLinkAlert('A referral link with this referral, organization, date, and program already exists.');
+        return;
+      }
       referralLinks = referralLinks.map((row) => (
         String(row.id) === String(editingId) ? { ...row, ...entry } : row
       ));
-    } else {
-      referralLinks.push(entry);
+      hideEditor();
+      renderReferralLinkList();
+      await saveReferralLinks();
+      return;
     }
+
+    const stamp = Date.now();
+    const toAdd = [];
+    let skippedDuplicates = 0;
+    programIds.forEach((programId, index) => {
+      const candidate = {
+        referralId,
+        organizationId,
+        linkDate,
+        programId,
+        comment
+      };
+      if (existingKeys.has(referralLinkDuplicateKey(candidate))) {
+        skippedDuplicates += 1;
+        return;
+      }
+      existingKeys.add(referralLinkDuplicateKey(candidate));
+      toAdd.push({
+        id: `reflink_${stamp}_${index}`,
+        ...candidate,
+        referralLabel: refOpt.label,
+        organizationLabel,
+        programLabel: findProgramLabel(programId),
+        referralEmail: contact.email,
+        referralPhone: contact.phone
+      });
+    });
+
+    if (!toAdd.length) {
+      setRollingRefLinkAlert('Each selected program is already linked for this referral, organization, and date.');
+      return;
+    }
+    if (referralLinks.length + toAdd.length > REFERRAL_LINKS_MAX) {
+      setRollingRefLinkAlert(`Cannot add ${toAdd.length} program(s); the student file allows at most ${REFERRAL_LINKS_MAX} referral links.`);
+      return;
+    }
+
+    setRollingRefLinkAlert('');
+    referralLinks = referralLinks.concat(toAdd);
     hideEditor();
     renderReferralLinkList();
-    await saveReferralLinks();
+    const saved = await saveReferralLinks();
+    if (saved && skippedDuplicates > 0 && deps.showMsg) {
+      const added = toAdd.length;
+      const noun = added === 1 ? 'program' : 'programs';
+      const skipNoun = skippedDuplicates === 1 ? 'program was' : 'programs were';
+      await deps.showMsg(
+        'Referrals',
+        'info',
+        `${added} ${noun} added; ${skippedDuplicates} ${skipNoun} already on file.`
+      );
+    }
   }
 
   function wireEventsOnce() {
@@ -536,11 +699,12 @@
         <td>${htmlEscape(display.referralLabel)}</td>
         <td>${htmlEscape(display.organizationLabel)}</td>
         <td class="text-nowrap">${htmlEscape(display.linkDate || '—')}</td>
-        <td>${htmlEscape(display.programLabel)}</td>
+        <td class="small">${formatContactEmailCell(display.referralEmail)}</td>
+        <td class="text-nowrap small">${display.referralPhone ? htmlEscape(display.referralPhone) : '<span class="text-muted">—</span>'}</td>
         <td>${display.comment ? htmlEscape(display.comment) : '<span class="text-muted">—</span>'}</td>
       </tr>`;
     }).join('');
-    el.innerHTML = `<div class="table-responsive"><table class="table table-sm table-bordered align-middle mb-0"><thead class="table-light"><tr><th>Referral</th><th>Organization</th><th>Date</th><th>Program</th><th>Comment</th></tr></thead><tbody>${body}</tbody></table></div>`;
+    el.innerHTML = `<div class="table-responsive"><table class="table table-sm table-bordered align-middle mb-0"><thead class="table-light"><tr><th>Referral</th><th>Organization</th><th>Date</th><th>Email</th><th>Phone</th><th>Comment</th></tr></thead><tbody>${body}</tbody></table></div>`;
   }
 
   global.StudentReferralLinksManager = {

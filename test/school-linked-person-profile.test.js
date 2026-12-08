@@ -506,6 +506,8 @@ test('identity routes and forms expose linked person profile integration', () =>
   }
   assert.match(read('public/scripts/schoolPersonProfileModal.js'), /SchoolPersonProfileModal/);
   assert.match(read('public/scripts/schoolPersonProfileModal.js'), /syncProfileTypeUi/);
+  assert.match(read('public/scripts/schoolPersonProfileModal.js'), /syncEmailRequirementUi/);
+  assert.match(read('packages/school/MVC/views/school/partials/personProfileEditModal.ejs'), /schoolPersonProfileEmailsLabel/);
   assert.match(read('public/scripts/schoolPersonProfileModal.js'), /organizationLegalName/);
   assert.match(read('public/scripts/schoolPersonProfileModal.js'), /showUserMessage/);
   assert.match(read('public/scripts/schoolPersonProfileModal.js'), /showMessageModal/);

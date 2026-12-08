@@ -182,7 +182,7 @@
                        </div>
                        <div class="card-body">
                          <div class="d-flex justify-content-between align-items-center mb-2">
-                           <label class="form-label mb-0 fw-bold">Email Addresses *</label>
+                           <label class="form-label mb-0 fw-bold">Email Addresses</label>
                            <button type="button" class="btn btn-sm btn-outline-primary" id="btnAddNewPersonEmail"><i class="bi bi-plus-lg"></i> Add</button>
                          </div>
                          <div id="newPersonEmailsList" class="mb-4"></div>
@@ -1808,22 +1808,6 @@
       }
     }
 
-    if (currentTarget === '#tab-general') {
-      const personMode = document.querySelector('input[name="personMode"]:checked')?.value || 'existing';
-      if (personMode === 'new') {
-        const validEmails = (newPersonEmails || []).filter((x) => String(x?.email || '').trim());
-        if (!validEmails.length) {
-          showMsg({
-            title: 'Validation',
-            icon: 'warning',
-            message: 'At least one email is required for the new person.',
-            buttons: [{ text: 'OK', class: 'btn-warning' }]
-          });
-          return false;
-        }
-      }
-    }
-
     if (currentTarget === '#tab-programs') {
       const programRegistrationIssue = validateProgramRegistrationSelections({ focusInvalid: true });
       if (programRegistrationIssue) {
@@ -2756,12 +2740,8 @@
           const lastName = document.getElementById('inp_newPersonLastName')?.value?.trim();
           const gender = document.getElementById('inp_newPersonGender')?.value?.trim();
           const dob = document.getElementById('inp_newPersonDateOfBirth')?.value?.trim();
-          const emails = (newPersonEmails || []).filter((x) => String(x?.email || '').trim());
           if (!firstName || !lastName || !gender || !dob) {
             throw new Error('Please complete all required New Person fields.');
-          }
-          if (!emails.length) {
-            throw new Error('At least one email is required for the new person.');
           }
           const nameMatches = await fetchExactNameMatches(firstName, lastName);
           if (nameMatches.length) {

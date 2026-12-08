@@ -67,6 +67,35 @@ test('duplicate guard and role index wire referrals entity type', () => {
   assert.match(roleTagSource, /referrals\.list/);
 });
 
+test('buildSchoolInlinePersonPayload allows missing email when requireEmail is false', () => {
+  const reqUser = { id: 'U1', activeOrgId: '100', allowedOrgs: [{ orgId: '100', name: 'Demo School' }] };
+  const body = {
+    newPersonFirstName: 'Robin',
+    newPersonLastName: 'Lee',
+    newPersonGender: 'female',
+    newPersonDateOfBirth: '2000-01-01',
+    newPersonEmails: '[]'
+  };
+  const payload = buildSchoolInlinePersonPayload(body, reqUser, { requireEmail: false });
+  assert.deepEqual(payload.contact.emails, []);
+  assert.equal(payload.contact.email, null);
+});
+
+test('buildSchoolInlinePersonPayload still requires email by default', () => {
+  const reqUser = { id: 'U1', activeOrgId: '100', allowedOrgs: [{ orgId: '100', name: 'Demo School' }] };
+  const body = {
+    newPersonFirstName: 'Robin',
+    newPersonLastName: 'Lee',
+    newPersonGender: 'female',
+    newPersonDateOfBirth: '2000-01-01',
+    newPersonEmails: '[]'
+  };
+  assert.throws(
+    () => buildSchoolInlinePersonPayload(body, reqUser),
+    /email is required/i
+  );
+});
+
 test('buildSchoolInlinePersonPayload applies defaultDateOfBirth when omitted', () => {
   const body = {
     newPersonFirstName: 'Alex',

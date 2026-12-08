@@ -74,8 +74,21 @@ test('student form and management views include referral links UI', () => {
   assert.match(manager, /btn_rollingRefLinkPickReferral/);
   assert.match(manager, /GenericPickerPresets\.referral/);
   assert.match(manager, /renderProgramSelect/);
+  assert.match(manager, /setProgramSelectMode/);
+  assert.match(manager, /readSelectedProgramIds/);
+  assert.match(manager, /referralLinkDuplicateKey/);
+  assert.match(manager, /selectedOptions/);
+  assert.match(manager, /REFERRAL_LINKS_MAX/);
   const referralModal = read('packages/school/MVC/views/school/partials/studentReferralLinksModal.ejs');
   assert.match(referralModal, /rollingRefLink_programId.*form-select/);
+  assert.match(referralModal, /rollingRefLink_programId.*multiple/);
+  assert.match(referralModal, /rollingRefLink_programHelp/);
+  assert.match(referralModal, /<th>Email<\/th>/);
+  assert.match(referralModal, /<th>Phone<\/th>/);
+  assert.doesNotMatch(referralModal, /<th>Program<\/th>/);
+  assert.match(manager, /formatContactEmailCell/);
+  assert.match(manager, /<th>Email<\/th>.*<th>Phone<\/th>/s);
+  assert.doesNotMatch(manager, /<th>Program<\/th>/);
   assert.doesNotMatch(referralModal, /btn_rollingRefLinkPickProgram/);
   assert.match(manager, /SchoolReferralQuickCreate/);
   const quickModal = read('packages/school/MVC/views/school/partials/referralQuickCreateModal.ejs');
@@ -89,6 +102,10 @@ test('student form and management views include referral links UI', () => {
   const referralRoutes = read('packages/school/MVC/routes/referralRoutes.js');
   assert.match(referralRoutes, /router\.post\('\/api\/quick-create'/);
   assert.match(read('public/scripts/schoolReferralQuickCreate.js'), /\/school\/referrals\/api\/quick-create/);
+  assert.doesNotMatch(read('public/scripts/schoolReferralQuickCreate.js'), /Email address is required/);
+  const referralForm = read('packages/school/MVC/views/school/referral/referralForm.ejs');
+  assert.doesNotMatch(referralForm, /At least one email is required for the new person/);
+  assert.match(read('packages/school/MVC/controllers/school/referralController.js'), /requireEmail:\s*false/);
 });
 
 test('generic picker exposes referral preset', () => {

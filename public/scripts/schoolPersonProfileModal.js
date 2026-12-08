@@ -336,6 +336,15 @@
         saveButton.innerHTML = '<i class="bi bi-save me-1"></i>Save Person Profile';
       }
     }
+    syncEmailRequirementUi();
+  }
+
+  function syncEmailRequirementUi() {
+    const label = document.getElementById('schoolPersonProfileEmailsLabel');
+    if (!label) return;
+    const link = String(currentContext?.linkType || '').trim().toLowerCase();
+    const optionalEmail = link === 'referral' || link === 'student';
+    label.textContent = optionalEmail ? 'Email Addresses' : 'Email Addresses *';
   }
 
   function syncProfileTypeUi(profileType) {
@@ -705,6 +714,7 @@
     if (!modal) return;
     setAlert('');
     applyFocusUi(currentFocus);
+    syncEmailRequirementUi();
     modal.show();
     loadProfile(personId).catch(() => {});
   }

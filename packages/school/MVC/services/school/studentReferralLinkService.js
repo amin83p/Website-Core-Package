@@ -22,6 +22,28 @@ function sanitizeReferralOrgIdsForReferral(row) {
     .filter((id) => isSchoolReferringOrganizationId(id));
 }
 
+function text(value) {
+  return String(value == null ? '' : value).trim();
+}
+
+function readPersonPhone(person = {}) {
+  const direct = text(person?.contact?.phone);
+  if (direct) return direct;
+  const phones = Array.isArray(person?.contact?.phones) ? person.contact.phones : [];
+  for (const row of phones) {
+    const number = text(row?.number);
+    if (number) return number;
+  }
+  return '';
+}
+
+function referralContactFromPerson(person) {
+  return {
+    referralEmail: schoolPersonAccessService.readPersonEmail(person),
+    referralPhone: readPersonPhone(person)
+  };
+}
+
 async function loadReferralMaps(reqUser, options = {}) {
   const referrals = await schoolDataService.fetchAllData('referrals', {}, reqUser, options);
   const referralById = new Map();
@@ -96,11 +118,13 @@ async function enrichReferralLinksForApi(links, { reqUser, options = {} } = {}) 
       : String(row.referralId || '').trim();
     const programLabel = String(program?.name || program?.programCode || row.programId || '').trim();
     const organizationLabel = resolveSchoolReferringOrganizationLabel(row.organizationId);
+    const contact = referralContactFromPerson(person);
     return {
       ...row,
       referralLabel,
       organizationLabel,
-      programLabel
+      programLabel,
+      ...contact
     };
   });
 }
@@ -128,11 +152,14 @@ async function buildReferralLinkPickerOptions(reqUser, activeOrgId, options = {}
     const organizationIds = sanitizeReferralOrgIdsForReferral(row);
     const organizationOptions = organizationIds
       .map((oid) => orgOptionById.get(String(oid)) || { id: oid, label: resolveSchoolReferringOrganizationLabel(oid) });
+    const contact = referralContactFromPerson(person);
     return {
       id,
       label,
       organizationIds,
-      organizationOptions
+      organizationOptions,
+      email: contact.referralEmail,
+      phone: contact.referralPhone
     };
   }).sort((a, b) => String(a.label).localeCompare(String(b.label)));
 
@@ -169,11 +196,14 @@ async function buildReferralPickerOptionFromRecord(row, reqUser, options = {}) {
   const organizationIds = sanitizeReferralOrgIdsForReferral(row);
   const organizationOptions = organizationIds
     .map((oid) => orgOptionById.get(String(oid)) || { id: oid, label: resolveSchoolReferringOrganizationLabel(oid) });
+  const contact = referralContactFromPerson(person);
   return {
     id: String(row.id || '').trim(),
     label,
     organizationIds,
     organizationOptions,
+    email: contact.referralEmail,
+    phone: contact.referralPhone,
     status: String(row.status || 'Active').trim()
   };
 }

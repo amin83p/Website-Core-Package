@@ -124,7 +124,7 @@
               <div class="row g-3 mb-3">
                 <div class="col-lg-6">
                   <div class="card shadow-sm border-0 h-100">
-                    <div class="card-header bg-light fw-bold small text-muted">Emails *</div>
+                    <div class="card-header bg-light fw-bold small text-muted">Emails</div>
                     <div class="card-body">
                       <button type="button" class="btn btn-sm btn-outline-primary mb-2" id="btnAddNewPersonEmail"><i class="bi bi-plus-lg"></i> Add</button>
                       <div id="newPersonEmailsList"></div>
@@ -477,9 +477,6 @@
         if (personMode === 'existing') {
           const personId = document.getElementById('inp_personId')?.value?.trim();
           if (!personId) throw new Error('Please select a Person before saving.');
-        } else {
-          const emails = (newPersonEmails || []).filter((x) => String(x?.email || '').trim());
-          if (!emails.length) throw new Error('At least one email is required for the new person.');
         }
         syncNewPersonHiddenState();
         syncOrganizationHiddenState();

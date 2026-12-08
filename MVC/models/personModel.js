@@ -516,13 +516,14 @@ function validateData(person) {
       const token = String(value || '').trim();
       return token.toUpperCase() === 'N/A' || emailRegex.test(token);
     };
-    const validEmails = person.contact.emails.filter((e) => isAcceptedEmail(e?.email));
+    const nonEmptyEmails = person.contact.emails.filter((e) => String(e?.email || '').trim());
+    const validEmails = nonEmptyEmails.filter((e) => isAcceptedEmail(e?.email));
 
-    if (validEmails.length === 0) {
-      errors.push('At least one valid email address is required.');
+    if (nonEmptyEmails.length > 0 && validEmails.length === 0) {
+      errors.push('At least one valid email address is required when email is provided.');
     }
 
-    const primary = person.contact.emails.find((e) => e.isPrimary) || person.contact.emails[0];
+    const primary = nonEmptyEmails.find((e) => e.isPrimary) || nonEmptyEmails[0];
     if (primary && !isAcceptedEmail(primary.email)) {
       errors.push('The primary email address is invalid.');
     }

@@ -110,10 +110,6 @@
       setAlert('Gender is required.');
       return;
     }
-    if (!email) {
-      setAlert('Email address is required.');
-      return;
-    }
 
     const hasAddress = line1 || city || province || postalCode;
     const payload = {
@@ -127,7 +123,9 @@
       newPersonLastName: last,
       newPersonGender: gender,
       newPersonDateOfBirth: dateOfBirth,
-      newPersonEmails: JSON.stringify([{ type: 'primary', email, isPrimary: true }]),
+      newPersonEmails: email
+        ? JSON.stringify([{ type: 'primary', email, isPrimary: true }])
+        : '[]',
       newPersonPhones: phone
         ? JSON.stringify([{ type: 'mobile', number: phone }])
         : '[]',

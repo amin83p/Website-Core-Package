@@ -28,7 +28,8 @@
                   <th>Referral</th>
                   <th>Organization</th>
                   <th style="width: 16%;">Date</th>
-                  <th>Program</th>
+                  <th>Email</th>
+                  <th>Phone</th>
                   <th class="text-end">Actions</th>
                 </tr>
               </thead>
@@ -59,10 +60,11 @@
               <input type="date" id="rollingRefLink_linkDate" class="form-control form-control-sm">
             </div>
             <div class="col-md-8">
-              <label class="form-label small fw-bold" for="rollingRefLink_programId">Program *</label>
-              <select id="rollingRefLink_programId" class="form-select form-select-sm">
+              <label class="form-label small fw-bold" for="rollingRefLink_programId" id="rollingRefLink_programLabel">Program(s) *</label>
+              <select id="rollingRefLink_programId" class="form-select form-select-sm" multiple size="5" aria-describedby="rollingRefLink_programHelp">
                 <option value="">— Select —</option>
               </select>
+              <div id="rollingRefLink_programHelp" class="form-text small text-muted">Hold Ctrl/Cmd to select multiple programs.</div>
             </div>
             <div class="col-12">
               <label class="form-label small fw-bold" for="rollingRefLink_comment">Comment</label>

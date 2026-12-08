@@ -432,7 +432,10 @@ exports.saveReferral = async (req, res) => {
         lastName: String(body.newPersonLastName || '').trim(),
         acknowledged: schoolPersonNameDuplicateService.isNameDuplicateAcknowledged(body)
       });
-      const personPayload = buildSchoolInlinePersonPayload(body, req.user, { defaultDateOfBirth: '2000-01-01' });
+      const personPayload = buildSchoolInlinePersonPayload(body, req.user, {
+        defaultDateOfBirth: '2000-01-01',
+        requireEmail: false
+      });
       const createdPerson = await dataServiceGlobal.addData('persons', personPayload, req.user, { transactionContext: txContext });
       personId = toPublicId(createdPerson?.id);
       if (!personId) throw new Error('Failed to create person profile before referral registration.');

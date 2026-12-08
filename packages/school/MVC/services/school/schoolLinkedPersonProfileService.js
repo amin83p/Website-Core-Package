@@ -222,9 +222,11 @@ async function updateLinkedPersonProfile({ reqUser, personId, linkType, linkId =
 
   const priorDisplayName = schoolPersonAccessService.formatPersonName(existing, toPublicId(existing.id || personId));
 
+  const link = String(linkType || '').trim().toLowerCase();
+  const allowOptionalEmail = link === 'referral' || link === 'student';
   await validatePersonInput(bodyForCore, {
     isSelfRegistration: false,
-    requirePrimaryEmail: true,
+    requirePrimaryEmail: !allowOptionalEmail,
     existingPersonId: existing.id,
     checkPersonEmailUnique: true,
     checkUserEmailUnique: true

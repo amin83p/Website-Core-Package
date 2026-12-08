@@ -42,10 +42,13 @@ function buildSchoolInlinePersonPayload(body, reqUser, options = {}) {
       .filter((e) => !!e.email)
     : [];
 
+  const requireEmail = options.requireEmail !== false;
   const fallbackEmail = String(body.newPersonEmail || '').trim();
   if (!emails.length && fallbackEmail) emails.push({ type: 'primary', email: fallbackEmail, isPrimary: true });
-  if (!emails.length) throw new Error('At least one email is required for new person registration.');
-  if (!emails.some((e) => e.isPrimary)) emails[0].isPrimary = true;
+  if (!emails.length && requireEmail) {
+    throw new Error('At least one email is required for new person registration.');
+  }
+  if (emails.length && !emails.some((e) => e.isPrimary)) emails[0].isPrimary = true;
 
   const phones = Array.isArray(phonesRaw)
     ? phonesRaw

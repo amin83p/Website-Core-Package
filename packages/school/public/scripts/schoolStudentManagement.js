@@ -1385,9 +1385,11 @@
       rows.map(function (link) {
         const referralLabel = String(link?.referralLabel || link?.referralId || 'Referral').trim();
         const orgLabel = String(link?.organizationLabel || link?.organizationId || '').trim();
-        const programLabel = String(link?.programLabel || link?.programId || '').trim();
+        const email = String(link?.referralEmail || '').trim();
+        const phone = String(link?.referralPhone || '').trim();
         const linkDate = String(link?.linkDate || '').trim();
-        const meta = [orgLabel, linkDate, programLabel].filter(Boolean).join(' · ');
+        const contactMeta = [email, phone].filter(Boolean).join(' · ');
+        const meta = [orgLabel, linkDate, contactMeta].filter(Boolean).join(' · ');
         return [
           '<div class="hub-students-claim-chip">',
           '<div class="hub-students-claim-chip-label">' + escapeHtml(referralLabel) + '</div>',
