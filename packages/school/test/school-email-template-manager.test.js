@@ -140,8 +140,8 @@ test('school email indexes and Settings UI are registered', () => {
   assert.match(mediaPicker, /data\.currentFolder/);
   assert.match(view, /schoolEmailTemplatesPanel/);
   assert.match(view, /schoolSettingsMediaPicker/);
-  assert.match(surveyList, /#school-email-templates/);
-  assert.match(surveyList, /serviceKey=POST_TRAINING_SURVEY/);
+  assert.match(surveyList, /data-pts-email-templates-ui="modal"/);
+  assert.match(surveyList, /postTrainingSurveyEmailTemplatesModal/);
   assert.match(controller, /renderPreviewForInApp/);
   assert.match(controller, /const forwardedValue = typeof req\?\.get === 'function'/);
   assert.match(controller, /forwardedValue == null \? '' : String\(forwardedValue\)/);

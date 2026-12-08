@@ -59,6 +59,7 @@ function resolveSurveyEventSource(event) {
   if (type === 'assignee_changed') return 'assignee';
   if (type === 'survey_update') {
     const channel = normalizeText(event?.updateChannel).toLowerCase();
+    if (channel === 'phone_survey') return 'phone';
     if (channel === 'email' || channel === 'phone' || channel === 'meeting') return channel;
     return 'modifications';
   }

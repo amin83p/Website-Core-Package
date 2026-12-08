@@ -1,10 +1,8 @@
 'use strict';
 
 const { requireCoreModule } = require('./schoolCoreContracts');
-const accessService = requireCoreModule('MVC/services/security');
-const { resolveOperationAdminAccess } = require('./schoolAdminAccessService');
+const postTrainingSurveyQuestionnaireAccessService = require('./postTrainingSurveyQuestionnaireAccessService');
 const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
-const { SCHOOL_SECTIONS, OPERATIONS } = require('../../../config/accessConstants');
 
 function normalizeText(value) {
   return String(value || '').trim();
@@ -21,7 +19,7 @@ function isActiveAssignee(row, actorPersonId) {
 
 function surveyAllowsUpdates(status) {
   const token = normalizeText(status).toLowerCase();
-  return token !== 'draft';
+  return token !== 'draft' && token !== 'closed';
 }
 
 async function evaluateSurveyUpdateAccess(user, surveyRow, ipAddress = '') {
@@ -34,22 +32,18 @@ async function evaluateSurveyUpdateAccess(user, surveyRow, ipAddress = '') {
   if (!user || !surveyRow) return bag;
   if (!surveyAllowsUpdates(surveyRow.status)) return bag;
 
-  const sectionId = SCHOOL_SECTIONS.SCHOOL_STUDENT_SURVEYS;
   const actorPersonId = getActorPersonId(user);
   const assignee = isActiveAssignee(surveyRow, actorPersonId);
 
-  const evaluation = await accessService.evaluateAccess({
+  const canManage = await postTrainingSurveyQuestionnaireAccessService.evaluateSurveySectionAdminAccess(
     user,
-    sectionId,
-    operationId: OPERATIONS.UPDATE,
     ipAddress
-  });
-  const { adminFamily, scopeMode } = await resolveOperationAdminAccess(evaluation);
-  const canManage = Boolean(adminFamily) || scopeMode === 'organization';
+  );
   bag.canAddSurveyUpdate = assignee || canManage;
   bag.canEditSurveyUpdateTimestamp = canManage;
   bag.canManageSurveyUpdateReasons = canManage;
   bag.canManageSurveySwagDelivery = canManage;
+  bag.canAdminEditCompletedSurvey = canManage && normalizeText(surveyRow.status).toLowerCase() === 'completed';
   return bag;
 }
 

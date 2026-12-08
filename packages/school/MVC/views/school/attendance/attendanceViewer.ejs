@@ -832,6 +832,7 @@ function getMatrixEnabledAttendanceStatuses(matrixData) {
 function syncModalAttendanceOptions(enabledStatuses, currentStatus) {
     const enabled = new Set(enabledStatuses || DEFAULT_ENABLED_ATTENDANCE_STATUSES);
     const current = String(currentStatus || '').trim().toLowerCase();
+    const canMarkManualNa = window.CAN_MARK_MANUAL_NA === true;
     document.querySelectorAll('.modal-att-option').forEach((el) => {
         const code = String(el.value || '').trim().toLowerCase();
         const show = enabled.has(code) || code === current;
@@ -839,6 +840,10 @@ function syncModalAttendanceOptions(enabledStatuses, currentStatus) {
         el.classList.toggle('d-none', !show);
         if (label) label.classList.toggle('d-none', !show);
         if (!show) el.checked = false;
+        if (code === 'not_applicable' && show && !canMarkManualNa) {
+            el.disabled = true;
+            if (label) label.classList.add('disabled');
+        }
     });
 }
 
@@ -2129,6 +2134,7 @@ document.addEventListener('DOMContentLoaded', () => {
     setAttendanceBudgetState(window.ATTENDANCE_ACTION_LIMITS || {});
     syncAttendanceRequestBudgetFromUsage();
     window.CAN_EDIT_ATTENDANCE_ROSTER = <%= (typeof canEditAttendanceRoster !== 'undefined' && canEditAttendanceRoster) ? 'true' : 'false' %>;
+    window.CAN_MARK_MANUAL_NA = <%= (typeof canMarkManualNa !== 'undefined' && canMarkManualNa) ? 'true' : 'false' %>;
     window.CAN_MARK_ATTENDANCE_EXCUSED = <%= (typeof canMarkAttendanceExcused !== 'undefined' && canMarkAttendanceExcused) ? 'true' : 'false' %>;
     window.CAN_EDIT_STUDENT_ROSTER_NOTE = <%= (typeof canEditStudentRosterNote !== 'undefined' && canEditStudentRosterNote) ? 'true' : 'false' %>;
     window.CAN_EDIT_EXCUSE_REFERENCE = <%= (typeof canEditExcuseReference !== 'undefined' && canEditExcuseReference) ? 'true' : 'false' %>;
@@ -4774,7 +4780,11 @@ window.openInteractiveModal = function(studentPersonId, sessionId) {
         && !makeupRequired
         && !attendanceEditLocked
         && (!locked || canOverride);
-    const allowStatusEdit = allowEditBase && (!enrollmentNaLocked || canOverride);
+    const voluntaryNaStatusLocked = record.status === 'not_applicable'
+        && window.CAN_MARK_MANUAL_NA !== true
+        && !enrollmentNaLocked;
+    let allowStatusEdit = allowEditBase && (!enrollmentNaLocked || canOverride);
+    if (voluntaryNaStatusLocked) allowStatusEdit = false;
     const fs = document.getElementById('fieldset_cell_attendance');
     if (fs) {
         fs.dataset.allowEditBase = allowEditBase ? 'true' : 'false';
@@ -4791,11 +4801,14 @@ window.openInteractiveModal = function(studentPersonId, sessionId) {
         fs.disabled = !allowEditBase;
     }
     document.querySelectorAll('.modal-att-option').forEach((el) => {
-        el.disabled = !allowStatusEdit;
-    });
-    document.querySelectorAll('.modal-att-option + label').forEach((el) => {
-        if (allowStatusEdit) el.classList.remove('disabled');
-        else el.classList.add('disabled');
+        const code = String(el.value || '').trim().toLowerCase();
+        let optionAllowed = allowStatusEdit;
+        if (code === 'not_applicable' && window.CAN_MARK_MANUAL_NA !== true) {
+            optionAllowed = allowStatusEdit && effStatus === 'not_applicable';
+        }
+        el.disabled = !optionAllowed;
+        const statusLabel = document.querySelector(`label[for="${el.id}"]`);
+        if (statusLabel) statusLabel.classList.toggle('disabled', !optionAllowed);
     });
     const rosterStudentNoteEl = document.getElementById('inp_rosterStudentNote');
     if (rosterStudentNoteEl) rosterStudentNoteEl.disabled = !allowStudentRosterNoteEdit;

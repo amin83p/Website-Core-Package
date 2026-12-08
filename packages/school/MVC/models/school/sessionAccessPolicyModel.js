@@ -28,6 +28,7 @@ function pickStoredPolicyFields(row) {
     completedSessionCurriculumEdit: row.completedSessionCurriculumEdit,
     completedSessionStudentCasesEdit: row.completedSessionStudentCasesEdit,
     naAttendanceVisibility: row.naAttendanceVisibility,
+    naMarkingAccess: row.naMarkingAccess,
     gradebookActivityMakeup: row.gradebookActivityMakeup
   };
 }

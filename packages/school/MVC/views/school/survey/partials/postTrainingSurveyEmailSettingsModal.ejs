@@ -1,0 +1,19 @@
+<div class="modal fade" id="postTrainingSurveyEmailSettingsModal" tabindex="-1" aria-labelledby="ptsEmailSettingsModalLabel" aria-hidden="true" data-bs-backdrop="static">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title fw-bold" id="ptsEmailSettingsModalLabel"><i class="bi bi-shield-check me-2 text-primary"></i>Survey email settings</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body p-0">
+        <%- include('school/settings/partials/postTrainingSurveyEmailSettingsPanel', {
+          canUpdate: true,
+          actionStateId: actionStateId || '',
+          postTrainingSurveyAccessPolicy: (typeof postTrainingSurveyAccessPolicy !== 'undefined' ? postTrainingSurveyAccessPolicy : {}),
+          postTrainingSurveyAccessFieldCatalog: (typeof postTrainingSurveyAccessFieldCatalog !== 'undefined' ? postTrainingSurveyAccessFieldCatalog : []),
+          ptsEmailSettingsModal: true
+        }) %>
+      </div>
+    </div>
+  </div>
+</div>

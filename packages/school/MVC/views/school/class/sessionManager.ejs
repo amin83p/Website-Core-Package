@@ -2333,6 +2333,7 @@
     <% const sessionNotesDisabledAttr = sessionNotesReadOnly ? 'disabled' : ''; %>
     <% const canEditSessionMetadataPageFlag = typeof canEditSessionMetadata !== 'undefined' && canEditSessionMetadata === true; %>
     <% const canOverrideEnrollmentNaLockFlag = typeof canOverrideEnrollmentNaLock !== 'undefined' && canOverrideEnrollmentNaLock === true; %>
+    <% const canMarkManualNaFlag = typeof canMarkManualNa !== 'undefined' && canMarkManualNa === true; %>
     <% const enrollmentLockedPersonIdSet = new Set((Array.isArray(enrollmentLockedAttendancePersonIds) ? enrollmentLockedAttendancePersonIds : []).map((id) => String(id || '').trim()).filter(Boolean)); %>
     <% function jsonForScript(value) {
         if (value === undefined) return 'undefined';
@@ -3224,9 +3225,11 @@
                                 <button type="button" class="btn att-bulk-btn att-bulk-btn-absent" id="btnAllAbsent" title="Mark all editable students absent">
                                     <i class="bi bi-x-lg" aria-hidden="true"></i><span class="att-bulk-btn-text">All Absent</span>
                                 </button>
+                                <% if (canMarkManualNaFlag) { %>
                                 <button type="button" class="btn att-bulk-btn att-bulk-btn-na" id="btnAllNotApplicable" title="Mark all editable students N/A">
                                     <i class="bi bi-dash-circle" aria-hidden="true"></i><span class="att-bulk-btn-text">All N/A</span>
                                 </button>
+                                <% } %>
                             </div>
                         </div>
                         <% } %>
@@ -3275,7 +3278,13 @@
                                     <% } else { %>
                                         <% session.roster.forEach((student, i) => { %>
                                             <% const enrollmentNaRowLocked = enrollmentLockedPersonIdSet.has(String(student.personId || '').trim()) && !canOverrideEnrollmentNaLockFlag; %>
-                                            <% const rowDisabledAttr = (attendanceReadOnly || enrollmentNaRowLocked) ? 'disabled' : ''; %>
+                                            <% const studentAttendanceNorm = String(student.attendance || '').trim().toLowerCase(); %>
+                                            <% const studentIsNaStatus = studentAttendanceNorm === 'not_applicable' || studentAttendanceNorm === 'n/a' || studentAttendanceNorm === 'na'; %>
+                                            <% const voluntaryNaStatusReadOnly = studentIsNaStatus && !canMarkManualNaFlag && !enrollmentNaRowLocked; %>
+                                            <% const rowDisabledAttr = (attendanceReadOnly || enrollmentNaRowLocked || voluntaryNaStatusReadOnly) ? 'disabled' : ''; %>
+                                            <% const naRadioDisabledAttr = (attendanceReadOnly || enrollmentNaRowLocked || voluntaryNaStatusReadOnly || !canMarkManualNaFlag) ? 'disabled' : ''; %>
+                                            <% const naRadioLabelClass = (naRadioDisabledAttr && !studentIsNaStatus) ? ' disabled' : ''; %>
+                                            <% const naRadioTitle = canMarkManualNaFlag ? 'Not applicable — click note icon to view reason' : 'N/A — only attendance administrators can mark or clear voluntary N/A'; %>
                                             <tr class="roster-row" data-personid="<%= student.personId %>" data-student-name="<%= student.name %>"
                                                 data-enrollment-na-locked="<%= enrollmentNaRowLocked ? 'true' : 'false' %>"
                                                 data-na-note="<%= (student.naNote || '').replace(/"/g, '&quot;') %>"
@@ -3311,8 +3320,8 @@
                                                             <label class="btn att-label" for="acf_<%= i %>" title="Absent Camera Off"><i class="bi bi-camera-video-off"></i> ACF</label>
                                                             <% } %>
                                                             <% if (isAttendanceStatusShown('not_applicable', student.attendance)) { %>
-                                                            <input type="radio" class="btn-check att-radio" name="att_<%= i %>" id="na_<%= i %>" value="not_applicable" <%= (student.attendance === 'not_applicable' || student.attendance === 'N/A' || student.attendance === 'n/a') ? 'checked' : '' %> <%- rowDisabledAttr %>>
-                                                            <label class="btn att-label js-na-status-label" for="na_<%= i %>" title="Not applicable — click note icon to view reason"><i class="bi bi-dash-circle"></i> N/A</label>
+                                                            <input type="radio" class="btn-check att-radio" name="att_<%= i %>" id="na_<%= i %>" value="not_applicable" <%= (student.attendance === 'not_applicable' || student.attendance === 'N/A' || student.attendance === 'n/a') ? 'checked' : '' %> <%- naRadioDisabledAttr %>>
+                                                            <label class="btn att-label js-na-status-label<%= naRadioLabelClass %>" for="na_<%= i %>" title="<%= naRadioTitle %>"><i class="bi bi-dash-circle"></i> N/A</label>
                                                             <% const showNaNoteBtn = (student.attendance === 'not_applicable' || student.attendance === 'N/A' || student.attendance === 'n/a'); %>
                                                             <% if (showNaNoteBtn) { %>
                                                             <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 ms-1 js-na-note-trigger" title="View N/A note" aria-label="View N/A note for <%= student.name %>"><i class="bi bi-info-circle"></i></button>
@@ -5002,6 +5011,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const sessionCanEditScheduleFields = sessionCanEditMetadata || sessionCanEditOneOnOneSchedule;
     const sessionAttendanceReadOnly = <%- jsonForScript(Boolean(attendanceReadOnly)) %>;
     window.sessionAttendanceReadOnly = sessionAttendanceReadOnly;
+    window.canMarkManualNa = <%- jsonForScript(Boolean(typeof canMarkManualNa !== 'undefined' && canMarkManualNa === true)) %>;
     let attendanceExcuseReasonsState = <%- jsonForScript(Array.isArray(typeof attendanceExcuseReasons !== 'undefined' ? attendanceExcuseReasons : null) ? attendanceExcuseReasons : []) %>;
     const canManageAttendanceExcuseReasonCatalog = <%- jsonForScript(Boolean(typeof canManageAttendanceExcuseReasons !== 'undefined' && canManageAttendanceExcuseReasons)) %>;
     const sessionCanUploadAttendanceFiles = <%- jsonForScript(Boolean(typeof canUploadAttendanceFiles !== 'undefined' && canUploadAttendanceFiles)) %>;
@@ -10274,6 +10284,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     function applyBulkAttendance(value) {
+        if (value === 'not_applicable' && window.canMarkManualNa !== true) return;
         document.querySelectorAll('.roster-row').forEach((row) => {
             const target = row.querySelector(`.att-radio[value="${value}"]`);
             if (target && !target.disabled) target.checked = true;

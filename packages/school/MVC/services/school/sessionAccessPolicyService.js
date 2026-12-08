@@ -136,8 +136,19 @@ const DEFAULT_POLICY = Object.freeze({
     makeupRequiredNa: false,
     capReachedNa: false
   }),
+  naMarkingAccess: Object.freeze({
+    restrictManualNaMarking: true,
+    allowAdminFamilyA: true,
+    allowAdminFamilyB: true
+  }),
   gradebookActivityMakeup: DEFAULT_GRADEBOOK_ACTIVITY_MAKEUP
 });
+
+const NA_MARKING_ACCESS_POLICY_KEYS = Object.freeze([
+  'restrictManualNaMarking',
+  'allowAdminFamilyA',
+  'allowAdminFamilyB'
+]);
 
 const NA_VISIBILITY_LOCKED = Object.freeze({
   teacherNa: true,
@@ -406,6 +417,20 @@ function resolveNaAttendanceVisibility(input = {}) {
   return normalizeNaAttendanceVisibility(input, DEFAULT_POLICY.naAttendanceVisibility);
 }
 
+function normalizeNaMarkingAccess(input = {}, fallback = DEFAULT_POLICY.naMarkingAccess) {
+  const source = input && typeof input === 'object' ? input : {};
+  const base = fallback && typeof fallback === 'object' ? fallback : DEFAULT_POLICY.naMarkingAccess;
+  const normalized = {};
+  NA_MARKING_ACCESS_POLICY_KEYS.forEach((key) => {
+    normalized[key] = boolFlag(source[key], base[key] === true);
+  });
+  return normalized;
+}
+
+function resolveNaMarkingAccess(input = {}) {
+  return normalizeNaMarkingAccess(input, DEFAULT_POLICY.naMarkingAccess);
+}
+
 function normalizePolicyFromStored(input = {}) {
   return {
     uncompletedSessionNotification: normalizeNotificationSettings(input.uncompletedSessionNotification),
@@ -436,6 +461,10 @@ function normalizePolicyFromStored(input = {}) {
     naAttendanceVisibility: normalizeNaAttendanceVisibility(
       input.naAttendanceVisibility,
       DEFAULT_POLICY.naAttendanceVisibility
+    ),
+    naMarkingAccess: normalizeNaMarkingAccess(
+      input.naMarkingAccess,
+      DEFAULT_POLICY.naMarkingAccess
     ),
     gradebookActivityMakeup: normalizeGradebookActivityMakeupSettings(
       input.gradebookActivityMakeup,
@@ -562,10 +591,13 @@ module.exports = {
   normalizeGradebookActivityMakeupSettings,
   NA_VISIBILITY_LOCKED,
   NA_VISIBILITY_POLICY_KEYS,
+  NA_MARKING_ACCESS_POLICY_KEYS,
   TEMPLATE_TOKENS,
   DEFAULT_POLICY,
   normalizeNaAttendanceVisibility,
   resolveNaAttendanceVisibility,
+  normalizeNaMarkingAccess,
+  resolveNaMarkingAccess,
   normalizePolicyFromStored,
   normalizePolicyFromForm,
   resolvePolicy,

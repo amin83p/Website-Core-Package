@@ -3,6 +3,7 @@
 const postTrainingSurveyService = require('../../services/school/postTrainingSurveyService');
 const postTrainingSurveyTimelineService = require('../../services/school/postTrainingSurveyTimelineService');
 const postTrainingSurveyUpdateReasonPolicyModel = require('../../models/school/postTrainingSurveyUpdateReasonPolicyModel');
+const postTrainingSurveyUpdateReasonPolicyService = require('../../services/school/postTrainingSurveyUpdateReasonPolicyService');
 const postTrainingSurveyUpdateAccessService = require('../../services/school/postTrainingSurveyUpdateAccessService');
 const postTrainingSurveyDeleteAccessService = require('../../services/school/postTrainingSurveyDeleteAccessService');
 const postTrainingSurveyPlannerService = require('../../services/school/postTrainingSurveyPlannerService');
@@ -14,6 +15,7 @@ const postTrainingSurveyAccessPolicyService = require('../../services/school/pos
 const postTrainingSurveyQuestionnaireService = require('../../services/school/postTrainingSurveyQuestionnaireService');
 const postTrainingSurveySwagService = require('../../services/school/postTrainingSurveySwagService');
 const postTrainingSurveySwagDeliveryService = require('../../services/school/postTrainingSurveySwagDeliveryService');
+const postTrainingSurveyAssistedResponseService = require('../../services/school/postTrainingSurveyAssistedResponseService');
 const { DELIVERY_ADDRESS_FIELDS } = require('../../models/school/postTrainingSurveyDeliveryAddress');
 const { requireCoreModule } = require('../../services/school/schoolCoreContracts');
 const paginate = requireCoreModule('MVC/utils/paginationHelper');
@@ -41,13 +43,34 @@ async function canCreateSurvey(reqUser, ipAddress = '') {
 }
 
 async function canManageEmailTemplates(reqUser, ipAddress = '') {
-  const evaluation = await accessService.evaluateAccess({
-    user: reqUser,
+  return postTrainingSurveyQuestionnaireAccessService.evaluateSurveySectionAdminAccess(reqUser, ipAddress);
+}
+
+async function assertSurveySectionAdmin(reqUser, ipAddress = '') {
+  const allowed = await postTrainingSurveyQuestionnaireAccessService.evaluateSurveySectionAdminAccess(reqUser, ipAddress);
+  if (!allowed) {
+    const error = new Error('You do not have access to this area yet. If you need it for your work, please contact your administrator or support team to request access.');
+    error.statusCode = 403;
+    throw error;
+  }
+  return true;
+}
+
+async function assertCanPerformSurveyEmailOutreach(req, surveyId) {
+  const orgId = getActiveOrgIdOrThrow(req.user);
+  const id = String(surveyId || '').trim();
+  const updateEvaluation = await accessService.evaluateAccess({
+    user: req.user,
     sectionId: SCHOOL_SECTIONS.SCHOOL_STUDENT_SURVEYS,
     operationId: OPERATIONS.UPDATE,
-    ipAddress
+    ipAddress: req.ip
   });
-  return Boolean(evaluation?.allowed);
+  if (updateEvaluation?.allowed) return;
+  if (await postTrainingSurveyQuestionnaireAccessService.evaluateSurveySectionAdminAccess(req.user, req.ip)) {
+    return;
+  }
+  const survey = await postTrainingSurveyService.getSurveyById(id, orgId, req.user, { ipAddress: req.ip });
+  await postTrainingSurveyUpdateAccessService.assertCanAddSurveyUpdate(req.user, survey, req.ip);
 }
 
 exports.listSurveys = async (req, res) => {
@@ -56,6 +79,9 @@ exports.listSurveys = async (req, res) => {
     const canCreate = await canCreateSurvey(req.user, req.ip);
     const canManageTemplates = await canManageEmailTemplates(req.user, req.ip);
     const canManageQuestionnaire = await postTrainingSurveyQuestionnaireAccessService.evaluateCanManageQuestionnaire(req.user, req.ip);
+    const postTrainingSurveyAccessPolicy = canManageTemplates
+      ? await postTrainingSurveyAccessPolicyService.getPolicyForOrg(orgId)
+      : null;
     const query = await buildDataServiceQuery(req.query, { allowedExactKeys: ['status', 'studentId', 'assigneePersonId'] });
     const searchDefaultKeyword = settingService.getValue('app', 'searchDefaultKeyword') || 'aaa';
     if (query.q === searchDefaultKeyword) query.q = '';
@@ -74,6 +100,10 @@ exports.listSurveys = async (req, res) => {
       canCreateSurvey: canCreate,
       canManageEmailTemplates: canManageTemplates,
       canManageQuestionnaire,
+      postTrainingSurveyAccessPolicy,
+      postTrainingSurveyAccessFieldCatalog: canManageTemplates
+        ? postTrainingSurveyAccessPolicyService.getFieldCatalog()
+        : [],
       emailTemplatePlaceholders: postTrainingSurveyEmailTemplateService.PLACEHOLDER_DEFINITIONS,
       includeModal: true,
       includeModal_Table: true,
@@ -102,6 +132,7 @@ exports.showDetail = async (req, res) => {
       survey = postTrainingSurveyService.decorateListRow(survey, capabilities, req.user, updateAccess, deleteAccess);
     }
     const reasonPolicy = await postTrainingSurveyUpdateReasonPolicyModel.getPolicyForOrg(orgId);
+    const normalizedReasonPolicy = postTrainingSurveyUpdateReasonPolicyService.normalizePolicyFromStored(reasonPolicy);
     const reasonAccess = await postTrainingSurveyUpdateAccessService.evaluateSurveyUpdateAccess(req.user, survey, req.ip);
     const canManageSwagDelivery = reasonAccess.canManageSurveySwagDelivery && Boolean(survey.studentResponse?.swagOffer?.selection);
     const studentFile = canManageSwagDelivery
@@ -116,7 +147,8 @@ exports.showDetail = async (req, res) => {
       actionStateId: req.actionStateId,
       canCreateSurvey: await canCreateSurvey(req.user, req.ip),
       viewerUrl: postTrainingSurveyService.buildViewerUrl(survey),
-      surveyUpdateReasons: Array.isArray(reasonPolicy?.reasons) ? reasonPolicy.reasons : [],
+      surveyUpdateReasons: normalizedReasonPolicy.reasons,
+      notesByOutcome: normalizedReasonPolicy.notesByOutcome,
       canManageSurveyUpdateReasons: reasonAccess.canManageSurveyUpdateReasons === true,
       canManageSwagDelivery,
       studentFile,
@@ -190,9 +222,13 @@ exports.getSurveyUpdateReasonsApi = async (req, res) => {
     const orgId = getActiveOrgIdOrThrow(req.user);
     const policy = await postTrainingSurveyUpdateReasonPolicyModel.getPolicyForOrg(orgId);
     const access = await postTrainingSurveyUpdateAccessService.evaluateSurveyUpdateAccess(req.user, {}, req.ip);
+    const notesByOutcome = policy?.notesByOutcome && typeof policy.notesByOutcome === 'object'
+      ? policy.notesByOutcome
+      : postTrainingSurveyUpdateReasonPolicyService.defaultNotesByOutcome();
     return res.json({
       status: 'success',
       reasons: Array.isArray(policy?.reasons) ? policy.reasons : [],
+      notesByOutcome,
       canManage: access.canManageSurveyUpdateReasons === true
     });
   } catch (error) {
@@ -247,14 +283,20 @@ exports.saveSurveyUpdateReasonsApi = async (req, res) => {
       throw error;
     }
     const raw = req.body?.reasons;
+    const patch = req.body && typeof req.body === 'object' ? req.body : {};
+    const savePayload = patch.notesByOutcome && typeof patch.notesByOutcome === 'object'
+      ? { notesByOutcome: patch.notesByOutcome }
+      : { reasons: Array.isArray(raw) ? raw : [] };
     const saved = await postTrainingSurveyUpdateReasonPolicyModel.savePolicyForOrg(
       orgId,
-      { reasons: Array.isArray(raw) ? raw : [] },
+      savePayload,
       req.user?.id || req.user?._id || 'system'
     );
+    const normalized = postTrainingSurveyUpdateReasonPolicyService.normalizePolicyFromStored(saved);
     return res.json({
       status: 'success',
-      reasons: Array.isArray(saved?.reasons) ? saved.reasons : []
+      reasons: normalized.reasons,
+      notesByOutcome: normalized.notesByOutcome
     });
   } catch (error) {
     const status = error.statusCode || 400;
@@ -266,6 +308,7 @@ exports.addSurveyUpdateApi = async (req, res) => {
   try {
     const orgId = getActiveOrgIdOrThrow(req.user);
     const id = String(req.params.id || '').trim();
+    await assertCanPerformSurveyEmailOutreach(req, id);
     const survey = await postTrainingSurveyService.addSurveyUpdate(id, orgId, req.user, req.body || {}, req.ip);
     return res.json({ status: 'success', survey });
   } catch (error) {
@@ -329,7 +372,17 @@ exports.previewSurveyEmailApi = async (req, res) => {
   try {
     const orgId = getActiveOrgIdOrThrow(req.user);
     const id = String(req.params.id || '').trim();
-    const preview = await postTrainingSurveyEmailDeliveryService.prepareEmail({
+    await assertCanPerformSurveyEmailOutreach(req, id);
+    const survey = await postTrainingSurveyService.getSurveyById(id, orgId, req.user, { ipAddress: req.ip });
+    const deliveryStatus = await postTrainingSurveyEmailDeliveryService.getDeliveryStatus({
+      orgId,
+      surveyId: id,
+      survey
+    });
+    const prepare = deliveryStatus.completed
+      ? postTrainingSurveyEmailDeliveryService.prepareEmailPreview.bind(postTrainingSurveyEmailDeliveryService)
+      : postTrainingSurveyEmailDeliveryService.prepareEmail.bind(postTrainingSurveyEmailDeliveryService);
+    const preview = await prepare({
       surveyId: id,
       orgId,
       reqUser: req.user,
@@ -347,6 +400,7 @@ exports.sendSurveyEmailApi = async (req, res) => {
   try {
     const orgId = getActiveOrgIdOrThrow(req.user);
     const id = String(req.params.id || '').trim();
+    await assertCanPerformSurveyEmailOutreach(req, id);
     const result = await postTrainingSurveyEmailDeliveryService.sendPreparedEmail({
       surveyId: id,
       orgId,
@@ -354,7 +408,8 @@ exports.sendSurveyEmailApi = async (req, res) => {
       req,
       draftId: req.body?.draftId,
       sendNow: req.body?.sendNow !== false,
-      sendAtLocal: req.body?.sendAtLocal
+      sendAtLocal: req.body?.sendAtLocal,
+      notes: req.body?.notes
     });
     return res.json({ status: 'success', result });
   } catch (error) {
@@ -365,20 +420,48 @@ exports.sendSurveyEmailApi = async (req, res) => {
 
 const PREVIEW_PATH = '/school/post-training-surveys/questionnaire/preview';
 
-function renderStudentSurvey(req, res, responseContext, { preview = false, swagItems = [], usesSampleItems = false } = {}) {
+function renderStudentSurvey(req, res, responseContext, options = {}) {
+  const {
+    preview = false,
+    swagItems = [],
+    usesSampleItems = false,
+    assistedSurveyId = ''
+  } = options;
   const token = req.params.token;
-  const surveyUrl = token ? `${postTrainingSurveyEmailDeliveryService.PUBLIC_RESPONSE_PATH}${encodeURIComponent(token)}` : '';
-  const verify = !responseContext.expired && responseContext.authenticationRequired && !responseContext.verified
+  const assistedId = String(assistedSurveyId || '').trim();
+  let surveyUrl = '';
+  let completionApiUrl = '';
+  let verificationApiUrl = '';
+  let swagApiUrl = '';
+  let assistedMode = '';
+  if (assistedId) {
+    const base = `/school/post-training-surveys/${encodeURIComponent(assistedId)}/assisted-response`;
+    surveyUrl = base;
+    completionApiUrl = `/school/post-training-surveys/api/${encodeURIComponent(assistedId)}/assisted-response/complete`;
+    swagApiUrl = `/school/post-training-surveys/api/${encodeURIComponent(assistedId)}/assisted-response/swag`;
+    verificationApiUrl = '';
+    assistedMode = text(responseContext.assistedMode || req.query?.mode || 'collect');
+  } else {
+    surveyUrl = token ? `${postTrainingSurveyEmailDeliveryService.PUBLIC_RESPONSE_PATH}${encodeURIComponent(token)}` : '';
+    completionApiUrl = surveyUrl ? `${surveyUrl}/complete` : '';
+    verificationApiUrl = surveyUrl ? `${surveyUrl}/verify` : '';
+    swagApiUrl = surveyUrl ? `${surveyUrl}/swag` : '';
+  }
+  const verify = !assistedId && !responseContext.expired && responseContext.authenticationRequired && !responseContext.verified
     && (!responseContext.completed || responseContext.pendingSwag);
-  const showThankYou = responseContext.completed && !verify && !swagItems.length;
-  const shell = verify ? getPublicShellPageLocals() : {};
+  const showThankYou = responseContext.completed
+    && responseContext.allowCompletedQuestionnaire !== true
+    && !verify
+    && !swagItems.length;
+  const shell = getPublicShellPageLocals();
+  const surveyUser = req.user || undefined;
   return res.render('school/survey/postTrainingSurveyPublicResponse', {
     ...shell,
     title: `${preview ? 'Preview | ' : ''}${showThankYou ? 'Thank you | ' : ''}Post Training Survey`,
-    user: null,
-    bodyClass: verify ? `${shell.bodyClass} pts-public` : 'pts-public',
-    mainClass: verify ? `${shell.mainClass} pts-public-main` : 'pts-public-main',
-    pageCss: verify ? [shell.pageCss, 'postTrainingSurveyPublicPage.css'] : 'postTrainingSurveyPublicPage.css',
+    user: surveyUser,
+    bodyClass: `${shell.bodyClass} pts-public`,
+    mainClass: `${shell.mainClass} pts-public-main`,
+    pageCss: [shell.pageCss, 'postTrainingSurveyPublicPage.css'],
     pageScript: 'postTrainingSurveyPublicForm.js',
     includeModal: true,
     verify,
@@ -389,11 +472,33 @@ function renderStudentSurvey(req, res, responseContext, { preview = false, swagI
     deliveryAddressFields: DELIVERY_ADDRESS_FIELDS,
     previewSwagUrl: preview ? `${PREVIEW_PATH}/swag` : '',
     previewThankYouUrl: preview ? `${PREVIEW_PATH}/thank-you` : '',
-    completionApiUrl: surveyUrl ? `${surveyUrl}/complete` : '',
-    verificationApiUrl: surveyUrl ? `${surveyUrl}/verify` : '',
-    swagApiUrl: surveyUrl ? `${surveyUrl}/swag` : '',
+    completionApiUrl,
+    verificationApiUrl,
+    swagApiUrl,
+    assistedMode,
+    assistedSurveyId: assistedId,
+    assistedQuestionsUrl: assistedId
+      ? postTrainingSurveyAssistedResponseService.assistedResponseUrl(assistedId, assistedMode, { step: 'questions' })
+      : '',
+    assistedSwagPageUrl: assistedId
+      ? postTrainingSurveyAssistedResponseService.assistedResponseSwagUrl(assistedId, assistedMode)
+      : '',
+    progressSaveApiUrl: assistedId
+      ? `/school/post-training-surveys/api/${encodeURIComponent(assistedId)}/assisted-response/save-progress`
+      : (token ? `${surveyUrl}/save-progress` : ''),
+    swagDraftSaveApiUrl: assistedId
+      ? `/school/post-training-surveys/api/${encodeURIComponent(assistedId)}/assisted-response/save-swag-draft`
+      : '',
+    draftAnswers: Array.isArray(responseContext.draftAnswers) ? responseContext.draftAnswers : [],
+    draftSwag: responseContext.assistedSwagDraft && typeof responseContext.assistedSwagDraft === 'object'
+      ? responseContext.assistedSwagDraft
+      : null,
     csrfToken: req.session?.csrfToken || ''
   });
+}
+
+function text(value) {
+  return String(value == null ? '' : value).trim();
 }
 
 exports.setStudentSurveyHeaders = (_req, res, next) => {
@@ -517,6 +622,24 @@ exports.completePublicSurveyApi = async (req, res) => {
   }
 };
 
+exports.savePublicSurveyProgressApi = async (req, res) => {
+  try {
+    const result = await postTrainingSurveyEmailDeliveryService.savePublicSurveyProgress(
+      req.params.token,
+      req,
+      req.body || {}
+    );
+    return res.json({ status: 'success', result });
+  } catch (error) {
+    const status = error.statusCode || 400;
+    return res.status(status).json({
+      status: 'error',
+      message: error.message,
+      assigneeContact: error.assigneeContact || null
+    });
+  }
+};
+
 exports.listSwagOptionsApi = async (req, res) => {
   try {
     const orgId = getActiveOrgIdOrThrow(req.user);
@@ -583,6 +706,42 @@ exports.listEmailTemplatesApi = async (req, res) => {
   }
 };
 
+exports.getPostTrainingSurveyEmailSettingsApi = async (req, res) => {
+  try {
+    await assertSurveySectionAdmin(req.user, req.ip);
+    const orgId = getActiveOrgIdOrThrow(req.user);
+    const policy = await postTrainingSurveyAccessPolicyService.getPolicyForOrg(orgId);
+    return res.json({
+      status: 'success',
+      policy,
+      fields: postTrainingSurveyAccessPolicyService.getFieldCatalog()
+    });
+  } catch (error) {
+    const status = Number(error?.statusCode) || 500;
+    return res.status(status).json({ status: 'error', message: error.message });
+  }
+};
+
+exports.savePostTrainingSurveyEmailSettingsApi = async (req, res) => {
+  try {
+    await assertSurveySectionAdmin(req.user, req.ip);
+    const orgId = getActiveOrgIdOrThrow(req.user);
+    const policy = await postTrainingSurveyAccessPolicyService.savePolicyForOrg(
+      orgId,
+      req.body || {},
+      req.user?.id || req.user?.userId || 'system'
+    );
+    return res.json({
+      status: 'success',
+      message: 'Post Training Survey email settings were updated.',
+      policy
+    });
+  } catch (error) {
+    const status = Number(error?.statusCode) || 400;
+    return res.status(status).json({ status: 'error', message: error.message });
+  }
+};
+
 exports.getEmailTemplateApi = async (req, res) => {
   try {
     const orgId = getActiveOrgIdOrThrow(req.user);
@@ -642,3 +801,141 @@ exports.previewEmailTemplateApi = async (req, res) => {
 
 exports.evaluateCanCreateSurvey = canCreateSurvey;
 exports.evaluateCanManageEmailTemplates = canManageEmailTemplates;
+
+exports.showAssistedResponse = async (req, res) => {
+  try {
+    const orgId = getActiveOrgIdOrThrow(req.user);
+    const id = String(req.params.id || '').trim();
+    const mode = postTrainingSurveyAssistedResponseService.normalizeMode(req.query?.mode);
+    const focusQuestions = text(req.query?.step).toLowerCase() === 'questions';
+    const responseContext = await postTrainingSurveyAssistedResponseService.getAssistedResponseContext(
+      id,
+      orgId,
+      req.user,
+      { mode, ipAddress: req.ip, focusQuestions }
+    );
+    if (
+      responseContext.pendingSwag
+      && !focusQuestions
+      && mode !== postTrainingSurveyAssistedResponseService.MODES.ADMIN_EDIT
+    ) {
+      return res.redirect(postTrainingSurveyAssistedResponseService.assistedResponseSwagUrl(id, mode));
+    }
+    res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+    return renderStudentSurvey(req, res, responseContext, { assistedSurveyId: id });
+  } catch (error) {
+    const status = error.statusCode || 400;
+    return res.status(status).render('error', { title: 'Survey unavailable', message: error.message, user: req.user });
+  }
+};
+
+exports.showAssistedSwag = async (req, res) => {
+  try {
+    const orgId = getActiveOrgIdOrThrow(req.user);
+    const id = String(req.params.id || '').trim();
+    const mode = postTrainingSurveyAssistedResponseService.normalizeMode(req.query?.mode);
+    const swag = await postTrainingSurveyAssistedResponseService.getAssistedSwagContext(
+      id,
+      orgId,
+      req.user,
+      { mode, ipAddress: req.ip }
+    );
+    if (!swag) {
+      return res.redirect(postTrainingSurveyAssistedResponseService.assistedResponseUrl(id, mode));
+    }
+    res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+    return renderStudentSurvey(
+      req,
+      res,
+      {
+        completed: true,
+        verified: true,
+        authenticationRequired: false,
+        expired: false,
+        overallMark: swag.overallMark,
+        assistedMode: mode,
+        assistedSwagDraft: swag.assistedSwagDraft || null
+      },
+      { swagItems: swag.items, assistedSurveyId: id }
+    );
+  } catch (error) {
+    const status = error.statusCode || 400;
+    return res.status(status).render('error', { title: 'Survey unavailable', message: error.message, user: req.user });
+  }
+};
+
+exports.completeAssistedResponseApi = async (req, res) => {
+  try {
+    const orgId = getActiveOrgIdOrThrow(req.user);
+    const id = String(req.params.id || '').trim();
+    const mode = postTrainingSurveyAssistedResponseService.normalizeMode(req.body?.mode || req.query?.mode);
+    const result = await postTrainingSurveyAssistedResponseService.completeAssistedResponse(
+      id,
+      orgId,
+      req.user,
+      req.body || {},
+      { mode, ipAddress: req.ip }
+    );
+    return res.json({ status: 'success', result });
+  } catch (error) {
+    const status = error.statusCode || 400;
+    return res.status(status).json({ status: 'error', message: error.message });
+  }
+};
+
+exports.saveAssistedSwagDraftApi = async (req, res) => {
+  try {
+    const orgId = getActiveOrgIdOrThrow(req.user);
+    const id = String(req.params.id || '').trim();
+    const mode = postTrainingSurveyAssistedResponseService.normalizeMode(req.body?.mode || req.query?.mode);
+    const result = await postTrainingSurveyAssistedResponseService.saveAssistedSwagDraft(
+      id,
+      orgId,
+      req.user,
+      req.body || {},
+      { mode, ipAddress: req.ip }
+    );
+    return res.json({ status: 'success', result });
+  } catch (error) {
+    const status = error.statusCode || 400;
+    return res.status(status).json({ status: 'error', message: error.message });
+  }
+};
+
+exports.saveAssistedProgressApi = async (req, res) => {
+  try {
+    const orgId = getActiveOrgIdOrThrow(req.user);
+    const id = String(req.params.id || '').trim();
+    const mode = postTrainingSurveyAssistedResponseService.normalizeMode(req.body?.mode || req.query?.mode);
+    const result = await postTrainingSurveyAssistedResponseService.saveAssistedProgress(
+      id,
+      orgId,
+      req.user,
+      req.body || {},
+      { mode, ipAddress: req.ip }
+    );
+    return res.json({ status: 'success', result });
+  } catch (error) {
+    const status = error.statusCode || 400;
+    return res.status(status).json({ status: 'error', message: error.message });
+  }
+};
+
+exports.submitAssistedSwagApi = async (req, res) => {
+  try {
+    const orgId = getActiveOrgIdOrThrow(req.user);
+    const id = String(req.params.id || '').trim();
+    const mode = postTrainingSurveyAssistedResponseService.normalizeMode(req.body?.mode || req.query?.mode);
+    const result = await postTrainingSurveyAssistedResponseService.submitAssistedSwag(
+      id,
+      orgId,
+      req.user,
+      req.body || {},
+      { mode, ipAddress: req.ip }
+    );
+    return res.json({ status: 'success', result });
+  } catch (error) {
+    const status = error.statusCode || 400;
+    return res.status(status).json({ status: 'error', message: error.message });
+  }
+};

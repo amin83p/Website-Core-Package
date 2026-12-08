@@ -34,11 +34,14 @@ const deliveryAddress = {
 
 function setup(t, options = {}) {
   const token = { id: 'issued-invitation', surveyId: 'survey', orgId: 'org', status: 'issued', issuedAt: new Date().toISOString() };
+  const assigneePersonId = options.assigneeContact ? 'assignee' : '';
   let survey = surveyModel.normalizeStoredSurvey({
     id: token.surveyId,
     orgId: token.orgId,
     studentId: 'student',
     studentNameSnapshot: 'Jordan',
+    assigneePersonId,
+    assigneeNameSnapshot: assigneePersonId ? 'Staff Assignee' : '',
     status: 'new',
     offerSwagAfterCompletion: options.offer !== false,
     eligibleSwagIds: options.noSwagAssigned ? [] : ['shirt', 'pin', 'hidden', 'external']
@@ -92,11 +95,17 @@ function setup(t, options = {}) {
     assertOrganizationScope(scope);
     return [{ id: 'student', orgId: 'org', personId: 'person' }];
   });
-  if (options.verify) {
+  if (options.verify || options.assigneeContact) {
     t.mock.method(personAccess, 'getPersonById', async ({ reqUser, personId }) => {
       assert.equal(reqUser.activeOrgId, token.orgId);
-      assert.equal(personId, 'person');
-      return { id: 'person', name: { first: 'Jordan' } };
+      if (personId === 'assignee') {
+        return { id: 'assignee', contact: { email: 'assignee@example.test' } };
+      }
+      if (options.verify) {
+        assert.equal(personId, 'person');
+        return { id: 'person', name: { first: 'Jordan' } };
+      }
+      return null;
     });
   }
   const catalog = [
@@ -286,8 +295,11 @@ async function startSurveySite(t) {
 function assertPageShell(html) {
   assert.match(html, /<header id="main-header">/);
   assert.match(html, /<footer class="site-footer-collapsible/);
-  assert.match(html, /<body class="[^"]*\bpts-public">/);
-  assert.match(html, /<main class="[^"]*\bpts-public-main">/);
+  assert.match(html, /<body class="[^"]*\bpts-public\b/);
+  assert.match(html, /<body class="[^"]*\bhome-public-body\b/);
+  assert.match(html, /<main class="[^"]*\bpts-public-main\b/);
+  assert.match(html, /<main class="[^"]*\bhome-public-main\b/);
+  assert.match(html, /href="\/styles\/pages\/login\.css/);
   assert.equal((html.match(/id="messageModal"/g) || []).length, 1);
   assert.match(html, /postTrainingSurveyPublicForm\.js\?v=abcdef/);
 }
@@ -298,6 +310,18 @@ function assertThankYouPage(html) {
   assert.match(html, /class="pts-survey-hero"/);
   assert.match(html, /<h1[^>]*>Thank you for your feedback<\/h1>/);
   assert.doesNotMatch(html, /id="ptsPublicSurveyForm"|id="ptsPublicSwagForm"/);
+}
+
+function assertAssigneeContactPage(html) {
+  assertPageShell(html);
+  assert.match(html, /id="ptsPublicAssigneeContact"/);
+  assert.match(html, /Survey already completed/);
+  assert.doesNotMatch(html, /<dt>Your assignee<\/dt>/);
+  assert.match(html, /please email your assignee at/i);
+  assert.match(html, /mailto:assignee@example\.test/);
+  assert.doesNotMatch(html, /Staff Assignee/);
+  assert.doesNotMatch(html, /class="pts-completion-details"/);
+  assert.doesNotMatch(html, /id="ptsPublicSurveyForm"|id="ptsPublicSwagForm"|id="ptsPublicThankYou"/);
 }
 
 test('survey and verification pages load the site shell and served School assets', async (t) => {
@@ -320,7 +344,7 @@ test('survey and verification pages load the site shell and served School assets
   const stylesheet = await fetch(origin + styleUrl);
   assert.equal(stylesheet.status, 200);
   assert.match(stylesheet.headers.get('content-type'), /^text\/css/);
-  assert.match(await stylesheet.text(), /font-family: Calibri/);
+  assert.match(await stylesheet.text(), /main\.pts-public-main/);
   const script = await fetch(origin + '/scripts/postTrainingSurveyPublicForm.js?v=abcdef');
   assert.equal(script.status, 200);
   assert.match(await script.text(), /function initVerification/);
@@ -331,7 +355,6 @@ test('survey and verification pages load the site shell and served School assets
   assert.match(surveyPage, /id="ptsPublicSurveyForm"/);
   assert.match(surveyPage, /class="pts-survey-hero"/);
   assert.match(surveyPage, /class="pts-public-progress"/);
-  assert.doesNotMatch(surveyPage, /href="\/styles\/pages\/login\.css/);
   assert.doesNotMatch(surveyPage, /id="postTrainingSurveyVerificationForm"/);
 
   const preview = await fetch(origin + '/school/post-training-surveys/questionnaire/preview');
@@ -392,7 +415,7 @@ test('survey and verification pages load the site shell and served School assets
   assert.equal(fixture.survey().status, 'new');
 });
 
-test('survey completion paths lead to the same styled thank-you page', async (t) => {
+test('survey completion paths lead to the assignee contact page', async (t) => {
   for (const [label, options, swagSubmission] of [
     ['delivery address submitted', {}, { itemId: 'shirt', sizeId: 'small', colorId: 'blue', deliveryAddress }],
     ['SWAG skipped', {}, { skip: true }],
@@ -400,7 +423,7 @@ test('survey completion paths lead to the same styled thank-you page', async (t)
     ['average below the configured minimum', { secondMark: 7 }]
   ]) {
     await t.test(label, async (t) => {
-      const fixture = setup(t, options);
+      const fixture = setup(t, { ...options, assigneeContact: true });
       const { origin } = await startSurveySite(t);
       const surveyPath = '/school/post-training-surveys/public/respond/link';
 
@@ -421,17 +444,9 @@ test('survey completion paths lead to the same styled thank-you page', async (t)
       const response = await fetch(origin + nextUrl);
       assert.equal(response.status, 200);
       const html = await response.text();
-      assertThankYouPage(html);
-      assert.match(html, /Your responses have been recorded/);
-      assert.match(html, /Average rating/);
-      if (swagSubmission?.deliveryAddress) {
-        assert.match(html, /SWAG selected/);
-        assert.match(html, /Training shirt/);
-        assert.match(html, /Your delivery address was saved/);
-        assert.doesNotMatch(html, /15 Training Avenue/);
-      } else {
-        assert.doesNotMatch(html, /SWAG selected|Your delivery address was saved/);
-      }
+      assertAssigneeContactPage(html);
+      assert.match(html, /<h2>Your responses have been recorded<\/h2>/);
+      assert.match(html, /If you need to change your responses/i);
     });
   }
 });

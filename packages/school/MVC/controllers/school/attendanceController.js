@@ -47,6 +47,7 @@ const sessionManagementService = require('../../services/school/sessionManagemen
 const classAttendanceRosterOrderService = require('../../services/school/classAttendanceRosterOrderService');
 const attendanceOperationPolicyService = require('../../services/school/attendanceOperationPolicyService');
 const attendanceEnrollmentNaLockService = require('../../services/school/attendanceEnrollmentNaLockService');
+const attendanceNaMarkingAccessService = require('../../services/school/attendanceNaMarkingAccessService');
 const sessionAttendanceTimingDetailService = require('../../services/school/sessionAttendanceTimingDetailService');
 const schoolRollingEnrollmentAccessService = require('../../services/school/schoolRollingEnrollmentAccessService');
 const rollingEnrollmentFunderService = require('../../services/school/rollingEnrollmentFunderService');
@@ -493,6 +494,12 @@ async function showAttendancePage(req, res) {
             ? attendanceExcuseReasonPolicy.reasons
             : [];
         const canManageAttendanceExcuseReasons = attendanceAccessService.canManageExcuseReasonCatalog(attendanceAccess);
+        const naMarkingPolicyForMatrix = await attendanceNaMarkingAccessService.loadNaMarkingPolicyForOrg(activeOrgId);
+        const canMarkManualNa = await attendanceNaMarkingAccessService.canMarkManualNa({
+            reqUser: req.user,
+            ipAddress: req.ip,
+            policy: naMarkingPolicyForMatrix
+        });
 
         res.render('school/attendance/attendanceViewer', {
             title: 'Attendance Matrix',
@@ -502,6 +509,7 @@ async function showAttendancePage(req, res) {
             actionStateId: req.actionStateId,
             tableName: 'Attendance_Matrix',
             canEditAttendanceRoster,
+            canMarkManualNa: Boolean(canMarkManualNa),
             isAttendanceAdminViewer,
             canMarkAttendanceExcused,
             canEditStudentRosterNote,
@@ -1546,6 +1554,19 @@ async function updateAttendanceRosterCell(req, res) {
             nextRow: nextRowFromRequest,
             attendanceAccess
         });
+        if (attendanceProvided && attendanceNaMarkingAccessService.isManualNaStatusChange({
+            priorStatus: previousAttendance,
+            nextStatus: req.body.attendance
+        })) {
+            const naMarkingPolicy = await attendanceNaMarkingAccessService.loadNaMarkingPolicyForOrg(
+                classData?.orgId || req.user?.activeOrgId
+            );
+            await attendanceNaMarkingAccessService.assertCanMarkManualNa({
+                reqUser: req.user,
+                ipAddress: req.ip,
+                policy: naMarkingPolicy
+            });
+        }
         const previousSnapshot = attendanceChangeLogService.rosterAttendanceSnapshot(existingRosterRecord || {});
         const savedExcuseState = {
             lateExcused: Boolean(attendanceMatrixMetricsService.normalizeAttendanceTimingFields(existingRosterRecord).lateExcused),
@@ -1817,6 +1838,12 @@ async function showStudentAttendanceReportPage(req, res) {
             ? attendanceExcuseReasonPolicy.reasons
             : [];
         const canManageAttendanceExcuseReasons = attendanceAccessService.canManageExcuseReasonCatalog(attendanceAccess);
+        const naMarkingPolicyForReport = await attendanceNaMarkingAccessService.loadNaMarkingPolicyForOrg(activeOrgId);
+        const canMarkManualNa = await attendanceNaMarkingAccessService.canMarkManualNa({
+            reqUser: req.user,
+            ipAddress: req.ip,
+            policy: naMarkingPolicyForReport
+        });
         const policy = studentAttendanceReportPolicyService.resolvePolicy(activeOrgId
             ? await studentAttendanceReportPolicyModel.getPolicyForOrg(activeOrgId)
             : {});
@@ -1858,6 +1885,7 @@ async function showStudentAttendanceReportPage(req, res) {
             canExportAttendanceExcel,
             canOpenReport: Boolean(reportAccess.canOpenReport),
             canEditAttendanceRoster: Boolean(canEditAttendanceRoster),
+            canMarkManualNa: Boolean(canMarkManualNa),
             canMarkAttendanceExcused: Boolean(canMarkAttendanceExcused),
             canShowEnrollmentClaims: Boolean(canMarkAttendanceExcused),
             canEditStudentRosterNote: Boolean(canEditStudentRosterNote),

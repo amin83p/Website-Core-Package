@@ -41,6 +41,17 @@ router.get('/api/by-student/:studentId',
   trackActionState(SURVEYS, OPERATIONS.READ, { requireToken: false, keepActive: true }),
   ctrl.listByStudent);
 
+router.get('/api/email-settings',
+  requireAccess(SURVEYS, OPERATIONS.READ),
+  trackActionState(SURVEYS, OPERATIONS.READ, { requireToken: false, keepActive: true }),
+  ctrl.getPostTrainingSurveyEmailSettingsApi);
+
+router.post('/api/email-settings',
+  requireAccess(SURVEYS, OPERATIONS.UPDATE),
+  trackActionState(SURVEYS, OPERATIONS.UPDATE, mutation),
+  express.json(),
+  ctrl.savePostTrainingSurveyEmailSettingsApi);
+
 router.get('/api/email-templates',
   requireAccess(SURVEYS, OPERATIONS.READ),
   trackActionState(SURVEYS, OPERATIONS.READ, { requireToken: false, keepActive: true }),
@@ -113,8 +124,9 @@ router.put('/api/questionnaire',
   ctrl.saveQuestionnaireApi);
 
 router.post('/api/:id/updates',
-  requireAccess(SURVEYS, OPERATIONS.UPDATE),
+  requireAccess(SURVEYS, OPERATIONS.READ),
   trackActionState(SURVEYS, OPERATIONS.UPDATE, mutation),
+  express.json(),
   ctrl.addSurveyUpdateApi);
 
 router.post('/api/:id/swag-address',
@@ -139,14 +151,40 @@ router.get('/api/:id/email/status',
   ctrl.getSurveyEmailStatusApi);
 
 router.post('/api/:id/email/preview',
-  requireAccess(SURVEYS, OPERATIONS.UPDATE),
-  trackActionState(SURVEYS, OPERATIONS.UPDATE, mutation),
+  requireAccess(SURVEYS, OPERATIONS.READ),
+  trackActionState(SURVEYS, OPERATIONS.READ, { requireToken: false, keepActive: true }),
+  express.json(),
   ctrl.previewSurveyEmailApi);
 
 router.post('/api/:id/email/send',
-  requireAccess(SURVEYS, OPERATIONS.UPDATE),
+  requireAccess(SURVEYS, OPERATIONS.READ),
   trackActionState(SURVEYS, OPERATIONS.UPDATE, mutation),
+  express.json(),
   ctrl.sendSurveyEmailApi);
+
+router.post('/api/:id/assisted-response/save-progress',
+  requireAccess(SURVEYS, OPERATIONS.READ),
+  trackActionState(SURVEYS, OPERATIONS.UPDATE, mutation),
+  express.json(),
+  ctrl.saveAssistedProgressApi);
+
+router.post('/api/:id/assisted-response/save-swag-draft',
+  requireAccess(SURVEYS, OPERATIONS.READ),
+  trackActionState(SURVEYS, OPERATIONS.UPDATE, mutation),
+  express.json(),
+  ctrl.saveAssistedSwagDraftApi);
+
+router.post('/api/:id/assisted-response/complete',
+  requireAccess(SURVEYS, OPERATIONS.READ),
+  trackActionState(SURVEYS, OPERATIONS.UPDATE, mutation),
+  express.json(),
+  ctrl.completeAssistedResponseApi);
+
+router.post('/api/:id/assisted-response/swag',
+  requireAccess(SURVEYS, OPERATIONS.READ),
+  trackActionState(SURVEYS, OPERATIONS.UPDATE, mutation),
+  express.json(),
+  ctrl.submitAssistedSwagApi);
 
 router.get('/api/:id',
   requireAccess(SURVEYS, OPERATIONS.READ),
@@ -167,6 +205,16 @@ router.post('/api/:id/mark-read',
   requireAccess(SURVEYS, OPERATIONS.READ),
   trackActionState(SURVEYS, OPERATIONS.READ, mutation),
   ctrl.markReadApi);
+
+router.get('/:id/assisted-response/swag',
+  requireAccess(SURVEYS, OPERATIONS.READ),
+  trackActionState(SURVEYS, OPERATIONS.READ),
+  ctrl.showAssistedSwag);
+
+router.get('/:id/assisted-response',
+  requireAccess(SURVEYS, OPERATIONS.READ),
+  trackActionState(SURVEYS, OPERATIONS.READ),
+  ctrl.showAssistedResponse);
 
 router.get('/:id',
   requireAccess(SURVEYS, OPERATIONS.READ),

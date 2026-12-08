@@ -52,23 +52,36 @@
     const el = document.getElementById(id);
     if (el) el.textContent = String(value == null ? '' : value);
   }
-  function emphasizeOutcomeButton(status) {
-    const token = String(status || '').toLowerCase();
-    const map = { in_progress: 'ptsUpdateSaveInProgress', completed: 'ptsUpdateSaveCompleted', closed: 'ptsUpdateSaveClosed' };
-    document.querySelectorAll('.pts-update-outcome-btn').forEach((btn) => {
-      btn.classList.remove('active', 'btn-warning', 'btn-success', 'btn-secondary');
-      if (btn.id === map[token]) btn.classList.add('active', token === 'in_progress' ? 'btn-warning' : token === 'completed' ? 'btn-success' : 'btn-secondary');
-    });
+  function assistedSurveyUrl(surveyId, mode) {
+    const id = encodeURIComponent(String(surveyId || '').trim());
+    const token = String(mode || 'collect').trim() || 'collect';
+    return `/school/post-training-surveys/${id}/assisted-response?mode=${encodeURIComponent(token)}`;
+  }
+  function resolveAssistedOpenMode(cfg = {}) {
+    const status = String(cfg.surveyStatus || '').toLowerCase();
+    if (status === 'completed' && cfg.canAdminEditCompletedSurvey === true) return 'admin_edit';
+    return 'collect';
+  }
+  function syncModalChrome(cfg = {}) {
+    const closed = String(cfg.surveyStatus || '').toLowerCase() === 'closed';
+    document.getElementById('ptsOpenAssistedSurvey')?.classList.toggle('d-none', closed);
+    document.getElementById('ptsUpdateSaveAction')?.classList.toggle('d-none', closed);
+    setEmailMode(readSelectedChannel() === 'email');
   }
   function setEmailMode(enabled) {
     const panel = document.getElementById('ptsEmailActionPanel');
     if (panel) panel.classList.toggle('d-none', !enabled);
-    document.querySelectorAll('.pts-update-outcome-btn').forEach((btn) => {
-      btn.disabled = enabled;
-      btn.classList.toggle('d-none', enabled);
-    });
     const notes = document.getElementById('ptsUpdateNotes');
-    if (notes) notes.placeholder = enabled ? 'Optional note for this email action…' : 'What happened during this outreach?';
+    if (notes) {
+      notes.placeholder = enabled
+        ? 'Optional note (e.g. sent manually in Outlook). Use Preview Email to send from the platform.'
+        : 'What happened during this outreach?';
+    }
+  }
+  function emphasizeOutcomeButton() {
+    if (typeof global.__ptsSurveyReasonPicker?.refreshCatalog === 'function') {
+      global.__ptsSurveyReasonPicker.refreshCatalog();
+    }
   }
   async function fetchJson(url, options = {}) {
     const res = await fetch(url, { headers: { Accept: 'application/json', ...(options.headers || {}) }, ...options });
@@ -109,9 +122,32 @@
     populateTemplateSelect(templates);
     const select = document.getElementById('ptsEmailTemplateSelect');
     const button = document.getElementById('ptsEmailPreviewButton');
-    if (select) select.disabled = status.canSend === false || !templates.length;
-    if (button) button.disabled = status.canSend === false || !templates.length;
+    const hasTemplates = templates.length > 0;
+    const surveyCompleted = status.completed === true;
+    const previewBlocked = !hasTemplates || (status.canSend === false && !surveyCompleted);
+    if (select) select.disabled = previewBlocked;
+    if (button) button.disabled = previewBlocked;
+    syncPreviewModalSendControls(status);
     return status;
+  }
+  function syncPreviewModalSendControls(status = {}) {
+    const blockSend = status.completed === true || status.canSend === false;
+    ['ptsSurveyEmailSendNow', 'ptsSurveyEmailSchedule'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.disabled = blockSend;
+    });
+    const scheduleInput = document.getElementById('ptsSurveyEmailScheduleAt');
+    if (scheduleInput) scheduleInput.disabled = blockSend;
+  }
+  function hasEmailTemplatesAvailable() {
+    const select = document.getElementById('ptsEmailTemplateSelect');
+    if (!select) return false;
+    return [...select.options].some((option) => String(option.value || '').trim());
+  }
+  function previewButtonShouldDisable(status = {}) {
+    if (!hasEmailTemplatesAvailable()) return true;
+    if (status.completed === true) return false;
+    return status.canSend === false;
   }
   async function loadEmailPanel(cfg) {
     const errorEl = document.getElementById('ptsEmailActionError'); showError(errorEl, '');
@@ -199,7 +235,13 @@
       iframe.srcdoc = await prepareSurveyEmailPreviewHtml(html);
     }
     const schedule = document.getElementById('ptsSurveyEmailScheduleAt'); if (schedule) schedule.value = preview.sendAtDefaultLocal || toDatetimeLocalValue(Date.now() + 3600000);
-    const modal = getPreviewModalEl(); if (modal) modal._ptsSurveyEmailPreviewCtx = { cfg, preview };
+    const modal = getPreviewModalEl();
+    if (modal) modal._ptsSurveyEmailPreviewCtx = { cfg, preview };
+    const previewOnly = preview.previewOnly === true || !preview.draftId;
+    syncPreviewModalSendControls({
+      completed: previewOnly || cfg.emailStatus?.completed === true,
+      canSend: previewOnly ? false : cfg.emailStatus?.canSend
+    });
     devicePreview('desktop'); showModal('ptsSurveyEmailPreviewModal', { backdrop: 'static', focus: true });
   }
   async function previewEmail() {
@@ -211,52 +253,123 @@
       const data = await fetchJson(`${API_BASE}/${encodeURIComponent(cfg.surveyId)}/email/preview`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-AJAX-Request': 'true' }, body: JSON.stringify({ templateId }) });
       await fillEmailPreview(data.preview, cfg);
     } catch (error) { await showSurveyMessage(error.message || 'Unable to prepare email preview.', 'danger', 'Survey Email'); }
-    finally { if (button) button.disabled = cfg.emailStatus?.canSend === false; }
+    finally {
+      if (button) button.disabled = previewButtonShouldDisable(cfg.emailStatus || {});
+    }
+  }
+  async function copyEmailPreviewForClient() {
+    const ctx = getPreviewModalEl()?._ptsSurveyEmailPreviewCtx || {};
+    const preview = ctx.preview || {};
+    const cfg = ctx.cfg || {};
+    const subject = String(preview.subject || '').trim();
+    const plain = String(preview.plainText || '').trim();
+    const html = String(preview.html || preview.htmlBody || '').trim();
+  const plainBundle = (subject ? `Subject: ${subject}\n\n` : '') + plain;
+    try {
+      if (html && global.ClipboardItem && navigator.clipboard?.write) {
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            'text/html': new Blob([html], { type: 'text/html' }),
+            'text/plain': new Blob([plainBundle], { type: 'text/plain' })
+          })
+        ]);
+      } else if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(plainBundle);
+      } else {
+        throw new Error('Clipboard is not available in this browser.');
+      }
+      if (typeof cfg.showToast === 'function') await cfg.showToast('Email content copied. Paste into Gmail or Outlook.', 'success');
+      else await showSurveyMessage('Email content copied. Paste into Gmail or Outlook.', 'success', 'Survey Email');
+    } catch (error) {
+      await showSurveyMessage(error.message || 'Unable to copy email content.', 'danger', 'Survey Email');
+    }
   }
   async function sendEmail(sendNow) {
     const ctx = getPreviewModalEl()?._ptsSurveyEmailPreviewCtx || {}; const cfg = ctx.cfg || {}; const preview = ctx.preview || {};
     const errorEl = document.getElementById('ptsSurveyEmailPreviewError'); const scheduleInput = document.getElementById('ptsSurveyEmailScheduleAt'); showError(errorEl, '');
-    if (!cfg.surveyId || !preview.draftId) return;
+    if (!cfg.surveyId || !preview.draftId || preview.previewOnly) return;
     const body = { draftId: preview.draftId, sendNow: sendNow === true };
     if (!sendNow) { if (!scheduleInput?.value) { await showSurveyMessage('Choose a date and time to schedule this email.', 'warning', 'Schedule Survey Email'); return; } body.sendAtLocal = scheduleInput.value; }
+    const noteText = String(document.getElementById('ptsUpdateNotes')?.value || '').trim();
+    if (noteText) body.notes = noteText;
     const buttons = [document.getElementById('ptsSurveyEmailSendNow'), document.getElementById('ptsSurveyEmailSchedule')]; buttons.forEach((button) => { if (button) button.disabled = true; });
     try {
       await fetchJson(`${API_BASE}/${encodeURIComponent(cfg.surveyId)}/email/send`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-AJAX-Request': 'true' }, body: JSON.stringify(body) });
       hideModal('ptsSurveyEmailPreviewModal'); hideModal('postTrainingSurveyUpdateModal');
       if (typeof cfg.onEmailSuccess === 'function') cfg.onEmailSuccess(); else if (typeof cfg.showToast === 'function') await cfg.showToast(sendNow ? 'Survey email queued for sending.' : 'Survey email scheduled.', 'success');
     } catch (error) { await showSurveyMessage(error.message || 'Unable to send the survey email.', 'danger', 'Survey Email'); }
-    finally { buttons.forEach((button) => { if (button) button.disabled = false; }); }
+    finally {
+      syncPreviewModalSendControls(ctx.cfg?.emailStatus || { completed: preview.previewOnly === true });
+    }
   }
-  function syncChannelMode(cfg) { const email = readSelectedChannel() === 'email'; setEmailMode(email); if (email) void loadEmailPanel(cfg); }
+  function syncChannelMode(cfg) {
+    syncModalChrome(cfg);
+    if (readSelectedChannel() === 'email') void loadEmailPanel(cfg);
+  }
   function openSurveyUpdateModal(ctx) {
     const cfg = ctx && typeof ctx === 'object' ? ctx : {}; const surveyId = String(cfg.surveyId || '').trim(); if (!surveyId) return;
+    const closed = String(cfg.surveyStatus || '').toLowerCase() === 'closed';
     const recordedEl = document.getElementById('ptsUpdateRecordedAt'); const notesEl = document.getElementById('ptsUpdateNotes'); const hintEl = document.getElementById('ptsUpdateRecordedAtHint');
     if (recordedEl) { recordedEl.value = toDatetimeLocalValue(new Date().toISOString()); recordedEl.readOnly = cfg.canEditTimestamp !== true; if (hintEl) hintEl.textContent = cfg.canEditTimestamp === true ? 'Administrators can adjust when this outreach was recorded.' : 'Timestamp is set automatically for assignees.'; }
     if (notesEl) notesEl.value = ''; const emailRadio = document.getElementById('ptsUpdateChannelEmail'); if (emailRadio) emailRadio.checked = true;
-    const modalEl = getUpdateModalEl(); if (modalEl) modalEl._ptsSurveyUpdateCtx = cfg; emphasizeOutcomeButton(cfg.surveyStatus || 'in_progress'); syncChannelMode(cfg); showModal('postTrainingSurveyUpdateModal', { backdrop: 'static', focus: true });
+    document.getElementById('ptsUpdateClosedNotice')?.classList.toggle('d-none', !closed);
+    const modalEl = getUpdateModalEl(); if (modalEl) modalEl._ptsSurveyUpdateCtx = cfg;
+    emphasizeOutcomeButton();
+    syncChannelMode(cfg);
+    if (closed) return;
+    showModal('postTrainingSurveyUpdateModal', { backdrop: 'static', focus: true });
   }
   async function submitUpdate(outcome) {
     const cfg = getUpdateModalEl()?._ptsSurveyUpdateCtx || {}; const surveyId = String(cfg.surveyId || '').trim(); const channel = readSelectedChannel(); const notes = String(document.getElementById('ptsUpdateNotes')?.value || '').trim();
     const showToast = typeof cfg.showToast === 'function' ? cfg.showToast : (msg, variant) => showSurveyMessage(msg, variant); if (!surveyId) return;
-    if (channel === 'email') { await showToast('Use Preview Email to review and send the survey invitation.', 'info'); return; }
-    if (!notes) { await showToast('Notes are required for a survey update.', 'warning'); return; }
-    const endOp = typeof cfg.beginOperation === 'function' ? cfg.beginOperation('Save update', 'Saving survey update…') : () => {}; const buttons = document.querySelectorAll('.pts-update-outcome-btn'); buttons.forEach((btn) => { btn.disabled = true; });
+    const email = channel === 'email';
+    if (!notes && !email) { await showToast('Notes are required for a survey update.', 'warning'); return; }
+    if (!notes && email) { await showToast('Add a note or use Preview Email to send from the platform.', 'warning'); return; }
+    const saveBtn = document.getElementById('ptsUpdateSaveAction');
+    const endOp = typeof cfg.beginOperation === 'function' ? cfg.beginOperation('Save update', 'Saving survey update…') : () => {};
+    if (saveBtn) saveBtn.disabled = true;
     try {
       const data = await fetchJson(`${API_BASE}/${encodeURIComponent(surveyId)}/updates`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-AJAX-Request': 'true' }, body: JSON.stringify({ updateChannel: channel, notes, outcome: String(outcome || 'in_progress'), recordedAt: fromDatetimeLocalValue(document.getElementById('ptsUpdateRecordedAt')?.value), actionStateId: typeof cfg.getActionStateId === 'function' ? cfg.getActionStateId() : '' }) });
       hideModal('postTrainingSurveyUpdateModal'); if (typeof cfg.onSuccess === 'function') cfg.onSuccess(data.survey); else global.location.reload();
     } catch (error) { await showToast(error.message || 'Unable to save survey update.', 'danger'); }
-    finally { endOp(); buttons.forEach((btn) => { btn.disabled = false; }); }
+    finally { endOp(); if (saveBtn) saveBtn.disabled = false; }
   }
+  let surveyUpdateModalEventsBound = false;
+
   function installSurveyUpdateModal() {
-    document.getElementById('ptsUpdateSaveInProgress')?.addEventListener('click', () => void submitUpdate('in_progress'));
-    document.getElementById('ptsUpdateSaveCompleted')?.addEventListener('click', () => void submitUpdate('completed'));
-    document.getElementById('ptsUpdateSaveClosed')?.addEventListener('click', () => void submitUpdate('closed'));
+    if (surveyUpdateModalEventsBound) return;
+    surveyUpdateModalEventsBound = true;
+    document.getElementById('ptsUpdateSaveAction')?.addEventListener('click', () => void submitUpdate('in_progress'));
+    document.getElementById('ptsOpenAssistedSurvey')?.addEventListener('click', () => {
+      const cfg = getUpdateModalEl()?._ptsSurveyUpdateCtx || {};
+      if (!cfg.surveyId) return;
+      const mode = resolveAssistedOpenMode(cfg);
+      const url = assistedSurveyUrl(cfg.surveyId, mode);
+      const opened = global.open(url, '_blank', 'noopener,noreferrer');
+      if (!opened) global.location.assign(url);
+    });
     document.querySelectorAll('input[name="ptsUpdateChannel"]').forEach((input) => input.addEventListener('change', () => syncChannelMode(getUpdateModalEl()?._ptsSurveyUpdateCtx || {})));
     document.getElementById('btnPtsViewSurveyTimeline')?.addEventListener('click', () => openTimeline(getUpdateModalEl()?._ptsSurveyUpdateCtx || {}));
     document.getElementById('ptsEmailPreviewButton')?.addEventListener('click', () => void previewEmail());
     document.getElementById('ptsSurveyEmailSendNow')?.addEventListener('click', () => void sendEmail(true));
     document.getElementById('ptsSurveyEmailSchedule')?.addEventListener('click', () => void sendEmail(false));
+    document.getElementById('ptsSurveyEmailCopyForClient')?.addEventListener('click', () => { void copyEmailPreviewForClient(); });
     document.querySelectorAll('[data-pts-email-device]').forEach((button) => button.addEventListener('click', () => devicePreview(button.getAttribute('data-pts-email-device'))));
   }
-  global.postTrainingSurveyUpdateModal = { install: installSurveyUpdateModal, open: openSurveyUpdateModal, emphasizeOutcomeButton };
+  function installWhenReady() {
+    if (!document.getElementById('postTrainingSurveyUpdateModal')) return;
+    installSurveyUpdateModal();
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', installWhenReady);
+  } else {
+    installWhenReady();
+  }
+
+  global.postTrainingSurveyUpdateModal = {
+    install: installSurveyUpdateModal,
+    open: openSurveyUpdateModal,
+    emphasizeOutcomeButton,
+    openTimeline
+  };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -8,7 +8,17 @@ const { getMongoCollection } = requireCoreModule('MVC/infrastructure/mongo/mongo
 const { resolveMongoIdFilter, normalizeMongoDocument } = requireCoreModule('MVC/repositories/backend/mongoRepositoryUtils');
 
 const COLLECTION_NAME = 'schoolPostTrainingSurveys';
-const RESPONSE_FIELDS = ['status', 'studentResponse', 'activityLog', 'audit', 'offerSwagAfterCompletion', 'eligibleSwagIds'];
+const RESPONSE_FIELDS = [
+  'status',
+  'studentResponse',
+  'assistedCollectDraft',
+  'assistedSwagDraft',
+  'publicInviteDraft',
+  'activityLog',
+  'audit',
+  'offerSwagAfterCompletion',
+  'eligibleSwagIds'
+];
 
 async function updateResponse(surveyId, orgId, buildPatch) {
   function patchForOrg(survey) {

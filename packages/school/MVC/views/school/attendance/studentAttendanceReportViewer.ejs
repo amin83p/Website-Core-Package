@@ -951,6 +951,7 @@ window.__schoolRollingEnrollmentAccess = { canOpen: true };
     ).replace(/</g, '\\u003c') %>;
     const canManageAttendanceExcuseReasonCatalog = <%= (typeof canManageAttendanceExcuseReasons !== 'undefined' && canManageAttendanceExcuseReasons) ? 'true' : 'false' %>;
     window.CAN_EDIT_ATTENDANCE_ROSTER = <%= (typeof canEditAttendanceRoster !== 'undefined' && canEditAttendanceRoster) ? 'true' : 'false' %>;
+    window.CAN_MARK_MANUAL_NA = <%= (typeof canMarkManualNa !== 'undefined' && canMarkManualNa) ? 'true' : 'false' %>;
     window.CAN_MARK_ATTENDANCE_EXCUSED = <%= (typeof canMarkAttendanceExcused !== 'undefined' && canMarkAttendanceExcused) ? 'true' : 'false' %>;
     window.CAN_EDIT_EXCUSE_REFERENCE = <%= (typeof canEditExcuseReference !== 'undefined' && canEditExcuseReference) ? 'true' : 'false' %>;
     window.CAN_OVERRIDE_SESSION_LOCK = <%= (typeof canOverrideSessionLock !== 'undefined' && canOverrideSessionLock) ? 'true' : 'false' %>;

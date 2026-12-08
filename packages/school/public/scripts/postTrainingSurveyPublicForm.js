@@ -122,20 +122,91 @@
       progressCount.textContent = answered + ' of ' + fields.length;
     }
 
+    function collectAnswers(requireAll) {
+      return fields.map(({ field, question, comment }) => {
+        const value = answerFor(field);
+        if (!value) {
+          if (requireAll) throw invalid('Please answer: ' + question.prompt, field.querySelector('[data-answer]'));
+          return null;
+        }
+        const note = comment && !comment.disabled ? comment.value.trim() : '';
+        if (comment?.required && !note && requireAll) {
+          throw invalid('A comment is required for: ' + question.prompt, comment);
+        }
+        return { questionId: question.id, value, comment: note };
+      }).filter(Boolean);
+    }
+
+    function applyDraftAnswers() {
+      const draft = Array.isArray(boot.draftAnswers) ? boot.draftAnswers : [];
+      if (!draft.length) return;
+      const byId = new Map(draft.map((row) => [String(row.questionId || ''), row]));
+      fields.forEach(({ field, question, comment }) => {
+        const saved = byId.get(String(question.id || ''));
+        if (!saved) return;
+        const textInput = field.querySelector('textarea[data-answer]');
+        if (textInput) {
+          textInput.value = String(saved.value || '');
+          return;
+        }
+        const value = String(saved.value || '');
+        const radio = [...field.querySelectorAll('[data-answer]')].find((el) => String(el.value) === value);
+        if (radio) radio.checked = true;
+        if (comment && saved.comment) {
+          comment.value = String(saved.comment);
+        }
+      });
+      syncAnswers();
+    }
+    applyDraftAnswers();
+
     form.addEventListener('input', syncAnswers);
     form.addEventListener('change', syncAnswers);
     syncAnswers();
 
-    bindSubmission(form, async () => {
-      const answers = fields.map(({ field, question, comment }) => {
-        const value = answerFor(field);
-        if (!value) throw invalid('Please answer: ' + question.prompt, field.querySelector('[data-answer]'));
-        const note = comment && !comment.disabled ? comment.value.trim() : '';
-        if (comment?.required && !note) throw invalid('A comment is required for: ' + question.prompt, comment);
-        return { questionId: question.id, value, comment: note };
+    let flushInFlight = null;
+    async function flushSurveyProgressSave() {
+      if (!boot.progressSaveApiUrl || boot.preview) return;
+      if (flushInFlight) return flushInFlight;
+      flushInFlight = (async () => {
+        try {
+          const answers = collectAnswers(false);
+          if (!answers.length) return;
+          const payload = { questionnaireVersion: boot.questionnaire.version, answers };
+          if (boot.mode) payload.mode = boot.mode;
+          await postJson(boot.progressSaveApiUrl, payload);
+        } catch (_) {
+          // Best-effort while navigating away; ignore partial or blocked saves.
+        }
+      })();
+      try {
+        await flushInFlight;
+      } finally {
+        flushInFlight = null;
+      }
+    }
+
+    window.addEventListener('pagehide', () => { void flushSurveyProgressSave(); });
+    const surveyRoot = document.getElementById('ptsPublicQuestions');
+    if (surveyRoot) {
+      surveyRoot.querySelectorAll('a[href][data-pts-flush-survey-draft]').forEach((link) => {
+        link.addEventListener('click', (event) => {
+          const href = link.getAttribute('href');
+          if (!href || !boot.progressSaveApiUrl) return;
+          event.preventDefault();
+          void flushSurveyProgressSave().finally(() => {
+            window.location.assign(href);
+          });
+        });
       });
+    }
+
+    bindSubmission(form, async () => {
+      const answers = collectAnswers(true);
       if (boot.preview) return boot.previewSwagUrl;
-      const result = await postJson(boot.completionApiUrl, { questionnaireVersion: boot.questionnaire.version, answers });
+      const payload = { questionnaireVersion: boot.questionnaire.version, answers };
+      if (boot.mode) payload.mode = boot.mode;
+      const result = await postJson(boot.completionApiUrl, payload);
       return result.nextUrl;
     });
   }
@@ -224,9 +295,53 @@
       title.focus();
     }
 
+    function optionLabelsForCard(card) {
+      const options = [];
+      for (const field of card.querySelectorAll('[name="sizeId"], [name="colorId"]')) {
+        if (!field.value) continue;
+        options.push(field.dataset.optionLabel || field.selectedOptions[0]?.textContent || '');
+      }
+      return options.filter(Boolean);
+    }
+
+    function collectSwagDraftPayload({ showAddressPage = false } = {}) {
+      const item = form.querySelector('input[name="itemId"]:checked');
+      if (!item) return null;
+      const payload = {
+        itemId: item.value,
+        showAddressPage: showAddressPage === true
+      };
+      const card = item.closest('.pts-swag-item');
+      for (const field of card.querySelectorAll('[name="sizeId"], [name="colorId"]')) {
+        if (field.value) payload[field.name] = field.value;
+      }
+      if (showAddressPage && addressForm && !addressForm.hidden) {
+        payload.deliveryAddress = Object.fromEntries(new FormData(addressForm));
+      }
+      return payload;
+    }
+
+    async function persistSwagDraft(options = {}) {
+      if (!boot.swagDraftSaveApiUrl) return;
+      const payload = collectSwagDraftPayload(options);
+      if (!payload) return;
+      if (boot.mode) payload.mode = boot.mode;
+      await postJson(boot.swagDraftSaveApiUrl, payload);
+    }
+
+    function applySelectionSummary(item, card) {
+      const options = optionLabelsForCard(card);
+      selection = Object.fromEntries(new FormData(form));
+      selectedItemLabel.textContent = card.querySelector('[data-swag-item-name]').textContent.trim();
+      selectedOptionsLabel.textContent = options.join(' · ');
+      selectedOptionsLabel.hidden = !options.length;
+    }
+
     async function finishSwag(payload) {
       if (boot.preview) return boot.previewThankYouUrl;
-      return (await postJson(boot.swagApiUrl, payload)).nextUrl;
+      const body = payload && typeof payload === 'object' ? { ...payload } : {};
+      if (boot.mode) body.mode = boot.mode;
+      return (await postJson(boot.swagApiUrl, body)).nextUrl;
     }
 
     initSwagGalleries(form);
@@ -242,7 +357,54 @@
     }
     form.addEventListener('change', updateVariants);
     updateVariants();
-    document.getElementById('ptsSwagBack').addEventListener('click', () => showAddress(false));
+
+    function applyDraftSwag() {
+      const draft = boot.draftSwag && typeof boot.draftSwag === 'object' ? boot.draftSwag : null;
+      if (!draft?.itemId) return;
+      const radio = form.querySelector(`input[name="itemId"][value="${CSS.escape(String(draft.itemId))}"]`);
+      if (!radio) return;
+      radio.checked = true;
+      updateVariants();
+      const card = radio.closest('.pts-swag-item');
+      for (const name of ['sizeId', 'colorId']) {
+        if (!draft[name]) continue;
+        const field = card.querySelector(`[name="${name}"]`);
+        if (field) field.value = String(draft[name]);
+      }
+      applySelectionSummary(radio, card);
+      if (draft.deliveryAddress && addressForm) {
+        for (const [key, value] of Object.entries(draft.deliveryAddress)) {
+          const field = addressForm.querySelector(`[name="${CSS.escape(String(key))}"]`);
+          if (field) field.value = String(value || '');
+        }
+      }
+      if (draft.showAddressPage === true) showAddress(true);
+    }
+    applyDraftSwag();
+
+    document.getElementById('ptsSwagBack').addEventListener('click', () => {
+      void persistSwagDraft({ showAddressPage: false }).finally(() => showAddress(false));
+    });
+    for (const link of document.querySelectorAll('[data-pts-save-swag-draft]')) {
+      link.addEventListener('click', async (event) => {
+        const href = link.getAttribute('href');
+        if (!href || !boot.swagDraftSaveApiUrl) return;
+        event.preventDefault();
+        try {
+          const onAddress = addressForm && !addressForm.hidden;
+          await persistSwagDraft({ showAddressPage: onAddress });
+        } catch (error) {
+          await window.showMessageModal?.({
+            title: 'Post Training Survey',
+            icon: 'error',
+            message: error.message || 'Unable to save your SWAG selections.',
+            buttons: [{ text: 'OK', class: 'btn-primary' }]
+          });
+          return;
+        }
+        window.location.assign(href);
+      });
+    }
     bindSubmission(form, async (event) => {
       if (event.submitter?.name === 'skip') return finishSwag({ skip: true });
       const item = form.querySelector('input[name="itemId"]:checked');
@@ -255,10 +417,8 @@
         }
         options.push(field.dataset.optionLabel || field.selectedOptions[0].textContent);
       }
-      selection = Object.fromEntries(new FormData(form));
-      selectedItemLabel.textContent = card.querySelector('[data-swag-item-name]').textContent.trim();
-      selectedOptionsLabel.textContent = options.join(' · ');
-      selectedOptionsLabel.hidden = !options.length;
+      applySelectionSummary(item, card);
+      await persistSwagDraft({ showAddressPage: true });
       showAddress(true);
       return '';
     });
@@ -268,6 +428,7 @@
       if (incomplete) {
         throw invalid('Enter the street address, city, and country.', incomplete);
       }
+      await persistSwagDraft({ showAddressPage: true });
       return finishSwag({ ...selection, deliveryAddress: Object.fromEntries(new FormData(addressForm)) });
     });
   }

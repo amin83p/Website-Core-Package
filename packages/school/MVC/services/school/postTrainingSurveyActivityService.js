@@ -290,6 +290,7 @@ function buildStatusChangedActivityEntry(fromStatus, toStatus, reqUser, atIso) {
 const UPDATE_CHANNEL_LABELS = {
   email: 'Email',
   phone: 'Phone',
+  phone_survey: 'Phone survey',
   meeting: 'Meeting'
 };
 

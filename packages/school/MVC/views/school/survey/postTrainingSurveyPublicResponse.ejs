@@ -3,7 +3,12 @@
   const isPreview = typeof preview !== 'undefined' && preview;
   const items = typeof swagItems === 'undefined' ? [] : swagItems;
   const showSwag = items.length > 0;
-  const showQuestions = !ctx.expired && !ctx.completed && (isPreview || ctx.verified);
+  const showQuestions = !ctx.expired && (isPreview || ctx.verified) && (
+    !ctx.completed || ctx.allowCompletedQuestionnaire === true || ctx.allowReviewQuestionnaire === true
+  );
+  const reviewOnlyQuestions = ctx.allowReviewQuestionnaire === true && ctx.allowCompletedQuestionnaire !== true;
+  const hasAssistedSurveyId = typeof assistedSurveyId !== 'undefined' && assistedSurveyId;
+  const showAssigneeContact = !isPreview && !hasAssistedSurveyId && ctx.showAssigneeContact === true;
   const questions = showQuestions ? (ctx.questionnaire?.questions || []) : [];
   const bootJson = JSON.stringify({
     preview: isPreview,
@@ -12,7 +17,12 @@
     verificationApiUrl: typeof verificationApiUrl !== 'undefined' ? verificationApiUrl : '',
     swagApiUrl: typeof swagApiUrl !== 'undefined' ? swagApiUrl : '',
     previewSwagUrl: typeof previewSwagUrl !== 'undefined' ? previewSwagUrl : '',
-    previewThankYouUrl: typeof previewThankYouUrl !== 'undefined' ? previewThankYouUrl : ''
+    previewThankYouUrl: typeof previewThankYouUrl !== 'undefined' ? previewThankYouUrl : '',
+    mode: typeof assistedMode !== 'undefined' ? assistedMode : '',
+    progressSaveApiUrl: typeof progressSaveApiUrl !== 'undefined' ? progressSaveApiUrl : '',
+    draftAnswers: typeof draftAnswers !== 'undefined' && Array.isArray(draftAnswers) ? draftAnswers : [],
+    swagDraftSaveApiUrl: typeof swagDraftSaveApiUrl !== 'undefined' ? swagDraftSaveApiUrl : '',
+    draftSwag: typeof draftSwag !== 'undefined' && draftSwag && typeof draftSwag === 'object' ? draftSwag : null
   }).replace(/</g, '\\u003c');
 %>
 <% if (verify) { %>
@@ -20,11 +30,18 @@
 <% } %>
 
 <% if (!verify && showSwag) { %>
-  <%- include('partials/postTrainingSurveyPublicSwag', { items, isPreview }) %>
+  <%- include('partials/postTrainingSurveyPublicSwag', {
+    items,
+    isPreview,
+    assistedSurveyId: typeof assistedSurveyId !== 'undefined' ? assistedSurveyId : '',
+    assistedQuestionsUrl: typeof assistedQuestionsUrl !== 'undefined' ? assistedQuestionsUrl : ''
+  }) %>
   <% if (items.some((item) => item.images.length)) { %>
     <%- include('partials/modal_ImageViewer') %>
   <% } %>
-<% } else if (!verify && ctx.completed) { %>
+<% } else if (!verify && showAssigneeContact) { %>
+  <%- include('partials/postTrainingSurveyAssigneeContact', { ctx, isPreview }) %>
+<% } else if (!verify && ctx.completed && ctx.allowCompletedQuestionnaire !== true && !reviewOnlyQuestions) { %>
   <%- include('partials/postTrainingSurveyThankYou', { ctx, isPreview }) %>
 <% } else if (!verify && !showQuestions) { %>
   <section class="pts-public-shell" aria-labelledby="ptsPublicTitle">
@@ -91,7 +108,16 @@
               </fieldset>
             <% }); %>
           </div>
-          <div class="pts-public-actions pts-survey-submit"><button type="submit" class="btn btn-primary"><%= isPreview ? 'Preview submission' : 'Submit survey' %></button></div>
+          <div class="pts-public-actions pts-survey-submit pts-assisted-actions">
+            <div class="pts-assisted-actions-start"></div>
+            <div class="pts-assisted-actions-end d-flex flex-wrap gap-2">
+              <% if (reviewOnlyQuestions && typeof assistedSwagPageUrl !== 'undefined' && assistedSwagPageUrl) { %>
+                <a href="<%= assistedSwagPageUrl %>" class="btn btn-primary" data-pts-flush-survey-draft="true">Continue to SWAG <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+              <% } else { %>
+                <button type="submit" class="btn btn-primary"><%= isPreview ? 'Preview submission' : 'Submit survey' %></button>
+              <% } %>
+            </div>
+          </div>
         </div>
       </form>
     <% } else { %>

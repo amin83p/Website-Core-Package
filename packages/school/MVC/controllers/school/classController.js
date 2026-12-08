@@ -50,6 +50,7 @@ const classAttendanceRosterOrderService = require('../../services/school/classAt
 const classEnrollmentSessionApplicabilityService = require('../../services/school/classEnrollmentSessionApplicabilityService');
 const enrollmentSessionMarksService = require('../../services/school/enrollmentSessionMarksService');
 const attendanceEnrollmentNaLockService = require('../../services/school/attendanceEnrollmentNaLockService');
+const attendanceNaMarkingAccessService = require('../../services/school/attendanceNaMarkingAccessService');
 const sessionAccessPolicyModel = require('../../models/school/sessionAccessPolicyModel');
 const sessionNaVisibilityService = require('../../services/school/sessionNaVisibilityService');
 const sessionEnrollmentContextService = require('../../services/school/sessionEnrollmentContextService');
@@ -5212,6 +5213,14 @@ async function manageSession(req, res) {
         logManageSessionStep(req, 'total', manageSessionStart, {
             rosterCount: Array.isArray(session?.roster) ? session.roster.length : 0
         });
+        const naMarkingPolicyForSession = await attendanceNaMarkingAccessService.loadNaMarkingPolicyForOrg(
+            classData?.orgId || getActiveOrgIdOrThrow(req.user)
+        );
+        const canMarkManualNa = await attendanceNaMarkingAccessService.canMarkManualNa({
+            reqUser: req.user,
+            ipAddress: req.ip,
+            policy: naMarkingPolicyForSession
+        });
         res.render('school/class/sessionManager', {
             title: `Manage Session: ${session.date}`,
             classData,
@@ -5317,6 +5326,7 @@ async function manageSession(req, res) {
             deferSessionBookCoveringSummary,
             deferSessionConductPrefill,
             enrollmentLockedAttendancePersonIds,
+            canMarkManualNa: Boolean(canMarkManualNa),
             canOverrideEnrollmentNaLock: Boolean(canOverrideAttendanceEdit),
             periodGradebookOtherWeightTotal,
             attendanceRosterPersonOrder,
@@ -7528,6 +7538,24 @@ async function saveSession(req, res) {
                 sessionId,
                 reqUser: req.user
             });
+            const naMarkingPolicyForSave = await attendanceNaMarkingAccessService.loadNaMarkingPolicyForOrg(
+                classData?.orgId || getActiveOrgIdOrThrow(req.user)
+            );
+            for (const incRec of incomingRoster) {
+                const incomingPersonId = cleanPersonId(incRec?.personId);
+                if (!incomingPersonId) continue;
+                const existRec = existingRoster.find((r) => idsEqual(r.personId, incomingPersonId)) || {};
+                if (attendanceNaMarkingAccessService.isManualNaStatusChange({
+                    priorStatus: existRec.attendance,
+                    nextStatus: incRec.attendance
+                })) {
+                    await attendanceNaMarkingAccessService.assertCanMarkManualNa({
+                        reqUser: req.user,
+                        ipAddress: req.ip,
+                        policy: naMarkingPolicyForSave
+                    });
+                }
+            }
             const mergedSessionRoster = incomingRoster.map((incRec) => {
                 const incomingPersonId = cleanPersonId(incRec.personId);
                 if (!incomingPersonId) return null;

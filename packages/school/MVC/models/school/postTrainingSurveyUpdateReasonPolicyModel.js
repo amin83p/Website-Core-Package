@@ -22,7 +22,11 @@ function orgKey(activeOrgId) {
 
 function pickStoredPolicyFields(row) {
   if (!row || typeof row !== 'object') return {};
-  return { reasons: row.reasons };
+  return {
+    reasons: row.reasons,
+    notesByOutcome: row.notesByOutcome,
+    usesCustomList: row.usesCustomList
+  };
 }
 
 async function readFileParsed() {

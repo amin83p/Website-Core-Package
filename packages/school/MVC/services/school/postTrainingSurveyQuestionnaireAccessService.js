@@ -6,16 +6,25 @@ const { resolveOperationAdminAccess } = require('./schoolAdminAccessService');
 const { SCHOOL_SECTIONS, OPERATIONS } = require('../../../config/accessConstants');
 
 const SECTION_ID = SCHOOL_SECTIONS.SCHOOL_STUDENT_SURVEYS;
-const MANAGE_OPERATIONS = [OPERATIONS.CREATE, OPERATIONS.UPDATE];
+const SURVEY_ADMIN_OPERATION_IDS = Object.freeze([
+  OPERATIONS.READ_ALL,
+  OPERATIONS.CREATE,
+  OPERATIONS.UPDATE
+]);
 
-async function evaluateCanManageQuestionnaire(user, ipAddress = '') {
+async function evaluateSurveySectionAdminAccess(user, ipAddress = '') {
   if (!user) return false;
-  for (const operationId of MANAGE_OPERATIONS) {
+  for (const operationId of SURVEY_ADMIN_OPERATION_IDS) {
     const evaluation = await accessService.evaluateAccess({ user, sectionId: SECTION_ID, operationId, ipAddress });
+    if (!evaluation?.allowed) continue;
     const { adminFamily, scopeMode } = await resolveOperationAdminAccess(evaluation);
     if (adminFamily || scopeMode === 'organization') return true;
   }
   return false;
+}
+
+async function evaluateCanManageQuestionnaire(user, ipAddress = '') {
+  return evaluateSurveySectionAdminAccess(user, ipAddress);
 }
 
 async function assertCanManageQuestionnaire(user, ipAddress = '') {
@@ -29,6 +38,8 @@ async function assertCanManageQuestionnaire(user, ipAddress = '') {
 }
 
 module.exports = {
+  SURVEY_ADMIN_OPERATION_IDS,
+  evaluateSurveySectionAdminAccess,
   evaluateCanManageQuestionnaire,
   assertCanManageQuestionnaire
 };

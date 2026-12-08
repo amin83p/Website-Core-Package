@@ -1,30 +1,44 @@
 body.pts-public {
-  --bs-font-sans-serif: Calibri;
   --pts-ink: #172d46;
   --pts-muted: #486078;
   --pts-blue: #17568e;
   --pts-line: #d6e1ed;
   --pts-soft: #edf5fc;
-  min-height: 100vh;
+}
+main.pts-public-main {
+  --bs-font-sans-serif: Calibri;
   color: var(--pts-ink);
   font-family: Calibri;
+}
+body.pts-public:not(.home-public-body) {
+  min-height: 100vh;
   background: radial-gradient(ellipse at 15% 0%, #deecfa, transparent 55%), #f0f5fa;
 }
-.pts-public-main {
+body.home-public-body.pts-public {
+  background: transparent;
+}
+main.pts-public-main {
   padding: clamp(1rem, 4vw, 3rem) 1rem;
+}
+main.home-public-main.pts-public-main {
+  display: block;
+  align-items: stretch;
+  justify-content: flex-start;
+  min-height: auto;
+}
+.pts-verification.login-scene {
+  width: min(980px, 100%);
+  margin-inline: auto;
 }
 .pts-verification .pts-public-preview {
   display: inline-block;
   color: var(--pts-blue);
   margin-bottom: .65rem;
 }
-.pts-public button,
-.pts-public input,
-.pts-public select,
-.pts-public textarea {
+main.pts-public-main :is(button, input, select, textarea) {
   font-family: inherit;
 }
-.pts-public [hidden] { display: none !important; }
+main.pts-public-main [hidden] { display: none !important; }
 .pts-public-shell {
   max-width: 51rem;
   margin-inline: auto;
@@ -269,6 +283,18 @@ body.pts-public {
   gap: .65rem;
   padding-top: 1.25rem;
 }
+.pts-assisted-actions {
+  justify-content: space-between;
+  align-items: center;
+  gap: .75rem;
+}
+.pts-assisted-actions-start,
+.pts-assisted-actions-end {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .65rem;
+}
+.pts-assisted-actions-end { margin-left: auto; }
 .pts-public-actions .btn { min-height: 2.75rem; padding-inline: 1.2rem; font-weight: 700; }
 .pts-public-actions .btn-primary {
   --bs-btn-bg: #17568e;
@@ -453,6 +479,18 @@ body.pts-public {
 .pts-completion-details dt { color: var(--pts-muted); }
 .pts-completion-details dd { margin: .25rem 0 0; overflow-wrap: anywhere; }
 .pts-completion-details strong { font-size: 1.2rem; color: var(--pts-blue); }
+.pts-survey-page > .pts-assignee-followup-note {
+  width: 100%;
+  max-width: none;
+  box-sizing: border-box;
+  margin: clamp(1rem, 2.4vw, 1.5rem) 0 0;
+  padding: clamp(1rem, 3vw, 1.35rem) clamp(1rem, 3vw, 1.5rem);
+  border: 1px solid var(--pts-line);
+  border-radius: 1rem;
+  background: var(--pts-soft);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
 .pts-public .modal-body { overflow-wrap: anywhere; }
 @media (min-width: 52rem) {
   .pts-survey-page { width: min(66rem, calc(100% - 5rem)); }

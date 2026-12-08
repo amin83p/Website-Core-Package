@@ -143,6 +143,29 @@ test('survey management distinguishes scoped admin operations from denied access
   assert.equal((await surveyUpdateAccess.evaluateSurveyUpdateAccess(user, survey)).canManageSurveySwagDelivery, false);
 
   evaluation = { allowed: true, scopeId: 'SCP_ORG' };
-  assert.equal(await surveyService.userHasReadAll(user), false);
+  assert.equal(await surveyService.userHasReadAll(user), true);
   assert.equal(await questionnaireAccess.evaluateCanManageQuestionnaire(user), true);
+});
+
+test('userHasReadAll honors Family A UPDATE when READ_ALL is denied', async (t) => {
+  t.mock.method(accessService, 'evaluateAccess', async ({ operationId }) => {
+    if (operationId === OPERATIONS.READ_ALL) return { allowed: false };
+    if (operationId === OPERATIONS.UPDATE) return familyA;
+    return { allowed: false };
+  });
+  assert.equal(await surveyService.userHasReadAll(user), true);
+});
+
+test('survey update and template admin access honors Family A READ_ALL when UPDATE is owner-scoped', async (t) => {
+  t.mock.method(accessService, 'evaluateAccess', async ({ operationId }) => {
+    if (operationId === OPERATIONS.READ_ALL) return familyA;
+    if (operationId === OPERATIONS.UPDATE) {
+      return { allowed: true, scopeId: 'SCP_OWNER', adminContext: {} };
+    }
+    return { allowed: false };
+  });
+  const survey = { status: 'completed', assigneePersonId: 'other' };
+  assert.equal(await surveyController.evaluateCanManageEmailTemplates(user), true);
+  assert.equal(await questionnaireAccess.evaluateCanManageQuestionnaire(user), true);
+  assert.equal((await surveyUpdateAccess.evaluateSurveyUpdateAccess(user, survey)).canAddSurveyUpdate, true);
 });

@@ -36,6 +36,11 @@
     const pickButtonId = String(cfg.pickButtonId || 'btnPickExcuseReason').trim();
     const modalId = String(cfg.modalId || 'attendanceExcuseReasonPickerModal').trim();
     let reasonsState = sortReasons(cfg.initialReasons || []);
+    const getReasonCatalog = typeof cfg.getReasonCatalog === 'function' ? cfg.getReasonCatalog : null;
+    const getNotesByOutcome = typeof cfg.getNotesByOutcome === 'function' ? cfg.getNotesByOutcome : null;
+    const getManageOutcomeKey = typeof cfg.getManageOutcomeKey === 'function' ? cfg.getManageOutcomeKey : null;
+    const setNotesByOutcome = typeof cfg.setNotesByOutcome === 'function' ? cfg.setNotesByOutcome : null;
+    const buildReasonsSaveBody = typeof cfg.buildReasonsSaveBody === 'function' ? cfg.buildReasonsSaveBody : null;
     const canManage = cfg.canManageCatalog === true;
     const getActionStateId = typeof cfg.getActionStateId === 'function' ? cfg.getActionStateId : () => '';
     const escapeHtml = typeof cfg.escapeHtml === 'function' ? cfg.escapeHtml : defaultEscapeHtml;
@@ -133,6 +138,7 @@
 
     function listForRender() {
       if (manageActive && Array.isArray(manageDraft)) return manageDraft;
+      if (getReasonCatalog) return sortReasons(getReasonCatalog());
       return reasonsState;
     }
 
@@ -163,7 +169,7 @@
       const panel = document.getElementById('excuseReasonManagePanel');
       const toggle = document.getElementById('btnToggleExcuseReasonManage');
       if (manageActive) {
-        manageDraft = sortReasons(reasonsState);
+        manageDraft = sortReasons(listForRender());
       } else {
         manageDraft = null;
       }
@@ -247,6 +253,15 @@
         const saveBtn = document.getElementById('btnSaveExcuseReasons');
         if (saveBtn) saveBtn.disabled = true;
         try {
+          const saveBody = buildReasonsSaveBody
+            ? buildReasonsSaveBody(manageDraft)
+            : {
+              reasons: manageDraft,
+              actionStateId: getActionStateId()
+            };
+          if (saveBody && typeof saveBody === 'object' && !Object.hasOwn(saveBody, 'actionStateId')) {
+            saveBody.actionStateId = getActionStateId();
+          }
           const res = await fetch(reasonsSaveUrl, {
             method: reasonsSaveMethod,
             headers: {
@@ -254,17 +269,17 @@
               Accept: 'application/json',
               'X-AJAX-Request': 'true'
             },
-            body: JSON.stringify({
-              reasons: manageDraft,
-              actionStateId: getActionStateId()
-            })
+            body: JSON.stringify(saveBody)
           });
           const result = await res.json().catch(() => ({}));
           if (!res.ok || result.status !== 'success') {
             throw new Error(result.message || 'Unable to save excuse reasons.');
           }
+          if (result.notesByOutcome && typeof result.notesByOutcome === 'object' && setNotesByOutcome) {
+            setNotesByOutcome(result.notesByOutcome);
+          }
           reasonsState = sortReasons(result.reasons || manageDraft);
-          manageDraft = [...reasonsState];
+          manageDraft = [...(getReasonCatalog ? listForRender() : reasonsState)];
           renderTiles();
           void messageBox({
             title: 'Save reasons',
@@ -288,6 +303,9 @@
       bindPickButton,
       setReasons(next) {
         reasonsState = sortReasons(next);
+        renderTiles();
+      },
+      refreshCatalog() {
         renderTiles();
       },
       openPickerModal

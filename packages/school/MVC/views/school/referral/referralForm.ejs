@@ -490,8 +490,12 @@
           ? `${form.action}${String(form.action || '').includes('?') ? '&' : '?'}actionStateId=${encodeURIComponent(token)}`
           : form.action;
 
-        const data = new FormData(form);
-        const response = await fetch(submitUrl, { method: 'POST', headers: { 'X-AJAX-Request': 'true' }, body: data });
+        const formBody = new URLSearchParams(new FormData(form)).toString();
+        const response = await fetch(submitUrl, {
+          method: 'POST',
+          headers: { 'X-AJAX-Request': 'true', 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: formBody
+        });
         const result = await response.json().catch(() => ({}));
         const guarded = typeof window.applyGuardedApiResult === 'function'
           ? await window.applyGuardedApiResult(result, { busyTitle: 'Save In Progress', replayTitle: 'Save Already Processed' })

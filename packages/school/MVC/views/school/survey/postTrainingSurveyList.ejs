@@ -6,7 +6,8 @@
     ptsToolbarSecondRowButtons.push('<button type="button" class="btn btn-outline-primary btn-md mb-2 me-2" id="btnPtsSurveyQuestions"><i class="bi bi-ui-checks me-1"></i>Survey questions</button>');
   }
   if (typeof canManageEmailTemplates !== 'undefined' && canManageEmailTemplates) {
-    ptsToolbarSecondRowButtons.push('<a class="btn btn-outline-primary btn-md mb-2" id="btnPtsEmailTemplates" href="/school/settings?serviceKey=POST_TRAINING_SURVEY&subsectionKey=EMAILS_TO_STUDENTS#school-email-templates"><i class="bi bi-envelope-paper me-1"></i>Email templates</a>');
+    ptsToolbarSecondRowButtons.push('<button type="button" class="btn btn-outline-primary btn-md mb-2 me-2" id="btnPtsEmailSettings" data-pts-survey-email-ui="modal"><i class="bi bi-shield-check me-1"></i>Survey email settings</button>');
+    ptsToolbarSecondRowButtons.push('<button type="button" class="btn btn-outline-primary btn-md mb-2" id="btnPtsEmailTemplates" data-pts-email-templates-ui="modal"><i class="bi bi-envelope-paper me-1"></i>Email templates</button>');
   }
   const ptsEmailTemplatesSecondRow = ptsToolbarSecondRowButtons.length
     ? [`<div class="w-100 d-flex justify-content-end flex-wrap">${ptsToolbarSecondRowButtons.join('')}</div>`]
@@ -149,5 +150,19 @@
   <script src="/scripts/postTrainingSurveyQuestionnaireModal.js"></script>
 <% } %>
 <% if (typeof canManageEmailTemplates !== 'undefined' && canManageEmailTemplates) { %>
-  <!-- postTrainingSurveyEmailTemplatesModal is retired; the compatibility partial and API remain available while Settings owns the UI. -->
+  <%- include('school/survey/partials/postTrainingSurveyEmailSettingsModal') %>
+  <%- include('school/survey/partials/postTrainingSurveyEmailTemplatesModal') %>
+  <script src="/scripts/postTrainingSurveyEmailSettings.js"></script>
+  <script src="/scripts/postTrainingSurveyEmailTemplatesModal.js"></script>
+  <script>
+    (function () {
+      const openSettingsBtn = document.getElementById('btnPtsEmailSettings');
+      const settingsModalEl = document.getElementById('postTrainingSurveyEmailSettingsModal');
+      openSettingsBtn?.addEventListener('click', function () {
+        if (settingsModalEl && window.bootstrap?.Modal) {
+          window.bootstrap.Modal.getOrCreateInstance(settingsModalEl).show();
+        }
+      });
+    })();
+  </script>
 <% } %>

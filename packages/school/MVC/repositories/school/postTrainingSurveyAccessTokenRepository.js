@@ -174,6 +174,26 @@ async function hasCompleted(orgId, surveyId) {
   return Boolean(row);
 }
 
+async function revokeActiveInvitationsForSurvey(orgId, surveyId) {
+  const collection = getMongoCollection(COLLECTION_NAME);
+  const now = nowIso();
+  const result = await collection.updateMany(
+    {
+      ...scopeFilter({ orgId, surveyId }),
+      status: { $in: ['prepared', 'issued'] }
+    },
+    {
+      $set: {
+        status: 'revoked',
+        expiresAt: now,
+        draftExpiresAt: '',
+        updatedAt: now
+      }
+    }
+  );
+  return result.modifiedCount || 0;
+}
+
 module.exports = {
   COLLECTION_NAME,
   hashToken,
@@ -185,5 +205,6 @@ module.exports = {
   promotePrepared,
   completeByToken,
   listBySurvey,
-  hasCompleted
+  hasCompleted,
+  revokeActiveInvitationsForSurvey
 };

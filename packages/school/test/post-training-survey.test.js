@@ -9,6 +9,10 @@ const ROOT = path.join(__dirname, '..');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.manifest.json'), 'utf8'));
 const mainRoute = fs.readFileSync(path.join(ROOT, 'MVC', 'routes', 'schoolMainRoute.js'), 'utf8');
 const surveyRoutes = fs.readFileSync(path.join(ROOT, 'MVC', 'routes', 'schoolPostTrainingSurveyRoutes.js'), 'utf8');
+const controllerSrc = fs.readFileSync(
+  path.join(ROOT, 'MVC', 'controllers', 'school', 'postTrainingSurveyController.js'),
+  'utf8'
+);
 const composerModal = fs.readFileSync(
   path.join(ROOT, 'MVC', 'views', 'school', 'survey', 'partials', 'postTrainingSurveyComposerModal.ejs'),
   'utf8'
@@ -107,6 +111,8 @@ test('routes mount post training survey APIs', () => {
   assert.match(surveyRoutes, /requireToken:\s*false/);
   assert.match(surveyRoutes, /mark-read/);
   assert.match(surveyRoutes, /\/api\/:id\/updates/);
+  assert.match(surveyRoutes, /\/api\/:id\/email\/preview[\s\S]*OPERATIONS\.READ/);
+  assert.match(controllerSrc, /assertCanPerformSurveyEmailOutreach/);
   assert.match(surveyRoutes, /\/api\/update-reasons/);
   assert.match(surveyRoutes, /addSurveyUpdateApi/);
   assert.equal(SCHOOL_SECTIONS.SCHOOL_STUDENT_SURVEYS, 'SCHOOL_STUDENT_SURVEYS');
@@ -358,7 +364,7 @@ test('composer fields use tinted section headers and assignee after swag', () =>
 
 test('survey update modal and detail wiring', () => {
   assert.match(updateModalPartial, /ptsUpdateNotes/);
-  assert.match(updateModalPartial, /Save &amp; Mark Completed/);
+  assert.match(updateModalPartial, /id="ptsUpdateSaveAction"/);
   assert.match(composerActions, /ptsComposerAddUpdate/);
   assert.match(surveyFormPage, /postTrainingSurveyUpdateModal/);
   assert.match(surveyFormPage, /attendanceExcuseReasonPickerClient/);
@@ -371,6 +377,14 @@ test('survey update reason policy exposes outreach defaults', () => {
   const policy = updateReasonPolicyService.resolvePolicy(updateReasonPolicyService.DEFAULT_POLICY);
   assert.ok(policy.reasons.length >= 5);
   assert.ok(policy.reasons.some((row) => /email/i.test(row)));
+  assert.ok(policy.notesByOutcome.in_progress.length >= 3);
+  assert.ok(policy.notesByOutcome.completed.length >= 1);
+});
+
+test('survey update notesByOutcome policy migrates legacy reasons', () => {
+  const migrated = updateReasonPolicyService.normalizePolicyFromStored({ reasons: ['Email sent manually.'] });
+  assert.ok(migrated.notesByOutcome.in_progress.some((row) => /email sent manually/i.test(row)));
+  assert.equal(Array.isArray(migrated.notesByOutcome.closed), true);
 });
 
 test('survey update activity and timeline channel mapping', () => {
@@ -576,6 +590,10 @@ test('survey list exposes email templates toolbar and modal wiring', () => {
 
 test('survey update modal exposes email delivery, timeline, and responsive preview actions', () => {
   assert.match(updateModalPartial, /Add Updates\/Actions to Survey/);
+  assert.match(updateModalPartial, /ptsUpdateSaveAction/);
+  assert.match(updateModalPartial, /ptsSurveyEmailCopyForClient/);
+  assert.match(updateModalJs, /copyEmailPreviewForClient/);
+  assert.match(composerActions, /pts-survey-page-timeline-btn/);
   assert.match(updateModalPartial, /btnPtsViewSurveyTimeline/);
   assert.match(updateModalPartial, /ptsEmailSentCount/);
   assert.match(updateModalPartial, /ptsEmailPendingCount/);
@@ -634,6 +652,48 @@ test('survey list exposes questionnaire manager when permitted', () => {
   assert.match(listView, /btnPtsSurveyQuestions/);
   assert.match(listView, /postTrainingSurveyQuestionnaireModal/);
   assert.match(surveyFormPage, /postTrainingSurveyStudentResponseSummary/);
+});
+
+test('survey update channels and authoritative server rules', () => {
+  assert.ok(surveyModel.POST_TRAINING_SURVEY_UPDATE_CHANNELS.includes('phone_survey'));
+  assert.match(surveyServiceSrc, /EMAIL_UPDATE_BLOCKED_STATUSES/);
+  assert.match(surveyServiceSrc, /recordEmailOutreachFromPlatform/);
+  assert.match(surveyServiceSrc, /revokeActiveInvitationsForSurvey/);
+  assert.match(updateAccessServiceSrc, /token !== 'closed'/);
+  assert.match(updateAccessServiceSrc, /canAdminEditCompletedSurvey/);
+  assert.match(
+    fs.readFileSync(path.join(ROOT, 'MVC', 'services', 'school', 'postTrainingSurveyEmailDeliveryService.js'), 'utf8'),
+    /recordEmailOutreachFromPlatform/
+  );
+});
+
+test('assisted response routes and update modal UX wiring', () => {
+  assert.match(surveyRoutes, /assisted-response\/swag/);
+  assert.match(surveyRoutes, /assisted-response\/complete/);
+  assert.match(surveyRoutes, /assisted-response\/swag/);
+  assert.match(controllerSrc, /showAssistedResponse/);
+  assert.match(controllerSrc, /showAssistedSwag/);
+  assert.match(controllerSrc, /submitAssistedSwagApi/);
+  assert.match(controllerSrc, /completeAssistedResponseApi/);
+  assert.match(controllerSrc, /renderStudentSurvey\(req, res, responseContext, \{ assistedSurveyId: id \}\)/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'public', 'scripts', 'postTrainingSurveyPublicForm.js'), 'utf8'), /boot\.mode/);
+  assert.doesNotMatch(controllerSrc, /postTrainingSurveyAssistedForm\.js/);
+  assert.match(updateModalPartial, /Pick Note/);
+  assert.match(updateModalPartial, /ptsOpenAssistedSurvey/);
+  assert.doesNotMatch(updateModalPartial, /ptsUpdateSaveCompleted/);
+  assert.match(updateModalJs, /assisted-response/);
+  assert.match(surveyRoutes, /assisted-response\/save-progress/);
+  assert.match(surveyFormPage, /ptsMarkSurveyClosed/);
+  assert.match(composerJs, /notesByOutcome/);
+  assert.match(surveyFormPage, /notesByOutcome/);
+});
+
+test('phone_survey timeline source maps to phone', () => {
+  assert.equal(
+    surveyTimelineService.resolveSurveyEventSource({ type: 'survey_update', updateChannel: 'phone_survey' }),
+    'phone'
+  );
+  assert.match(surveyActivityService.updateChannelLabel('phone_survey'), /phone/i);
 });
 
 test('survey email recipient resolves the linked person instead of treating student record ID as person ID', () => {

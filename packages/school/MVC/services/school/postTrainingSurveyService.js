@@ -7,6 +7,7 @@ const postTrainingSurveyPlannerService = require('./postTrainingSurveyPlannerSer
 const postTrainingSurveyActivityService = require('./postTrainingSurveyActivityService');
 const postTrainingSurveyUpdateAccessService = require('./postTrainingSurveyUpdateAccessService');
 const postTrainingSurveyDeleteAccessService = require('./postTrainingSurveyDeleteAccessService');
+const postTrainingSurveyQuestionnaireAccessService = require('./postTrainingSurveyQuestionnaireAccessService');
 const {
   POST_TRAINING_SURVEY_UPDATE_CHANNELS,
   POST_TRAINING_SURVEY_UPDATE_OUTCOMES
@@ -134,12 +135,7 @@ function getActorPersonId(user) {
 }
 
 async function userHasReadAll(user, ipAddress = '') {
-  if (!user) return false;
-  const evaluation = await accessService.evaluateAccess({
-    user, sectionId: SCHOOL_SECTIONS.SCHOOL_STUDENT_SURVEYS, operationId: OPERATIONS.READ_ALL, ipAddress
-  });
-  const { adminFamily } = await resolveOperationAdminAccess(evaluation);
-  return Boolean(adminFamily);
+  return postTrainingSurveyQuestionnaireAccessService.evaluateSurveySectionAdminAccess(user, ipAddress);
 }
 
 function countIncludedEnrollments(enrollments) {
@@ -252,7 +248,8 @@ function decorateListRow(row, capabilities = null, reqUser = null, updateAccess 
     canMarkRead: caps.canMarkRead === true,
     canView: caps.canView !== false,
     canAddSurveyUpdate: updateAccess?.canAddSurveyUpdate === true,
-    canEditSurveyUpdateTimestamp: updateAccess?.canEditSurveyUpdateTimestamp === true
+    canEditSurveyUpdateTimestamp: updateAccess?.canEditSurveyUpdateTimestamp === true,
+    canAdminEditCompletedSurvey: updateAccess?.canAdminEditCompletedSurvey === true
   };
 }
 
@@ -733,7 +730,7 @@ function parseSurveyUpdateOutcome(body) {
 function parseSurveyUpdateChannel(body) {
   const channel = normalizeText(body?.updateChannel).toLowerCase();
   if (!POST_TRAINING_SURVEY_UPDATE_CHANNELS.includes(channel)) {
-    throw new Error('Update type is required (email, phone, or meeting).');
+    throw new Error('Update type is required (email, phone, phone_survey, or meeting).');
   }
   return channel;
 }
@@ -756,11 +753,22 @@ function parseRecordedAtIso(body, canEditTimestamp) {
   return new Date(ms).toISOString();
 }
 
+const EMAIL_UPDATE_BLOCKED_STATUSES = new Set(['read', 'completed', 'closed']);
+
 async function addSurveyUpdate(surveyId, orgId, reqUser, body, ipAddress) {
   const current = await getSurveyById(surveyId, orgId, reqUser, { ipAddress });
   const access = await postTrainingSurveyUpdateAccessService.assertCanAddSurveyUpdate(reqUser, current, ipAddress);
   const updateChannel = parseSurveyUpdateChannel(body);
-  const outcome = parseSurveyUpdateOutcome(body);
+  let outcome = parseSurveyUpdateOutcome(body);
+  if (updateChannel === 'email') {
+    outcome = 'in_progress';
+    const statusToken = normalizeText(current.status).toLowerCase();
+    if (EMAIL_UPDATE_BLOCKED_STATUSES.has(statusToken)) {
+      const error = new Error('Email outreach updates cannot be recorded after the survey has moved past In Progress.');
+      error.statusCode = 403;
+      throw error;
+    }
+  }
   const notes = normalizeText(body?.notes).slice(0, 4000);
   if (!notes) {
     throw new Error('Notes are required for a survey update.');
@@ -800,7 +808,20 @@ async function addSurveyUpdate(surveyId, orgId, reqUser, body, ipAddress) {
   }
 
   await schoolDataService.updateData('postTrainingSurveys', surveyId, patch, reqUser);
+  if (outcome === 'closed') {
+    const tokenRepository = require('../../repositories/school/postTrainingSurveyAccessTokenRepository');
+    await tokenRepository.revokeActiveInvitationsForSurvey(orgId, surveyId);
+  }
   return getSurveyForEdit(surveyId, orgId, reqUser, ipAddress);
+}
+
+async function recordEmailOutreachFromPlatform(surveyId, orgId, reqUser, { notes, ipAddress } = {}) {
+  const notesText = normalizeText(notes) || 'Email sent from platform.';
+  return addSurveyUpdate(surveyId, orgId, reqUser, {
+    updateChannel: 'email',
+    outcome: 'in_progress',
+    notes: notesText
+  }, ipAddress);
 }
 
 module.exports = {
@@ -824,6 +845,7 @@ module.exports = {
   markSurveyAsRead,
   getSurveyActivityTimeline,
   addSurveyUpdate,
+  recordEmailOutreachFromPlatform,
   buildViewerUrl,
   parseProgramsFromBody,
   parseEnrollmentsFromBody,

@@ -64,9 +64,16 @@
         </article>
       <% }); %>
     </fieldset>
-    <div class="pts-public-actions pts-survey-submit pts-fulfillment-actions">
-      <button type="submit" class="btn btn-primary">Continue to delivery address <i class="bi bi-arrow-right" aria-hidden="true"></i></button>
-      <button type="submit" name="skip" value="true" class="btn btn-outline-secondary">No thanks</button>
+    <div class="pts-public-actions pts-survey-submit pts-fulfillment-actions pts-assisted-actions">
+      <div class="pts-assisted-actions-start">
+        <% if (typeof assistedSurveyId !== 'undefined' && assistedSurveyId && typeof assistedQuestionsUrl !== 'undefined' && assistedQuestionsUrl) { %>
+          <a href="<%= assistedQuestionsUrl %>" class="btn btn-outline-secondary" data-pts-save-swag-draft="true"><i class="bi bi-arrow-left" aria-hidden="true"></i> Back to questions</a>
+        <% } %>
+      </div>
+      <div class="pts-assisted-actions-end d-flex flex-wrap gap-2">
+        <button type="submit" class="btn btn-primary">Continue to delivery address <i class="bi bi-arrow-right" aria-hidden="true"></i></button>
+        <button type="submit" name="skip" value="true" class="btn btn-outline-secondary">No thanks</button>
+      </div>
     </div>
   </form>
 
@@ -83,9 +90,13 @@
       <%- include('postTrainingSurveyDeliveryAddressFields', {
         fields: deliveryAddressFields, fieldPrefix: 'ptsDelivery_', address: null, allowShippingAutofill: !isPreview
       }) %>
-      <div class="pts-public-actions pts-fulfillment-actions">
-        <button type="button" class="btn btn-outline-secondary" id="ptsSwagBack"><i class="bi bi-arrow-left" aria-hidden="true"></i> Back to items</button>
-        <button type="submit" class="btn btn-primary"><%= isPreview ? 'Finish preview' : 'Save selection and address' %></button>
+      <div class="pts-public-actions pts-survey-submit pts-fulfillment-actions pts-assisted-actions">
+        <div class="pts-assisted-actions-start">
+          <button type="button" class="btn btn-outline-secondary" id="ptsSwagBack"><i class="bi bi-arrow-left" aria-hidden="true"></i> Back to items</button>
+        </div>
+        <div class="pts-assisted-actions-end d-flex flex-wrap gap-2">
+          <button type="submit" class="btn btn-primary"><%= isPreview ? 'Finish preview' : 'Save selection and address' %></button>
+        </div>
       </div>
     </div>
   </form>

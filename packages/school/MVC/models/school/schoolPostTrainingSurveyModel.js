@@ -26,7 +26,7 @@ const POST_TRAINING_SURVEY_STATUSES = Object.freeze([
 /** All statuses may be deleted when delete access rules allow (see postTrainingSurveyDeleteAccessService). */
 const POST_TRAINING_SURVEY_DELETABLE_STATUSES = Object.freeze([...POST_TRAINING_SURVEY_STATUSES]);
 const POST_TRAINING_SURVEY_EDITABLE_STATUSES = Object.freeze(['draft', 'new', 'in_progress']);
-const POST_TRAINING_SURVEY_UPDATE_CHANNELS = Object.freeze(['email', 'phone', 'meeting']);
+const POST_TRAINING_SURVEY_UPDATE_CHANNELS = Object.freeze(['email', 'phone', 'phone_survey', 'meeting']);
 const POST_TRAINING_SURVEY_UPDATE_OUTCOMES = Object.freeze(['in_progress', 'completed', 'closed']);
 const DELIVERY_CHANNELS = Object.freeze(['email', 'phone', 'in_person']);
 const POST_TRAINING_SURVEY_ACTIVITY_LOG_MAX = 200;
@@ -300,6 +300,57 @@ function normalizeSwagOffer(offer) {
   };
 }
 
+function normalizeAssistedCollectDraft(row = {}) {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return null;
+  const answers = (Array.isArray(row.answers) ? row.answers : [])
+    .map(normalizeStudentResponseAnswer)
+    .filter(Boolean);
+  if (!answers.length) return null;
+  const versionRaw = Number(row.questionnaireVersion);
+  const questionnaireVersion = Number.isFinite(versionRaw) ? Math.floor(versionRaw) : 0;
+  return {
+    questionnaireVersion,
+    answers,
+    savedAt: cleanString(row.savedAt, { max: 40, allowEmpty: true })
+  };
+}
+
+function normalizePublicInviteDraft(row = {}) {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return null;
+  const accessTokenId = cleanId(row.accessTokenId, { max: 160, allowEmpty: true });
+  if (!accessTokenId) return null;
+  const answers = (Array.isArray(row.answers) ? row.answers : [])
+    .map(normalizeStudentResponseAnswer)
+    .filter(Boolean);
+  if (!answers.length) return null;
+  const versionRaw = Number(row.questionnaireVersion);
+  const questionnaireVersion = Number.isFinite(versionRaw) ? Math.floor(versionRaw) : 0;
+  return {
+    accessTokenId,
+    questionnaireVersion,
+    answers,
+    savedAt: cleanString(row.savedAt, { max: 40, allowEmpty: true })
+  };
+}
+
+function normalizeAssistedSwagDraft(row = {}) {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return null;
+  const itemId = cleanId(row.itemId, { max: 120, allowEmpty: true });
+  if (!itemId) return null;
+  const deliveryAddress = row.deliveryAddress
+    ? normalizeDeliveryAddress(row.deliveryAddress)
+    : null;
+  const hasAddress = deliveryAddress && Object.values(deliveryAddress).some((value) => String(value || '').trim());
+  return {
+    itemId,
+    sizeId: cleanId(row.sizeId, { max: 120, allowEmpty: true }),
+    colorId: cleanId(row.colorId, { max: 120, allowEmpty: true }),
+    deliveryAddress: hasAddress ? deliveryAddress : null,
+    showAddressPage: cleanBoolean(row.showAddressPage, false),
+    savedAt: cleanString(row.savedAt, { max: 40, allowEmpty: true })
+  };
+}
+
 function normalizeStudentResponse(row = {}) {
   if (!row || typeof row !== 'object' || Array.isArray(row)) return null;
   const answers = (Array.isArray(row.answers) ? row.answers : [])
@@ -385,6 +436,9 @@ function normalizeStoredSurvey(row = {}) {
     programs: syncedPrograms,
     activityLog: normalizeActivityLog(row.activityLog),
     studentResponse: normalizeStudentResponse(row.studentResponse),
+    assistedCollectDraft: normalizeAssistedCollectDraft(row.assistedCollectDraft),
+    assistedSwagDraft: normalizeAssistedSwagDraft(row.assistedSwagDraft),
+    publicInviteDraft: normalizePublicInviteDraft(row.publicInviteDraft),
     audit: row.audit && typeof row.audit === 'object' ? row.audit : {}
   };
 }
@@ -538,5 +592,8 @@ module.exports = {
   normalizeSurveyEmailActivity,
   normalizeActivityLog,
   normalizeStudentResponse,
-  normalizeStudentResponseAnswer
+  normalizeStudentResponseAnswer,
+  normalizeAssistedCollectDraft,
+  normalizeAssistedSwagDraft,
+  normalizePublicInviteDraft
 };

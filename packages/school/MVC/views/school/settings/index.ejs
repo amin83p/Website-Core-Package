@@ -912,6 +912,39 @@
               </div>
             </div>
 
+            <div class="border rounded rollup-feature-card p-0 mb-4" id="cardNaMarkingAccess">
+              <div class="d-flex align-items-center justify-content-between gap-2 p-3 border-bottom">
+                <button class="session-notification-section-toggle" type="button" data-bs-toggle="collapse" data-bs-target="#naMarkingAccessCollapse" aria-expanded="true" aria-controls="naMarkingAccessCollapse">
+                  <i class="bi bi-chevron-down" aria-hidden="true"></i>
+                  <i class="bi bi-shield-lock text-secondary" aria-hidden="true"></i>
+                  <span>Manual N/A marking</span>
+                </button>
+              </div>
+              <div class="collapse show p-3" id="naMarkingAccessCollapse">
+                <p class="small text-muted mt-0 mb-3">Voluntary teacher/office N/A is separate from enrollment office locks and from the N/A visibility options above. When restriction is on, only attendance administrators may set or clear voluntary N/A on Manage Session, the attendance matrix, and the student attendance report.</p>
+                <div class="border rounded p-3 bg-light-subtle">
+                  <div class="form-check form-switch mb-3">
+                    <input class="form-check-input" type="checkbox" role="switch" id="naMarkingRestrictManual" <%= canUpdateFlag ? '' : 'disabled' %>>
+                    <label class="form-check-label fw-semibold" for="naMarkingRestrictManual">Restrict manual N/A marking</label>
+                    <p class="small text-muted mb-0 ms-0">Users with roster edit access can still mark present, late, absent, and other statuses; they cannot mark or clear voluntary N/A unless allowed below.</p>
+                  </div>
+                  <div id="naMarkingAdminOptions" class="ps-2 border-start border-2 ms-1">
+                    <span class="d-block small text-muted mb-2">When restriction is on, allow voluntary N/A for:</span>
+                    <div class="form-check form-switch mb-3">
+                      <input class="form-check-input" type="checkbox" role="switch" id="naMarkingAllowAdminFamilyA" <%= canUpdateFlag ? '' : 'disabled' %>>
+                      <label class="form-check-label fw-semibold" for="naMarkingAllowAdminFamilyA">Admin Family A</label>
+                      <p class="small text-muted mb-0 ms-0">Attendance UPDATE with Family A administrator authority.</p>
+                    </div>
+                    <div class="form-check form-switch mb-0">
+                      <input class="form-check-input" type="checkbox" role="switch" id="naMarkingAllowAdminFamilyB" <%= canUpdateFlag ? '' : 'disabled' %>>
+                      <label class="form-check-label fw-semibold" for="naMarkingAllowAdminFamilyB">Admin Family B</label>
+                      <p class="small text-muted mb-0 ms-0">Attendance UPDATE with organization or admin data scope.</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <div class="border rounded rollup-feature-card p-0 mb-4" id="cardGradebookActivityMakeup">
               <div class="d-flex align-items-center justify-content-between gap-2 p-3 border-bottom">
                 <button class="session-notification-section-toggle" type="button" data-bs-toggle="collapse" data-bs-target="#gradebookActivityMakeupCollapse" aria-expanded="true" aria-controls="gradebookActivityMakeupCollapse">
@@ -4826,8 +4859,25 @@
         approvedLeaveNa: document.getElementById('naVisibilityApprovedLeaveNa')?.checked === true,
         makeupRequiredNa: document.getElementById('naVisibilityMakeupRequiredNa')?.checked === true,
         capReachedNa: document.getElementById('naVisibilityCapReachedNa')?.checked === true
+      },
+      naMarkingAccess: {
+        restrictManualNaMarking: document.getElementById('naMarkingRestrictManual')?.checked === true,
+        allowAdminFamilyA: document.getElementById('naMarkingAllowAdminFamilyA')?.checked === true,
+        allowAdminFamilyB: document.getElementById('naMarkingAllowAdminFamilyB')?.checked === true
       }
     };
+  }
+
+  function refreshNaMarkingAccessPanel() {
+    const restricted = document.getElementById('naMarkingRestrictManual')?.checked === true;
+    const options = document.getElementById('naMarkingAdminOptions');
+    if (options) {
+      options.classList.toggle('opacity-50', !restricted);
+    }
+    ['naMarkingAllowAdminFamilyA', 'naMarkingAllowAdminFamilyB'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.disabled = !canUpdate || !restricted;
+    });
   }
 
   function refreshSessionAccessPanels() {
@@ -4864,6 +4914,7 @@
       preview.textContent = message;
     });
     refreshGradebookActivityMakeupPanel();
+    refreshNaMarkingAccessPanel();
   }
 
   function describeGradebookActivityMakeupWindowClient(policy = {}) {
@@ -4923,10 +4974,21 @@
     document.getElementById('naVisibilityMakeupRequiredNa').checked = naVisibility.makeupRequiredNa === true;
     document.getElementById('naVisibilityCapReachedNa').checked = false;
 
+    const naMarking = sessionAccessPolicy?.naMarkingAccess || {};
+    const restrictManualEl = document.getElementById('naMarkingRestrictManual');
+    const allowFamilyAEl = document.getElementById('naMarkingAllowAdminFamilyA');
+    const allowFamilyBEl = document.getElementById('naMarkingAllowAdminFamilyB');
+    if (restrictManualEl) restrictManualEl.checked = naMarking.restrictManualNaMarking !== false;
+    if (allowFamilyAEl) allowFamilyAEl.checked = naMarking.allowAdminFamilyA !== false;
+    if (allowFamilyBEl) allowFamilyBEl.checked = naMarking.allowAdminFamilyB !== false;
+
     refreshSessionAccessPanels();
   }
 
   [
+    'naMarkingRestrictManual',
+    'naMarkingAllowAdminFamilyA',
+    'naMarkingAllowAdminFamilyB',
     'gradebookActivityMakeupWindowType',
     'gradebookActivityMakeupLookbackDays',
     'sessionAttendanceEditEnabled',

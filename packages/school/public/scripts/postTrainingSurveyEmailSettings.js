@@ -63,7 +63,8 @@
         'X-CSRF-Token': csrfToken()
       };
       if (actionStateId) headers['X-Action-State-Id'] = actionStateId;
-      const response = await fetch('/school/settings/post-training-survey-email-settings', {
+      const settingsApiUrl = String(form.dataset.settingsApiUrl || '/school/settings/post-training-survey-email-settings').trim();
+      const response = await fetch(settingsApiUrl, {
         method: 'POST',
         headers,
         credentials: 'same-origin',

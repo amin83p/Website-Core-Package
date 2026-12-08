@@ -46,7 +46,9 @@
     canAddSurveyUpdate: false,
     canEditSurveyUpdateTimestamp: false,
     surveyUpdateReasons: [],
+    notesByOutcome: { in_progress: [], completed: [], closed: [] },
     canManageSurveyUpdateReasons: false,
+    canAdminEditCompletedSurvey: false,
     actionStateId: '',
     assigneeHistory: [],
     assigneeName: ''
@@ -496,6 +498,14 @@
     if (addUpdateBtn) {
       addUpdateBtn.classList.toggle('d-none', !state.canAddSurveyUpdate);
     }
+    const markClosedBtn = document.getElementById('ptsMarkSurveyClosed');
+    if (markClosedBtn) {
+      markClosedBtn.classList.toggle('d-none', !canMarkSurveyClosed());
+    }
+    document.querySelectorAll('.pts-survey-page-timeline-btn').forEach((btn) => {
+      const showTimeline = state.canAddSurveyUpdate === true && Boolean(state.surveyId);
+      btn.classList.toggle('d-none', !showTimeline);
+    });
     const formRoot = document.querySelector('.pts-survey-modal');
     if (formRoot) formRoot.classList.toggle('pts-survey-form-readonly', Boolean(isEdit && !editable));
     if (draftBtn) {
@@ -873,6 +883,7 @@
     state.canDelete = survey?.canDelete === true;
     state.canAddSurveyUpdate = survey?.canAddSurveyUpdate === true;
     state.canEditSurveyUpdateTimestamp = survey?.canEditSurveyUpdateTimestamp === true;
+    state.canAdminEditCompletedSurvey = survey?.canAdminEditCompletedSurvey === true;
     state.assigneeHistory = Array.isArray(survey?.assigneeHistory) ? survey.assigneeHistory.slice() : [];
     state.assigneeName = String(survey?.assigneeNameSnapshot || '');
   }
@@ -1106,14 +1117,73 @@
   let surveyUpdateModalInstalled = false;
   let surveyReasonPickerInstalled = false;
 
+  function normalizeNotesByOutcome(raw) {
+    const base = { in_progress: [], completed: [], closed: [] };
+    if (!raw || typeof raw !== 'object') return base;
+    return {
+      in_progress: Array.isArray(raw.in_progress) ? raw.in_progress : [],
+      completed: Array.isArray(raw.completed) ? raw.completed : [],
+      closed: Array.isArray(raw.closed) ? raw.closed : []
+    };
+  }
+
+  function activeSurveyUpdateOutcome() {
+    return 'in_progress';
+  }
+
+  function canMarkSurveyClosed() {
+    const status = String(state.surveyStatus || '').toLowerCase();
+    return state.canAddSurveyUpdate === true && ['new', 'in_progress', 'read'].includes(status);
+  }
+
+  async function markSurveyClosedFromPage() {
+    if (!state.surveyId || !canMarkSurveyClosed()) return;
+    if (messageModalReady()) {
+      const answer = await global.showMessageModal({
+        title: 'Close survey',
+        icon: 'warning',
+        message: 'Mark this survey as Closed? Students will not be able to complete it and outstanding links will stop working.',
+        buttons: [{ text: 'Cancel', class: 'btn-secondary' }, { text: 'Mark closed', class: 'btn-primary' }]
+      });
+      if (answer !== 'Mark closed') return;
+    }
+    const loadingToken = beginSurveyOperation('Update', 'Closing survey…');
+    try {
+      await fetchJson(API_BASE + '/' + encodeURIComponent(state.surveyId) + '/updates', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-AJAX-Request': 'true' },
+        body: JSON.stringify({
+          updateChannel: 'meeting',
+          notes: 'Survey marked closed by staff.',
+          outcome: 'closed',
+          actionStateId: state.actionStateId
+        })
+      });
+      if (state.inlinePageMode) {
+        global.location.reload();
+        return;
+      }
+      await showToast('Survey marked closed.', 'success');
+      global.location.reload();
+    } catch (error) {
+      await showToast(error.message || 'Unable to close survey.', 'danger');
+    } finally {
+      endSurveyLoading(loadingToken);
+    }
+  }
+
   async function ensureSurveyUpdateReasonCatalog() {
-    if (state.surveyUpdateReasons.length) return;
+    const hasCatalog = state.surveyUpdateReasons.length
+      || Object.values(state.notesByOutcome).some((rows) => Array.isArray(rows) && rows.length);
+    if (hasCatalog) return;
     try {
       const data = await fetchJson(API_BASE + '/update-reasons');
       state.surveyUpdateReasons = Array.isArray(data.reasons) ? data.reasons : [];
+      state.notesByOutcome = normalizeNotesByOutcome(data.notesByOutcome);
       state.canManageSurveyUpdateReasons = data.canManage === true;
     } catch (_) {
       state.surveyUpdateReasons = [];
+      state.notesByOutcome = normalizeNotesByOutcome(null);
     }
   }
 
@@ -1125,6 +1195,22 @@
       pickButtonId: 'btnPtsPickSurveyUpdateReason',
       initialReasons: state.surveyUpdateReasons,
       canManageCatalog: state.canManageSurveyUpdateReasons,
+      getReasonCatalog: () => {
+        const key = activeSurveyUpdateOutcome();
+        const bucket = state.notesByOutcome?.[key];
+        return Array.isArray(bucket) && bucket.length ? bucket : state.surveyUpdateReasons;
+      },
+      getNotesByOutcome: () => state.notesByOutcome,
+      getManageOutcomeKey: () => activeSurveyUpdateOutcome(),
+      setNotesByOutcome: (next) => {
+        state.notesByOutcome = normalizeNotesByOutcome(next);
+      },
+      buildReasonsSaveBody: (manageDraft) => ({
+        notesByOutcome: {
+          ...normalizeNotesByOutcome(state.notesByOutcome),
+          [activeSurveyUpdateOutcome()]: Array.isArray(manageDraft) ? manageDraft : []
+        }
+      }),
       getActionStateId: () => state.actionStateId,
       reasonsSaveUrl: API_BASE + '/update-reasons',
       reasonsSaveMethod: 'POST',
@@ -1162,6 +1248,7 @@
       surveyLabel: [state.studentName, state.surveyId].filter(Boolean).join(' · '),
       surveyStatus: state.surveyStatus,
       canEditTimestamp: state.canEditSurveyUpdateTimestamp,
+      canAdminEditCompletedSurvey: state.canAdminEditCompletedSurvey,
       getActionStateId: () => state.actionStateId,
       showToast,
       beginOperation: beginSurveyOperation,
@@ -1200,6 +1287,7 @@
     const survey = payload.survey && typeof payload.survey === 'object' ? payload.survey : {};
     applySurveyToState(survey);
     state.surveyUpdateReasons = Array.isArray(payload.surveyUpdateReasons) ? payload.surveyUpdateReasons : [];
+    state.notesByOutcome = normalizeNotesByOutcome(payload.notesByOutcome);
     state.canManageSurveyUpdateReasons = payload.canManageSurveyUpdateReasons === true;
     state.actionStateId = String(payload.actionStateId || '');
     const loadingToken = beginSurveyLoading('Loading survey…');
@@ -1233,10 +1321,12 @@
     const survey = payload.survey && typeof payload.survey === 'object' ? payload.survey : {};
     applySurveyToState(survey);
     state.surveyUpdateReasons = Array.isArray(payload.surveyUpdateReasons) ? payload.surveyUpdateReasons : [];
+    state.notesByOutcome = normalizeNotesByOutcome(payload.notesByOutcome);
     state.canManageSurveyUpdateReasons = payload.canManageSurveyUpdateReasons === true;
     state.actionStateId = String(payload.actionStateId || '');
     installSurveyUpdateModalIfNeeded();
     installSurveyReasonPickerIfNeeded();
+    updateComposerChrome();
   }
 
   let composerEventsBound = false;
@@ -1350,8 +1440,28 @@
       }
     });
 
+    document.getElementById('ptsMarkSurveyClosed')?.addEventListener('click', () => {
+      void markSurveyClosedFromPage();
+    });
     document.getElementById('ptsComposerAddUpdate')?.addEventListener('click', () => {
       void openSurveyUpdateModalFromState();
+    });
+
+    document.querySelectorAll('.pts-survey-page-timeline-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const surveyId = String(state.surveyId || btn.getAttribute('data-survey-id') || '').trim();
+        if (!surveyId) return;
+        const surveyLabel = [state.studentName, surveyId].filter(Boolean).join(' · ')
+          || String(btn.getAttribute('data-survey-label') || '').trim()
+          || surveyId;
+        if (global.postTrainingSurveyUpdateModal && typeof global.postTrainingSurveyUpdateModal.openTimeline === 'function') {
+          global.postTrainingSurveyUpdateModal.openTimeline({
+            surveyId,
+            surveyLabel,
+            showToast
+          });
+        }
+      });
     });
 
     document.getElementById('ptsSurveyPickerList')?.addEventListener('click', (event) => {

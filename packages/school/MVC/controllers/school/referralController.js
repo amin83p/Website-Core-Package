@@ -421,17 +421,18 @@ exports.saveReferral = async (req, res) => {
       assertReferralOrgAccess(existingReferral, activeOrgId, req.user);
     }
 
-    const personMode = existingReferral ? 'existing' : String(req.body.personMode || 'existing').trim().toLowerCase();
-    let personId = toPublicId(req.body.personId);
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const personMode = existingReferral ? 'existing' : String(body.personMode || 'existing').trim().toLowerCase();
+    let personId = toPublicId(body.personId) || toPublicId(existingReferral?.personId);
 
     if (!existingReferral && personMode === 'new') {
       await schoolPersonNameDuplicateService.assertNoExactNameDuplicateOrThrow({
         reqUser: req.user,
-        firstName: String(req.body.newPersonFirstName || '').trim(),
-        lastName: String(req.body.newPersonLastName || '').trim(),
-        acknowledged: schoolPersonNameDuplicateService.isNameDuplicateAcknowledged(req.body)
+        firstName: String(body.newPersonFirstName || '').trim(),
+        lastName: String(body.newPersonLastName || '').trim(),
+        acknowledged: schoolPersonNameDuplicateService.isNameDuplicateAcknowledged(body)
       });
-      const personPayload = buildSchoolInlinePersonPayload(req.body, req.user, { defaultDateOfBirth: '2000-01-01' });
+      const personPayload = buildSchoolInlinePersonPayload(body, req.user, { defaultDateOfBirth: '2000-01-01' });
       const createdPerson = await dataServiceGlobal.addData('persons', personPayload, req.user, { transactionContext: txContext });
       personId = toPublicId(createdPerson?.id);
       if (!personId) throw new Error('Failed to create person profile before referral registration.');
@@ -452,18 +453,18 @@ exports.saveReferral = async (req, res) => {
       if (!person) throw new Error('Selected person was not found.');
     }
 
-    const organizationIds = parseOrganizationIdsFromBody(req.body);
+    const organizationIds = parseOrganizationIdsFromBody(body);
 
     const payload = {
       personId,
       orgId: existingReferral?.orgId ? String(existingReferral.orgId) : String(activeOrgId),
-      status: String(req.body.status || 'Active').trim(),
-      notes: String(req.body.notes || '').trim(),
+      status: String(body.status || existingReferral?.status || 'Active').trim(),
+      notes: String(body.notes ?? existingReferral?.notes ?? '').trim(),
       organizationIds
     };
 
     if (!payload.personId) throw new Error('A valid Person must be selected.');
-    if (!id && req.body.referralId) payload.id = String(req.body.referralId).trim();
+    if (!id && body.referralId) payload.id = String(body.referralId).trim();
 
     await assertNoDuplicatePersonAccount({
       entityType: 'referrals',

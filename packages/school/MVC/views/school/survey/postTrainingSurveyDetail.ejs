@@ -8,10 +8,12 @@
 <% const recordId = String(surveyRow.id || '').trim(); %>
 <% const canEditSurvey = surveyRow.canOpen === true; %>
 <% const _surveyUpdateReasons = (typeof surveyUpdateReasons !== 'undefined' && Array.isArray(surveyUpdateReasons)) ? surveyUpdateReasons : []; %>
+<% const _notesByOutcome = (typeof notesByOutcome !== 'undefined' && notesByOutcome && typeof notesByOutcome === 'object') ? notesByOutcome : { in_progress: [], completed: [], closed: [] }; %>
 <% const _canManageSurveyUpdateReasons = typeof canManageSurveyUpdateReasons !== 'undefined' && canManageSurveyUpdateReasons === true; %>
 <% const formBootJson = JSON.stringify({
   survey: surveyRow,
   surveyUpdateReasons: _surveyUpdateReasons,
+  notesByOutcome: _notesByOutcome,
   canManageSurveyUpdateReasons: _canManageSurveyUpdateReasons,
   actionStateId: typeof actionStateId !== 'undefined' ? actionStateId : ''
 }).replace(/</g, '\\u003c'); %>
@@ -109,11 +111,17 @@
         </div>
       <% } %>
 
-      <div class="mt-3 d-flex flex-wrap gap-2">
+      <div class="mt-3 d-flex flex-wrap gap-2 align-items-center">
         <a href="/school/post-training-surveys" class="btn btn-outline-secondary">Back to list</a>
         <% if (surveyRow.canAddSurveyUpdate) { %>
+          <button type="button" class="btn btn-outline-primary pts-survey-page-timeline-btn" data-survey-id="<%= recordId %>" data-survey-label="<%= entityName %>">
+            <i class="bi bi-clock-history me-1" aria-hidden="true"></i> View Timeline
+          </button>
           <button type="button" class="btn btn-primary" id="ptsComposerAddUpdate" data-survey-id="<%= recordId %>">
             <i class="bi bi-journal-plus me-1" aria-hidden="true"></i> Add Updates/Actions to Survey
+          </button>
+          <button type="button" class="btn btn-outline-secondary d-none" id="ptsMarkSurveyClosed">
+            Mark this survey as Closed
           </button>
         <% } %>
       </div>

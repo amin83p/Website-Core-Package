@@ -16,15 +16,17 @@
 <div class="modal fade" id="postTrainingSurveyUpdateModal" tabindex="-1" aria-labelledby="postTrainingSurveyUpdateModalTitle" aria-hidden="true" data-bs-backdrop="static">
   <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
     <div class="modal-content pts-survey-update-modal">
-      <div class="modal-header bg-light">
-        <div>
+      <div class="modal-header bg-light flex-nowrap align-items-start gap-2">
+        <div class="me-auto min-w-0">
           <h5 class="modal-title fw-bold mb-1" id="postTrainingSurveyUpdateModalTitle">Add Updates/Actions to Survey</h5>
           <div class="small text-muted" id="ptsSurveyUpdateContextLabel">Record an outreach action or send the survey invitation.</div>
         </div>
-        <button type="button" class="btn btn-sm btn-outline-primary ms-auto me-2" id="btnPtsViewSurveyTimeline">
-          <i class="bi bi-clock-history me-1" aria-hidden="true"></i>View Timeline
-        </button>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        <div class="d-flex align-items-center gap-2 flex-shrink-0 ms-auto">
+          <button type="button" class="btn btn-sm btn-outline-primary" id="btnPtsViewSurveyTimeline">
+            <i class="bi bi-clock-history me-1" aria-hidden="true"></i>View Timeline
+          </button>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
       </div>
       <div class="modal-body">
         <div class="mb-3">
@@ -48,6 +50,7 @@
               <label class="form-check-label" for="ptsUpdateChannelMeeting"><i class="bi bi-people me-1" aria-hidden="true"></i>Meeting</label>
             </div>
           </div>
+          <p class="small text-muted mt-2 mb-0" id="ptsPhoneSurveyHint">Use Phone when completing the survey with the student on a call. Open Survey below to enter responses; answers save when you move between survey steps.</p>
         </fieldset>
         <div id="ptsEmailActionPanel" class="d-none p-3 mb-3">
           <div class="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-3">
@@ -75,20 +78,20 @@
           <textarea class="form-control" id="ptsUpdateNotes" rows="4" maxlength="4000" placeholder="What happened during this outreach?"></textarea>
         </div>
         <button type="button" class="btn btn-sm btn-outline-primary mb-2" id="btnPtsPickSurveyUpdateReason">
-          <i class="bi bi-list-ul me-1" aria-hidden="true"></i>Pick reason
+          <i class="bi bi-list-ul me-1" aria-hidden="true"></i>Pick Note
         </button>
+        <div id="ptsUpdateClosedNotice" class="alert alert-secondary d-none mb-0" role="status">This survey is closed. Updates cannot be recorded.</div>
       </div>
-      <div class="modal-footer bg-light flex-wrap gap-2 justify-content-end">
+      <div class="modal-footer bg-light flex-wrap gap-2 justify-content-between align-items-center">
         <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-        <button type="button" class="btn btn-outline-warning pts-update-outcome-btn" data-outcome="in_progress" id="ptsUpdateSaveInProgress">
-          Save &amp; Mark In Progress
-        </button>
-        <button type="button" class="btn btn-outline-success pts-update-outcome-btn" data-outcome="completed" id="ptsUpdateSaveCompleted">
-          Save &amp; Mark Completed
-        </button>
-        <button type="button" class="btn btn-outline-secondary pts-update-outcome-btn" data-outcome="closed" id="ptsUpdateSaveClosed">
-          Save &amp; Mark Closed
-        </button>
+        <div class="d-flex flex-wrap gap-2 justify-content-end ms-auto align-items-center">
+          <button type="button" class="btn btn-outline-primary" id="ptsOpenAssistedSurvey">
+            <i class="bi bi-ui-checks me-1" aria-hidden="true"></i>Open Survey
+          </button>
+          <button type="button" class="btn btn-primary" id="ptsUpdateSaveAction">
+            <i class="bi bi-save me-1" aria-hidden="true"></i>Save
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -131,8 +134,11 @@
           <input type="datetime-local" class="form-control form-control-sm" id="ptsSurveyEmailScheduleAt" style="max-width: 215px;">
           <button type="button" class="btn btn-outline-primary" id="ptsSurveyEmailSchedule">Schedule</button>
         </div>
-        <div class="d-flex gap-2">
+        <div class="d-flex flex-wrap gap-2 justify-content-end">
           <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="button" class="btn btn-outline-primary" id="ptsSurveyEmailCopyForClient">
+            <i class="bi bi-clipboard me-1" aria-hidden="true"></i>Copy for email client
+          </button>
           <button type="button" class="btn btn-primary" id="ptsSurveyEmailSendNow"><i class="bi bi-send me-1" aria-hidden="true"></i>Send now</button>
         </div>
       </div>
