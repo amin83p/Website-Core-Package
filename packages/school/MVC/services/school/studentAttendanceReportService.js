@@ -739,6 +739,13 @@ function formatClaimNumbersDisplay(claimNumbers = []) {
   return list.join(', ');
 }
 
+function resolveOfficialClaimGroupKey(claimEntries = []) {
+  const numbers = (Array.isArray(claimEntries) ? claimEntries : [])
+    .map((item) => String(item?.number || (typeof item === 'string' ? item : '') || '').trim())
+    .filter(Boolean);
+  return [...new Set(numbers)].sort((a, b) => a.localeCompare(b)).join('\u0001');
+}
+
 function formatOfficialClaimHeaderLine(claimNumbers = []) {
   const entries = (Array.isArray(claimNumbers) ? claimNumbers : [])
     .map((item) => ({
@@ -869,6 +876,8 @@ async function buildOfficialStudentAttendanceExportModel(req, options = {}) {
       className: entry.className,
       teacherName: String(payload.teacherName || '').trim(),
       claimNumbers: claimEntries.map((row) => row.number),
+      claimHeaderDisplay: formatOfficialClaimHeaderLine(claimEntries),
+      claimGroupKey: resolveOfficialClaimGroupKey(claimEntries),
       sessionDateSet: buildClassSessionDateSet(payload),
       sessionsByDate: buildSessionsByDateFromMatrixPayload(payload),
       recordsByDate: buildRecordsByDateFromMatrixPayload(payload),
@@ -1136,6 +1145,7 @@ module.exports = {
   formatClaimNumberEntryDisplay,
   formatClaimNumbersDisplay,
   formatOfficialClaimHeaderLine,
+  resolveOfficialClaimGroupKey,
   resolveSelectedStudents,
   filterReportDaysWithSessionForStudent,
   getWeekStartKeyForDate,

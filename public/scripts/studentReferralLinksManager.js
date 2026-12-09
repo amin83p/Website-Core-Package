@@ -655,6 +655,10 @@
       }
       if (!deps.showModal) modalController?.show?.();
       if (options.openEditorOnShow) showEditor(null);
+      else if (options.editLinkId) {
+        const editRow = referralLinks.find((row) => String(row?.id || '') === String(options.editLinkId || '').trim());
+        if (editRow) showEditor(editRow);
+      }
     } catch (error) {
       if (deps.showMsg) await deps.showMsg('Referrals', 'error', error.message || 'Unable to load referral links.');
     } finally {

@@ -585,6 +585,7 @@
       if (typeof deps.showModal === 'function') deps.showModal();
       else if (modalEl && global.bootstrap?.Modal) global.bootstrap.Modal.getOrCreateInstance(modalEl).show();
       if (options.openEditorOnShow) openEditorForNew();
+      else if (options.editEntryId) openEditorForEntry(options.editEntryId);
     } catch (error) {
       if (deps.showMsg) await deps.showMsg('CLB Entries', 'error', error.message || 'Unable to load CLB entries.');
     } finally {

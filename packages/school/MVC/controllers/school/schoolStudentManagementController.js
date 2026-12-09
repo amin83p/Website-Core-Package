@@ -5,6 +5,8 @@ const { requireCoreModule } = require('../../services/school/schoolCoreContracts
 const adminAuthorityService = requireCoreModule('MVC/services/adminAuthorityService');
 const { evaluateCanCreateSurvey } = require('./postTrainingSurveyController');
 const { SECTIONS, OPERATIONS } = require('../../../config/accessConstants');
+const attendanceAccessService = require('../../services/school/attendanceAccessService');
+const { getAttendanceAccessForRequest } = require('../../services/school/attendanceMatrixAccessService');
 
 async function canEditStudentClbForUser(reqUser) {
   return Boolean(await adminAuthorityService.isAdminForRequestAsync(
@@ -18,10 +20,17 @@ async function canEditStudentClbForUser(reqUser) {
   ));
 }
 
+async function canExportStudentAttendanceExcelForUser(req) {
+  const reportAccess = await attendanceAccessService.buildAttendanceReportAccess(req.user, req.ip);
+  const attendanceAccess = await getAttendanceAccessForRequest(req.user, req.ip);
+  return Boolean(reportAccess.canExportReport || attendanceAccess.canExportExcel);
+}
+
 exports.showStudentManagementPage = async (req, res) => {
   try {
     const canEditStudentClb = await canEditStudentClbForUser(req.user);
     const canUsePostTrainingSurveys = await evaluateCanCreateSurvey(req.user, req.ip);
+    const canExportStudentAttendanceExcel = await canExportStudentAttendanceExcelForUser(req);
     res.render('school/studentManagement', {
       title: 'School Student Management',
       bodyClass: 'school-student-management-page',
@@ -30,6 +39,7 @@ exports.showStudentManagementPage = async (req, res) => {
       includeModal: true,
       canEditStudentClb,
       canUsePostTrainingSurveys,
+      canExportStudentAttendanceExcel,
       user: req.user
     });
   } catch (error) {

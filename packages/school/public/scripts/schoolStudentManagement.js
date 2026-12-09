@@ -47,6 +47,12 @@
     return global.__HUB_STUDENTS_CAN_EDIT_CLB__ === true;
   }
 
+  function hubStudentsCanExportAttendanceExcel() {
+    return global.__HUB_STUDENTS_CAN_EXPORT_ATTENDANCE_EXCEL__ === true;
+  }
+
+  let hubStudentsWcbSummarySelection = null;
+
   function hubStudentsSideBtnLink(href, label, iconClass) {
     const icon = iconClass ? '<i class="bi ' + iconClass + ' me-1"></i>' : '';
     return '<a class="btn btn-sm btn-outline-secondary hub-students-side-action" href="' + escapeHtml(href)
@@ -794,10 +800,251 @@
 
   function hubStudentsUpdateQuickActionsState(hasStudent) {
     hubStudentsGetQuickActionButtons().forEach(function (btn) {
+      const toolKey = String(btn.getAttribute('data-hub-students-open') || '').trim();
+      if (toolKey === 'wcb-summary-attendance') {
+        btn.disabled = !hasStudent || !hubStudentsCanExportAttendanceExcel();
+        return;
+      }
       btn.disabled = !hasStudent;
     });
     const surveyQuickBtn = document.getElementById('hubStudentsPostTrainingSurveyQuickBtn');
     if (surveyQuickBtn) surveyQuickBtn.disabled = !hasStudent;
+  }
+
+  const HUB_WCB_PART_ORDER = ['first', 'second', 'full'];
+  const HUB_WCB_PART_TILE_TITLE = {
+    first: '1\u201315',
+    second: '16\u201331',
+    full: 'Full month'
+  };
+
+  function hubStudentsFormatWcbPeriodShortDate(dateValue) {
+    return formatHubDateKey(dateValue, { month: 'short', day: 'numeric' })
+      || String(dateValue || '').trim();
+  }
+
+  function hubStudentsFormatWcbPeriodRangeLabel(startDate, endDate) {
+    const start = hubStudentsFormatWcbPeriodShortDate(startDate);
+    const end = hubStudentsFormatWcbPeriodShortDate(endDate);
+    if (!start && !end) return '';
+    if (start === end) return start;
+    return start + ' \u2013 ' + end;
+  }
+
+  function buildHubWcbSummaryPeriodGroups() {
+    const byMonth = [];
+    const monthIndex = new Map();
+    for (let offset = 0; offset >= -11; offset -= 1) {
+      HUB_WCB_PART_ORDER.forEach(function (part) {
+        const token = 'm' + offset + '-' + part;
+        const range = hubStudentsDatesFromRangeToken(token);
+        if (!range.startDate || !range.endDate) return;
+        const start = new Date(range.startDate + 'T00:00:00');
+        if (Number.isNaN(start.getTime())) return;
+        const monthName = start.toLocaleDateString('en-US', { month: 'long' });
+        const year = start.getFullYear();
+        const monthKey = year + '-' + String(start.getMonth() + 1).padStart(2, '0');
+        let tileTitle = HUB_WCB_PART_TILE_TITLE[part] || part;
+        if (part === 'second') {
+          const end = new Date(range.endDate + 'T00:00:00');
+          const endDay = Number.isNaN(end.getTime()) ? 31 : end.getDate();
+          tileTitle = '16\u2013' + endDay;
+        }
+        const option = {
+          token: token,
+          part: part,
+          startDate: range.startDate,
+          endDate: range.endDate,
+          tileTitle: tileTitle,
+          rangeLabel: hubStudentsFormatWcbPeriodRangeLabel(range.startDate, range.endDate),
+          choiceLabel: monthName + (part === 'full' ? '' : ' ' + tileTitle)
+        };
+        if (!monthIndex.has(monthKey)) {
+          const group = {
+            monthKey: monthKey,
+            sortKey: monthKey,
+            monthName: monthName,
+            year: year,
+            options: []
+          };
+          monthIndex.set(monthKey, group);
+          byMonth.push(group);
+        }
+        monthIndex.get(monthKey).options.push(option);
+      });
+    }
+    byMonth.forEach(function (group) {
+      group.options.sort(function (a, b) {
+        return HUB_WCB_PART_ORDER.indexOf(a.part) - HUB_WCB_PART_ORDER.indexOf(b.part);
+      });
+    });
+    byMonth.sort(function (a, b) {
+      return String(b.sortKey).localeCompare(String(a.sortKey));
+    });
+    return byMonth;
+  }
+
+  function hubStudentsSyncWcbSummarySelectionUi() {
+    const bar = document.getElementById('hubStudentsWcbSummarySelectionBar');
+    const textEl = document.getElementById('hubStudentsWcbSummarySelectionText');
+    const exportBtn = document.getElementById('hubStudentsWcbSummaryExportBtn');
+    const selection = hubStudentsWcbSummarySelection;
+    const hasSelection = Boolean(selection?.startDate && selection?.endDate);
+    if (bar) {
+      bar.classList.toggle('hub-students-wcb-selection-bar--active', hasSelection);
+    }
+    if (textEl) {
+      textEl.textContent = hasSelection
+        ? ('Selected: ' + (selection.choiceLabel || hubStudentsFormatWcbPeriodRangeLabel(selection.startDate, selection.endDate))
+          + ' (' + hubStudentsFormatWcbPeriodRangeLabel(selection.startDate, selection.endDate) + ')')
+        : 'Select a reporting period below.';
+    }
+    if (exportBtn) exportBtn.disabled = !hasSelection;
+  }
+
+  function renderHubStudentsWcbSummaryPeriodGrid() {
+    const grid = document.getElementById('hubStudentsWcbSummaryPeriodGrid');
+    if (!grid) return;
+    const groups = buildHubWcbSummaryPeriodGroups();
+    const head = [
+      '<div class="hub-students-wcb-period-table">',
+      '<div class="hub-students-wcb-period-table-head">',
+      '<div class="hub-students-wcb-col-head hub-students-wcb-col-head--month">Month</div>',
+      '<div class="hub-students-wcb-col-head">1\u201315</div>',
+      '<div class="hub-students-wcb-col-head">16\u2013 end</div>',
+      '<div class="hub-students-wcb-col-head">Full</div>',
+      '</div>'
+    ].join('');
+    const rows = groups.map(function (group) {
+      const tiles = group.options.map(function (option) {
+        const active = hubStudentsWcbSummarySelection
+          && hubStudentsWcbSummarySelection.startDate === option.startDate
+          && hubStudentsWcbSummarySelection.endDate === option.endDate;
+        return [
+          '<button type="button" class="hub-students-wcb-period-tile',
+          active ? ' hub-students-wcb-period-tile--active' : '',
+          '" data-hub-wcb-start="', escapeHtml(option.startDate),
+          '" data-hub-wcb-end="', escapeHtml(option.endDate),
+          '" data-hub-wcb-choice="', escapeHtml(option.choiceLabel),
+          '" aria-pressed="', active ? 'true' : 'false', '">',
+          '<span class="hub-students-wcb-period-tile-title">', escapeHtml(option.tileTitle), '</span>',
+          '<span class="hub-students-wcb-period-tile-meta">', escapeHtml(option.rangeLabel), '</span>',
+          '</button>'
+        ].join('');
+      }).join('');
+      return [
+        '<div class="hub-students-wcb-month-row">',
+        '<div class="hub-students-wcb-month-label">',
+        escapeHtml(group.monthName),
+        '<span>', escapeHtml(String(group.year)), '</span>',
+        '</div>',
+        tiles,
+        '</div>'
+      ].join('');
+    }).join('');
+    grid.innerHTML = head + rows + '</div>';
+    hubStudentsSyncWcbSummarySelectionUi();
+  }
+
+  function hubStudentsOpenWcbSummaryModal() {
+    if (!hubStudentsCanExportAttendanceExcel()) {
+      void hubStudentsShowSimpleMsg('Permission', 'warning', 'You do not have permission to export attendance Excel.');
+      return;
+    }
+    const profile = hubStudentsRequireSelectedProfile();
+    if (!profile) return;
+    const personId = String(profile.personId || '').trim();
+    if (!personId) {
+      void hubStudentsShowSimpleMsg('Unavailable', 'warning', 'This student does not have a linked person profile for attendance export.');
+      return;
+    }
+    hubStudentsWcbSummarySelection = null;
+    const studentLabel = document.getElementById('hubStudentsWcbSummaryStudentLabel');
+    if (studentLabel) studentLabel.textContent = String(profile.name || profile.id).trim();
+    renderHubStudentsWcbSummaryPeriodGrid();
+    const modalEl = document.getElementById('hubStudentsWcbSummaryModal');
+    hubStudentsShowModal(modalEl);
+  }
+
+  async function hubStudentsExportWcbSummaryAttendance() {
+    const profile = hubStudentsActiveProfile;
+    const selection = hubStudentsWcbSummarySelection;
+    if (!profile || !selection) return;
+    const personId = String(profile.personId || '').trim();
+    if (!personId) {
+      void hubStudentsShowSimpleMsg('Unavailable', 'warning', 'Missing person profile for export.');
+      return;
+    }
+    const params = new URLSearchParams();
+    params.set('personId', personId);
+    params.set('startDate', selection.startDate);
+    params.set('endDate', selection.endDate);
+    params.set('exportTemplate', 'wcbSummaryAttendanceReport');
+    let loadingVisible = false;
+    if (typeof global.showLoading === 'function') {
+      global.showLoading({ title: 'Exporting Excel', note: 'Building WCB summary attendance workbook…' });
+      loadingVisible = true;
+    }
+    try {
+      const response = await fetch('/school/attendances/report/api/export-excel.xlsx?' + params.toString(), {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: {
+          'X-AJAX-Request': 'true',
+          Accept: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json'
+        }
+      });
+      if (!response.ok) {
+        const payload = await response.json().catch(function () { return null; });
+        throw new Error(payload?.message || ('Export failed (' + response.status + ').'));
+      }
+      const blob = await response.blob();
+      if (!blob || blob.size === 0) throw new Error('Export returned an empty file.');
+      const disposition = response.headers.get('Content-Disposition') || '';
+      const fileNameMatch = disposition.match(/filename="([^"]+)"/i);
+      const fileName = fileNameMatch?.[1]
+        || ('WCB_Summary_' + selection.startDate + '_' + selection.endDate + '.xlsx');
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      const modalEl = document.getElementById('hubStudentsWcbSummaryModal');
+      if (modalEl && global.bootstrap?.Modal) {
+        const inst = global.bootstrap.Modal.getInstance(modalEl);
+        if (inst) inst.hide();
+      }
+    } catch (error) {
+      void hubStudentsShowSimpleMsg('Export failed', 'error', error.message || 'Unable to export WCB summary.');
+    } finally {
+      if (loadingVisible && typeof global.hideLoading === 'function') {
+        global.hideLoading({ force: true });
+      }
+    }
+  }
+
+  let hubStudentsWcbSummaryModalBound = false;
+
+  function bindHubStudentsWcbSummaryModal() {
+    if (hubStudentsWcbSummaryModalBound) return;
+    hubStudentsWcbSummaryModalBound = true;
+    const grid = document.getElementById('hubStudentsWcbSummaryPeriodGrid');
+    grid?.addEventListener('click', function (event) {
+      const btn = event.target.closest('[data-hub-wcb-start]');
+      if (!btn) return;
+      hubStudentsWcbSummarySelection = {
+        startDate: String(btn.getAttribute('data-hub-wcb-start') || '').trim(),
+        endDate: String(btn.getAttribute('data-hub-wcb-end') || '').trim(),
+        choiceLabel: String(btn.getAttribute('data-hub-wcb-choice') || '').trim()
+      };
+      renderHubStudentsWcbSummaryPeriodGrid();
+    });
+    document.getElementById('hubStudentsWcbSummaryExportBtn')?.addEventListener('click', function () {
+      void hubStudentsExportWcbSummaryAttendance();
+    });
   }
 
   function bindHubStudentsPostTrainingSurvey() {
@@ -1221,6 +1468,10 @@
       }
       return;
     }
+    if (key === 'wcb-summary-attendance') {
+      hubStudentsOpenWcbSummaryModal();
+      return;
+    }
   }
 
   let hubStudentsEmbedModalBound = false;
@@ -1364,8 +1615,12 @@
           || hubStudentsFormatField(entry?.recordedAt);
         const evalLabel = hubStudentsFormatClbEvaluationType(entry?.evaluationType);
         const headParts = [recordedAt, evalLabel].filter(Boolean);
+        const entryId = String(entry?.id || '').trim();
+        const entryAttrs = entryId
+          ? ' class="hub-students-clb-entry hub-students-clb-entry--clickable" data-hub-students-clb-entry-id="' + escapeHtml(entryId) + '" role="button" tabindex="0"'
+          : ' class="hub-students-clb-entry"';
         return [
-          '<div class="hub-students-clb-entry">',
+          '<div' + entryAttrs + '>',
           '<div class="hub-students-clb-entry-head">' + escapeHtml(headParts.join(' · ') || 'CLB entry') + '</div>',
           hubStudentsRenderClbSkillGrid(entry),
           '</div>'
@@ -1390,8 +1645,12 @@
         const linkDate = String(link?.linkDate || '').trim();
         const contactMeta = [email, phone].filter(Boolean).join(' · ');
         const meta = [orgLabel, linkDate, contactMeta].filter(Boolean).join(' · ');
+        const linkId = String(link?.id || '').trim();
+        const chipAttrs = linkId
+          ? ' class="hub-students-claim-chip hub-students-referral-chip--clickable" data-hub-students-referral-link-id="' + escapeHtml(linkId) + '" role="button" tabindex="0"'
+          : ' class="hub-students-claim-chip"';
         return [
-          '<div class="hub-students-claim-chip">',
+          '<div' + chipAttrs + '>',
           '<div class="hub-students-claim-chip-label">' + escapeHtml(referralLabel) + '</div>',
           meta ? '<div class="hub-students-claim-chip-number">' + escapeHtml(meta) + '</div>' : '',
           '</div>'
@@ -2168,6 +2427,44 @@
         hubStudentsOpenEmbedModal(title, url);
         return;
       }
+      const clbEntryBtn = event.target.closest('[data-hub-students-clb-entry-id]');
+      if (clbEntryBtn) {
+        event.preventDefault();
+        if (!hubStudentsCanEditClb()) return;
+        const profile = hubStudentsActiveProfile;
+        if (!profile || !profile.id) return;
+        const editEntryId = String(clbEntryBtn.getAttribute('data-hub-students-clb-entry-id') || '').trim();
+        if (!editEntryId || !global.RollingStudentClbManager) return;
+        const label = String(profile.name || profile.id).trim();
+        global.RollingStudentClbManager.open({
+          studentId: profile.id,
+          studentLabel: label,
+          editEntryId: editEntryId,
+          onSaved: function () {
+            return loadHubStudentProfile(profile.id);
+          }
+        });
+        return;
+      }
+      const referralChip = event.target.closest('[data-hub-students-referral-link-id]');
+      if (referralChip) {
+        event.preventDefault();
+        if (!hubStudentsCanEditClb()) return;
+        const profile = hubStudentsActiveProfile;
+        if (!profile || !profile.id) return;
+        const editLinkId = String(referralChip.getAttribute('data-hub-students-referral-link-id') || '').trim();
+        if (!editLinkId || !global.StudentReferralLinksManager) return;
+        const label = String(profile.name || profile.id).trim();
+        global.StudentReferralLinksManager.open({
+          studentId: profile.id,
+          studentLabel: label,
+          editLinkId: editLinkId,
+          onSaved: function () {
+            return loadHubStudentProfile(profile.id);
+          }
+        });
+        return;
+      }
       const manageBtn = event.target.closest('[data-hub-students-manage]');
       const addBtn = event.target.closest('[data-hub-students-add]');
       const target = manageBtn || addBtn;
@@ -2292,6 +2589,10 @@
       (global.__HUB_STUDENTS_SURVEY_ENABLED__
         ? '<button type="button" class="btn btn-sm btn-outline-primary" id="hubStudentsPostTrainingSurveyQuickBtn" disabled><i class="bi bi-ui-checks me-1"></i>Survey</button>'
         : ''),
+      '<span class="hub-students-quick-actions-row-break" aria-hidden="true"></span>',
+      '<button type="button" class="btn btn-sm btn-outline-success" data-hub-students-open="wcb-summary-attendance" disabled',
+      (hubStudentsCanExportAttendanceExcel() ? '' : ' title="You do not have permission to export attendance Excel."'),
+      '>Summary Attendance Report</button>',
       '</div>',
       '</div>',
       '<div class="hub-students-workspace-body">',
@@ -2325,6 +2626,7 @@
       '</div>'
     ].join('');
     bindHubStudentsWorkspaceControls();
+    bindHubStudentsWcbSummaryModal();
     bindHubStudentsPostTrainingSurvey();
     bindHubStudentsQuickActions();
     configureHubStudentsAncillaryManagers();

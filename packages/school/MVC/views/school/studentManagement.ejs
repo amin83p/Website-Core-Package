@@ -35,6 +35,7 @@
 
 <script>
   window.__HUB_STUDENTS_CAN_EDIT_CLB__ = <%= canEditStudentClb ? 'true' : 'false' %>;
+  window.__HUB_STUDENTS_CAN_EXPORT_ATTENDANCE_EXCEL__ = <%= (typeof canExportStudentAttendanceExcel !== 'undefined' && canExportStudentAttendanceExcel) ? 'true' : 'false' %>;
   window.__HUB_STUDENTS_SURVEY_ENABLED__ = <%= (typeof canUsePostTrainingSurveys !== 'undefined' && canUsePostTrainingSurveys) ? 'true' : 'false' %>;
 </script>
 <script src="/scripts/clbLevelValueParser.js"></script>

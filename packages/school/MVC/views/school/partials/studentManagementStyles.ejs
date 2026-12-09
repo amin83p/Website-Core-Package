@@ -116,6 +116,13 @@
     min-width: 0;
   }
 
+  .school-student-management-root .hub-students-quick-actions-row-break {
+    flex-basis: 100%;
+    height: 0;
+    margin: 0;
+    padding: 0;
+  }
+
   @media (max-width: 991.98px) {
     .school-student-management-root .hub-students-quick-actions {
       justify-content: flex-start;
@@ -1308,6 +1315,30 @@
     padding: 0.65rem 0.7rem;
     background: #ffffff;
     color: #000000;
+  }
+
+  .school-student-management-root .hub-students-clb-entry--clickable {
+    cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
+
+  .school-student-management-root .hub-students-clb-entry--clickable:hover,
+  .school-student-management-root .hub-students-clb-entry--clickable:focus-visible {
+    background: rgba(2, 132, 199, 0.06);
+    border-color: rgba(14, 165, 233, 0.35);
+    outline: none;
+  }
+
+  .school-student-management-root .hub-students-referral-chip--clickable {
+    cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
+
+  .school-student-management-root .hub-students-referral-chip--clickable:hover,
+  .school-student-management-root .hub-students-referral-chip--clickable:focus-visible {
+    background: rgba(2, 132, 199, 0.06);
+    border-color: rgba(14, 165, 233, 0.35);
+    outline: none;
   }
 
   .school-student-management-root .hub-students-clb-entry-head {

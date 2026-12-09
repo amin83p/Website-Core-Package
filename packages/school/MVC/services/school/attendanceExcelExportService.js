@@ -929,10 +929,11 @@ function buildExportFilename({ className, startDate, endDate } = {}) {
   return `Attendance_${classPart}_${rangePart}.xlsx`.replace(/\s+/g, '_');
 }
 
-function buildStudentAttendanceExcelFilename({ studentName, startDate, endDate } = {}) {
+function buildStudentAttendanceExcelFilename({ studentName, startDate, endDate, suffix } = {}) {
   const studentPart = sanitizeFilenamePart(studentName || 'Student');
   const rangePart = [clean(startDate), clean(endDate)].filter(Boolean).join('_to_') || 'range';
-  return `Attendance_${studentPart}_${rangePart}.xlsx`.replace(/\s+/g, '_');
+  const suffixPart = clean(suffix) ? `_${sanitizeFilenamePart(suffix)}` : '';
+  return `Attendance_${studentPart}_${rangePart}${suffixPart}.xlsx`.replace(/\s+/g, '_');
 }
 
 function buildMultiClassExportFilename({ startDate, endDate } = {}) {
@@ -1419,6 +1420,11 @@ const STUDENT_EXCEL_SHEET_LAYOUT_PER_CLASS = 'perClass';
 const STUDENT_EXCEL_SHEET_LAYOUT_SINGLE = 'singleSheet';
 const STUDENT_EXCEL_TEMPLATE_CLASS_MATRIX = 'classMatrix';
 const STUDENT_EXCEL_TEMPLATE_OFFICIAL = 'officialAttendanceReport';
+const STUDENT_EXCEL_TEMPLATE_WCB_SUMMARY = 'wcbSummaryAttendanceReport';
+const WCB_SUMMARY_BLOCK_GAP_ROWS = 2;
+/** WCB summary: class label merges A–H; session day columns start at I. */
+const WCB_CLASS_NAME_MERGE_END_COL = 8;
+const WCB_FIRST_SESSION_COL = WCB_CLASS_NAME_MERGE_END_COL + 1;
 const STUDENT_EXCEL_BLOCK_GAP_ROWS = 3;
 
 const OFFICIAL_REPORT_META_FONT = Object.freeze({
@@ -2078,6 +2084,9 @@ function resolveOfficialClassBufferColumnWidth(classRows = []) {
 
 function normalizeStudentExcelExportTemplate(value = '') {
   const token = clean(value).toLowerCase();
+  if (token === STUDENT_EXCEL_TEMPLATE_WCB_SUMMARY || token === 'wcbsummaryattendancereport') {
+    return STUDENT_EXCEL_TEMPLATE_WCB_SUMMARY;
+  }
   if (token === STUDENT_EXCEL_TEMPLATE_OFFICIAL || token === 'officialattendancereport') {
     return STUDENT_EXCEL_TEMPLATE_OFFICIAL;
   }
@@ -2482,6 +2491,300 @@ function writeOfficialStudentAttendanceBlock(sheet, exportModel = {}, options = 
   };
 }
 
+function isFullCalendarMonthFilter(startDate = '', endDate = '') {
+  const start = parseDateOnly(startDate);
+  const end = parseDateOnly(endDate);
+  if (!start || !end) return false;
+  if (start.getFullYear() !== end.getFullYear() || start.getMonth() !== end.getMonth()) return false;
+  if (start.getDate() !== 1) return false;
+  const lastDay = new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate();
+  return end.getDate() === lastDay;
+}
+
+function resolveWcbSummaryPeriodTitle({ startDate = '', endDate = '' } = {}) {
+  if (isFullCalendarMonthFilter(startDate, endDate)) {
+    const start = parseDateOnly(startDate);
+    if (!start) return '';
+    const month = start.toLocaleDateString('en-US', { month: 'long' });
+    return `${month} ${start.getFullYear()}`;
+  }
+  const startLabel = formatOfficialReportLongDate(startDate);
+  const endLabel = formatOfficialReportLongDate(endDate);
+  if (!startLabel && !endLabel) return '';
+  if (startLabel && endLabel) return `${startLabel} - ${endLabel}`;
+  return startLabel || endLabel;
+}
+
+function buildUnionSessionDatesFromClassRows(classRows = []) {
+  const dates = new Set();
+  (Array.isArray(classRows) ? classRows : []).forEach((row) => {
+    const set = row?.sessionDateSet instanceof Set ? row.sessionDateSet : new Set();
+    set.forEach((date) => {
+      const token = clean(date);
+      if (token) dates.add(token);
+    });
+  });
+  return Array.from(dates).sort();
+}
+
+function groupOfficialClassRowsByClaimGroupKey(classRows = []) {
+  const groups = [];
+  let current = null;
+  (Array.isArray(classRows) ? classRows : []).forEach((row) => {
+    const key = String(row?.claimGroupKey ?? '');
+    if (!current || current.claimGroupKey !== key) {
+      current = {
+        claimGroupKey: key,
+        claimHeaderDisplay: clean(row?.claimHeaderDisplay),
+        classRows: []
+      };
+      groups.push(current);
+    }
+    current.classRows.push(row);
+    if (!current.claimHeaderDisplay && clean(row?.claimHeaderDisplay)) {
+      current.claimHeaderDisplay = clean(row.claimHeaderDisplay);
+    }
+  });
+  return groups;
+}
+
+function resolveWcbSummaryMergeEndCol(unionSessionDates = []) {
+  const firstSessionCol = WCB_FIRST_SESSION_COL;
+  const sessionCount = Array.isArray(unionSessionDates) ? unionSessionDates.length : 0;
+  return Math.max(firstSessionCol + sessionCount - 1, firstSessionCol + 2);
+}
+
+function buildWcbSummaryLegendRichText(legend = []) {
+  const entries = Array.isArray(legend) ? legend : [];
+  const baseFont = { size: 10, name: 'Calibri', color: { argb: DARK_TEXT_ARGB } };
+  const richText = [];
+  entries.forEach((entry, idx) => {
+    if (idx > 0) {
+      richText.push({ text: '  ', font: baseFont });
+    }
+    const label = clean(entry.label) || clean(entry.code) || 'Status';
+    const code = clean(entry.code);
+    const fillArgb = resolveLegendEntryFillArgb(entry) || DARK_TEXT_ARGB;
+    richText.push({
+      text: '\u25A0 ',
+      font: { size: 11, name: 'Calibri', color: { argb: fillArgb } }
+    });
+    richText.push({
+      text: code && label !== code ? `${label} (${code})` : label,
+      font: { ...baseFont, bold: true }
+    });
+  });
+  if (!richText.length) {
+    richText.push({ text: '', font: baseFont });
+  }
+  return richText;
+}
+
+function applyWcbSummaryUniformColumnWidths(sheet, mergeEndCol = WCB_CLASS_NAME_MERGE_END_COL) {
+  const end = Math.max(mergeEndCol, WCB_CLASS_NAME_MERGE_END_COL);
+  for (let col = OFFICIAL_CLASS_START_COL; col <= end; col += 1) {
+    sheet.getColumn(col).width = OFFICIAL_SESSION_COLUMN_WIDTH;
+  }
+}
+
+function writeWcbSummaryMergedLegendRow(sheet, row, legend, colStart, colEnd) {
+  const entries = Array.isArray(legend) ? legend : [];
+  if (!entries.length || colEnd < colStart) return;
+  mergeHeaderBlock(sheet, row, colStart, colEnd);
+  const cell = sheet.getCell(row, colStart);
+  cell.value = { richText: buildWcbSummaryLegendRichText(entries) };
+  cell.alignment = { vertical: 'middle', horizontal: 'left', wrapText: true };
+  applyTableCellBorder(cell);
+  applyStyleAcrossMergedColumns(sheet, row, colStart, colEnd, (target) => {
+    applyTableCellBorder(target);
+    target.alignment = { vertical: 'middle', horizontal: 'left', wrapText: true };
+  });
+  const rowRef = sheet.getRow(row);
+  rowRef.height = Math.max(rowRef.height || 0, OFFICIAL_ATTENDANCE_ROW_HEIGHT);
+}
+
+function writeWcbSummaryAttendanceGrid(sheet, {
+  classRows = [],
+  unionSessionDates = [],
+  startRow = 1
+} = {}) {
+  const classStartCol = OFFICIAL_CLASS_START_COL;
+  const classEndCol = WCB_CLASS_NAME_MERGE_END_COL;
+  const firstSessionCol = WCB_FIRST_SESSION_COL;
+  const headerRowIndex = startRow;
+  const weekdayRowIndex = startRow + 1;
+
+  mergeHeaderBlock(sheet, headerRowIndex, classStartCol, classEndCol);
+  const classHeaderCell = sheet.getCell(headerRowIndex, classStartCol);
+  classHeaderCell.value = 'Class';
+  applyStyleAcrossMergedColumns(sheet, headerRowIndex, classStartCol, classEndCol, applyHeaderCellStyle);
+
+  mergeHeaderBlock(sheet, weekdayRowIndex, classStartCol, classEndCol);
+  applyStyleAcrossMergedColumns(sheet, weekdayRowIndex, classStartCol, classEndCol, applyWeekdayCellStyle);
+
+  unionSessionDates.forEach((date, idx) => {
+    const col = firstSessionCol + idx;
+    const dayCell = sheet.getCell(headerRowIndex, col);
+    dayCell.value = dayOfMonth(date);
+    applyHeaderCellStyle(dayCell);
+    const weekdayCell = sheet.getCell(weekdayRowIndex, col);
+    weekdayCell.value = weekdayShort(date);
+    applyWeekdayCellStyle(weekdayCell);
+  });
+
+  let bodyRow = weekdayRowIndex + 1;
+  classRows.forEach((classRow, idx) => {
+    const banded = idx % 2 === 1;
+    const sessionDateSet = classRow.sessionDateSet instanceof Set
+      ? classRow.sessionDateSet
+      : new Set();
+    const recordsByDate = classRow.recordsByDate instanceof Map
+      ? classRow.recordsByDate
+      : new Map();
+    const displayClassName = formatOfficialExportClassName(
+      classRow.className,
+      classRow.teacherName
+    );
+    mergeHeaderBlock(sheet, bodyRow, classStartCol, classEndCol);
+    const classCell = sheet.getCell(bodyRow, classStartCol);
+    classCell.value = displayClassName;
+    applyStyleAcrossMergedColumns(sheet, bodyRow, classStartCol, classEndCol, (cell) => {
+      applyBodyMetaCellStyle(cell, { banded, wrapText: true });
+      cell.alignment = { vertical: 'middle', horizontal: 'left', wrapText: true };
+    });
+    unionSessionDates.forEach((date, sessionIdx) => {
+      const cell = sheet.getCell(bodyRow, firstSessionCol + sessionIdx);
+      if (!sessionDateSet.has(date)) {
+        cell.value = 'X';
+        applyNoClassCellStyle(cell);
+        return;
+      }
+      const record = recordsByDate.get(date) || {};
+      cell.value = resolveOfficialConsolidatedCellPresentation(record).code;
+      applyOfficialConsolidatedAttendanceCellStyle(cell, record);
+    });
+    bodyRow += 1;
+  });
+
+  const tableEndRow = bodyRow - 1;
+  for (let row = headerRowIndex; row <= tableEndRow; row += 1) {
+    sheet.getRow(row).height = OFFICIAL_ATTENDANCE_ROW_HEIGHT;
+  }
+
+  return {
+    endRow: tableEndRow,
+    firstSessionCol,
+    mergeEndCol: resolveWcbSummaryMergeEndCol(unionSessionDates)
+  };
+}
+
+function writeWcbSummaryStudentAttendanceBlock(sheet, exportModel = {}, options = {}) {
+  const classRows = Array.isArray(exportModel.classRows) ? exportModel.classRows : [];
+  const enabledAttendanceStatuses = exportModel.enabledAttendanceStatuses
+    || attendanceMatrixMetricsService.resolveEnabledAttendanceStatuses({});
+  const studentName = clean(exportModel.student?.name) || clean(options.studentName) || 'Student';
+  const legend = buildOfficialLegendEntries(enabledAttendanceStatuses);
+  const classStartCol = OFFICIAL_CLASS_START_COL;
+  const claimGroups = groupOfficialClassRowsByClaimGroupKey(classRows);
+  const globalMergeEndCol = claimGroups.reduce((max, group) => {
+    const dates = buildUnionSessionDatesFromClassRows(group.classRows);
+    return Math.max(max, resolveWcbSummaryMergeEndCol(dates));
+  }, resolveWcbSummaryMergeEndCol([]));
+
+  let row = Math.max(1, Number(options.startRow) || 1);
+  const periodTitle = resolveWcbSummaryPeriodTitle({
+    startDate: exportModel.startDate,
+    endDate: exportModel.endDate
+  });
+  const periodCell = sheet.getCell(row, classStartCol);
+  periodCell.value = periodTitle;
+  periodCell.font = {
+    ...OFFICIAL_REPORT_META_FONT,
+    size: 15,
+    color: { argb: OFFICIAL_APPENDIX_CLASS_COLOR_ARGB }
+  };
+  periodCell.alignment = { vertical: 'middle', horizontal: 'left' };
+  mergeHeaderBlock(sheet, row, classStartCol, globalMergeEndCol);
+  row += 1;
+
+  const studentCell = sheet.getCell(row, classStartCol);
+  studentCell.value = studentName;
+  studentCell.font = { ...OFFICIAL_REPORT_META_FONT, bold: true };
+  studentCell.alignment = { vertical: 'middle', horizontal: 'left' };
+  mergeHeaderBlock(sheet, row, classStartCol, globalMergeEndCol);
+  row += 1;
+
+  claimGroups.forEach((group, groupIndex) => {
+    if (groupIndex > 0) {
+      row += WCB_SUMMARY_BLOCK_GAP_ROWS;
+    }
+    const blockDates = buildUnionSessionDatesFromClassRows(group.classRows);
+    const mergeEndCol = resolveWcbSummaryMergeEndCol(blockDates);
+
+    const claimLine = clean(group.claimHeaderDisplay);
+    if (claimLine) {
+      const claimCell = sheet.getCell(row, classStartCol);
+      claimCell.value = claimLine;
+      claimCell.font = { ...OFFICIAL_REPORT_META_FONT };
+      claimCell.alignment = { vertical: 'middle', horizontal: 'left' };
+      mergeHeaderBlock(sheet, row, classStartCol, mergeEndCol);
+      row += 1;
+    }
+
+    const gridResult = writeWcbSummaryAttendanceGrid(sheet, {
+      classRows: group.classRows,
+      unionSessionDates: blockDates,
+      studentName,
+      startRow: row
+    });
+    row = gridResult.endRow + 1;
+    writeWcbSummaryMergedLegendRow(sheet, row, legend, classStartCol, mergeEndCol);
+    row += 1;
+  });
+
+  if (options.applyColumnWidths !== false) {
+    applyWcbSummaryUniformColumnWidths(sheet, globalMergeEndCol);
+  }
+
+  return {
+    legend,
+    title: periodTitle,
+    threadedCommentTargets: [],
+    endRow: row - 1
+  };
+}
+
+async function buildWcbSummaryStudentAttendanceExcelWorkbook(exportModel = {}, meta = {}) {
+  const classRows = Array.isArray(exportModel.classRows) ? exportModel.classRows : [];
+  if (!classRows.length) {
+    throw new Error('No attendance sheets to export.');
+  }
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = 'School Attendance';
+  workbook.created = new Date();
+  const usedSheetNames = new Set();
+  const sheetName = sanitizeExcelSheetName('WCB Summary', usedSheetNames);
+  const sheet = workbook.addWorksheet(sheetName);
+  const studentName = clean(meta.studentName) || clean(exportModel.student?.name) || 'Student';
+  const blockResult = writeWcbSummaryStudentAttendanceBlock(sheet, exportModel, {
+    startRow: 1,
+    applyColumnWidths: true,
+    studentName
+  });
+  const buffer = await writeWorkbookBuffer(workbook, []);
+  return {
+    buffer,
+    filename: buildStudentAttendanceExcelFilename({
+      studentName,
+      startDate: exportModel.startDate || meta.startDate,
+      endDate: exportModel.endDate || meta.endDate,
+      suffix: 'WCB Summary'
+    }),
+    legend: blockResult.legend,
+    title: blockResult.title
+  };
+}
+
 async function buildOfficialStudentAttendanceExcelWorkbook(exportModel = {}, meta = {}) {
   const classRows = Array.isArray(exportModel.classRows) ? exportModel.classRows : [];
   if (!classRows.length) {
@@ -2645,6 +2948,13 @@ module.exports = {
   STUDENT_EXCEL_SHEET_LAYOUT_SINGLE,
   STUDENT_EXCEL_TEMPLATE_CLASS_MATRIX,
   STUDENT_EXCEL_TEMPLATE_OFFICIAL,
+  STUDENT_EXCEL_TEMPLATE_WCB_SUMMARY,
+  isFullCalendarMonthFilter,
+  resolveWcbSummaryPeriodTitle,
+  groupOfficialClassRowsByClaimGroupKey,
+  buildUnionSessionDatesFromClassRows,
+  writeWcbSummaryStudentAttendanceBlock,
+  buildWcbSummaryStudentAttendanceExcelWorkbook,
   OFFICIAL_APPENDIX_SECTION_COLOR_ARGB,
   OFFICIAL_APPENDIX_CLASS_COLOR_ARGB,
   OFFICIAL_APPENDIX_DATETIME_COLOR_ARGB,

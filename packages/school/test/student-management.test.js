@@ -84,6 +84,26 @@ test('student management view and client expose workspace', () => {
   assert.match(studentManagementScript, /data-hub-students-open="session-cases"/);
   assert.match(studentManagementScript, /data-hub-students-open="referral-links"/);
   assert.match(studentManagementScript, /data-hub-students-open="timeline"/);
+  assert.match(studentManagementScript, /data-hub-students-open="wcb-summary-attendance"/);
+  assert.match(studentManagementScript, /data-hub-students-clb-entry-id/);
+  assert.match(studentManagementScript, /data-hub-students-referral-link-id/);
+  assert.match(studentManagementScript, /wcbSummaryAttendanceReport/);
+  assert.match(studentManagementScript, /hubStudentsWcbSummaryModal/);
+  assert.match(studentManagementScript, /buildHubWcbSummaryPeriodGroups/);
+  assert.match(studentManagementScript, /__HUB_STUDENTS_CAN_EXPORT_ATTENDANCE_EXCEL__/);
+  assert.match(managementModals, /id="hubStudentsWcbSummaryModal"/);
+  assert.match(studentManagementView, /__HUB_STUDENTS_CAN_EXPORT_ATTENDANCE_EXCEL__/);
+  assert.match(managementController, /canExportStudentAttendanceExcel/);
+  const rollingClbManager = fs.readFileSync(
+    path.join(ROOT, '..', '..', 'public', 'scripts', 'rollingStudentClbManager.js'),
+    'utf8'
+  );
+  const referralLinksManager = fs.readFileSync(
+    path.join(ROOT, '..', '..', 'public', 'scripts', 'studentReferralLinksManager.js'),
+    'utf8'
+  );
+  assert.match(rollingClbManager, /editEntryId/);
+  assert.match(referralLinksManager, /editLinkId/);
   assert.match(studentManagementScript, /StudentFileTimeline\.openForStudent/);
   assert.match(studentFileTimelineClient, /global\.SchoolTimeline/);
   assert.match(studentManagementScript, /\/school\/student-timeline\/api/);

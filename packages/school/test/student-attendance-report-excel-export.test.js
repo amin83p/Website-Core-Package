@@ -910,9 +910,126 @@ test('normalizeStudentExcelExportTemplate recognizes official template', () => {
     attendanceExcelExportService.STUDENT_EXCEL_TEMPLATE_OFFICIAL
   );
   assert.equal(
+    attendanceExcelExportService.normalizeStudentExcelExportTemplate('wcbSummaryAttendanceReport'),
+    attendanceExcelExportService.STUDENT_EXCEL_TEMPLATE_WCB_SUMMARY
+  );
+  assert.equal(
     attendanceExcelExportService.normalizeStudentExcelExportTemplate(''),
     attendanceExcelExportService.STUDENT_EXCEL_TEMPLATE_CLASS_MATRIX
   );
+});
+
+test('resolveOfficialClaimGroupKey dedupes sorted claim numbers', () => {
+  assert.equal(
+    studentAttendanceReportService.resolveOfficialClaimGroupKey([
+      { number: 'WCB-2', label: '' },
+      { number: 'WCB-1', label: '' }
+    ]),
+    'WCB-1\u0001WCB-2'
+  );
+  assert.equal(studentAttendanceReportService.resolveOfficialClaimGroupKey([]), '');
+});
+
+test('buildWcbSummaryStudentAttendanceExcelWorkbook uses month title and omits summaries and notes', async () => {
+  const exportModel = {
+    student: { name: 'Ada Lovelace', email: 'ada@example.com' },
+    startDate: '2026-09-01',
+    endDate: '2026-09-30',
+    enabledAttendanceStatuses: ['present', 'absent', 'not_applicable'],
+    classRows: [{
+      className: 'Alpha Class',
+      teacherName: 'Fatima Majoka',
+      claimHeaderDisplay: 'WCB Claim Number: 791 8022',
+      claimGroupKey: '791 8022',
+      sessionDateSet: new Set(['2026-09-08']),
+      recordsByDate: new Map([['2026-09-08', {
+        status: 'late',
+        excuseRef: 'medical appointment',
+        lateMinutes: 12,
+        lateExcused: true
+      }]])
+    }]
+  };
+
+  const { buffer } = await attendanceExcelExportService.buildWcbSummaryStudentAttendanceExcelWorkbook(exportModel, {
+    studentName: 'Ada Lovelace',
+    startDate: '2026-09-01',
+    endDate: '2026-09-30'
+  });
+
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(buffer);
+  const sheet = workbook.getWorksheet(1);
+  assert.equal(sheet.name, 'WCB Summary');
+  const text = collectWorksheetText(sheet);
+  assert.match(text, /September 2026/);
+  assert.match(text, /Ada Lovelace/);
+  assert.match(text, /WCB Claim Number: 791 8022/);
+  assert.doesNotMatch(text, /Attendance minutes/);
+  assert.doesNotMatch(text, /Attendance notes/);
+  assert.doesNotMatch(text, /Student:/);
+  assert.notEqual(String(sheet.getCell(1, 1).value), 'P');
+  const gridHeaderRow = firstWorksheetRowMatching(sheet, /^Class$/);
+  assert.ok(gridHeaderRow);
+  const lateCell = sheet.getCell(gridHeaderRow + 2, 9);
+  assert.equal(String(lateCell.value), 'L');
+  assert.equal(lateCell.note, undefined);
+  assert.equal(
+    sheet.getCell(1, 1).font?.color?.argb,
+    attendanceExcelExportService.OFFICIAL_APPENDIX_CLASS_COLOR_ARGB
+  );
+  assert.equal(sheet.getColumn(1).width, sheet.getColumn(8).width);
+  assert.equal(sheet.getColumn(1).width, sheet.getColumn(9).width);
+  const legendRow = gridHeaderRow + 3;
+  const legendCell = sheet.getCell(legendRow, 1);
+  assert.ok(legendCell.value && typeof legendCell.value === 'object' && Array.isArray(legendCell.value.richText));
+  assert.ok(legendCell.value.richText.length >= 2);
+});
+
+test('buildWcbSummaryStudentAttendanceExcelWorkbook splits blocks when claim keys differ', async () => {
+  const exportModel = {
+    student: { name: 'Ada Lovelace' },
+    startDate: '2026-09-01',
+    endDate: '2026-09-15',
+    enabledAttendanceStatuses: ['present'],
+    classRows: [
+      {
+        className: 'Alpha Class',
+        teacherName: 'Teacher A',
+        claimHeaderDisplay: 'WCB Claim Number: 111',
+        claimGroupKey: '111',
+        sessionDateSet: new Set(['2026-09-08']),
+        recordsByDate: new Map([['2026-09-08', { status: 'present' }]])
+      },
+      {
+        className: 'Beta Class',
+        teacherName: 'Teacher B',
+        claimHeaderDisplay: 'WCB Claim Number: 222',
+        claimGroupKey: '222',
+        sessionDateSet: new Set(['2026-09-09']),
+        recordsByDate: new Map([['2026-09-09', { status: 'present' }]])
+      }
+    ]
+  };
+
+  const { buffer } = await attendanceExcelExportService.buildWcbSummaryStudentAttendanceExcelWorkbook(exportModel, {
+    studentName: 'Ada Lovelace',
+    startDate: '2026-09-01',
+    endDate: '2026-09-15'
+  });
+
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(buffer);
+  const sheet = workbook.getWorksheet(1);
+  const text = collectWorksheetText(sheet);
+  assert.match(text, /WCB Claim Number: 111/);
+  assert.match(text, /WCB Claim Number: 222/);
+  const classHeaderRows = [];
+  sheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+    if (String(sheet.getCell(rowNumber, 1).value) === 'Class') classHeaderRows.push(rowNumber);
+  });
+  assert.equal(classHeaderRows.length, 2);
+  assert.ok(classHeaderRows[1] - classHeaderRows[0] >= 3);
 });
 
 test('normalizeStudentExcelSheetLayout accepts singleSheet alias', () => {
@@ -952,6 +1069,8 @@ test('student attendance report viewer wires per-student matrix Excel export', (
   assert.match(viewer, /Consolidated Attendance Report/);
   assert.match(viewer, /sarExcelExportTemplateOfficial/);
   assert.match(viewer, /sarExcelOfficialTeacherOptions/);
+  assert.match(viewer, /Summary Report for WCB/);
+  assert.match(viewer, /wcbSummaryAttendanceReport/);
   assert.match(viewer, /includeTeacherName/);
   assert.match(controller, /includeTeacherName/);
   assert.match(viewer, /\/school\/attendances\/report\/api\/export-excel\.xlsx/);
@@ -962,5 +1081,7 @@ test('student attendance report viewer wires per-student matrix Excel export', (
   assert.match(controller, /exportTemplate/);
   assert.match(exportService, /sheetLayout/);
   assert.match(exportService, /STUDENT_EXCEL_TEMPLATE_OFFICIAL/);
+  assert.match(exportService, /STUDENT_EXCEL_TEMPLATE_WCB_SUMMARY/);
+  assert.match(exportService, /buildWcbSummaryStudentAttendanceExcelWorkbook/);
   assert.match(exportService, /buildOfficialStudentAttendanceExportModel/);
 });

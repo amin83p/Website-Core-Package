@@ -602,10 +602,15 @@
                         <input class="form-check-input" type="radio" name="sarExcelOfficialTeacher" id="sarExcelOfficialTeacherWith" value="with" checked>
                         <label class="form-check-label" for="sarExcelOfficialTeacherWith">With Teacher's Name</label>
                     </div>
-                    <div class="form-check">
+                    <div class="form-check mb-2">
                         <input class="form-check-input" type="radio" name="sarExcelOfficialTeacher" id="sarExcelOfficialTeacherWithout" value="without">
                         <label class="form-check-label" for="sarExcelOfficialTeacherWithout">Without Teacher's Name</label>
                     </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="sarExcelOfficialTeacher" id="sarExcelOfficialTeacherWcbSummary" value="wcbSummary">
+                        <label class="form-check-label" for="sarExcelOfficialTeacherWcbSummary">Summary Report for WCB</label>
+                    </div>
+                    <div class="form-text small">WCB summary: horizontal legend per class group, no notes or minute totals; repeats when claim numbers differ.</div>
                 </div>
             </div>
             <div class="modal-footer py-2">
@@ -2568,10 +2573,22 @@ window.__schoolRollingEnrollmentAccess = { canOpen: true };
         return value === 'officialAttendanceReport' ? 'officialAttendanceReport' : 'classMatrix';
     }
 
-    function getSelectedSarExcelOfficialIncludeTeacher() {
+    function getSelectedSarExcelOfficialVariant() {
         const checked = document.querySelector('#sarExcelExportModal input[name="sarExcelOfficialTeacher"]:checked');
         const value = String(checked?.value || 'with').trim();
-        return value !== 'without';
+        if (value === 'wcbSummary') return 'wcbSummary';
+        if (value === 'without') return 'without';
+        return 'with';
+    }
+
+    function getSelectedSarExcelOfficialIncludeTeacher() {
+        return getSelectedSarExcelOfficialVariant() === 'with';
+    }
+
+    function resolveSarExcelExportApiTemplate() {
+        if (getSelectedSarExcelExportTemplate() !== 'officialAttendanceReport') return 'classMatrix';
+        if (getSelectedSarExcelOfficialVariant() === 'wcbSummary') return 'wcbSummaryAttendanceReport';
+        return 'officialAttendanceReport';
     }
 
     function syncSarExcelExportModalLayoutOptions() {
@@ -2624,7 +2641,8 @@ window.__schoolRollingEnrollmentAccess = { canOpen: true };
 
     function showSarExcelExportWaiting(exportTemplate = 'classMatrix') {
         if (typeof window.showLoading !== 'function') return null;
-        const consolidated = String(exportTemplate || '').trim() === 'officialAttendanceReport';
+        const template = String(exportTemplate || '').trim();
+        const consolidated = template === 'officialAttendanceReport' || template === 'wcbSummaryAttendanceReport';
         return window.showLoading({
             title: 'Exporting Excel',
             note: consolidated
@@ -2652,22 +2670,22 @@ window.__schoolRollingEnrollmentAccess = { canOpen: true };
             });
             return;
         }
-        const template = String(exportTemplate || 'classMatrix').trim() === 'officialAttendanceReport'
-            ? 'officialAttendanceReport'
-            : 'classMatrix';
+        const apiTemplate = resolveSarExcelExportApiTemplate();
         const layout = String(sheetLayout || 'perClass').trim() === 'singleSheet' ? 'singleSheet' : 'perClass';
         const params = new URLSearchParams();
         params.set('personId', id);
         params.set('startDate', startDate);
         params.set('endDate', endDate);
-        if (template === 'officialAttendanceReport') {
+        if (apiTemplate === 'wcbSummaryAttendanceReport') {
+            params.set('exportTemplate', 'wcbSummaryAttendanceReport');
+        } else if (apiTemplate === 'officialAttendanceReport') {
             params.set('exportTemplate', 'officialAttendanceReport');
             params.set('includeTeacherName', getSelectedSarExcelOfficialIncludeTeacher() ? 'true' : 'false');
         } else {
             params.set('sheetLayout', layout);
         }
 
-        const loadingToken = showSarExcelExportWaiting(template);
+        const loadingToken = showSarExcelExportWaiting(apiTemplate);
         try {
             const response = await fetch(`/school/attendances/report/api/export-excel.xlsx?${params.toString()}`, {
                 method: 'GET',
@@ -4067,13 +4085,12 @@ window.__schoolRollingEnrollmentAccess = { canOpen: true };
     document.getElementById('sarExcelExportConfirmBtn')?.addEventListener('click', () => {
         const personId = String(sarExcelExportPendingPersonId || '').trim();
         if (!personId) return;
-        const exportTemplate = getSelectedSarExcelExportTemplate();
         const sheetLayout = getSelectedSarExcelSheetLayout();
         const modalEl = document.getElementById('sarExcelExportModal');
         if (modalEl && window.bootstrap?.Modal) {
             window.bootstrap.Modal.getOrCreateInstance(modalEl).hide();
         }
-        exportStudentAttendanceExcel(personId, sheetLayout, exportTemplate).catch((error) => {
+        exportStudentAttendanceExcel(personId, sheetLayout).catch((error) => {
             showReportMessage({ icon: 'error', message: error.message || 'Excel export failed.' });
         });
         sarExcelExportPendingPersonId = '';

@@ -10,12 +10,20 @@ async function buildStudentAttendanceReportExcelExport(req, options = {}) {
   );
   const sheetLayout = attendanceExcelExportService.normalizeStudentExcelSheetLayout(options.sheetLayout);
 
-  if (exportTemplate === attendanceExcelExportService.STUDENT_EXCEL_TEMPLATE_OFFICIAL) {
+  if (exportTemplate === attendanceExcelExportService.STUDENT_EXCEL_TEMPLATE_OFFICIAL
+    || exportTemplate === attendanceExcelExportService.STUDENT_EXCEL_TEMPLATE_WCB_SUMMARY) {
     const exportModel = await studentAttendanceReportService.buildOfficialStudentAttendanceExportModel(req, {
       personId,
       startDate,
       endDate
     });
+    if (exportTemplate === attendanceExcelExportService.STUDENT_EXCEL_TEMPLATE_WCB_SUMMARY) {
+      return attendanceExcelExportService.buildWcbSummaryStudentAttendanceExcelWorkbook(exportModel, {
+        studentName: exportModel.student?.name || personId,
+        startDate: exportModel.startDate,
+        endDate: exportModel.endDate
+      });
+    }
     return attendanceExcelExportService.buildOfficialStudentAttendanceExcelWorkbook(exportModel, {
       studentName: exportModel.student?.name || personId,
       startDate: exportModel.startDate,
