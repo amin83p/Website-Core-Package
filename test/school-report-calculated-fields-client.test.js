@@ -78,6 +78,8 @@ test('report pages load and wire the shared live calculation runtime', () => {
 
   assert.match(instanceEditor, /include\('partials\/calculatedFieldsRuntime'\)/);
   assert.match(instanceEditor, /SchoolReportCalculatedFields\?\.prepareReportAnswersForUI/);
+  assert.match(instanceEditor, /function hasEditableFormControl\(field\)/);
+  assert.match(instanceEditor, /if \(hasEditableFormControl\(field\)\)[\s\S]*readFieldValue\(field\)/);
   assert.match(matrixEditor, /include\('partials\/calculatedFieldsRuntime'\)/);
   assert.match(matrixEditor, /function recalculateRow\(row\)/);
   assert.match(matrixEditor, /prepareReportAnswersForUI/);

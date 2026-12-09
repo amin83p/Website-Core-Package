@@ -151,7 +151,6 @@ function buildBrandedEmailLayout({
     brand.logoUrl || '/uploads/GLOBAL/logo/Logo1.png',
     baseUrl
   );
-
   const logoBlock = logoUrl
     ? [
       `<img src="${escapeHtml(logoUrl)}" alt="${escapeHtml(appName)}" width="160" height="auto"`,

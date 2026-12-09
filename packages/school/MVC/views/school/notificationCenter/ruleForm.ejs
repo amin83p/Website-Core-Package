@@ -32,6 +32,15 @@
   const sessionRangeType = row.criteria?.sessionDateRange?.type || 'this_week';
   const daysBeforeToday = row.criteria?.sessionDateRange?.daysBeforeToday ?? '';
   const managerSummaryCfg = row.managerSummary && typeof row.managerSummary === 'object' ? row.managerSummary : {};
+  const criteriaThresholds = row.criteria?.thresholds && typeof row.criteria.thresholds === 'object' ? row.criteria.thresholds : {};
+  const thresholdConditionLogic = String(row.criteria?.conditionLogic || 'any').toLowerCase() === 'all' ? 'all' : 'any';
+  const thrMinAbsence = criteriaThresholds.minAbsenceCount && typeof criteriaThresholds.minAbsenceCount === 'object' ? criteriaThresholds.minAbsenceCount : {};
+  const thrMinConsecutiveAbsence = criteriaThresholds.minConsecutiveAbsenceSessions && typeof criteriaThresholds.minConsecutiveAbsenceSessions === 'object' ? criteriaThresholds.minConsecutiveAbsenceSessions : {};
+  const thrMaxAttPct = criteriaThresholds.maxAttendancePercent && typeof criteriaThresholds.maxAttendancePercent === 'object' ? criteriaThresholds.maxAttendancePercent : {};
+  const includeExcusedAbsences = row.criteria?.includeExcusedAbsences === true;
+  const thrMinLate = criteriaThresholds.minLateSessions && typeof criteriaThresholds.minLateSessions === 'object' ? criteriaThresholds.minLateSessions : {};
+  const thrMinEarly = criteriaThresholds.minEarlyLeaveSessions && typeof criteriaThresholds.minEarlyLeaveSessions === 'object' ? criteriaThresholds.minEarlyLeaveSessions : {};
+  const thrMaxPunctPct = criteriaThresholds.maxPunctualityPercent && typeof criteriaThresholds.maxPunctualityPercent === 'object' ? criteriaThresholds.maxPunctualityPercent : {};
 %>
 
 <div class="sections-page">
@@ -254,7 +263,96 @@
         </div>
 
         <div class="tab-pane fade" id="tab-nc-criteria" role="tabpanel">
-          <p class="small text-muted mb-3">Limit which sessions are included and when reminders align relative to session dates. Send clock times are on the <strong>Delivery</strong> tab.</p>
+          <p class="small text-muted mb-3" id="ncCriteriaIntroSession">Limit which sessions are included and when reminders align relative to session dates. Send clock times are on the <strong>Delivery</strong> tab.</p>
+          <p class="small text-muted mb-3 d-none" id="ncCriteriaIntroStudent">Evaluate student metrics across classes for the period below. Manager recipients on the <strong>Managers</strong> tab receive findings.</p>
+          <div class="card border-0 shadow-sm mb-3 d-none" id="ncStudentMetricsPeriodCard">
+            <div class="card-body">
+              <h6 class="fw-bold text-primary m-0 mb-3"><i class="bi bi-calendar-range me-1"></i>Evaluation period</h6>
+              <div class="row g-3">
+                <div class="col-md-6">
+                  <label class="form-label" for="ncStudentSessionDateRange">Period to include</label>
+                  <select class="form-select size-md" id="ncStudentSessionDateRange" name="rule[criteria][sessionDateRange][type]">
+                    <% dateRangeTypes.forEach((opt) => { %>
+                      <option value="<%= opt %>" <%= sessionRangeType === opt ? 'selected' : '' %>><%= formatLabel(opt) %></option>
+                    <% }); %>
+                  </select>
+                </div>
+                <div class="col-md-6 d-none" id="ncStudentDaysBeforeRow">
+                  <label class="form-label" for="ncStudentDaysBeforeToday">Days before run date</label>
+                  <input class="form-control size-md" type="number" min="1" max="365" id="ncStudentDaysBeforeToday" name="rule[criteria][sessionDateRange][daysBeforeToday]" value="<%= daysBeforeToday %>">
+                </div>
+              </div>
+              <p class="small text-muted mb-0 mt-2">Bounds are resolved when the rule runs, using the run date as the end of the period.</p>
+            </div>
+          </div>
+          <div class="card border-0 shadow-sm mb-3 d-none" id="ncStudentPoorAttendanceCard">
+            <div class="card-body">
+              <h6 class="fw-bold text-primary m-0 mb-3"><i class="bi bi-person-x me-1"></i>Poor attendance thresholds</h6>
+              <p class="small text-muted">A student is listed when enabled thresholds match using the logic below.</p>
+              <div class="form-check form-switch mb-3">
+                <input class="form-check-input" type="checkbox" role="switch" id="ncIncludeExcusedAbsences" name="rule[criteria][includeExcusedAbsences]" value="true" <%= includeExcusedAbsences ? 'checked' : '' %>>
+                <label class="form-check-label" for="ncIncludeExcusedAbsences">Include excused absences</label>
+                <div class="form-text small">When on, total and consecutive absence counts include excused absences and excused ACF. When off, only unexcused absence sessions count.</div>
+              </div>
+              <div class="mb-3">
+                <div class="d-flex flex-column gap-2">
+                  <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="thrMinAbsenceEnabled" name="rule[criteria][thresholds][minAbsenceCount][enabled]" value="true" <%= thrMinAbsence.enabled === true ? 'checked' : '' %>>
+                    <label class="form-check-label" for="thrMinAbsenceEnabled">At least <input class="form-control form-control-sm d-inline-block mx-1" style="width:5rem;" type="number" min="1" max="9999" name="rule[criteria][thresholds][minAbsenceCount][value]" value="<%= thrMinAbsence.value != null ? thrMinAbsence.value : 3 %>"> <span class="js-nc-absence-count-noun"><%= includeExcusedAbsences ? 'absence sessions' : 'unexcused absences' %></span></label>
+                  </div>
+                  <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="thrMinConsecutiveAbsenceEnabled" name="rule[criteria][thresholds][minConsecutiveAbsenceSessions][enabled]" value="true" <%= thrMinConsecutiveAbsence.enabled === true ? 'checked' : '' %>>
+                    <label class="form-check-label" for="thrMinConsecutiveAbsenceEnabled">At least <input class="form-control form-control-sm d-inline-block mx-1" style="width:5rem;" type="number" min="1" max="9999" name="rule[criteria][thresholds][minConsecutiveAbsenceSessions][value]" value="<%= thrMinConsecutiveAbsence.value != null ? thrMinConsecutiveAbsence.value : 3 %>"> <span class="js-nc-absence-streak-noun"><%= includeExcusedAbsences ? 'absence sessions' : 'unexcused absences' %></span> <strong>in a row</strong> (by session date)</label>
+                  </div>
+                  <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="thrMaxAttPctEnabled" name="rule[criteria][thresholds][maxAttendancePercent][enabled]" value="true" <%= thrMaxAttPct.enabled === true ? 'checked' : '' %>>
+                    <label class="form-check-label" for="thrMaxAttPctEnabled">Attendance rollup at or below <input class="form-control form-control-sm d-inline-block mx-1" style="width:5rem;" type="number" min="0" max="100" step="0.01" name="rule[criteria][thresholds][maxAttendancePercent][value]" value="<%= thrMaxAttPct.value != null ? thrMaxAttPct.value : 80 %>">%</label>
+                  </div>
+                </div>
+              </div>
+              <label class="form-label d-block">Match logic</label>
+              <div class="d-flex flex-wrap gap-3">
+                <div class="form-check">
+                  <input class="form-check-input" type="radio" name="rule[criteria][conditionLogic]" id="ncAttLogicAny" value="any" <%= thresholdConditionLogic === 'any' ? 'checked' : '' %>>
+                  <label class="form-check-label" for="ncAttLogicAny">Any enabled threshold</label>
+                </div>
+                <div class="form-check">
+                  <input class="form-check-input" type="radio" name="rule[criteria][conditionLogic]" id="ncAttLogicAll" value="all" <%= thresholdConditionLogic === 'all' ? 'checked' : '' %>>
+                  <label class="form-check-label" for="ncAttLogicAll">All enabled thresholds</label>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="card border-0 shadow-sm mb-3 d-none" id="ncStudentPoorPunctualityCard">
+            <div class="card-body">
+              <h6 class="fw-bold text-primary m-0 mb-3"><i class="bi bi-clock me-1"></i>Poor punctuality thresholds</h6>
+              <div class="mb-3">
+                <div class="form-check mb-2">
+                  <input class="form-check-input" type="checkbox" id="thrMinLateEnabled" name="rule[criteria][thresholds][minLateSessions][enabled]" value="true" <%= thrMinLate.enabled === true ? 'checked' : '' %>>
+                  <label class="form-check-label" for="thrMinLateEnabled">At least <input class="form-control form-control-sm d-inline-block mx-1" style="width:5rem;" type="number" min="1" max="9999" name="rule[criteria][thresholds][minLateSessions][value]" value="<%= thrMinLate.value != null ? thrMinLate.value : 3 %>"> late session(s)</label>
+                </div>
+                <div class="form-check mb-2">
+                  <input class="form-check-input" type="checkbox" id="thrMinEarlyEnabled" name="rule[criteria][thresholds][minEarlyLeaveSessions][enabled]" value="true" <%= thrMinEarly.enabled === true ? 'checked' : '' %>>
+                  <label class="form-check-label" for="thrMinEarlyEnabled">At least <input class="form-control form-control-sm d-inline-block mx-1" style="width:5rem;" type="number" min="1" max="9999" name="rule[criteria][thresholds][minEarlyLeaveSessions][value]" value="<%= thrMinEarly.value != null ? thrMinEarly.value : 3 %>"> early leave session(s)</label>
+                </div>
+                <div class="form-check">
+                  <input class="form-check-input" type="checkbox" id="thrMaxPunctPctEnabled" name="rule[criteria][thresholds][maxPunctualityPercent][enabled]" value="true" <%= thrMaxPunctPct.enabled === true ? 'checked' : '' %>>
+                  <label class="form-check-label" for="thrMaxPunctPctEnabled">Punctuality at or below <input class="form-control form-control-sm d-inline-block mx-1" style="width:5rem;" type="number" min="0" max="100" step="0.01" name="rule[criteria][thresholds][maxPunctualityPercent][value]" value="<%= thrMaxPunctPct.value != null ? thrMaxPunctPct.value : 85 %>">%</label>
+                </div>
+              </div>
+              <label class="form-label d-block">Match logic</label>
+              <div class="d-flex flex-wrap gap-3">
+                <div class="form-check">
+                  <input class="form-check-input" type="radio" name="rule[criteria][conditionLogic]" id="ncPunctLogicAny" value="any" <%= thresholdConditionLogic === 'any' ? 'checked' : '' %>>
+                  <label class="form-check-label" for="ncPunctLogicAny">Any enabled threshold</label>
+                </div>
+                <div class="form-check">
+                  <input class="form-check-input" type="radio" name="rule[criteria][conditionLogic]" id="ncPunctLogicAll" value="all" <%= thresholdConditionLogic === 'all' ? 'checked' : '' %>>
+                  <label class="form-check-label" for="ncPunctLogicAll">All enabled thresholds</label>
+                </div>
+              </div>
+            </div>
+          </div>
           <div class="card border-0 shadow-sm mb-3" id="ncCriteriaTimingCard">
             <div class="card-body">
               <h6 class="fw-bold text-primary m-0 mb-3"><i class="bi bi-clock-history me-1"></i>Session timing</h6>
@@ -529,17 +627,87 @@
   const relativeHelp = document.getElementById('ncTimingRelativeHelp');
   const daysBeforeRow = document.getElementById('ncSessionDaysBeforeRow');
   const sessionRangeSelect = document.getElementById('sessionDateRange');
+  const introSession = document.getElementById('ncCriteriaIntroSession');
+  const introStudent = document.getElementById('ncCriteriaIntroStudent');
+  const studentPeriodCard = document.getElementById('ncStudentMetricsPeriodCard');
+  const studentAttendanceCard = document.getElementById('ncStudentPoorAttendanceCard');
+  const studentPunctualityCard = document.getElementById('ncStudentPoorPunctualityCard');
+  const studentRangeSelect = document.getElementById('ncStudentSessionDateRange');
+  const studentDaysBeforeRow = document.getElementById('ncStudentDaysBeforeRow');
+  const includeExcusedAbsencesInput = document.getElementById('ncIncludeExcusedAbsences');
+
+  const STUDENT_METRIC_RULE_TYPES = new Set(['student_poor_attendance', 'student_poor_punctuality']);
+
+  function refreshAbsenceCriteriaLabels() {
+    const includeExcused = Boolean(includeExcusedAbsencesInput?.checked);
+    const countNoun = includeExcused ? 'absence sessions' : 'unexcused absences';
+  document.querySelectorAll('.js-nc-absence-count-noun').forEach((el) => { el.textContent = countNoun; });
+  document.querySelectorAll('.js-nc-absence-streak-noun').forEach((el) => { el.textContent = countNoun; });
+  }
+
+  function setContainerInputsDisabled(container, disabled) {
+    if (!container) return;
+    container.querySelectorAll('input, select, textarea').forEach((el) => {
+      if (disabled) {
+        el.setAttribute('disabled', 'disabled');
+      } else {
+        el.removeAttribute('disabled');
+      }
+    });
+  }
 
   function selectedTimingMode() {
     const checked = document.querySelector('input[name="rule[criteria][notificationTiming][mode]"]:checked');
     return String(checked?.value || 'daily_digest');
   }
 
+  function isStudentMetricRuleType(type) {
+    return STUDENT_METRIC_RULE_TYPES.has(String(type || '').trim());
+  }
+
+  function studentMetricHasEnabledThreshold(type) {
+    if (type === 'student_poor_attendance') {
+      return Boolean(document.getElementById('thrMinAbsenceEnabled')?.checked)
+        || Boolean(document.getElementById('thrMinConsecutiveAbsenceEnabled')?.checked)
+        || Boolean(document.getElementById('thrMaxAttPctEnabled')?.checked);
+    }
+    if (type === 'student_poor_punctuality') {
+      return Boolean(document.getElementById('thrMinLateEnabled')?.checked)
+        || Boolean(document.getElementById('thrMinEarlyEnabled')?.checked)
+        || Boolean(document.getElementById('thrMaxPunctPctEnabled')?.checked);
+    }
+    return false;
+  }
+
+  function refreshStudentDaysBeforeRow() {
+    const rangeType = String(studentRangeSelect?.value || '');
+    studentDaysBeforeRow?.classList.toggle('d-none', rangeType !== 'days_before_today');
+  }
+
   function refreshCriteriaTimingUi() {
-    if (!timingCard) return;
-    const isTimesheet = String(ruleTypeSelect?.value || '').trim() === 'timesheet_not_submitted';
-    timingCard.classList.toggle('d-none', isTimesheet);
-    if (isTimesheet) return;
+    const ruleType = String(ruleTypeSelect?.value || '').trim();
+    const isTimesheet = ruleType === 'timesheet_not_submitted';
+    const isStudentMetric = isStudentMetricRuleType(ruleType);
+
+    introSession?.classList.toggle('d-none', isStudentMetric);
+    introStudent?.classList.toggle('d-none', !isStudentMetric);
+
+    timingCard?.classList.toggle('d-none', isTimesheet || isStudentMetric);
+    studentPeriodCard?.classList.toggle('d-none', !isStudentMetric);
+    studentAttendanceCard?.classList.toggle('d-none', ruleType !== 'student_poor_attendance');
+    studentPunctualityCard?.classList.toggle('d-none', ruleType !== 'student_poor_punctuality');
+
+    setContainerInputsDisabled(timingCard, isTimesheet || isStudentMetric);
+    setContainerInputsDisabled(studentPeriodCard, !isStudentMetric);
+    setContainerInputsDisabled(studentAttendanceCard, ruleType !== 'student_poor_attendance');
+    setContainerInputsDisabled(studentPunctualityCard, ruleType !== 'student_poor_punctuality');
+
+    if (isStudentMetric && managerEnabled && !managerEnabled.checked) {
+      managerEnabled.checked = true;
+    }
+
+    if (isTimesheet || isStudentMetric) return;
+
     const mode = selectedTimingMode();
     const isDigest = mode === 'daily_digest';
     digestFields?.classList.toggle('d-none', !isDigest);
@@ -553,7 +721,42 @@
   });
   ruleTypeSelect?.addEventListener('change', refreshCriteriaTimingUi);
   sessionRangeSelect?.addEventListener('change', refreshCriteriaTimingUi);
+  studentRangeSelect?.addEventListener('change', refreshStudentDaysBeforeRow);
+  includeExcusedAbsencesInput?.addEventListener('change', refreshAbsenceCriteriaLabels);
+  refreshStudentDaysBeforeRow();
+  refreshAbsenceCriteriaLabels();
   refreshCriteriaTimingUi();
+
+  form?.addEventListener('submit', (event) => {
+    const ruleType = String(ruleTypeSelect?.value || '').trim();
+    if (!isStudentMetricRuleType(ruleType)) return;
+
+    const managerRows = managerList?.querySelectorAll('.nc-manager-recipient-row') || [];
+    if (!managerRows.length) {
+      event.preventDefault();
+      const managersTab = document.querySelector('#notificationRuleTabs [data-bs-target="#tab-nc-managers"]');
+      if (managersTab && typeof bootstrap !== 'undefined') bootstrap.Tab.getOrCreateInstance(managersTab).show();
+      showMessageModal({
+        title: 'Managers required',
+        message: 'Add at least one manager recipient. Student metric rules deliver findings to managers only.',
+        icon: 'warning',
+        size: 'md'
+      });
+      return;
+    }
+
+    if (!studentMetricHasEnabledThreshold(ruleType)) {
+      event.preventDefault();
+      const criteriaTab = document.querySelector('#notificationRuleTabs [data-bs-target="#tab-nc-criteria"]');
+      if (criteriaTab && typeof bootstrap !== 'undefined') bootstrap.Tab.getOrCreateInstance(criteriaTab).show();
+      showMessageModal({
+        title: 'Threshold required',
+        message: 'Enable at least one threshold on the Criteria tab.',
+        icon: 'warning',
+        size: 'md'
+      });
+    }
+  });
 
   const deleteRuleBtn = document.querySelector('.js-nc-delete-rule-form');
   if (deleteRuleBtn) {

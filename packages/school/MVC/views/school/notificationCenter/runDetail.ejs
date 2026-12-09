@@ -6,6 +6,13 @@
 
   const teachers = tree.teachers || [];
 
+  const isStudentMetricRun = typeof isStudentMetricRuleType === 'function'
+    ? isStudentMetricRuleType(rule?.ruleType)
+  : false;
+  const selectionUnit = isStudentMetricRun ? 'student' : 'session';
+  const missedColLabel = rule?.ruleType === 'student_poor_punctuality' ? 'Late / early' : 'Missed sessions';
+  const percentColLabel = rule?.ruleType === 'student_poor_punctuality' ? 'Punctuality %' : 'Attendance %';
+
 %>
 
 
@@ -315,7 +322,7 @@
 
       <button type="button" class="btn btn-outline-secondary btn-sm" id="ncClearSelectionBtn"><i class="bi bi-x-lg me-1"></i> Clear</button>
 
-      <span class="small text-muted" id="ncSelectionCount">0 session(s) selected</span>
+      <span class="small text-muted" id="ncSelectionCount">0 <%= selectionUnit %>(s) selected</span>
 
     </div>
 
@@ -353,13 +360,13 @@
 
                   <i class="bi bi-person-workspace me-2 text-primary"></i><%= teacher.name %>
 
-                  <span class="badge bg-light text-dark border ms-2"><%= teacher.sessionCount %> session(s)</span>
+                  <span class="badge bg-light text-dark border ms-2"><%= teacher.sessionCount %> <%= selectionUnit %>(s)</span>
 
                   <span class="badge bg-primary-subtle text-primary border ms-1 nc-teacher-selected-badge" data-teacher-id="<%= teacher.personId %>">0 selected</span>
 
                 </span>
 
-                <span class="nc-ribbon-meta text-muted d-none d-md-inline">Expand to review classes and sessions</span>
+                <span class="nc-ribbon-meta text-muted d-none d-md-inline"><%= isStudentMetricRun ? 'Expand to review matched students' : 'Expand to review classes and sessions' %></span>
 
               </span>
 
@@ -401,17 +408,33 @@
 
                       <th class="ps-3" style="width: 2.5rem;"></th>
 
-                      <th>Class</th>
+                      <% if (isStudentMetricRun) { %>
 
-                      <th>Session</th>
+                        <th>Student</th>
 
-                      <th>Date and time</th>
+                        <th class="text-end"><%= missedColLabel %></th>
 
-                      <th>Status</th>
+                        <th class="text-end"><%= percentColLabel %></th>
 
-                      <th>Days passed</th>
+                        <th>Class</th>
 
-                      <th class="text-end pe-3">Link</th>
+                        <th class="text-end pe-3">Link</th>
+
+                      <% } else { %>
+
+                        <th>Class</th>
+
+                        <th>Session</th>
+
+                        <th>Date and time</th>
+
+                        <th>Status</th>
+
+                        <th>Days passed</th>
+
+                        <th class="text-end pe-3">Link</th>
+
+                      <% } %>
 
                     </tr>
 
@@ -425,7 +448,11 @@
 
                       const rowSpan = sessions.length || 1;
 
-                      sessions.forEach((session, sessionIndex) => { %>
+                      sessions.forEach((session, sessionIndex) => {
+
+                        const sm = session.studentMetricRow || {};
+
+                      %>
 
                         <tr>
 
@@ -438,6 +465,28 @@
                               data-teacher-id="<%= teacher.personId %>">
 
                           </td>
+
+                          <% if (isStudentMetricRun) { %>
+
+                            <td class="fw-semibold text-dark"><%= sm.name || session.title %></td>
+
+                            <td class="text-end"><%= sm.missedLabel != null ? sm.missedLabel : '—' %></td>
+
+                            <td class="text-end"><%= sm.percentLabel || '—' %></td>
+
+                            <td class="text-muted"><%= sm.classNameLabel || '—' %></td>
+
+                            <td class="text-end pe-3">
+
+                              <% if (session.href) { %>
+
+                                <a href="<%= session.href %>" class="btn btn-sm btn-outline-secondary" target="_blank" rel="noopener">Attendance</a>
+
+                              <% } else { %>—<% } %>
+
+                            </td>
+
+                          <% } else { %>
 
                           <% if (sessionIndex === 0) { %>
 
@@ -503,6 +552,8 @@
 
                           </td>
 
+                          <% } %>
+
                         </tr>
 
                       <% });
@@ -511,6 +562,20 @@
                   </tbody>
 
                 </table>
+
+                <% if (isStudentMetricRun && teacher.studentMetricReportAllHref) { %>
+
+                  <div class="px-3 py-3 border-top bg-white text-center text-md-end">
+
+                    <a href="<%= teacher.studentMetricReportAllHref %>" class="btn btn-primary btn-sm" target="_blank" rel="noopener">
+
+                      <i class="bi bi-person-lines-fill me-1"></i>Open all <%= teacher.sessionCount %> student(s) in attendance report
+
+                    </a>
+
+                  </div>
+
+                <% } %>
 
               </div>
 
@@ -542,6 +607,10 @@
 document.addEventListener('DOMContentLoaded', () => {
 
   const runId = <%- JSON.stringify(run.id) %>;
+
+  const isStudentMetricRun = <%- JSON.stringify(isStudentMetricRun) %>;
+
+  const selectionUnitLabel = isStudentMetricRun ? 'student' : 'session';
 
   const actionStateId = <%- JSON.stringify(actionStateId || '') %>;
 
@@ -576,11 +645,15 @@ document.addEventListener('DOMContentLoaded', () => {
     return String(html || '');
   }
 
-  function setComposePreviewHtml(html) {
+  async function setComposePreviewHtml(html) {
 
     if (!previewFrame) return;
 
-    previewFrame.srcdoc = prepareEmailPreviewSrcdoc(html);
+    const prepared = window.NotificationCenterEmailPreviewDevices?.prepareEmailPreviewSrcdocAsync
+      ? await window.NotificationCenterEmailPreviewDevices.prepareEmailPreviewSrcdocAsync(html)
+      : prepareEmailPreviewSrcdoc(html);
+
+    previewFrame.srcdoc = prepared;
 
   }
 
@@ -707,7 +780,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const defaultSendAt = payload.defaultSendAtLocal || '';
 
-      document.getElementById('ncComposeMeta').innerHTML = `<i class="bi bi-person-lines-fill me-1 text-primary"></i>To: <strong>${preview.recipientName || payload.recipientPersonId || teacherId}</strong> <span class="text-muted mx-1">·</span> <i class="bi bi-list-check me-1"></i>${(payload.selectionKeys || selectionKeys).length} session(s) selected`;
+      document.getElementById('ncComposeMeta').innerHTML = `<i class="bi bi-person-lines-fill me-1 text-primary"></i>To: <strong>${preview.recipientName || payload.recipientPersonId || teacherId}</strong> <span class="text-muted mx-1">·</span> <i class="bi bi-list-check me-1"></i>${(payload.selectionKeys || selectionKeys).length} ${selectionUnitLabel}(s) selected`;
 
       setComposePreviewHtml(preview.htmlBody || '');
 
@@ -849,7 +922,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const total = checkboxes.filter((b) => b.checked).length;
 
-    if (countEl) countEl.textContent = `${total} session(s) selected`;
+    if (countEl) countEl.textContent = `${total} ${selectionUnitLabel}(s) selected`;
 
     document.querySelectorAll('.nc-teacher-selected-badge').forEach((badge) => {
 
@@ -960,9 +1033,12 @@ document.addEventListener('DOMContentLoaded', () => {
   const defaultManagerSendAtLocal = <%- JSON.stringify(typeof defaultManagerSendAtLocal !== 'undefined' ? defaultManagerSendAtLocal : '') %>;
   const managerPreviewHtml = <%- JSON.stringify((rule?.managerSummary?.enabled && (managerSummaryRows || []).length) ? (managerSummaryPreview?.htmlBody || '') : '') %>;
 
-  function setManagerSummaryPreviewHtml(html) {
+  async function setManagerSummaryPreviewHtml(html) {
     if (!managerSummaryPreviewFrame) return;
-    managerSummaryPreviewFrame.srcdoc = prepareEmailPreviewSrcdoc(html);
+    const prepared = window.NotificationCenterEmailPreviewDevices?.prepareEmailPreviewSrcdocAsync
+      ? await window.NotificationCenterEmailPreviewDevices.prepareEmailPreviewSrcdocAsync(html)
+      : prepareEmailPreviewSrcdoc(html);
+    managerSummaryPreviewFrame.srcdoc = prepared;
   }
 
   function openManagerSummaryModal() {

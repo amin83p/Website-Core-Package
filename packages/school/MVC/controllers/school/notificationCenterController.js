@@ -20,6 +20,7 @@ const notificationRuleModel = require('../../models/school/notificationRuleModel
 
 const {
   formatNotificationTokenLabel,
+  isStudentMetricRuleType,
   SESSION_DATE_RANGE_TYPES,
   SESSION_NOTIFICATION_TIMING_MODES
 } = notificationRuleModel;
@@ -162,6 +163,8 @@ async function baseView(req, res, extra = {}) {
     notificationTimingModes: SESSION_NOTIFICATION_TIMING_MODES,
 
     formatNotificationTokenLabel,
+
+    isStudentMetricRuleType,
 
     emailComposePlaceholders: notificationCenterEmailComposeService.PLACEHOLDER_DEFINITIONS,
 
@@ -612,7 +615,11 @@ async function showRun(req, res) {
 
       asOfDate: run.asOfDate,
 
-      statusMap
+      statusMap,
+
+      ruleType: rule?.ruleType,
+
+      ruleCriteria: rule?.criteria
 
     });
 
@@ -626,7 +633,7 @@ async function showRun(req, res) {
       })
       : null;
     if (managerSummaryPreview) {
-      managerSummaryPreview = notificationCenterComposeService.applyInAppPreviewHtml(
+      managerSummaryPreview = await notificationCenterComposeService.applyInAppPreviewHtml(
         managerSummaryPreview,
         notificationCenterComposeService.resolveInAppPreviewOrigin(req)
       );
@@ -698,7 +705,8 @@ async function showComposeEmail(req, res) {
 
     const recipientPersonId = String(req.query.recipientPersonId || '').trim();
 
-    const baseUrl = notificationCenterComposeService.resolveRequestBaseUrl(req);
+    const previewOrigin = notificationCenterComposeService.resolveInAppPreviewOrigin(req);
+    const baseUrl = previewOrigin || notificationCenterComposeService.resolveRequestBaseUrl(req);
 
     const { preview, recipientPersonId: teacherId } = await notificationCenterComposeService.buildPreviewFromSelection({
 
@@ -716,8 +724,7 @@ async function showComposeEmail(req, res) {
 
     });
 
-    const previewOrigin = notificationCenterComposeService.resolveInAppPreviewOrigin(req);
-    const previewForModal = notificationCenterComposeService.applyInAppPreviewHtml(preview, previewOrigin);
+    const previewForModal = await notificationCenterComposeService.applyInAppPreviewHtml(preview, previewOrigin);
 
     const timeZone = await notificationCenterComposeService.resolveOrgTimeZone(orgId);
 

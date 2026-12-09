@@ -11,6 +11,7 @@ function read(relativePath) {
 
 test('table settings apply visibility by column key instead of nth-child position', () => {
   const script = read('public/scripts/modal-table.js');
+  assert.match(script, /function isExcludedTableSettingsHeader\(/);
   assert.match(script, /function applySettings\(table, settings\)/);
   assert.match(script, /function reapplyCurrentTableSettings\(/);
   assert.match(script, /headerByKey\.get\(key\)/);

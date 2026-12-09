@@ -1,6 +1,8 @@
 'use strict';
 
 const sessionStatusPolicyService = require('./sessionStatusPolicyService');
+const notificationRuleModel = require('../../models/school/notificationRuleModel');
+const studentMetricsRuleService = require('./notificationCenterStudentMetricsRuleService');
 
 function cleanText(value) {
   return String(value || '').trim();
@@ -42,7 +44,12 @@ function buildSessionTimeLine(session = {}) {
   return start || end || '';
 }
 
-function enrichSessionFromFinding(item = {}, { asOfDate = '', statusMap = null } = {}) {
+function enrichSessionFromFinding(item = {}, {
+  asOfDate = '',
+  statusMap = null,
+  ruleType = '',
+  ruleCriteria = null
+} = {}) {
   const findingId = cleanText(item?.id);
   const sessionDate = cleanText(item.sessionDate);
   const payload = item.payload && typeof item.payload === 'object' ? item.payload : {};
@@ -65,6 +72,19 @@ function enrichSessionFromFinding(item = {}, { asOfDate = '', statusMap = null }
     statusLabel = statusCode.replace(/_/g, ' ');
   }
   const daysPassed = computeDaysPassed(sessionDate || cleanText(session?.date), asOfDate);
+  const criteria = ruleCriteria && typeof ruleCriteria === 'object' ? ruleCriteria : {};
+  const isStudentMetric = notificationRuleModel.isStudentMetricRuleType(ruleType);
+  const studentMetricRow = isStudentMetric
+    ? studentMetricsRuleService.resolveStudentMetricTableRow(item, ruleType, criteria)
+    : null;
+  const period = payload.period && typeof payload.period === 'object' ? payload.period : {};
+  const reportHref = isStudentMetric
+    ? studentMetricsRuleService.buildStudentAttendanceReportHref(
+      cleanText(payload.studentId) || findingId,
+      cleanText(period.fromDate),
+      cleanText(period.throughDate)
+    )
+    : cleanText(item.href);
   return {
     selectionKey: '',
     findingId,
@@ -72,8 +92,12 @@ function enrichSessionFromFinding(item = {}, { asOfDate = '', statusMap = null }
     title: cleanText(item.title) || findingId,
     sessionDate: sessionDate || cleanText(session?.date),
     sessionTime: buildSessionTimeLine(session),
-    href: cleanText(item.href),
+    href: reportHref,
     unmarkedCount: item.unmarkedCount,
+    studentMetrics: payload.metrics && typeof payload.metrics === 'object' ? payload.metrics : null,
+    studentPeriod: payload.period && typeof payload.period === 'object' ? payload.period : null,
+    studentMetricRow,
+    isStudentMetric: Boolean(studentMetricRow),
     statusCode,
     statusLabel,
     statusIsFinal,
@@ -85,6 +109,10 @@ function enrichSessionFromFinding(item = {}, { asOfDate = '', statusMap = null }
 function buildRunPresentationTree(run = {}, options = {}) {
   const asOfDate = cleanText(options.asOfDate || run.asOfDate);
   const statusMap = options.statusMap || null;
+  const ruleType = cleanText(options.ruleType);
+  const ruleCriteria = options.ruleCriteria && typeof options.ruleCriteria === 'object'
+    ? options.ruleCriteria
+    : null;
   const teachers = [];
   const batches = Array.isArray(run.batches) ? run.batches : [];
 
@@ -97,7 +125,7 @@ function buildRunPresentationTree(run = {}, options = {}) {
       if (!findingId) return;
       const classTitle = cleanText(item.classTitle) || 'General';
       if (!classMap.has(classTitle)) classMap.set(classTitle, []);
-      const enriched = enrichSessionFromFinding(item, { asOfDate, statusMap });
+      const enriched = enrichSessionFromFinding(item, { asOfDate, statusMap, ruleType, ruleCriteria });
       enriched.selectionKey = buildSelectionKey(batch.id, findingId);
       enriched.batchId = batch.id;
       classMap.get(classTitle).push(enriched);
@@ -105,12 +133,17 @@ function buildRunPresentationTree(run = {}, options = {}) {
     const classes = [...classMap.entries()]
       .map(([classTitle, sessions]) => ({ classTitle, sessions }))
       .sort((a, b) => a.classTitle.localeCompare(b.classTitle));
+    const batchItems = Array.isArray(batch.items) ? batch.items : [];
+    const studentMetricReportAllHref = notificationRuleModel.isStudentMetricRuleType(ruleType)
+      ? studentMetricsRuleService.buildStudentAttendanceReportAllHref(batchItems)
+      : '';
     teachers.push({
       personId,
       name: cleanText(batch.recipientName) || personId,
       batchId: batch.id,
       classes,
-      sessionCount: classes.reduce((sum, row) => sum + row.sessions.length, 0)
+      sessionCount: classes.reduce((sum, row) => sum + row.sessions.length, 0),
+      studentMetricReportAllHref
     });
   });
 

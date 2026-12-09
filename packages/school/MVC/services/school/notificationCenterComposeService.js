@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const schoolPersonAccessService = require('./schoolPersonAccessService');
 const notificationCenterEvaluatorRegistry = require('./notificationCenterEvaluatorRegistry');
 const notificationCenterRunPresentationService = require('./notificationCenterRunPresentationService');
+const schoolEmailTemplateService = require('./schoolEmailTemplateService');
 const sessionUncompletedNotificationService = require('./sessionUncompletedNotificationService');
 const notificationSendLedgerModel = require('../../models/school/notificationSendLedgerModel');
 const { requireCoreModule } = require('./schoolCoreContracts');
@@ -38,13 +39,17 @@ function resolveInAppPreviewOrigin(req) {
   return `${protocol}://${host}`.replace(/\/$/, '');
 }
 
-function applyInAppPreviewHtml(preview, previewOrigin = '') {
+async function applyInAppPreviewHtml(preview, previewOrigin = '') {
   if (!preview || typeof preview !== 'object') return preview;
+  if (!cleanText(preview.htmlBody)) return preview;
   const origin = cleanText(previewOrigin);
-  if (!origin || !cleanText(preview.htmlBody)) return preview;
+  let htmlBody = origin
+    ? prepareEmailHtmlForInAppPreview(preview.htmlBody, origin)
+    : String(preview.htmlBody || '');
+  htmlBody = await schoolEmailTemplateService.inlinePreviewUploadImages(htmlBody);
   return {
     ...preview,
-    htmlBody: prepareEmailHtmlForInAppPreview(preview.htmlBody, origin)
+    htmlBody
   };
 }
 

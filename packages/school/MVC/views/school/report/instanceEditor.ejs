@@ -2543,6 +2543,20 @@
       return !liveOnOpenFieldIdSet.has(fieldId);
     }
 
+    function hasEditableFormControl(field) {
+      if (!formEl || !field?.id) return false;
+      const name = `field__${field.id}`;
+      const input = formEl.elements[name];
+      if (input) {
+        if (typeof input.length === 'number' && input[0]) {
+          return Array.from(input).some((el) => el && el.disabled !== true);
+        }
+        return input.disabled !== true;
+      }
+      const byDataId = findFieldElementById(field.id);
+      return Boolean(byDataId && byDataId.disabled !== true);
+    }
+
     function collectAnswers(fields, mergedBefore, options = {}) {
       const preferLiveDom = options.preferLiveDom === true;
       const base = mergedBefore && typeof mergedBefore === 'object' ? { ...mergedBefore } : {};
@@ -2564,6 +2578,10 @@
           if (fieldUsesFrozenRenderCache(field, preferLiveDom) && mergedBefore && Object.prototype.hasOwnProperty.call(mergedBefore, field.id)) {
             base[field.id] = mergedBefore[field.id];
           }
+          return;
+        }
+        if (hasEditableFormControl(field)) {
+          base[field.id] = readFieldValue(field);
           return;
         }
         if (fieldUsesFrozenRenderCache(field, preferLiveDom) && mergedBefore && Object.prototype.hasOwnProperty.call(mergedBefore, field.id)) {
@@ -2745,9 +2763,19 @@
             runClientValidation();
           }, 120);
         };
+        const scheduleCalculatedRefresh = () => {
+          const fields = parseJsonScript(fieldConfigEl, []);
+          const mergedBefore = parseJsonScript(mergedDataEl, {});
+          const prefill = parseJsonScript(prefillDataEl, {});
+          refreshCalculatedFieldDisplays(fields, mergedBefore, prefill);
+        };
         formEl.querySelectorAll('.js-report-field').forEach((input) => {
-          input.addEventListener('input', scheduleClientValidation);
-          input.addEventListener('change', scheduleClientValidation);
+          const triggerLiveRecalc = () => {
+            scheduleCalculatedRefresh();
+            scheduleClientValidation();
+          };
+          input.addEventListener('input', triggerLiveRecalc);
+          input.addEventListener('change', triggerLiveRecalc);
         });
         runClientValidation();
 

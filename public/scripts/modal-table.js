@@ -598,35 +598,61 @@ function normalizeSettingsForTable(tableElement, incomingSettings, defaultSettin
   return { columns: normalizedColumns };
 }
 
-function getDefaultSettings(tableElement) {
-  function extractHeaderLabel(headerCell, index) {
-    const explicitLabel = String(headerCell?.dataset?.defaultLabel || '').trim();
-    if (explicitLabel) return explicitLabel;
+function extractTableHeaderLabel(headerCell, index) {
+  const explicitLabel = String(headerCell?.dataset?.defaultLabel || '').trim();
+  if (explicitLabel) return explicitLabel;
 
-    const labelNode = headerCell ? headerCell.querySelector('.header-label') : null;
-    const labelText = String(labelNode?.textContent || '').replace(/\s+/g, ' ').trim();
-    if (labelText) return labelText;
+  const labelNode = headerCell ? headerCell.querySelector('.header-label') : null;
+  const labelText = String(labelNode?.textContent || '').replace(/\s+/g, ' ').trim();
+  if (labelText) return labelText;
 
-    // textContent still works even when the table is temporarily display:none
-    const rawText = String(headerCell?.textContent || '').replace(/\s+/g, ' ').trim();
-    return rawText || `Column ${index + 1}`;
+  // textContent still works even when the table is temporarily display:none
+  const rawText = String(headerCell?.textContent || '').replace(/\s+/g, ' ').trim();
+  return rawText || `Column ${index + 1}`;
+}
+
+function isExcludedTableSettingsHeader(headerCell) {
+  if (!headerCell) return true;
+  if (headerCell.classList.contains('table-actions')) return true;
+  const label = String(headerCell.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  if (label === 'actions') return true;
+  if (headerCell.querySelector('input[type="checkbox"]') && !String(headerCell.dataset?.column || '').trim()) {
+    return true;
   }
+  return false;
+}
 
+function inferTableColumnKey(headerCell, index) {
+  const existing = String(headerCell?.dataset?.column || '').trim();
+  if (existing) return existing;
+  const label = extractTableHeaderLabel(headerCell, index);
+  const slug = String(label).trim().toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  return slug || `col_${index}`;
+}
+
+function getDefaultSettings(tableElement) {
   const headers = [...tableElement.querySelectorAll('thead th')];
-  headers.forEach((h) => {
-    if (!h.classList.contains('draggable')) {
-      delete h.dataset.column;
-      delete h.dataset.defaultLabel;
-    }
-  });
-  const dataHeaders = headers.filter((h) => h.classList.contains('draggable'));
+  let dataHeaders = headers.filter((h) => h.classList.contains('draggable'));
+  if (!dataHeaders.length) {
+    dataHeaders = headers.filter((h) => !isExcludedTableSettingsHeader(h));
+  } else {
+    headers.forEach((h) => {
+      if (!h.classList.contains('draggable')) {
+        delete h.dataset.column;
+        delete h.dataset.defaultLabel;
+      }
+    });
+  }
   const settings = {
     columns: dataHeaders.map((h, index) => {
       if (!h.dataset.column) {
-        h.dataset.column = `col_${index}`;
+        h.dataset.column = inferTableColumnKey(h, index);
       }
+      h.classList.add('draggable');
 
-      const defaultText = extractHeaderLabel(h, index);
+      const defaultText = extractTableHeaderLabel(h, index);
       h.dataset.defaultLabel = defaultText || `Column ${index + 1}`;
 
       const thisData = {
@@ -879,6 +905,8 @@ function openSettingsModal(table, settings, tableId, userId) {
     console.error("❌ Modal with ID tableSettingsModal not found in layout!");
     return;
   }
+
+  if (!tbody) return;
 
   tbody.innerHTML = "";
 

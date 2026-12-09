@@ -28,8 +28,17 @@ const NOTIFICATION_RULE_TYPE_LABELS = Object.freeze({
   session_with_cases: 'Sessions with Cases',
   session_with_activities: 'Sessions with Activities',
   session_assigned_reports_not_submitted: 'Not Submitted Assigned Reports',
-  session_class_conduct_not_completed: 'Not Completed Class Conduct'
+  session_class_conduct_not_completed: 'Not Completed Class Conduct',
+  student_poor_attendance: 'Students with Poor Attendance',
+  student_poor_punctuality: 'Students with Poor Punctuality'
 });
+
+const STUDENT_METRIC_RULE_TYPES = Object.freeze([
+  'student_poor_attendance',
+  'student_poor_punctuality'
+]);
+
+const THRESHOLD_CONDITION_LOGIC = Object.freeze(['all', 'any']);
 
 function formatNotificationTokenLabel(value) {
   const text = cleanString(value, { max: 200, allowEmpty: true });
@@ -52,8 +61,15 @@ const NOTIFICATION_RULE_TYPES = Object.freeze([
   'session_with_activities',
   'session_assigned_reports_not_submitted',
   'session_class_conduct_not_completed',
-  'timesheet_not_submitted'
+  'timesheet_not_submitted',
+  'student_poor_attendance',
+  'student_poor_punctuality'
 ]);
+
+function isStudentMetricRuleType(ruleType = '') {
+  const token = cleanString(ruleType, { max: 80, allowEmpty: true }).toLowerCase();
+  return STUDENT_METRIC_RULE_TYPES.includes(token);
+}
 
 const LEGACY_SESSION_RULE_KEY = 'legacy_session_not_final';
 
@@ -324,6 +340,77 @@ function isRuleScheduledEvaluationAllowed(rule = {}, dateKey = '') {
   return isDateWithinActivityWindow(rule.activityDateWindow, dateKey);
 }
 
+function normalizeThresholdToggle(raw = {}, { min = 0, max = 99999, integer = true } = {}) {
+  const input = isPlainObject(raw) ? raw : {};
+  const enabled = normalizeBoolean(input.enabled, false);
+  let value = Number(input.value);
+  if (!Number.isFinite(value)) value = min;
+  if (integer) value = Math.floor(value);
+  value = Math.max(min, Math.min(max, value));
+  return { enabled, value };
+}
+
+function normalizeConditionLogic(value, fallback = 'any') {
+  const token = cleanString(value, { max: 8, allowEmpty: true }).toLowerCase();
+  return THRESHOLD_CONDITION_LOGIC.includes(token) ? token : fallback;
+}
+
+function normalizeStudentPoorAttendanceCriteria(input = {}) {
+  const thresholdsRaw = isPlainObject(input.thresholds) ? input.thresholds : {};
+  const thresholds = {
+    minAbsenceCount: normalizeThresholdToggle(thresholdsRaw.minAbsenceCount, { min: 1, max: 9999 }),
+    minConsecutiveAbsenceSessions: normalizeThresholdToggle(thresholdsRaw.minConsecutiveAbsenceSessions, { min: 1, max: 9999 }),
+    maxAttendancePercent: normalizeThresholdToggle(thresholdsRaw.maxAttendancePercent, { min: 0, max: 100 })
+  };
+  return {
+    sessionDateRange: normalizeSessionDateRange(input.sessionDateRange),
+    thresholds,
+    conditionLogic: normalizeConditionLogic(input.conditionLogic, 'any'),
+    includeExcusedAbsences: normalizeBoolean(input.includeExcusedAbsences, false)
+  };
+}
+
+function normalizeStudentPoorPunctualityCriteria(input = {}) {
+  const thresholdsRaw = isPlainObject(input.thresholds) ? input.thresholds : {};
+  const thresholds = {
+    minLateSessions: normalizeThresholdToggle(thresholdsRaw.minLateSessions, { min: 1, max: 9999 }),
+    minEarlyLeaveSessions: normalizeThresholdToggle(thresholdsRaw.minEarlyLeaveSessions, { min: 1, max: 9999 }),
+    maxPunctualityPercent: normalizeThresholdToggle(thresholdsRaw.maxPunctualityPercent, { min: 0, max: 100 })
+  };
+  return {
+    sessionDateRange: normalizeSessionDateRange(input.sessionDateRange),
+    thresholds,
+    conditionLogic: normalizeConditionLogic(input.conditionLogic, 'any')
+  };
+}
+
+function studentMetricCriteriaHasEnabledThreshold(criteria = {}, ruleType = '') {
+  const thresholds = criteria?.thresholds;
+  if (!isPlainObject(thresholds)) return false;
+  if (ruleType === 'student_poor_attendance') {
+    return (thresholds.minAbsenceCount?.enabled === true)
+      || (thresholds.minConsecutiveAbsenceSessions?.enabled === true)
+      || (thresholds.maxAttendancePercent?.enabled === true);
+  }
+  if (ruleType === 'student_poor_punctuality') {
+    return (thresholds.minLateSessions?.enabled === true)
+      || (thresholds.minEarlyLeaveSessions?.enabled === true)
+      || (thresholds.maxPunctualityPercent?.enabled === true);
+  }
+  return false;
+}
+
+function validateStudentMetricRuleInput(ruleType, criteria, managerSummary) {
+  if (!isStudentMetricRuleType(ruleType)) return;
+  const recipients = normalizeRecipientPersonIds(managerSummary?.recipientPersonIds);
+  if (!recipients.length) {
+    throw new Error('Add at least one manager recipient for this student metrics rule.');
+  }
+  if (!studentMetricCriteriaHasEnabledThreshold(criteria, ruleType)) {
+    throw new Error('Enable at least one threshold on the Criteria tab for this rule.');
+  }
+}
+
 function normalizeCriteria(raw = {}, ruleType = 'session_not_final') {
   const input = isPlainObject(raw) ? raw : {};
   const base = {
@@ -340,6 +427,12 @@ function normalizeCriteria(raw = {}, ruleType = 'session_not_final') {
       submissionDeadlineDate: base.submissionDeadlineDate,
       statuses: Array.isArray(input.statuses) ? input.statuses.map((s) => cleanString(s, { max: 40 })).filter(Boolean) : ['draft', 'not_started']
     };
+  }
+  if (ruleType === 'student_poor_attendance') {
+    return normalizeStudentPoorAttendanceCriteria(input);
+  }
+  if (ruleType === 'student_poor_punctuality') {
+    return normalizeStudentPoorPunctualityCriteria(input);
   }
   if (ruleType === 'session_attendance_incomplete') {
     return {
@@ -388,6 +481,16 @@ function sanitizeRuleInput(input, { isUpdate = false } = {}) {
     alsoCreateTask: normalizeBoolean(input.alsoCreateTask, false),
     managerSummary: normalizeManagerSummary(input.managerSummary)
   };
+  if (isStudentMetricRuleType(out.ruleType)) {
+    out.managerSummary = {
+      ...out.managerSummary,
+      enabled: true,
+      recipientPersonIds: out.managerSummary.recipientPersonIds.length
+        ? out.managerSummary.recipientPersonIds
+        : normalizeRecipientPersonIds(input.managerSummary?.recipientPersonIds)
+    };
+    validateStudentMetricRuleInput(out.ruleType, out.criteria, out.managerSummary);
+  }
   applyNotificationTimingToChannels(out);
   if (!isUpdate && !out.orgId) throw new Error('Organization is required.');
   if (input.id) out.id = cleanId(input.id, { max: 120, allowEmpty: false });
@@ -493,6 +596,10 @@ async function listNotificationRulesByOrg(orgId) {
 module.exports = {
   NOTIFICATION_RULE_TYPES,
   NOTIFICATION_RULE_TYPE_LABELS,
+  STUDENT_METRIC_RULE_TYPES,
+  THRESHOLD_CONDITION_LOGIC,
+  isStudentMetricRuleType,
+  studentMetricCriteriaHasEnabledThreshold,
   SESSION_DATE_RANGE_TYPES,
   formatNotificationTokenLabel,
   LEGACY_SESSION_RULE_KEY,

@@ -5,6 +5,7 @@ const notificationCenterEmailComposeService = require('./notificationCenterEmail
 const sessionStatusPolicyService = require('./sessionStatusPolicyService');
 const schoolDataService = require('./schoolDataService');
 const notificationCenterSessionRuleScanService = require('./notificationCenterSessionRuleScanService');
+const notificationCenterStudentMetricsRuleService = require('./notificationCenterStudentMetricsRuleService');
 const { slimSessionFindingPayload } = notificationCenterSessionRuleScanService;
 const { requireCoreModule } = require('./schoolCoreContracts');
 const { toPublicId } = requireCoreModule('MVC/utils/idAdapter');
@@ -240,6 +241,14 @@ const EVALUATORS = Object.freeze({
   timesheet_not_submitted: {
     evaluate: evaluateTimesheetNotSubmitted,
     groupFindings: groupFindingsByRecipient
+  },
+  student_poor_attendance: {
+    evaluate: notificationCenterStudentMetricsRuleService.evaluateStudentPoorAttendance,
+    groupFindings: groupFindingsByRecipient
+  },
+  student_poor_punctuality: {
+    evaluate: notificationCenterStudentMetricsRuleService.evaluateStudentPoorPunctuality,
+    groupFindings: groupFindingsByRecipient
   }
 });
 
@@ -280,5 +289,7 @@ module.exports = {
   evaluateSessionAssignedReportsNotSubmitted,
   evaluateSessionClassConductNotCompleted,
   evaluateTimesheetNotSubmitted,
+  evaluateStudentPoorAttendance: notificationCenterStudentMetricsRuleService.evaluateStudentPoorAttendance,
+  evaluateStudentPoorPunctuality: notificationCenterStudentMetricsRuleService.evaluateStudentPoorPunctuality,
   groupFindingsByRecipient
 };

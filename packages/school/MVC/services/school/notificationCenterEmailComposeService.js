@@ -3,9 +3,12 @@
 const sessionUncompletedNotificationService = require('./sessionUncompletedNotificationService');
 const personDisplayNameService = require('./personDisplayNameService');
 const notificationRuleModel = require('../../models/school/notificationRuleModel');
+const studentMetricsRuleService = require('./notificationCenterStudentMetricsRuleService');
 const { requireCoreModule } = require('./schoolCoreContracts');
+const appPublicUrlService = requireCoreModule('MVC/services/appPublicUrlService');
 const {
   buildBrandedEmailLayout,
+  buildEmailButton,
   escapeHtml,
   NC_EMAIL_CLASSES,
   NEWS_INK,
@@ -41,7 +44,10 @@ const PLACEHOLDER_DEFINITIONS = Object.freeze([
   { token: 'TEACHER_SUMMARY_LIST_HTML', description: 'HTML teacher name and item count table (manager summary).' },
   { token: 'TEACHER_COUNT', description: 'Number of teachers in the run (manager summary).' },
   { token: 'TOTAL_ITEM_COUNT', description: 'Total items across all teachers (manager summary).' },
-  { token: 'RUN_DATE', description: 'Run as-of date (manager summary).' }
+  { token: 'RUN_DATE', description: 'Run as-of date (manager summary).' },
+  { token: 'PERIOD_LABEL', description: 'Human label for the evaluation date range (student metrics rules).' },
+  { token: 'STUDENT_LIST', description: 'Plain-text student list with metric summary (student metrics rules).' },
+  { token: 'STUDENT_LIST_HTML', description: 'HTML student list (student metrics rules).' }
 ]);
 
 function cleanText(value) {
@@ -276,10 +282,143 @@ function buildDefaultTemplates(ruleType = '') {
       eyebrow: 'School notification',
       smsText: sms,
       useUncompletedBuilder: false
+    },
+    student_poor_attendance: {
+      subject,
+      bodyText: [
+        'Hi {{TEACHER_NAME}},',
+        '',
+        'Students below the attendance thresholds for {{PERIOD_LABEL}}:',
+        '',
+        '{{STUDENT_LIST}}',
+        '',
+        'Thank you,',
+        '{{ORG_NAME}}'
+      ].join('\n'),
+      bodyHtml: [
+        `<p class="${NC_EMAIL_CLASSES.prose}" style="margin:0 0 18px;font-size:16px;color:${NEWS_INK};">Hi {{TEACHER_NAME}},</p>`,
+        `<p class="${NC_EMAIL_CLASSES.prose}" style="margin:0 0 20px;color:${NEWS_MUTED};">Students below the attendance thresholds for <strong>{{PERIOD_LABEL}}</strong>:</p>`,
+        `<div style="padding:14px 16px;border:1px solid ${NEWS_LINE};border-radius:12px;background:#f8fbfd;">{{STUDENT_LIST_HTML}}</div>`,
+        `<p class="${NC_EMAIL_CLASSES.prose}" style="margin:24px 0 0;color:${NEWS_MUTED};">Thank you,<br><strong style="color:${NEWS_INK};">{{ORG_NAME}}</strong></p>`
+      ].join(''),
+      emailTitle: 'Student attendance alert',
+      eyebrow: 'School notification',
+      smsText: sms,
+      useUncompletedBuilder: false
+    },
+    student_poor_punctuality: {
+      subject,
+      bodyText: [
+        'Hi {{TEACHER_NAME}},',
+        '',
+        'Students below the punctuality thresholds for {{PERIOD_LABEL}}:',
+        '',
+        '{{STUDENT_LIST}}',
+        '',
+        'Thank you,',
+        '{{ORG_NAME}}'
+      ].join('\n'),
+      bodyHtml: [
+        `<p class="${NC_EMAIL_CLASSES.prose}" style="margin:0 0 18px;font-size:16px;color:${NEWS_INK};">Hi {{TEACHER_NAME}},</p>`,
+        `<p class="${NC_EMAIL_CLASSES.prose}" style="margin:0 0 20px;color:${NEWS_MUTED};">Students below the punctuality thresholds for <strong>{{PERIOD_LABEL}}</strong>:</p>`,
+        `<div style="padding:14px 16px;border:1px solid ${NEWS_LINE};border-radius:12px;background:#f8fbfd;">{{STUDENT_LIST_HTML}}</div>`,
+        `<p class="${NC_EMAIL_CLASSES.prose}" style="margin:24px 0 0;color:${NEWS_MUTED};">Thank you,<br><strong style="color:${NEWS_INK};">{{ORG_NAME}}</strong></p>`
+      ].join(''),
+      emailTitle: 'Student punctuality alert',
+      eyebrow: 'School notification',
+      smsText: sms,
+      useUncompletedBuilder: false
     }
   };
 
   return templates[type] || templates.session_not_final;
+}
+
+function resolveStudentMetricHref(href = '', baseUrl = '') {
+  const token = cleanText(href);
+  if (!token) return '';
+  if (/^https?:\/\//i.test(token)) return token;
+  const origin = cleanText(baseUrl).replace(/\/$/, '');
+  if (!origin) return token;
+  return `${origin}${token.startsWith('/') ? token : `/${token}`}`;
+}
+
+function buildStudentMetricListText(items = [], baseUrl = '', ruleType = '', criteria = {}) {
+  const list = Array.isArray(items) ? items : [];
+  if (!list.length) return 'No students matched this rule.';
+  const rows = list.map((item) => studentMetricsRuleService.resolveStudentMetricTableRow(item, ruleType, criteria));
+  const nameWidth = Math.max(7, ...rows.map((row) => row.name.length));
+  const classWidth = Math.max(5, ...rows.map((row) => row.classNameLabel.length));
+  const missedHeader = ruleType === 'student_poor_punctuality' ? 'Issues' : 'Missed';
+  const lines = [
+    `${'Student'.padEnd(nameWidth)}  ${missedHeader.padEnd(6)}  %       ${'Class'.padEnd(classWidth)}`,
+    `${'-'.repeat(nameWidth)}  ${'-'.repeat(6)}  ------  ${'-'.repeat(classWidth)}`
+  ];
+  rows.forEach((row) => {
+    const href = resolveStudentMetricHref(row.href, baseUrl);
+    lines.push(
+      `${row.name.padEnd(nameWidth)}  ${row.missedLabel.padEnd(6)}  ${row.percentLabel.padEnd(6)}  ${row.classNameLabel.padEnd(classWidth)}`
+    );
+    if (href) lines.push(`  ${href}`);
+  });
+  const allHref = resolveStudentMetricHref(
+    studentMetricsRuleService.buildStudentAttendanceReportAllHref(list),
+    baseUrl
+  );
+  if (allHref && list.length > 1) {
+    lines.push('', `Open all ${list.length} students in the attendance report:`, allHref);
+  } else if (allHref && list.length === 1) {
+    lines.push('', `Open in attendance report: ${allHref}`);
+  }
+  return lines.join('\n');
+}
+
+function buildStudentMetricListHtml(items = [], baseUrl = '', ruleType = '', criteria = {}) {
+  const list = Array.isArray(items) ? items : [];
+  if (!list.length) {
+    return `<p style="margin:0;color:${NEWS_MUTED};">No students matched this rule.</p>`;
+  }
+  const missedHeader = ruleType === 'student_poor_punctuality' ? 'Late / early' : 'Missed sessions';
+  const tableClass = NC_EMAIL_CLASSES.summaryTable;
+  const bodyRows = list.map((item) => {
+    const row = studentMetricsRuleService.resolveStudentMetricTableRow(item, ruleType, criteria);
+    const href = resolveStudentMetricHref(row.href, baseUrl);
+    const nameCell = href
+      ? `<a href="${escapeHtml(href)}" style="color:${NEWS_INK};text-decoration:underline;">${escapeHtml(row.name)}</a>`
+      : escapeHtml(row.name);
+    return [
+      '<tr>',
+      `<td style="padding:10px 14px;border-bottom:1px solid ${NEWS_LINE};color:${NEWS_INK};">${nameCell}</td>`,
+      `<td style="padding:10px 14px;border-bottom:1px solid ${NEWS_LINE};text-align:right;color:${NEWS_INK};">${escapeHtml(row.missedLabel)}</td>`,
+      `<td style="padding:10px 14px;border-bottom:1px solid ${NEWS_LINE};text-align:right;color:${NEWS_INK};">${escapeHtml(row.percentLabel)}</td>`,
+      `<td style="padding:10px 14px;border-bottom:1px solid ${NEWS_LINE};color:${NEWS_MUTED};">${escapeHtml(row.classNameLabel)}</td>`,
+      '</tr>'
+    ].join('');
+  }).join('');
+  const tableHtml = [
+    `<table role="presentation" cellpadding="0" cellspacing="0" class="${tableClass}" width="100%"`,
+    ` style="width:100%;border-collapse:collapse;border:1px solid ${NEWS_LINE};border-radius:12px;overflow:hidden;background:#ffffff;">`,
+    '<thead><tr style="background:#f4f8fc;">',
+    `<th style="padding:10px 14px;text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:0.04em;color:${NEWS_MUTED};">Student</th>`,
+    `<th style="padding:10px 14px;text-align:right;font-size:12px;text-transform:uppercase;letter-spacing:0.04em;color:${NEWS_MUTED};">${escapeHtml(missedHeader)}</th>`,
+    `<th style="padding:10px 14px;text-align:right;font-size:12px;text-transform:uppercase;letter-spacing:0.04em;color:${NEWS_MUTED};">%</th>`,
+    `<th style="padding:10px 14px;text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:0.04em;color:${NEWS_MUTED};">Class</th>`,
+    `</tr></thead><tbody>${bodyRows}</tbody></table>`
+  ].join('');
+  const allHref = resolveStudentMetricHref(
+    studentMetricsRuleService.buildStudentAttendanceReportAllHref(list),
+    baseUrl
+  );
+  const countLabel = list.length === 1 ? '1 student' : `${list.length} students`;
+  const allButton = allHref
+    ? buildEmailButton(allHref, list.length > 1 ? `Open all ${countLabel} in report` : 'Open student in report', { compact: false })
+    : '';
+  return [
+    tableHtml,
+    allButton
+      ? `<div style="margin:16px 0 0;text-align:center;">${allButton}</div>`
+      : ''
+  ].join('');
 }
 
 function mapItemsToSessionEntries(items = []) {
@@ -319,8 +458,13 @@ async function buildListContext({
   baseUrl = '',
   teacherName = '',
   orgName = '',
-  ruleLabel = ''
+  ruleLabel = '',
+  periodLabel = '',
+  ruleType = '',
+  ruleCriteria = null
 } = {}) {
+  const criteria = ruleCriteria && typeof ruleCriteria === 'object' ? ruleCriteria : {};
+  const metricRuleType = cleanText(ruleType).toLowerCase();
   const timingMap = orgId && sessionEntries.length
     ? await sessionUncompletedNotificationService.buildSessionTimingMap(sessionEntries, { orgId, orgTimeZone })
     : null;
@@ -338,6 +482,9 @@ async function buildListContext({
   ].join('');
   const org = cleanText(orgName) || 'School';
   const itemCount = String(items.length);
+  const studentList = buildStudentMetricListText(items, baseUrl, metricRuleType, criteria);
+  const studentListHtml = buildStudentMetricListHtml(items, baseUrl, metricRuleType, criteria);
+  const period = cleanText(periodLabel) || 'the selected period';
   return {
     TEACHER_NAME: teacherName,
     teacherName,
@@ -356,6 +503,12 @@ async function buildListContext({
     itemList,
     ITEM_LIST_HTML: itemListHtml,
     itemListHtml,
+    PERIOD_LABEL: period,
+    periodLabel: period,
+    STUDENT_LIST: studentList,
+    studentList,
+    STUDENT_LIST_HTML: studentListHtml,
+    studentListHtml,
     APP_NAME: resolveAppDisplayName()
   };
 }
@@ -454,15 +607,22 @@ async function buildEmailPreview({
   const sessionEntries = mapItemsToSessionEntries(items);
   const custom = readEmailTemplates(rule);
   const defaults = buildDefaultTemplates(ruleType);
+  const periodLabel = sessionUncompletedNotificationService.describeSessionDateRange(
+    rule?.criteria?.sessionDateRange || {}
+  );
+  const resolvedBaseUrl = cleanText(baseUrl) || appPublicUrlService.resolvePublicSiteUrl();
   const context = await buildListContext({
     items,
     sessionEntries,
     orgId,
     orgTimeZone,
-    baseUrl,
+    baseUrl: resolvedBaseUrl,
     teacherName: name,
     orgName,
-    ruleLabel
+    ruleLabel,
+    periodLabel,
+    ruleType,
+    ruleCriteria: rule?.criteria
   });
   const useRich = shouldUseUncompletedRichEmailBody(defaults, custom, sessionEntries, items);
 
@@ -472,7 +632,7 @@ async function buildEmailPreview({
       teacherName: name,
       orgName,
       entries: sessionEntries.length ? sessionEntries : mapItemsToSessionEntries(items),
-      baseUrl,
+      baseUrl: resolvedBaseUrl,
       orgId,
       orgTimeZone
     });
@@ -500,7 +660,7 @@ async function buildEmailPreview({
       subject: renderTemplate(subjectTemplate, context) || `${ruleLabel} (${items.length} item(s))`,
       plainText,
       htmlBody: buildBrandedEmailLayout({
-        baseUrl,
+        baseUrl: resolvedBaseUrl,
         eyebrow: defaults.eyebrow,
         title: defaults.emailTitle || ruleLabel,
         preheader: `${ruleLabel} — ${items.length} item(s)`,
@@ -520,7 +680,7 @@ async function buildEmailPreview({
       items,
       name,
       orgName,
-      baseUrl,
+      baseUrl: resolvedBaseUrl,
       orgId,
       orgTimeZone,
       context,
