@@ -41,6 +41,11 @@
   const thrMinLate = criteriaThresholds.minLateSessions && typeof criteriaThresholds.minLateSessions === 'object' ? criteriaThresholds.minLateSessions : {};
   const thrMinEarly = criteriaThresholds.minEarlyLeaveSessions && typeof criteriaThresholds.minEarlyLeaveSessions === 'object' ? criteriaThresholds.minEarlyLeaveSessions : {};
   const thrMaxPunctPct = criteriaThresholds.maxPunctualityPercent && typeof criteriaThresholds.maxPunctualityPercent === 'object' ? criteriaThresholds.maxPunctualityPercent : {};
+  const departmentOptionsList = Array.isArray(departmentOptions) ? departmentOptions : [];
+  const selectedDepartmentIds = Array.isArray(row.criteria?.departmentIds)
+    ? row.criteria.departmentIds.map((id) => String(id || '').trim()).filter(Boolean)
+    : [];
+  const selectedDepartmentIdSet = new Set(selectedDepartmentIds);
 %>
 
 <div class="sections-page">
@@ -280,6 +285,15 @@
                 <div class="col-md-6 d-none" id="ncStudentDaysBeforeRow">
                   <label class="form-label" for="ncStudentDaysBeforeToday">Days before run date</label>
                   <input class="form-control size-md" type="number" min="1" max="365" id="ncStudentDaysBeforeToday" name="rule[criteria][sessionDateRange][daysBeforeToday]" value="<%= daysBeforeToday %>">
+                </div>
+                <div class="col-12">
+                  <label class="form-label" for="ncStudentTargetDepartments">Target departments (optional)</label>
+                  <select class="form-select size-md" id="ncStudentTargetDepartments" name="rule[criteria][departmentIds][]" multiple size="<%= Math.min(8, Math.max(3, departmentOptionsList.length || 3)) %>">
+                    <% departmentOptionsList.forEach((dept) => { %>
+                      <option value="<%= dept.id %>" <%= selectedDepartmentIdSet.has(String(dept.id || '')) ? 'selected' : '' %>><%= dept.name %></option>
+                    <% }); %>
+                  </select>
+                  <div class="form-text small">Limit evaluation to classes in the selected delivery department(s). Leave empty to include all departments. Hold Ctrl (Windows) or Command (Mac) to select multiple.</div>
                 </div>
               </div>
               <p class="small text-muted mb-0 mt-2">Bounds are resolved when the rule runs, using the run date as the end of the period.</p>

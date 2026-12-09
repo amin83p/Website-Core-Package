@@ -330,13 +330,15 @@ async function buildOrgStudentMetricAggregates({
   orgId,
   reqUser,
   fromDate,
-  throughDate
+  throughDate,
+  departmentIds = []
 } = {}) {
   const activeOrgId = cleanText(orgId);
   const scopedUser = reqUser || { activeOrgId };
   const classes = await weeklyReportsHubService.resolveWeeklyReportsClasses({
     reqUser: scopedUser,
     classIds: [],
+    departmentIds: Array.isArray(departmentIds) ? departmentIds : [],
     departmentId: '',
     programId: '',
     teacherPersonId: '',
@@ -476,11 +478,14 @@ async function evaluateStudentMetricsRule({
     return { findings: [], metadata: { skipped: 'invalid_date_window' } };
   }
 
+  const criteria = rule?.criteria && typeof rule.criteria === 'object' ? rule.criteria : {};
+  const departmentIds = Array.isArray(criteria.departmentIds) ? criteria.departmentIds : [];
   const { aggregates } = await buildOrgStudentMetricAggregates({
     orgId,
     reqUser,
     fromDate,
-    throughDate: resolvedThrough
+    throughDate: resolvedThrough,
+    departmentIds
   });
 
   const findings = [];
@@ -527,7 +532,8 @@ async function evaluateStudentMetricsRule({
       fromDate,
       throughDate: resolvedThrough,
       studentCount: aggregates.length,
-      matchCount: findings.length
+      matchCount: findings.length,
+      departmentIds: [...departmentIds]
     }
   };
 }

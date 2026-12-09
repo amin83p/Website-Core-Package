@@ -749,18 +749,27 @@ function buildStudentDetailRowFromClass({
   });
 }
 
+function resolveWeeklyReportsDepartmentFilterIds({ departmentIds = [], departmentId = '' } = {}) {
+  const fromList = parseFilterIdList(departmentIds);
+  if (fromList.length) return fromList;
+  const single = toPublicId(departmentId) || '';
+  return single ? [single] : [];
+}
+
 function filterClassesForWeeklyReports(rows = [], {
   activeOrgId = '',
   classIds = [],
   departmentId = '',
+  departmentIds = [],
   programId = '',
   teacherPersonId = '',
   teacherIdToPersonId = null
 } = {}) {
+  const departmentFilterIds = resolveWeeklyReportsDepartmentFilterIds({ departmentIds, departmentId });
   let scoped = (Array.isArray(rows) ? rows : [])
     .filter((row) => classBelongsToActiveOrg(row, activeOrgId))
     .filter(isActiveAttendanceClass)
-    .filter((row) => classMatchesDepartment(row, departmentId))
+    .filter((row) => classMatchesDepartmentList(row, departmentFilterIds))
     .filter((row) => classMatchesProgram(row, programId))
     .filter((row) => classMatchesTeacher(row, teacherPersonId, teacherIdToPersonId));
 
@@ -789,12 +798,14 @@ async function resolveWeeklyReportsClasses({
   reqUser,
   classIds = [],
   departmentId = '',
+  departmentIds = [],
   programId = '',
   teacherPersonId = '',
   activeOrgId = ''
 } = {}) {
   const classes = await schoolDataService.fetchAllData('classes', {}, reqUser);
   const normalizedClassIds = parseFilterIdList(classIds);
+  const normalizedDepartmentIds = parseFilterIdList(departmentIds);
   const normalizedDepartmentId = toPublicId(departmentId) || '';
   const normalizedProgramId = toPublicId(programId) || '';
   const normalizedTeacherPersonId = toPublicId(teacherPersonId) || '';
@@ -807,6 +818,7 @@ async function resolveWeeklyReportsClasses({
     activeOrgId,
     classIds: normalizedClassIds,
     departmentId: normalizedDepartmentId,
+    departmentIds: normalizedDepartmentIds,
     programId: normalizedProgramId,
     teacherPersonId: normalizedTeacherPersonId,
     teacherIdToPersonId

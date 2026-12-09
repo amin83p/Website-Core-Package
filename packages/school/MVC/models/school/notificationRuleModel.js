@@ -355,6 +355,23 @@ function normalizeConditionLogic(value, fallback = 'any') {
   return THRESHOLD_CONDITION_LOGIC.includes(token) ? token : fallback;
 }
 
+function normalizeDepartmentIds(raw = '') {
+  const source = Array.isArray(raw)
+    ? raw
+    : String(raw || '').split(/[,;\s]+/);
+  const seen = new Set();
+  const out = [];
+  source.forEach((entry) => {
+    const id = toPublicId(cleanId(entry, { max: 120, allowEmpty: true }));
+    if (!id) return;
+    const key = id.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(id);
+  });
+  return out.sort((a, b) => a.localeCompare(b));
+}
+
 function normalizeStudentPoorAttendanceCriteria(input = {}) {
   const thresholdsRaw = isPlainObject(input.thresholds) ? input.thresholds : {};
   const thresholds = {
@@ -366,7 +383,8 @@ function normalizeStudentPoorAttendanceCriteria(input = {}) {
     sessionDateRange: normalizeSessionDateRange(input.sessionDateRange),
     thresholds,
     conditionLogic: normalizeConditionLogic(input.conditionLogic, 'any'),
-    includeExcusedAbsences: normalizeBoolean(input.includeExcusedAbsences, false)
+    includeExcusedAbsences: normalizeBoolean(input.includeExcusedAbsences, false),
+    departmentIds: normalizeDepartmentIds(input.departmentIds)
   };
 }
 
@@ -380,7 +398,8 @@ function normalizeStudentPoorPunctualityCriteria(input = {}) {
   return {
     sessionDateRange: normalizeSessionDateRange(input.sessionDateRange),
     thresholds,
-    conditionLogic: normalizeConditionLogic(input.conditionLogic, 'any')
+    conditionLogic: normalizeConditionLogic(input.conditionLogic, 'any'),
+    departmentIds: normalizeDepartmentIds(input.departmentIds)
   };
 }
 

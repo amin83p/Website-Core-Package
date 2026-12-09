@@ -42,6 +42,38 @@ test('classMatchesDepartmentList and classMatchesProgramList accept multi ids', 
   assert.equal(weeklyReportsHubService.classMatchesProgramList(classRow, []), true);
 });
 
+test('filterClassesForWeeklyReports scopes by departmentIds with legacy departmentId fallback', () => {
+  const rows = [
+    { id: 'CLASS/1', status: 'active', deliveryDepartmentId: 'DEPT/1' },
+    { id: 'CLASS/2', status: 'active', deliveryDepartmentId: 'DEPT/2' },
+    { id: 'CLASS/3', status: 'active', deliveryDepartmentId: 'DEPT/3' }
+  ];
+  const all = weeklyReportsHubService.filterClassesForWeeklyReports(rows, {
+    activeOrgId: '',
+    departmentIds: []
+  });
+  assert.equal(all.length, 3);
+
+  const multi = weeklyReportsHubService.filterClassesForWeeklyReports(rows, {
+    activeOrgId: '',
+    departmentIds: ['DEPT/2', 'DEPT/1']
+  });
+  assert.deepEqual(multi.map((row) => row.id).sort(), ['CLASS/1', 'CLASS/2']);
+
+  const legacy = weeklyReportsHubService.filterClassesForWeeklyReports(rows, {
+    activeOrgId: '',
+    departmentId: 'DEPT/3'
+  });
+  assert.deepEqual(legacy.map((row) => row.id), ['CLASS/3']);
+
+  const listWins = weeklyReportsHubService.filterClassesForWeeklyReports(rows, {
+    activeOrgId: '',
+    departmentIds: ['DEPT/1'],
+    departmentId: 'DEPT/3'
+  });
+  assert.deepEqual(listWins.map((row) => row.id), ['CLASS/1']);
+});
+
 test('isIncludedPeriodStatus excludes draft and includes completed', () => {
   assert.equal(enrollmentCompletionsHubService.isIncludedPeriodStatus({ status: 'draft' }), false);
   assert.equal(enrollmentCompletionsHubService.isIncludedPeriodStatus({ status: 'completed' }), true);

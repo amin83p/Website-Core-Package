@@ -15,6 +15,7 @@ const notificationCenterEmailComposeService = require('../../services/school/not
 const notificationCenterManagerSummaryService = require('../../services/school/notificationCenterManagerSummaryService');
 const notificationCenterRulesViewPreferencesService = require('../../services/school/notificationCenterRulesViewPreferencesService');
 const personDisplayNameService = require('../../services/school/personDisplayNameService');
+const weeklyReportsHubService = require('../../services/school/weeklyReportsHubService');
 
 const notificationRuleModel = require('../../models/school/notificationRuleModel');
 
@@ -384,6 +385,8 @@ async function showRuleForm(req, res) {
       return { personId: id, name: name || id };
     }));
 
+    const departmentOptions = await weeklyReportsHubService.resolveWeeklyReportsDepartmentOptions(req.user);
+
     return res.render('school/notificationCenter/ruleForm', await baseView(req, res, {
 
       title: isEdit ? 'Edit Notification Rule' : 'New Notification Rule',
@@ -392,7 +395,9 @@ async function showRuleForm(req, res) {
 
       rule,
 
-      managerRecipients
+      managerRecipients,
+
+      departmentOptions
 
     }));
 

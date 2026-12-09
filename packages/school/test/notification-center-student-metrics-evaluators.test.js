@@ -39,6 +39,22 @@ test('normalizeCriteria coerces student poor attendance thresholds', () => {
   assert.equal(criteria.thresholds.maxAttendancePercent.enabled, false);
 });
 
+test('normalizeCriteria coerces student metric departmentIds from array and strings', () => {
+  const fromArray = notificationRuleModel.normalizeCriteria({
+    sessionDateRange: { type: 'two_weeks' },
+    thresholds: { minAbsenceCount: { enabled: true, value: 2 } },
+    departmentIds: ['DEPT/B', 'DEPT/A', 'DEPT/B']
+  }, 'student_poor_attendance');
+  assert.deepEqual(fromArray.departmentIds, ['DEPT/A', 'DEPT/B']);
+
+  const fromString = notificationRuleModel.normalizeCriteria({
+    sessionDateRange: { type: 'two_weeks' },
+    thresholds: { maxPunctualityPercent: { enabled: true, value: 50 } },
+    departmentIds: 'DEPT/X, DEPT/X'
+  }, 'student_poor_punctuality');
+  assert.deepEqual(fromString.departmentIds, ['DEPT/X']);
+});
+
 test('sanitizeRuleInput requires managers and thresholds for student metric rules', () => {
   assert.throws(() => notificationRuleModel.sanitizeRuleInput({
     orgId: 'ORG1',
