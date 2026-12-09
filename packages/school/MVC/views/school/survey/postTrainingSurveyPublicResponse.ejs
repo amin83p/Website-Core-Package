@@ -2,8 +2,8 @@
   const ctx = responseContext || {};
   const isPreview = typeof preview !== 'undefined' && preview;
   const items = typeof swagItems === 'undefined' ? [] : swagItems;
-  const showSwag = items.length > 0;
-  const showQuestions = !ctx.expired && (isPreview || ctx.verified) && (
+  const showSwag = items.length > 0 || ctx.swagUnavailable === true;
+  const showQuestions = !showSwag && !ctx.expired && (isPreview || ctx.verified) && (
     !ctx.completed || ctx.allowCompletedQuestionnaire === true || ctx.allowReviewQuestionnaire === true
   );
   const reviewOnlyQuestions = ctx.allowReviewQuestionnaire === true && ctx.allowCompletedQuestionnaire !== true;
@@ -20,6 +20,8 @@
     previewThankYouUrl: typeof previewThankYouUrl !== 'undefined' ? previewThankYouUrl : '',
     mode: typeof assistedMode !== 'undefined' ? assistedMode : '',
     progressSaveApiUrl: typeof progressSaveApiUrl !== 'undefined' ? progressSaveApiUrl : '',
+    publicInvitation: typeof publicQuestionsUrl !== 'undefined' && Boolean(publicQuestionsUrl),
+    draftRevision: typeof draftRevision !== 'undefined' ? draftRevision : '',
     draftAnswers: typeof draftAnswers !== 'undefined' && Array.isArray(draftAnswers) ? draftAnswers : [],
     swagDraftSaveApiUrl: typeof swagDraftSaveApiUrl !== 'undefined' ? swagDraftSaveApiUrl : '',
     draftSwag: typeof draftSwag !== 'undefined' && draftSwag && typeof draftSwag === 'object' ? draftSwag : null
@@ -33,16 +35,14 @@
   <%- include('partials/postTrainingSurveyPublicSwag', {
     items,
     isPreview,
-    assistedSurveyId: typeof assistedSurveyId !== 'undefined' ? assistedSurveyId : '',
-    assistedQuestionsUrl: typeof assistedQuestionsUrl !== 'undefined' ? assistedQuestionsUrl : ''
+    questionsUrl: typeof publicQuestionsUrl !== 'undefined' && publicQuestionsUrl
+      ? publicQuestionsUrl : typeof assistedQuestionsUrl !== 'undefined' ? assistedQuestionsUrl : ''
   }) %>
   <% if (items.some((item) => item.images.length)) { %>
     <%- include('partials/modal_ImageViewer') %>
   <% } %>
-<% } else if (!verify && showAssigneeContact) { %>
-  <%- include('partials/postTrainingSurveyAssigneeContact', { ctx, isPreview }) %>
 <% } else if (!verify && ctx.completed && ctx.allowCompletedQuestionnaire !== true && !reviewOnlyQuestions) { %>
-  <%- include('partials/postTrainingSurveyThankYou', { ctx, isPreview }) %>
+  <%- include('partials/postTrainingSurveyThankYou', { ctx, isPreview, showAssigneeContact, hasAssistedSurveyId }) %>
 <% } else if (!verify && !showQuestions) { %>
   <section class="pts-public-shell" aria-labelledby="ptsPublicTitle">
     <header class="pts-public-hero">
@@ -114,7 +114,10 @@
               <% if (reviewOnlyQuestions && typeof assistedSwagPageUrl !== 'undefined' && assistedSwagPageUrl) { %>
                 <a href="<%= assistedSwagPageUrl %>" class="btn btn-primary" data-pts-flush-survey-draft="true">Continue to SWAG <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
               <% } else { %>
-                <button type="submit" class="btn btn-primary"><%= isPreview ? 'Preview submission' : 'Submit survey' %></button>
+                <button type="submit" class="btn btn-primary"><%= isPreview ? 'Preview submission' : ctx.allowCompletedQuestionnaire ? 'Save edited answers' : ctx.pendingSwag ? 'Continue to SWAG' : 'Submit survey' %></button>
+                <% if (typeof publicQuestionsUrl !== 'undefined' && publicQuestionsUrl) { %>
+                  <button type="submit" name="saveProgress" class="btn btn-outline-secondary">Save progress</button>
+                <% } %>
               <% } %>
             </div>
           </div>

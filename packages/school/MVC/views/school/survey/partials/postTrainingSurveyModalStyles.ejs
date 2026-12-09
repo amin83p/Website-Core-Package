@@ -222,6 +222,42 @@
     color: #1e293b;
   }
 
+  .pts-survey-modal summary.pts-survey-section-header {
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .pts-survey-modal summary.pts-survey-section-header::-webkit-details-marker {
+    display: none;
+  }
+
+  .pts-survey-modal summary.pts-survey-section-header:focus-visible {
+    outline: 2px solid var(--pts-accent);
+    outline-offset: -2px;
+  }
+
+  .pts-survey-modal summary.pts-survey-section-header > :first-child {
+    flex: 1 1 auto;
+  }
+
+  .pts-survey-modal summary.pts-survey-section-header::after {
+    content: '';
+    width: 0.5rem;
+    height: 0.5rem;
+    margin-inline: 0.25rem;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: rotate(-45deg);
+  }
+
+  .pts-survey-modal details[open] > summary.pts-survey-section-header::after {
+    transform: rotate(45deg);
+  }
+
+  .pts-survey-modal details:not([open]) > summary.pts-survey-section-header {
+    border-bottom: 0;
+  }
+
   .pts-survey-modal .pts-survey-section--enrollments .pts-survey-section-header {
     background: linear-gradient(180deg, #eff6ff 0%, #ffffff 100%);
   }

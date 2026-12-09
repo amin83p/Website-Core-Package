@@ -4,6 +4,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
+const ejs = require('ejs');
 
 const ROOT = path.join(__dirname, '..');
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.manifest.json'), 'utf8'));
@@ -37,6 +39,10 @@ const surveyActivityService = require('../MVC/services/school/postTrainingSurvey
 const surveyTimelineService = require('../MVC/services/school/postTrainingSurveyTimelineService');
 const schoolTimelineShared = require('../MVC/services/school/schoolTimelineShared');
 const plannerService = require('../MVC/services/school/postTrainingSurveyPlannerService');
+const schoolDataService = require('../MVC/services/school/schoolDataService');
+const schoolPersonAccessService = require('../MVC/services/school/schoolPersonAccessService');
+const questionnaireAccess = require('../MVC/services/school/postTrainingSurveyQuestionnaireAccessService');
+const surveyDeleteAccess = require('../MVC/services/school/postTrainingSurveyDeleteAccessService');
 const surveyServiceSrc = fs.readFileSync(
   path.join(ROOT, 'MVC', 'services', 'school', 'postTrainingSurveyService.js'),
   'utf8'
@@ -221,38 +227,120 @@ test('survey service labels delivery channels and modes', () => {
   assert.equal(readTheme.iconClass, 'bi-check-circle-fill');
 });
 
-test('merge enrollments for edit keeps saved program class teacher snapshots', () => {
-  const merged = plannerService.mergeEnrollmentsForEdit(
-    [{
-      enrollmentPeriodId: 'ENR1',
-      classTitle: 'Live Class Title',
-      programLabel: 'Live Program',
-      teacherName: 'Live Teacher',
-      programId: 'PRG1',
-      classId: 'CLS1'
-    }],
-    [{
-      enrollmentPeriodId: 'ENR1',
-      classTitle: 'Saved Class',
-      programLabel: 'Saved Program',
-      teacherName: 'Saved Teacher',
-      programId: 'PRG1',
-      classId: 'CLS1',
-      included: false
-    }]
-  );
-  assert.equal(merged.length, 1);
-  assert.equal(merged[0].classTitle, 'Saved Class');
-  assert.equal(merged[0].programLabel, 'Saved Program');
-  assert.equal(merged[0].teacherName, 'Saved Teacher');
-  assert.equal(merged[0].included, false);
+test('existing surveys open with their saved enrollment snapshot, including an empty snapshot', async (t) => {
+  const snapshots = [
+    [{ enrollmentPeriodId: 'enr-1', classTitle: 'Saved class', programLabel: 'Saved program', teacherName: 'Saved teacher' }],
+    []
+  ];
+  t.mock.method(questionnaireAccess, 'evaluateSurveySectionAdminAccess', async () => true);
+  t.mock.method(surveyDeleteAccess, 'evaluateSurveyDeleteAccess', async () => ({}));
+  t.mock.method(plannerService, 'buildComposerPayload', () => assert.fail('Existing surveys must never load the planner'));
+  let stored;
+  const lookup = t.mock.method(schoolDataService, 'getDataById', async (entityType) => {
+    assert.equal(entityType, 'postTrainingSurveys');
+    return stored;
+  });
+  const user = { id: 'admin', activeOrgId: 'org' };
+  for (const enrollments of snapshots) {
+    stored = surveyModel.normalizeStoredSurvey({ id: 'survey-1', orgId: 'org', studentId: 'student', enrollments });
+    const result = await surveyService.getSurveyForEdit('survey-1', 'org', user);
+    assert.deepEqual(result.enrollments, stored.enrollments);
+  }
+  assert.equal(lookup.mock.callCount(), snapshots.length);
 });
 
-test('getSurveyForEdit hydrates enrollments from planner only when stored list is empty', () => {
-  const fnBlock = surveyServiceSrc.match(/async function getSurveyForEdit[\s\S]*?(?=\nasync function |\nfunction [a-z])/);
-  assert.ok(fnBlock, 'getSurveyForEdit should exist in survey service');
-  assert.match(fnBlock[0], /if \(!enrollments\.length/);
-  assert.match(fnBlock[0], /buildComposerPayload/);
+test('later edits can change which snapshot rows are included without replacing saved class details', async (t) => {
+  const saved = surveyModel.normalizeStoredSurvey({
+    id: 'survey-1', orgId: 'org', studentId: 'student', status: 'new', studentNameSnapshot: 'Student name',
+    enrollments: [{ enrollmentPeriodId: 'enr-1', classId: 'cls-1', classTitle: 'Saved class', teacherName: 'Saved teacher' }]
+  });
+  t.mock.method(questionnaireAccess, 'evaluateSurveySectionAdminAccess', async () => true);
+  t.mock.method(schoolDataService, 'getDataById', async (entityType) => {
+    if (entityType === 'postTrainingSurveys') return saved;
+    if (entityType === 'students') return { id: 'student' };
+    assert.fail('Unexpected lookup for ' + entityType);
+  });
+  t.mock.method(schoolDataService, 'updateData', async (_type, _id, payload) => payload);
+  const user = { id: 'admin', activeOrgId: 'org' };
+  const updated = await surveyService.updateSurvey('survey-1', 'org', {
+    saveMode: 'save',
+    enrollments: [
+      { enrollmentPeriodId: 'enr-1', classTitle: 'Replaced class', included: false },
+      { enrollmentPeriodId: 'enr-2', classTitle: 'A new live class' }
+    ]
+  }, user);
+  assert.deepEqual(updated.enrollments, [{ ...saved.enrollments[0], included: false }]);
+  const notesOnly = await surveyService.updateSurvey('survey-1', 'org', { saveMode: 'save', notes: 'Follow up' }, user);
+  assert.deepEqual(notesOnly.enrollments, saved.enrollments);
+});
+
+test('staff assignee options resolve Person records in one scoped batch', async (t) => {
+  const reqUser = { activeOrgId: 'org' };
+  t.mock.method(schoolDataService, 'fetchAllData', async () => [
+    { orgId: 'org', personId: 'staff-1' }, { orgId: 'org', personId: 'staff-2' },
+    { orgId: 'org', personId: 'staff-2' }, { orgId: 'other', personId: 'external' }
+  ]);
+  const batch = t.mock.method(schoolPersonAccessService, 'buildPersonByIdMap', async (options) => {
+    assert.deepEqual(options, { reqUser, personIds: ['staff-1', 'staff-2'] });
+    return new Map([['staff-2', { name: { first: 'Ada' } }]]);
+  });
+  assert.deepEqual(await plannerService.listStaffAssigneeOptions(reqUser), [
+    { personId: 'staff-2', name: 'Ada' }, { personId: 'staff-1', name: 'staff-1' }
+  ]);
+  assert.equal(batch.mock.callCount(), 1);
+});
+
+test('survey form renders from its saved data and fetches options only when their sections open', async () => {
+  const section = () => ({
+    open: false,
+    addEventListener(_event, handler) { this.toggle = handler; }
+  });
+  const assigneeSection = section();
+  const swagSection = section();
+  const fields = {
+    ptsComposerForm: {},
+    ptsComposerEnrollments: { addEventListener() {} },
+    ptsComposerAssignee: {},
+    ptsComposerOfferSwag: { addEventListener() {} },
+    ptsComposerSwagList: { addEventListener() {} },
+    ptsSectionAssigneeTitle: { closest: () => assigneeSection },
+    ptsSectionSwagTitle: { closest: () => swagSection }
+  };
+  const document = {
+    getElementById: (id) => fields[id] || null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener() {}
+  };
+  const requests = [];
+  const window = {};
+  const fetch = async (url, options) => {
+    requests.push({ url, body: options.body });
+    const list = url.endsWith('/swag-options') ? [{ id: 'swag-1', name: 'Hoodie' }] : [];
+    return { ok: true, text: async () => JSON.stringify({ options: list }) };
+  };
+  vm.runInNewContext(composerJs, { window, document, fetch, Headers, URLSearchParams });
+  const composer = window.postTrainingSurveyComposer;
+  await composer.mountSurveyFormPage({ survey: {
+    id: 'survey-1', status: 'draft', studentId: 'student-1',
+    assigneePersonId: 'staff-1', assigneeNameSnapshot: 'Saved assignee',
+    enrollments: [{ enrollmentPeriodId: 'enr-1', classTitle: 'Saved class' }],
+    offerSwagAfterCompletion: true, eligibleSwagIds: ['swag-1']
+  } });
+  composer.bindComposerEvents();
+  assert.equal(requests.length, 0);
+  assert.match(fields.ptsComposerEnrollments.innerHTML, /Saved class/);
+  assert.match(fields.ptsComposerAssignee.innerHTML, /Saved assignee/);
+  await composer.submitComposer({ onSaved() {} });
+  assert.equal(new URLSearchParams(requests[0].body).get('eligibleSwagIds'), 'swag-1');
+  assert.equal(new URLSearchParams(requests[0].body).get('assigneePersonId'), 'staff-1');
+  assigneeSection.open = true;
+  assigneeSection.toggle();
+  swagSection.open = true;
+  swagSection.toggle();
+  await new Promise(setImmediate);
+  assert.deepEqual(requests.slice(1).map(({ url }) => url.split('/').at(-1)), ['staff-assignees', 'swag-options']);
+  assert.match(fields.ptsComposerSwagList.innerHTML, /data-swag-id="swag-1" checked/);
 });
 
 test('show detail route does not auto mark surveys read on open', () => {
@@ -360,6 +448,57 @@ test('composer fields use tinted section headers and assignee after swag', () =>
   assert.ok(enrollIdx >= 0 && swagIdx > enrollIdx && assigneeIdx > swagIdx);
   assert.match(composerFields, /pts-survey-section--enrollments/);
   assert.match(composerFields, /pts-survey-section--assignee/);
+});
+
+test('survey form sections start collapsed with space before the open response summary', () => {
+  const schoolViews = path.join(ROOT, 'MVC', 'views');
+  const html = ejs.render(surveyFormPage, {
+    survey: {
+      id: 'survey-1',
+      status: 'completed',
+      canOpen: true,
+      canAddSurveyUpdate: true,
+      studentResponse: { answers: [], overallMark: 8 }
+    }
+  }, {
+    filename: path.join(schoolViews, 'school', 'survey', 'postTrainingSurveyDetail.ejs'),
+    views: [schoolViews]
+  });
+  for (const section of ['enrollments', 'notes', 'delivery', 'swag', 'assignee']) {
+    assert.match(html, new RegExp(`<details class="pts-survey-section pts-survey-section--${section}"[^>]*>\\s*<summary\\b`));
+  }
+  assert.match(html, /<\/details>\s*<\/div>\s*<div class="mt-4">\s*<details open[^>]*>\s*<summary[^>]*>\s*<span[^>]*>Student survey response/);
+  assert.match(html, /<a[^>]*id="ptsOpenSurveyFromForm"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/);
+  assert.equal((html.match(/id="ptsOpenSurveyFromForm"/g) || []).length, 1);
+  assert.doesNotMatch(ejs.render(composerFields), /<details\b/);
+});
+
+test('Open Survey uses new-tab links and respects the survey status', () => {
+  const document = { readyState: 'loading', addEventListener() {} };
+  const window = {};
+  vm.runInNewContext(updateModalJs, { window, document });
+  const { syncOpenSurveyLink } = window.postTrainingSurveyUpdateModal;
+  const attributes = new Map();
+  const classes = new Set();
+  const link = {
+    setAttribute: (key, value) => attributes.set(key, value),
+    removeAttribute: (key) => attributes.delete(key),
+    classList: { toggle: (key, on) => on ? classes.add(key) : classes.delete(key) }
+  };
+  for (const status of ['new', 'read', 'in_progress', 'completed']) {
+    syncOpenSurveyLink(link, { surveyId: 'survey-1', surveyStatus: status });
+    assert.equal(attributes.get('href'), '/school/post-training-surveys/survey-1/assisted-response?mode=collect');
+    assert.equal(classes.has('d-none'), false);
+  }
+  syncOpenSurveyLink(link, { surveyId: 'survey-1', surveyStatus: 'completed', canAdminEditCompletedSurvey: true });
+  assert.match(attributes.get('href'), /mode=admin_edit$/);
+  for (const status of ['draft', 'closed']) {
+    syncOpenSurveyLink(link, { surveyId: 'survey-1', surveyStatus: status });
+    assert.equal(attributes.has('href'), false);
+    assert.equal(classes.has('d-none'), true);
+  }
+  assert.match(updateModalPartial, /<a[^>]*id="ptsOpenAssistedSurvey"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/);
+  assert.doesNotMatch(updateModalJs, /global\.open\(|global\.location\.assign\(/);
 });
 
 test('survey update modal and detail wiring', () => {

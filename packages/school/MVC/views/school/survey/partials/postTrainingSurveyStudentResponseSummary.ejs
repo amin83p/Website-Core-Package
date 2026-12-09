@@ -1,91 +1,141 @@
-<% const resp = typeof studentResponse !== 'undefined' && studentResponse ? studentResponse : null; %>
-<% if (resp) { %>
-<% const snapshot = Array.isArray(resp.questionsSnapshot) ? resp.questionsSnapshot : []; %>
-<% const answers = Array.isArray(resp.answers) ? resp.answers : []; %>
-<% const answerById = new Map(answers.map((row) => [String(row.questionId || ''), row])); %>
-<div class="card border-0 shadow-sm mb-4">
-  <div class="card-header bg-light fw-bold d-flex flex-wrap align-items-center gap-2">
-    <span><i class="bi bi-clipboard-check me-2"></i>Student survey response</span>
+<% const resp = typeof studentResponse !== 'undefined' ? studentResponse : null; %>
+<% if (resp) {
+  const answers = Array.isArray(resp.answers) ? resp.answers : [];
+  const answerById = new Map(answers.map((answer) => [String(answer.questionId), answer]));
+  const snapshot = resp.questionsSnapshot?.length
+    ? resp.questionsSnapshot
+    : answers.map((answer) => ({ id: answer.questionId, answerType: answer.answerType }));
+  const dateLabel = (value) => {
+    if (!Number.isFinite(Date.parse(value))) return '';
+    return typeof formatOrgDateTime === 'function'
+      ? formatOrgDateTime(value, { month: 'long', hour: 'numeric', minute: '2-digit' })
+      : new Date(value).toLocaleString('en-CA', { dateStyle: 'long', timeStyle: 'short' });
+  };
+  const submittedLabel = dateLabel(resp.submittedAt);
+  const offer = resp.swagOffer;
+  const swag = offer?.selection;
+  const selectedLabel = dateLabel(offer?.resolvedAt);
+  const address = offer?.deliveryAddress;
+  const image = typeof selectedSwagImage === 'undefined' ? '' : selectedSwagImage;
+  const file = typeof studentFile === 'undefined' ? null : studentFile;
+  const includeAnswers = typeof showAnswers === 'undefined' || showAnswers;
+%>
+<details open class="card shadow-sm mb-4">
+  <summary class="card-header bg-light py-3">
+    <span class="fw-bold">Student survey response</span>
     <% if (resp.overallMark != null) { %>
-      <span class="badge rounded-pill text-bg-primary ms-auto">Overall <%= resp.overallMark %>/10</span>
+      <span class="badge rounded-pill text-bg-primary ms-2">Overall <%= resp.overallMark %>/10</span>
     <% } %>
-  </div>
-  <div class="card-body p-4">
-    <% if (resp.submittedAt) { %>
-      <p class="text-muted small mb-3">Submitted <%= typeof formatOrgDateTime === 'function' ? formatOrgDateTime(resp.submittedAt) : resp.submittedAt %></p>
+    <% if (submittedLabel) { %>
+      <span class="d-block text-body-secondary small mt-1"><i class="bi bi-calendar3 me-1" aria-hidden="true"></i>Submitted <time datetime="<%= resp.submittedAt %>"><%= submittedLabel %></time></span>
     <% } %>
-    <% if (resp.lowRatingFeedback) { %>
-      <div class="alert alert-light border mb-3">
-        <div class="fw-semibold small text-uppercase text-muted mb-1">Additional feedback (low ratings)</div>
-        <div><%= resp.lowRatingFeedback %></div>
-      </div>
+  </summary>
+  <div class="card-body p-3 p-md-4 vstack gap-3">
+    <% if (includeAnswers) { %>
+      <details open class="border rounded-3">
+        <summary class="fw-semibold px-3 py-2"><i class="bi bi-card-checklist me-2 text-primary" aria-hidden="true"></i>Answers <span class="text-body-secondary small ms-1">(<%= answers.length %>)</span></summary>
+        <% if (snapshot.length) { %>
+          <ol class="list-group list-group-flush list-group-numbered border-top rounded-bottom-3">
+            <% snapshot.forEach((question, index) => {
+              const answer = answerById.get(String(question.id));
+              const option = question.options?.find((row) => String(row.value) === String(answer?.value));
+              const label = option?.label || (question.answerType === 'yes_no' && answer?.value
+                ? answer.value.charAt(0).toUpperCase() + answer.value.slice(1) : answer?.value);
+            %>
+              <li class="list-group-item d-flex align-items-baseline gap-2 py-3">
+                <div class="text-break">
+                  <div class="fw-semibold"><%= question.prompt || (snapshot === resp.questionsSnapshot ? question.id : 'Question ' + (index + 1)) %></div>
+                  <% if (!answer) { %>
+                    <span class="text-body-secondary small">No answer recorded</span>
+                  <% } else if (question.answerType === 'rating_10') { %>
+                    <span class="badge rounded-pill text-bg-light border mt-1"><%= answer.mark ?? answer.value %> / 10</span>
+                  <% } else { %>
+                    <div class="mt-1" style="white-space: pre-wrap"><%= label || '—' %></div>
+                  <% } %>
+                  <% if (answer?.comment) { %>
+                    <div class="mt-2 small text-body-secondary" style="white-space: pre-wrap"><span class="fw-semibold">Comment</span> <%= answer.comment %></div>
+                  <% } %>
+                </div>
+              </li>
+            <% }); %>
+          </ol>
+        <% } else { %>
+          <p class="px-3 pt-2 pb-3 mb-0 text-body-secondary">No answers recorded.</p>
+        <% } %>
+      </details>
+      <% if (resp.lowRatingFeedback) { %>
+        <details open class="border rounded-3">
+          <summary class="fw-semibold px-3 py-2"><i class="bi bi-chat-left-text me-2 text-primary" aria-hidden="true"></i>Additional feedback</summary>
+          <p class="text-break px-3 pt-2 pb-3 mb-0" style="white-space: pre-wrap"><%= resp.lowRatingFeedback %></p>
+        </details>
+      <% } %>
     <% } %>
-    <% if (resp.swagOffer?.selection) { %>
-      <% const { selection: swag, deliveryAddress: address, deliveryAddressVersion } = resp.swagOffer; %>
-      <div class="border rounded p-3 mb-3">
-        <div class="fw-semibold">SWAG selection</div>
-        <div><%= [swag.itemName, swag.sizeName, swag.colorName].filter(Boolean).join(' · ') %></div>
-        <div class="row g-3 mt-1">
-          <div class="col-12 <%= studentFile ? 'col-md-6' : '' %>">
-            <div class="fw-semibold">Delivery address on this survey</div>
-            <% if (address) { %>
-              <address class="mb-0">
-                <div><%= address.line1 %></div>
-                <% if (address.line2) { %><div><%= address.line2 %></div><% } %>
-                <div><%= [address.city, address.province, address.postalCode].filter(Boolean).join(', ') %></div>
-                <div><%= address.country %></div>
-              </address>
-            <% } else { %>
-              <p class="text-body-secondary mb-0">No delivery address recorded.</p>
+    <details open class="border rounded-3">
+      <summary class="fw-semibold px-3 py-2"><i class="bi bi-gift me-2 text-primary" aria-hidden="true"></i>SWAG selection</summary>
+      <% if (swag) { %>
+        <div class="d-flex gap-3 align-items-center border-top px-3 py-3">
+          <% if (image) { %>
+            <img src="<%= image %>" alt="<%= swag.itemName %>" width="96" height="96" class="rounded-3 border bg-light object-fit-contain flex-shrink-0" loading="lazy">
+          <% } %>
+          <div class="text-break">
+            <div class="fw-semibold fs-5"><%= swag.itemName || swag.itemId %></div>
+            <dl class="d-flex flex-wrap gap-3 small mb-0 mt-1">
+              <% if (swag.sizeName) { %><div><dt class="text-body-secondary">Size</dt><dd class="mb-0"><%= swag.sizeName %></dd></div><% } %>
+              <% if (swag.colorName) { %><div><dt class="text-body-secondary">Color</dt><dd class="mb-0"><%= swag.colorName %></dd></div><% } %>
+            </dl>
+            <% if (selectedLabel) { %><div class="small text-body-secondary mt-2">Selected <time datetime="<%= offer.resolvedAt %>"><%= selectedLabel %></time></div><% } %>
+          </div>
+        </div>
+      <% } else { %>
+        <p class="px-3 pb-3 mb-0 text-body-secondary"><% if (offer?.status === 'skipped') { %>SWAG was skipped.<% } else if (offer?.status === 'pending') { %>The SWAG offer is awaiting a selection.<% } else if (offer?.status === 'selected') { %>The saved SWAG item is unavailable.<% } else { %>No SWAG selection is recorded.<% } %></p>
+      <% } %>
+    </details>
+    <% if (swag) { %>
+      <details open class="border rounded-3">
+        <summary class="fw-semibold px-3 py-2"><i class="bi bi-geo-alt me-2 text-primary" aria-hidden="true"></i>Delivery address</summary>
+        <div class="border-top p-3">
+          <div class="row g-3">
+            <div class="col-12 <%= file ? 'col-md-6' : '' %>">
+              <div class="small fw-semibold text-body-secondary mb-1">Saved on this survey</div>
+              <% if (address) { %>
+                <address class="mb-0">
+                  <div><%= address.line1 %></div>
+                  <% if (address.line2) { %><div><%= address.line2 %></div><% } %>
+                  <div><%= [address.city, address.province, address.postalCode].filter(Boolean).join(', ') %></div>
+                  <div><%= address.country %></div>
+                </address>
+              <% } else { %>
+                <p class="text-body-secondary mb-0">No delivery address recorded.</p>
+              <% } %>
+            </div>
+            <% if (file) { %>
+              <div class="col-12 col-md-6">
+                <div class="small fw-semibold text-body-secondary mb-1">Student file addresses</div>
+                <% if (file.addresses.length) { %>
+                  <ul class="list-unstyled mb-1">
+                    <% file.addresses.forEach((entry) => { %><li><strong><%= entry.label %></strong> <%= entry.value %></li><% }); %>
+                  </ul>
+                <% } else { %>
+                  <p class="text-body-secondary mb-1">No address recorded in the student file.</p>
+                <% } %>
+                <a href="<%= file.href %>" target="_blank" rel="noopener" data-no-wait="true">Open student file<span class="visually-hidden"> (opens in a new tab)</span></a>
+              </div>
             <% } %>
           </div>
-          <% if (studentFile) { %>
-            <div class="col-12 col-md-6">
-              <div class="fw-semibold">Student file addresses</div>
-              <% if (studentFile.addresses.length) { %>
-                <ul class="list-unstyled mb-1">
-                  <% studentFile.addresses.forEach((entry) => { %><li><strong><%= entry.label %></strong> <%= entry.value %></li><% }); %>
-                </ul>
-              <% } else { %>
-                <p class="text-body-secondary mb-1">No address recorded in the student file.</p>
-              <% } %>
-              <a href="<%= studentFile.href %>" target="_blank" rel="noopener" data-no-wait="true">Open student file<span class="visually-hidden"> (opens in a new tab)</span></a>
-            </div>
+          <% if (typeof canManageSwagDelivery !== 'undefined' && canManageSwagDelivery) { %>
+            <details class="mt-3">
+              <summary class="fw-semibold text-primary">Edit delivery address</summary>
+              <form id="ptsAdminSwagAddress" class="border rounded p-3 mt-2" method="post" novalidate data-api-url="/school/post-training-surveys/api/<%= encodeURIComponent(surveyId) %>/swag-address" data-address-version="<%= offer.deliveryAddressVersion ?? 0 %>">
+                <%- include('school/survey/partials/postTrainingSurveyDeliveryAddressFields', {
+                  fields: deliveryAddressFields, fieldPrefix: 'ptsAdminDelivery_', address, allowShippingAutofill: false
+                }) %>
+                <button type="submit" class="btn btn-primary mt-3" data-no-wait="true">Save delivery address</button>
+              </form>
+            </details>
           <% } %>
         </div>
-        <% if (canManageSwagDelivery) { %>
-          <details class="mt-3">
-            <summary class="fw-semibold text-primary">Edit delivery address</summary>
-            <form id="ptsAdminSwagAddress" class="border rounded p-3 mt-2" method="post" novalidate data-api-url="/school/post-training-surveys/api/<%= encodeURIComponent(surveyId) %>/swag-address" data-address-version="<%= deliveryAddressVersion ?? 0 %>">
-              <%- include('school/survey/partials/postTrainingSurveyDeliveryAddressFields', {
-                fields: deliveryAddressFields, fieldPrefix: 'ptsAdminDelivery_', address, allowShippingAutofill: false
-              }) %>
-              <button type="submit" class="btn btn-primary mt-3" data-no-wait="true">Save delivery address</button>
-            </form>
-          </details>
-        <% } %>
-      </div>
+      </details>
     <% } %>
-    <div class="vstack gap-3">
-      <% snapshot.forEach((question, index) => {
-        const answer = answerById.get(String(question.id || '')) || null;
-        const label = question.prompt || question.id || ('Question ' + (index + 1));
-      %>
-        <div class="border rounded p-3">
-          <div class="fw-semibold mb-1"><%= index + 1 %>. <%= label %></div>
-          <% if (!answer) { %>
-            <div class="text-muted small">No answer recorded</div>
-          <% } else if (question.answerType === 'rating_10') { %>
-            <div>Rating: <strong><%= answer.mark != null ? answer.mark : answer.value %></strong> / 10</div>
-          <% } else { %>
-            <div><%= answer.value || '—' %></div>
-          <% } %>
-          <% if (answer && answer.comment) { %>
-            <div class="mt-2 small text-muted"><span class="fw-semibold">Comment:</span> <%= answer.comment %></div>
-          <% } %>
-        </div>
-      <% }); %>
-    </div>
   </div>
-</div>
+</details>
 <% } %>

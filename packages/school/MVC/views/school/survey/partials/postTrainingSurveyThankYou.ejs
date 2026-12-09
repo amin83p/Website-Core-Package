@@ -1,6 +1,7 @@
 <section class="pts-survey-page" id="ptsPublicThankYou" aria-labelledby="ptsPublicTitle">
-  <header class="pts-survey-hero">
+  <header class="pts-survey-hero pts-thank-you-hero">
     <div class="pts-public-kicker">Post Training Survey<% if (isPreview) { %> <span class="pts-public-preview">Preview</span><% } %></div>
+    <span class="pts-thank-you-icon" aria-hidden="true"><i class="bi bi-check2"></i></span>
     <h1 id="ptsPublicTitle" tabindex="-1">Thank you for your feedback</h1>
     <p>Your feedback helps us improve future training.</p>
   </header>
@@ -21,13 +22,35 @@
         <% if (ctx.swagSelection) { %>
           <div>
             <dt>SWAG selected</dt>
+            <% if (typeof hasAssistedSurveyId !== 'undefined' && hasAssistedSurveyId && ctx.selectedSwagImage) { %>
+              <dd><img src="<%= ctx.selectedSwagImage %>" alt="<%= ctx.swagSelection.itemName %>" width="96" height="96" class="rounded-3 object-fit-contain" loading="lazy"></dd>
+            <% } %>
             <dd><strong><%= ctx.swagSelection.itemName %></strong></dd>
             <% const options = [ctx.swagSelection.sizeName, ctx.swagSelection.colorName].filter(Boolean); %>
             <% if (options.length) { %><dd><%= options.join(' · ') %></dd><% } %>
-            <% if (ctx.swagDeliveryAddressSaved) { %><dd>Your delivery address was saved.</dd><% } %>
+            <% if (typeof hasAssistedSurveyId !== 'undefined' && hasAssistedSurveyId && ctx.savedSwagAddress) { const address = ctx.savedSwagAddress; %>
+              <dd>
+                <address class="mb-0">
+                  <%= address.line1 %><br>
+                  <% if (address.line2) { %><%= address.line2 %><br><% } %>
+                  <%= [address.city, address.province, address.postalCode].filter(Boolean).join(', ') %><br>
+                  <%= address.country %>
+                </address>
+              </dd>
+            <% } else if (ctx.swagDeliveryAddressSaved) { %><dd>Your delivery address was saved.</dd><% } %>
           </div>
         <% } %>
       </dl>
     <% } %>
   </div>
+  <% if (showAssigneeContact) { %>
+    <% const contact = ctx.assigneeContact || {}; %>
+    <p class="pts-assignee-followup-note">
+      <% if (contact.email) { %>
+        For questions or changes to your responses, email your assignee at <a href="mailto:<%= contact.email %>"><%= contact.email %></a>.
+      <% } else { %>
+        For questions or changes to your responses, contact your training team.
+      <% } %>
+    </p>
+  <% } %>
 </section>

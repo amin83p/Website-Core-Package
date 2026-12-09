@@ -26,39 +26,6 @@ function enrollmentRowsFromClassEnrollments(enrollmentRows) {
   }));
 }
 
-function mergeEnrollmentsForEdit(plannerEnrollments, savedEnrollments) {
-  const savedMap = new Map();
-  (Array.isArray(savedEnrollments) ? savedEnrollments : []).forEach((row) => {
-    const id = normalizeText(row?.enrollmentPeriodId);
-    if (id) savedMap.set(id, row);
-  });
-  const merged = [];
-  const seen = new Set();
-  (Array.isArray(plannerEnrollments) ? plannerEnrollments : []).forEach((row) => {
-    const id = normalizeText(row?.enrollmentPeriodId);
-    if (!id) return;
-    seen.add(id);
-    const saved = savedMap.get(id);
-    merged.push(normalizeEnrollmentRow(saved ? {
-      ...row,
-      enrollmentPeriodId: saved.enrollmentPeriodId || row.enrollmentPeriodId,
-      classId: saved.classId || row.classId,
-      classTitle: saved.classTitle || row.classTitle,
-      programId: saved.programId || row.programId,
-      programLabel: saved.programLabel || row.programLabel,
-      teacherName: saved.teacherName || row.teacherName,
-      termLabel: saved.termLabel || row.termLabel,
-      included: saved.included
-    } : row));
-  });
-  (Array.isArray(savedEnrollments) ? savedEnrollments : []).forEach((row) => {
-    const id = normalizeText(row?.enrollmentPeriodId);
-    if (!id || seen.has(id)) return;
-    merged.push(normalizeEnrollmentRow(row));
-  });
-  return merged;
-}
-
 async function buildComposerPayload(studentId, reqUser) {
   const activeOrgId = getActiveOrgIdOrThrow(reqUser);
   const normalizedStudentId = toPublicId(studentId);
@@ -106,29 +73,19 @@ async function buildComposerPayload(studentId, reqUser) {
 async function listStaffAssigneeOptions(reqUser) {
   const activeOrgId = getActiveOrgIdOrThrow(reqUser);
   const staffRows = await schoolDataService.fetchAllData('staff', {}, reqUser);
-  const orgStaff = (Array.isArray(staffRows) ? staffRows : [])
-    .filter((row) => idsEqual(row?.orgId, activeOrgId));
-
-  const options = [];
-  for (const row of orgStaff) {
-    const personId = toPublicId(row?.personId);
-    if (!personId) continue;
-    let name = '';
-    try {
-      const person = await schoolPersonAccessService.getPersonById({ reqUser, personId });
-      name = schoolPersonAccessService.formatPersonName(person, personId);
-    } catch (_) {
-      name = personId;
-    }
-    options.push({ personId, name });
-  }
-
-  return options.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  const personIds = [...new Set((Array.isArray(staffRows) ? staffRows : [])
+    .filter((row) => idsEqual(row?.orgId, activeOrgId))
+    .map((row) => toPublicId(row.personId))
+    .filter(Boolean))];
+  if (!personIds.length) return [];
+  const people = await schoolPersonAccessService.buildPersonByIdMap({ reqUser, personIds }).catch(() => new Map());
+  return personIds
+    .map((personId) => ({ personId, name: schoolPersonAccessService.formatPersonName(people.get(personId), personId) }))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 }
 
 module.exports = {
   buildComposerPayload,
   listStaffAssigneeOptions,
-  mergeEnrollmentsForEdit,
   enrollmentRowsFromClassEnrollments
 };

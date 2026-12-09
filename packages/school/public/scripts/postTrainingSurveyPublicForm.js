@@ -16,10 +16,11 @@
     return error;
   }
 
-  async function postJson(url, payload) {
+  async function postJson(url, payload, { keepalive = false } = {}) {
     const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
     const response = await fetch(url, {
       method: 'POST',
+      keepalive,
       credentials: 'same-origin',
       headers: {
         'Content-Type': 'application/json',
@@ -164,20 +165,22 @@
     form.addEventListener('change', syncAnswers);
     syncAnswers();
 
+    let revision = boot.draftRevision;
+    let lastSaved = JSON.stringify(collectAnswers(false));
+    let submitted = false;
     let flushInFlight = null;
-    async function flushSurveyProgressSave() {
+    async function flushSurveyProgressSave({ keepalive = false, force = false } = {}) {
       if (!boot.progressSaveApiUrl || boot.preview) return;
       if (flushInFlight) return flushInFlight;
       flushInFlight = (async () => {
-        try {
-          const answers = collectAnswers(false);
-          if (!answers.length) return;
-          const payload = { questionnaireVersion: boot.questionnaire.version, answers };
-          if (boot.mode) payload.mode = boot.mode;
-          await postJson(boot.progressSaveApiUrl, payload);
-        } catch (_) {
-          // Best-effort while navigating away; ignore partial or blocked saves.
-        }
+        const answers = collectAnswers(false);
+        const snapshot = JSON.stringify(answers);
+        if ((!force && snapshot === lastSaved) || (!boot.publicInvitation && !answers.length)) return;
+        const payload = { questionnaireVersion: boot.questionnaire.version, answers, revision };
+        if (boot.mode) payload.mode = boot.mode;
+        const saved = await postJson(boot.progressSaveApiUrl, payload, { keepalive });
+        if (saved?.revision) revision = saved.revision;
+        lastSaved = snapshot;
       })();
       try {
         await flushInFlight;
@@ -186,7 +189,9 @@
       }
     }
 
-    window.addEventListener('pagehide', () => { void flushSurveyProgressSave(); });
+    window.addEventListener('pagehide', () => {
+      if (!submitted) void flushSurveyProgressSave({ keepalive: true }).catch(() => {});
+    });
     const surveyRoot = document.getElementById('ptsPublicQuestions');
     if (surveyRoot) {
       surveyRoot.querySelectorAll('a[href][data-pts-flush-survey-draft]').forEach((link) => {
@@ -194,19 +199,26 @@
           const href = link.getAttribute('href');
           if (!href || !boot.progressSaveApiUrl) return;
           event.preventDefault();
-          void flushSurveyProgressSave().finally(() => {
+          void flushSurveyProgressSave().catch(() => {}).then(() => {
             window.location.assign(href);
           });
         });
       });
     }
 
-    bindSubmission(form, async () => {
+    bindSubmission(form, async (event) => {
+      if (event.submitter?.name === 'saveProgress') {
+        await flushSurveyProgressSave({ force: true });
+        await window.showMessageModal({ title: 'Post Training Survey', message: 'Your progress was saved.', icon: 'success', html: false });
+        return '';
+      }
       const answers = collectAnswers(true);
       if (boot.preview) return boot.previewSwagUrl;
-      const payload = { questionnaireVersion: boot.questionnaire.version, answers };
+      if (flushInFlight) await flushInFlight;
+      const payload = { questionnaireVersion: boot.questionnaire.version, answers, revision };
       if (boot.mode) payload.mode = boot.mode;
       const result = await postJson(boot.completionApiUrl, payload);
+      submitted = true;
       return result.nextUrl;
     });
   }
@@ -285,6 +297,7 @@
     const swagIntro = document.getElementById('ptsSwagIntro');
     const deliveryIntro = document.getElementById('ptsDeliveryIntro');
     let selection;
+    let revision = boot.draftRevision;
 
     function showAddress(show) {
       form.hidden = show;
@@ -315,7 +328,7 @@
       for (const field of card.querySelectorAll('[name="sizeId"], [name="colorId"]')) {
         if (field.value) payload[field.name] = field.value;
       }
-      if (showAddressPage && addressForm && !addressForm.hidden) {
+      if (!addressForm.hidden) {
         payload.deliveryAddress = Object.fromEntries(new FormData(addressForm));
       }
       return payload;
@@ -326,7 +339,9 @@
       const payload = collectSwagDraftPayload(options);
       if (!payload) return;
       if (boot.mode) payload.mode = boot.mode;
-      await postJson(boot.swagDraftSaveApiUrl, payload);
+      payload.revision = revision;
+      const saved = await postJson(boot.swagDraftSaveApiUrl, payload);
+      if (saved?.revision) revision = saved.revision;
     }
 
     function applySelectionSummary(item, card) {
@@ -339,7 +354,7 @@
 
     async function finishSwag(payload) {
       if (boot.preview) return boot.previewThankYouUrl;
-      const body = payload && typeof payload === 'object' ? { ...payload } : {};
+      const body = { ...payload, revision };
       if (boot.mode) body.mode = boot.mode;
       return (await postJson(boot.swagApiUrl, body)).nextUrl;
     }
@@ -382,8 +397,18 @@
     }
     applyDraftSwag();
 
-    document.getElementById('ptsSwagBack').addEventListener('click', () => {
-      void persistSwagDraft({ showAddressPage: false }).finally(() => showAddress(false));
+    document.getElementById('ptsSwagBack').addEventListener('click', async (event) => {
+      if (addressForm.getAttribute('aria-busy') === 'true') return;
+      const button = event.currentTarget;
+      button.disabled = true;
+      try {
+        await persistSwagDraft({ showAddressPage: false });
+        showAddress(false);
+      } catch (error) {
+        await window.showMessageModal({ title: 'Post Training Survey', message: error.message, icon: 'error', html: false });
+      } finally {
+        button.disabled = false;
+      }
     });
     for (const link of document.querySelectorAll('[data-pts-save-swag-draft]')) {
       link.addEventListener('click', async (event) => {
@@ -410,12 +435,10 @@
       const item = form.querySelector('input[name="itemId"]:checked');
       if (!item) throw invalid('Choose one item or select No thanks.', form.querySelector('input[name="itemId"]'));
       const card = item.closest('.pts-swag-item');
-      const options = [];
       for (const field of card.querySelectorAll('[name="sizeId"], [name="colorId"]')) {
         if (!field.value) {
           throw invalid('Choose a ' + (field.name === 'sizeId' ? 'size' : 'color') + ' for your item.', field);
         }
-        options.push(field.dataset.optionLabel || field.selectedOptions[0].textContent);
       }
       applySelectionSummary(item, card);
       await persistSwagDraft({ showAddressPage: true });
@@ -423,12 +446,17 @@
       return '';
     });
 
-    bindSubmission(addressForm, async () => {
+    bindSubmission(addressForm, async (event) => {
+      if (event.submitter?.name === 'saveProgress') {
+        await persistSwagDraft({ showAddressPage: true });
+        await window.showMessageModal({ title: 'Post Training Survey', message: 'Your progress was saved.', icon: 'success', html: false });
+        return '';
+      }
       const incomplete = [...addressForm.querySelectorAll('input[required]')].find((field) => !field.value.trim());
       if (incomplete) {
         throw invalid('Enter the street address, city, and country.', incomplete);
       }
-      await persistSwagDraft({ showAddressPage: true });
+      if (!boot.publicInvitation) await persistSwagDraft({ showAddressPage: true });
       return finishSwag({ ...selection, deliveryAddress: Object.fromEntries(new FormData(addressForm)) });
     });
   }

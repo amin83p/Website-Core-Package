@@ -56,7 +56,6 @@
           <div class="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-3">
             <div>
               <div class="fw-bold"><i class="bi bi-send me-1 text-primary" aria-hidden="true"></i>Survey email delivery</div>
-              <div class="small text-muted" id="ptsEmailRecipient">Recipient will be loaded…</div>
             </div>
             <div class="small text-muted" id="ptsEmailCompletionNotice"></div>
           </div>
@@ -72,6 +71,21 @@
           <button type="button" class="btn btn-primary" id="ptsEmailPreviewButton" disabled>
             <i class="bi bi-eye me-1" aria-hidden="true"></i>Preview Email
           </button>
+          <section class="mt-3" aria-labelledby="ptsSentEmailHistoryTitle">
+            <h3 class="h6 mb-2" id="ptsSentEmailHistoryTitle">Sent email history</h3>
+            <p class="small text-muted mb-0" id="ptsSentEmailHistoryEmpty" role="status"></p>
+            <div class="table-responsive" id="ptsSentEmailHistoryTable" hidden>
+              <table class="table table-sm align-middle mb-1">
+                <thead><tr><th scope="col">Sent</th><th scope="col">Recipient</th><th scope="col">Subject</th><th scope="col" class="text-end">Action</th></tr></thead>
+                <tbody id="ptsSentEmailHistoryRows"></tbody>
+              </table>
+            </div>
+            <div class="mt-2" id="ptsSentEmailHistoryNavigation" hidden>
+              <button type="button" class="btn btn-sm btn-outline-secondary" data-pts-history-step="-1">Previous</button>
+              <span class="small mx-2" id="ptsSentEmailHistoryPage" aria-live="polite"></span>
+              <button type="button" class="btn btn-sm btn-outline-secondary" data-pts-history-step="1">Next</button>
+            </div>
+          </section>
         </div>
         <div class="mb-2">
           <label class="form-label fw-semibold" for="ptsUpdateNotes">Notes</label>
@@ -85,9 +99,9 @@
       <div class="modal-footer bg-light flex-wrap gap-2 justify-content-between align-items-center">
         <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
         <div class="d-flex flex-wrap gap-2 justify-content-end ms-auto align-items-center">
-          <button type="button" class="btn btn-outline-primary" id="ptsOpenAssistedSurvey">
-            <i class="bi bi-ui-checks me-1" aria-hidden="true"></i>Open Survey
-          </button>
+          <a class="btn btn-outline-primary d-none" id="ptsOpenAssistedSurvey" target="_blank" rel="noopener noreferrer" data-no-wait="true">
+            <i class="bi bi-ui-checks me-1" aria-hidden="true"></i>Open Survey<span class="visually-hidden"> (opens in a new tab)</span>
+          </a>
           <button type="button" class="btn btn-primary" id="ptsUpdateSaveAction">
             <i class="bi bi-save me-1" aria-hidden="true"></i>Save
           </button>
@@ -110,6 +124,14 @@
       <div class="modal-body">
         <div class="card border-0 shadow-sm mb-3">
           <div class="card-body">
+            <fieldset id="ptsSurveyEmailRecipientPicker" class="border-bottom pb-3 mb-3" hidden>
+              <legend class="h6">Student email addresses</legend>
+              <div class="form-check mb-2">
+                <input class="form-check-input" type="checkbox" id="ptsSurveyEmailSelectAll">
+                <label class="form-check-label fw-semibold" for="ptsSurveyEmailSelectAll">Select all</label>
+              </div>
+              <div id="ptsSurveyEmailRecipientOptions" class="vstack gap-1"></div>
+            </fieldset>
             <div class="small text-muted text-uppercase fw-bold mb-1">Subject</div>
             <div class="fw-semibold" id="ptsSurveyEmailPreviewSubject"></div>
           </div>
@@ -141,6 +163,7 @@
           </button>
           <button type="button" class="btn btn-primary" id="ptsSurveyEmailSendNow"><i class="bi bi-send me-1" aria-hidden="true"></i>Send now</button>
         </div>
+        <p class="small text-muted mb-0 w-100 text-end" id="ptsSurveyEmailCopyHint" hidden>Copying a new invitation replaces the previous link immediately.</p>
       </div>
     </div>
   </div>

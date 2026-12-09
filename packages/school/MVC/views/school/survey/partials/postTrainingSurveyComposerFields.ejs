@@ -1,3 +1,6 @@
+<% const collapsibleSections = typeof ptsFormContext !== 'undefined' && ptsFormContext === 'page'; %>
+<% const sectionTag = collapsibleSections ? 'details' : 'section'; %>
+<% const sectionHeadingTag = collapsibleSections ? 'summary' : 'div'; %>
 <div id="ptsComposerLoading" class="d-none pts-survey-loading text-center">
   <div class="spinner-border text-primary mb-3" role="status" aria-hidden="true"></div>
   <div class="text-muted">Loading survey…</div>
@@ -5,10 +8,10 @@
 <div id="ptsComposerForm" class="d-flex flex-column">
   <div class="pts-student-hero mb-0" id="ptsComposerStudentBanner" role="status" aria-live="polite"></div>
 
-  <section class="pts-survey-section pts-survey-section--enrollments" aria-labelledby="ptsSectionEnrollmentsTitle">
-    <div class="pts-survey-section-header" id="ptsSectionEnrollmentsTitle">
+  <<%= sectionTag %> class="pts-survey-section pts-survey-section--enrollments" aria-labelledby="ptsSectionEnrollmentsTitle">
+    <<%= sectionHeadingTag %> class="pts-survey-section-header" id="ptsSectionEnrollmentsTitle">
       <span><i class="bi bi-journal-bookmark pts-section-icon" aria-hidden="true"></i>Class enrollments</span>
-    </div>
+    </<%= sectionHeadingTag %>>
     <div class="pts-survey-section-body">
       <div id="ptsComposerEnrollmentsEmpty" class="pts-survey-empty d-none">No class enrollments found for this student.</div>
       <div class="table-responsive pts-survey-table-wrap" id="ptsComposerEnrollmentsWrap">
@@ -26,32 +29,32 @@
         </table>
       </div>
     </div>
-  </section>
+  </<%= sectionTag %>>
 
-  <section class="pts-survey-section pts-survey-section--notes" aria-labelledby="ptsSectionNotesTitle">
-    <div class="pts-survey-section-header" id="ptsSectionNotesTitle">
+  <<%= sectionTag %> class="pts-survey-section pts-survey-section--notes" aria-labelledby="ptsSectionNotesTitle">
+    <<%= sectionHeadingTag %> class="pts-survey-section-header" id="ptsSectionNotesTitle">
       <span><i class="bi bi-card-text pts-section-icon" aria-hidden="true"></i>Notes</span>
-    </div>
+    </<%= sectionHeadingTag %>>
     <div class="pts-survey-section-body padded">
       <label class="form-label visually-hidden" for="ptsComposerNotes">Notes</label>
       <textarea class="form-control" id="ptsComposerNotes" rows="3" maxlength="4000" placeholder="Internal notes for staff working this survey…"></textarea>
     </div>
-  </section>
+  </<%= sectionTag %>>
 
-  <section class="pts-survey-section pts-survey-section--delivery" aria-labelledby="ptsSectionDeliveryTitle">
-    <div class="pts-survey-section-header" id="ptsSectionDeliveryTitle">
+  <<%= sectionTag %> class="pts-survey-section pts-survey-section--delivery" aria-labelledby="ptsSectionDeliveryTitle">
+    <<%= sectionHeadingTag %> class="pts-survey-section-header" id="ptsSectionDeliveryTitle">
       <span><i class="bi bi-send pts-section-icon" aria-hidden="true"></i>Delivery methods</span>
       <span class="pts-section-hint">Reorder, enable, and set attempt limits</span>
-    </div>
+    </<%= sectionHeadingTag %>>
     <div class="pts-survey-section-body padded">
       <div id="ptsComposerDeliveryList"></div>
     </div>
-  </section>
+  </<%= sectionTag %>>
 
-  <section class="pts-survey-section pts-survey-section--swag" aria-labelledby="ptsSectionSwagTitle">
-    <div class="pts-survey-section-header" id="ptsSectionSwagTitle">
+  <<%= sectionTag %> class="pts-survey-section pts-survey-section--swag" aria-labelledby="ptsSectionSwagTitle">
+    <<%= sectionHeadingTag %> class="pts-survey-section-header" id="ptsSectionSwagTitle">
       <span><i class="bi bi-gift pts-section-icon" aria-hidden="true"></i>Swag after completion</span>
-    </div>
+    </<%= sectionHeadingTag %>>
     <div class="pts-survey-section-body padded">
       <div class="form-check mb-3">
         <input class="form-check-input" type="checkbox" id="ptsComposerOfferSwag">
@@ -65,12 +68,12 @@
         <div id="ptsComposerSwagEmpty" class="text-muted small d-none">No available swag items in catalog.</div>
       </div>
     </div>
-  </section>
+  </<%= sectionTag %>>
 
-  <section class="pts-survey-section pts-survey-section--assignee" aria-labelledby="ptsSectionAssigneeTitle">
-    <div class="pts-survey-section-header" id="ptsSectionAssigneeTitle">
+  <<%= sectionTag %> class="pts-survey-section pts-survey-section--assignee" aria-labelledby="ptsSectionAssigneeTitle">
+    <<%= sectionHeadingTag %> class="pts-survey-section-header" id="ptsSectionAssigneeTitle">
       <span><i class="bi bi-person-badge pts-section-icon" aria-hidden="true"></i>Staff assignee</span>
-    </div>
+    </<%= sectionHeadingTag %>>
     <div class="pts-survey-section-body padded">
       <div id="ptsComposerAssigneeDraftBlock">
         <select class="form-select" id="ptsComposerAssignee">
@@ -90,5 +93,5 @@
         <div class="form-text">The current assignee is disabled in history when you save with a new selection. Leave blank to keep the current assignee.</div>
       </div>
     </div>
-  </section>
+  </<%= sectionTag %>>
 </div>

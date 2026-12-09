@@ -52,19 +52,22 @@
     const el = document.getElementById(id);
     if (el) el.textContent = String(value == null ? '' : value);
   }
-  function assistedSurveyUrl(surveyId, mode) {
-    const id = encodeURIComponent(String(surveyId || '').trim());
-    const token = String(mode || 'collect').trim() || 'collect';
-    return `/school/post-training-surveys/${id}/assisted-response?mode=${encodeURIComponent(token)}`;
-  }
-  function resolveAssistedOpenMode(cfg = {}) {
-    const status = String(cfg.surveyStatus || '').toLowerCase();
-    if (status === 'completed' && cfg.canAdminEditCompletedSurvey === true) return 'admin_edit';
-    return 'collect';
+  function syncOpenSurveyLink(link, { surveyId, surveyStatus, canAdminEditCompletedSurvey } = {}) {
+    if (!link) return;
+    const id = String(surveyId || '').trim();
+    const status = String(surveyStatus || '').trim().toLowerCase();
+    const canOpen = Boolean(id) && ['new', 'read', 'in_progress', 'completed'].includes(status);
+    if (canOpen) {
+      const mode = status === 'completed' && canAdminEditCompletedSurvey === true ? 'admin_edit' : 'collect';
+      link.setAttribute('href', `/school/post-training-surveys/${encodeURIComponent(id)}/assisted-response?mode=${mode}`);
+    } else {
+      link.removeAttribute('href');
+    }
+    link.classList.toggle('d-none', !canOpen);
   }
   function syncModalChrome(cfg = {}) {
     const closed = String(cfg.surveyStatus || '').toLowerCase() === 'closed';
-    document.getElementById('ptsOpenAssistedSurvey')?.classList.toggle('d-none', closed);
+    syncOpenSurveyLink(document.getElementById('ptsOpenAssistedSurvey'), cfg);
     document.getElementById('ptsUpdateSaveAction')?.classList.toggle('d-none', closed);
     setEmailMode(readSelectedChannel() === 'email');
   }
@@ -92,6 +95,7 @@
   function populateTemplateSelect(templates) {
     const select = document.getElementById('ptsEmailTemplateSelect');
     if (!select) return;
+    const selected = select.value;
     select.innerHTML = '';
     (Array.isArray(templates) ? templates : []).forEach((template) => {
       const option = document.createElement('option');
@@ -102,18 +106,80 @@
     if (!select.options.length) {
       const option = document.createElement('option'); option.value = ''; option.textContent = 'No active templates available'; select.appendChild(option);
     }
+    if ([...select.options].some(({ value }) => value === selected)) select.value = selected;
   }
   function templateRows(value) {
     if (Array.isArray(value)) return value;
     if (Array.isArray(value?.templates)) return value.templates;
     return [];
   }
+  async function copySentEmailLink(button, id) {
+    const surveyId = getUpdateModalEl()?._ptsSurveyUpdateCtx?.surveyId;
+    if (!surveyId || !id) return;
+    button.disabled = true;
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard is not available in this browser.');
+      const url = `${API_BASE}/${encodeURIComponent(surveyId)}/email/history/${encodeURIComponent(id)}/link`;
+      if (global.ClipboardItem && navigator.clipboard.write) {
+        let requestError;
+        const link = fetchJson(url).then((data) => new Blob([data.link], { type: 'text/plain' }), (error) => {
+          requestError = error;
+          throw error;
+        });
+        // Keep the clipboard request inside the click gesture while the link loads.
+        link.catch(() => {});
+        try {
+          await navigator.clipboard.write([new ClipboardItem({ 'text/plain': link })]);
+        } catch (error) {
+          throw requestError || error;
+        }
+      } else {
+        const { link } = await fetchJson(url);
+        await navigator.clipboard.writeText(link);
+      }
+      await showSurveyMessage('Survey link copied.', 'success', 'Survey Email');
+    } catch (error) {
+      await showSurveyMessage(error.message || 'Unable to copy this survey link.', 'danger', 'Survey Email');
+    } finally {
+      button.disabled = false;
+    }
+  }
+  function renderSentEmailHistory(status = null) {
+    const rows = status?.sentHistory || [];
+    const history = document.getElementById('ptsSentEmailHistoryRows');
+    if (!history) return;
+    history.replaceChildren(...rows.map(({ id, sentAt, recipient, subject }) => {
+      const row = document.createElement('tr');
+      const date = new Date(sentAt);
+      const label = Number.isFinite(date.getTime()) ? date.toLocaleString() : '';
+      for (const value of [label, recipient, subject]) row.insertCell().textContent = value || '—';
+      const action = row.insertCell();
+      action.className = 'text-end';
+      const copy = document.createElement('button');
+      copy.type = 'button';
+      copy.className = 'btn btn-sm btn-outline-primary text-nowrap';
+      copy.textContent = 'Copy link';
+      copy.setAttribute('aria-label', `Copy survey link for email sent ${label || 'on an unknown date'} to ${recipient || 'student'}`);
+      copy.addEventListener('click', () => void copySentEmailLink(copy, id));
+      action.append(copy);
+      return row;
+    }));
+    document.getElementById('ptsSentEmailHistoryTable').hidden = !rows.length;
+    setText('ptsSentEmailHistoryEmpty', rows.length ? '' : status ? 'No survey emails have been sent yet.' : 'Loading email history…');
+    const { currentPage = 1, totalPages = 1 } = status?.historyPagination || {};
+    document.getElementById('ptsSentEmailHistoryNavigation').hidden = totalPages < 2;
+    setText('ptsSentEmailHistoryPage', `Page ${currentPage} of ${totalPages}`);
+    for (const button of document.querySelectorAll('[data-pts-history-step]')) {
+      const target = currentPage + Number(button.dataset.ptsHistoryStep);
+      button.disabled = target < 1 || target > totalPages;
+    }
+  }
   function applyDeliveryStatus(status = {}, templates = []) {
-    setText('ptsEmailRecipient', status.recipientMasked || status.recipient || 'Student email on file');
     setText('ptsEmailSentCount', status.sentCount || 0);
     setText('ptsEmailPendingCount', status.pendingCount || 0);
     setText('ptsEmailFailedCount', status.failedCount || 0);
     setText('ptsEmailCompletedState', status.completed ? 'Yes' : 'No');
+    renderSentEmailHistory(status);
     const notice = document.getElementById('ptsEmailCompletionNotice');
     if (notice) {
       notice.textContent = status.completed ? 'This survey is complete. Another invitation cannot be sent.' : status.canSend === false ? 'Email sending is unavailable.' : '';
@@ -131,13 +197,17 @@
     return status;
   }
   function syncPreviewModalSendControls(status = {}) {
-    const blockSend = status.completed === true || status.canSend === false;
+    const ctx = getPreviewModalEl()?._ptsSurveyEmailPreviewCtx;
+    const blockSend = status.completed === true || status.canSend === false || ctx?.preview.previewOnly === true
+      || ctx?.busy || ctx?.copyWritten || !ctx?.recipientEmails.length;
     ['ptsSurveyEmailSendNow', 'ptsSurveyEmailSchedule'].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.disabled = blockSend;
     });
     const scheduleInput = document.getElementById('ptsSurveyEmailScheduleAt');
     if (scheduleInput) scheduleInput.disabled = blockSend;
+    const picker = document.getElementById('ptsSurveyEmailRecipientPicker');
+    if (picker) picker.disabled = Boolean(ctx?.busy || ctx?.copyWritten);
   }
   function hasEmailTemplatesAvailable() {
     const select = document.getElementById('ptsEmailTemplateSelect');
@@ -149,10 +219,13 @@
     if (status.completed === true) return false;
     return status.canSend === false;
   }
-  async function loadEmailPanel(cfg) {
+  async function loadEmailPanel(cfg, historyPage = 1) {
+    if (!cfg.surveyId) return;
+    const request = {};
+    cfg.emailPanelRequest = request;
     const errorEl = document.getElementById('ptsEmailActionError'); showError(errorEl, '');
     try {
-      const data = await fetchJson(`${API_BASE}/${encodeURIComponent(cfg.surveyId)}/email/status`);
+      const data = await fetchJson(`${API_BASE}/${encodeURIComponent(cfg.surveyId)}/email/status?historyPage=${historyPage}`);
       let templates = templateRows(data.templates);
       // Keep the panel usable while older deployments are still serving the
       // compatibility template endpoint without embedding its rows in status.
@@ -164,8 +237,13 @@
           // The status response remains authoritative for delivery counters.
         }
       }
+      if (getUpdateModalEl()?._ptsSurveyUpdateCtx !== cfg || cfg.emailPanelRequest !== request) return;
       cfg.emailStatus = applyDeliveryStatus(data.deliveryStatus, templates);
-    } catch (error) { await showSurveyMessage(error.message || 'Unable to load email delivery status.', 'danger', 'Survey Email'); }
+    } catch (error) {
+      if (getUpdateModalEl()?._ptsSurveyUpdateCtx !== cfg || cfg.emailPanelRequest !== request) return;
+      setText('ptsSentEmailHistoryEmpty', 'Email history is unavailable.');
+      await showSurveyMessage(error.message || 'Unable to load email delivery status.', 'danger', 'Survey Email');
+    }
   }
   function openTimeline(cfg) {
     if (global.SchoolTimeline && typeof global.SchoolTimeline.open === 'function') {
@@ -226,9 +304,49 @@
     }
     return output;
   }
+  function renderPreviewRecipients(ctx) {
+    const picker = document.getElementById('ptsSurveyEmailRecipientPicker');
+    const container = document.getElementById('ptsSurveyEmailRecipientOptions');
+    const selectAll = document.getElementById('ptsSurveyEmailSelectAll');
+    const options = ctx.preview.recipientOptions || ctx.recipientEmails;
+    picker.hidden = options.length < 2 || ctx.preview.previewOnly === true;
+    const updateSelection = () => {
+      setText('ptsSurveyEmailPreviewTo', ctx.recipientEmails.length ? `To: ${ctx.recipientEmails.join(', ')}` : 'Choose a recipient');
+      selectAll.checked = options.length > 0 && ctx.recipientEmails.length === options.length;
+      selectAll.indeterminate = ctx.recipientEmails.length > 0 && ctx.recipientEmails.length < options.length;
+      syncPreviewModalSendControls(ctx.cfg.emailStatus);
+    };
+    const inputs = options.map((email, index) => {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'form-check';
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.className = 'form-check-input';
+      input.id = `ptsSurveyEmailRecipient${index}`;
+      input.value = email;
+      input.checked = ctx.recipientEmails.includes(email);
+      const label = document.createElement('label');
+      label.className = 'form-check-label text-break';
+      label.htmlFor = input.id;
+      label.textContent = email;
+      wrapper.append(input, label);
+      return input;
+    });
+    const readSelection = () => {
+      ctx.recipientEmails = inputs.filter((input) => input.checked).map((input) => input.value);
+      updateSelection();
+    };
+    for (const input of inputs) input.addEventListener('change', readSelection);
+    selectAll.onchange = () => {
+      for (const input of inputs) input.checked = selectAll.checked;
+      readSelection();
+    };
+    container.replaceChildren(...inputs.map((input) => input.parentElement));
+    updateSelection();
+  }
   async function fillEmailPreview(preview, cfg) {
     const iframe = document.getElementById('ptsSurveyEmailPreviewFrame');
-    setText('ptsSurveyEmailPreviewSubject', preview.subject || ''); setText('ptsSurveyEmailPreviewTo', preview.to ? `To: ${preview.to}` : '');
+    setText('ptsSurveyEmailPreviewSubject', preview.subject || '');
     const plain = document.getElementById('ptsSurveyEmailPreviewPlainText'); if (plain) plain.textContent = preview.plainText || '';
     if (iframe) {
       const html = preview.html || preview.htmlBody || '';
@@ -236,7 +354,13 @@
     }
     const schedule = document.getElementById('ptsSurveyEmailScheduleAt'); if (schedule) schedule.value = preview.sendAtDefaultLocal || toDatetimeLocalValue(Date.now() + 3600000);
     const modal = getPreviewModalEl();
-    if (modal) modal._ptsSurveyEmailPreviewCtx = { cfg, preview };
+    const ctx = { cfg, preview, recipientEmails: preview.recipientEmails || (preview.to ? [preview.to] : []) };
+    if (modal) modal._ptsSurveyEmailPreviewCtx = ctx;
+    renderPreviewRecipients(ctx);
+    const copy = document.getElementById('ptsSurveyEmailCopyForClient');
+    if (copy) copy.disabled = preview.canCopy === false;
+    const copyHint = document.getElementById('ptsSurveyEmailCopyHint');
+    if (copyHint) copyHint.hidden = !preview.draftId || preview.previewOnly === true;
     const previewOnly = preview.previewOnly === true || !preview.draftId;
     syncPreviewModalSendControls({
       completed: previewOnly || cfg.emailStatus?.completed === true,
@@ -264,41 +388,69 @@
     const subject = String(preview.subject || '').trim();
     const plain = String(preview.plainText || '').trim();
     const html = String(preview.html || preview.htmlBody || '').trim();
-  const plainBundle = (subject ? `Subject: ${subject}\n\n` : '') + plain;
+    if (ctx.busy || !cfg.surveyId || preview.canCopy === false) return;
+    const plainBundle = (subject ? `Subject: ${subject}\n\n` : '') + plain;
+    const copy = document.getElementById('ptsSurveyEmailCopyForClient');
+    const activate = preview.draftId && !preview.previewOnly;
+    ctx.busy = true;
+    if (copy) copy.disabled = true;
+    syncPreviewModalSendControls({ canSend: false });
     try {
-      if (html && global.ClipboardItem && navigator.clipboard?.write) {
+      if (!ctx.copyWritten && html && global.ClipboardItem && navigator.clipboard?.write) {
         await navigator.clipboard.write([
           new ClipboardItem({
             'text/html': new Blob([html], { type: 'text/html' }),
             'text/plain': new Blob([plainBundle], { type: 'text/plain' })
           })
         ]);
-      } else if (navigator.clipboard?.writeText) {
+      } else if (!ctx.copyWritten && navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(plainBundle);
-      } else {
+      } else if (!ctx.copyWritten) {
         throw new Error('Clipboard is not available in this browser.');
       }
-      if (typeof cfg.showToast === 'function') await cfg.showToast('Email content copied. Paste into Gmail or Outlook.', 'success');
-      else await showSurveyMessage('Email content copied. Paste into Gmail or Outlook.', 'success', 'Survey Email');
+      ctx.copyWritten = true;
+      if (activate) {
+        await fetchJson(`${API_BASE}/${encodeURIComponent(cfg.surveyId)}/email/activate-copy`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'X-AJAX-Request': 'true' },
+          body: JSON.stringify({ draftId: preview.draftId })
+        });
+        hideModal('ptsSurveyEmailPreviewModal');
+      }
+      if (!activate) ctx.copyWritten = false;
+      const message = activate ? 'Email copied and replacement link activated.' : 'Email content copied. Paste into Gmail or Outlook.';
+      if (typeof cfg.showToast === 'function') await cfg.showToast(message, 'success');
+      else await showSurveyMessage(message, 'success', 'Survey Email');
     } catch (error) {
-      await showSurveyMessage(error.message || 'Unable to copy email content.', 'danger', 'Survey Email');
+      const message = activate && ctx.copyWritten
+        ? `The copied email link was not activated. Try Copy again before sending it. ${error.message}`
+        : error.message || 'Unable to copy email content.';
+      await showSurveyMessage(message, 'danger', 'Survey Email');
+    } finally {
+      ctx.busy = false;
+      if (copy) copy.disabled = false;
+      syncPreviewModalSendControls({ canSend: activate && !ctx.copyWritten && cfg.emailStatus?.canSend !== false });
     }
   }
   async function sendEmail(sendNow) {
     const ctx = getPreviewModalEl()?._ptsSurveyEmailPreviewCtx || {}; const cfg = ctx.cfg || {}; const preview = ctx.preview || {};
     const errorEl = document.getElementById('ptsSurveyEmailPreviewError'); const scheduleInput = document.getElementById('ptsSurveyEmailScheduleAt'); showError(errorEl, '');
-    if (!cfg.surveyId || !preview.draftId || preview.previewOnly) return;
-    const body = { draftId: preview.draftId, sendNow: sendNow === true };
+    if (!cfg.surveyId || !preview.draftId || preview.previewOnly || ctx.busy || ctx.copyWritten || !ctx.recipientEmails.length) return;
+    const body = { draftId: preview.draftId, sendNow: sendNow === true, recipientEmails: ctx.recipientEmails };
     if (!sendNow) { if (!scheduleInput?.value) { await showSurveyMessage('Choose a date and time to schedule this email.', 'warning', 'Schedule Survey Email'); return; } body.sendAtLocal = scheduleInput.value; }
     const noteText = String(document.getElementById('ptsUpdateNotes')?.value || '').trim();
     if (noteText) body.notes = noteText;
-    const buttons = [document.getElementById('ptsSurveyEmailSendNow'), document.getElementById('ptsSurveyEmailSchedule')]; buttons.forEach((button) => { if (button) button.disabled = true; });
+    ctx.busy = true;
+    const copy = document.getElementById('ptsSurveyEmailCopyForClient');
+    if (copy) copy.disabled = true;
+    syncPreviewModalSendControls({ canSend: false });
     try {
       await fetchJson(`${API_BASE}/${encodeURIComponent(cfg.surveyId)}/email/send`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-AJAX-Request': 'true' }, body: JSON.stringify(body) });
       hideModal('ptsSurveyEmailPreviewModal'); hideModal('postTrainingSurveyUpdateModal');
       if (typeof cfg.onEmailSuccess === 'function') cfg.onEmailSuccess(); else if (typeof cfg.showToast === 'function') await cfg.showToast(sendNow ? 'Survey email queued for sending.' : 'Survey email scheduled.', 'success');
     } catch (error) { await showSurveyMessage(error.message || 'Unable to send the survey email.', 'danger', 'Survey Email'); }
     finally {
+      ctx.busy = false;
+      if (copy) copy.disabled = false;
       syncPreviewModalSendControls(ctx.cfg?.emailStatus || { completed: preview.previewOnly === true });
     }
   }
@@ -307,13 +459,17 @@
     if (readSelectedChannel() === 'email') void loadEmailPanel(cfg);
   }
   function openSurveyUpdateModal(ctx) {
-    const cfg = ctx && typeof ctx === 'object' ? ctx : {}; const surveyId = String(cfg.surveyId || '').trim(); if (!surveyId) return;
+    const cfg = { ...ctx }; const surveyId = String(cfg.surveyId || '').trim(); if (!surveyId) return;
     const closed = String(cfg.surveyStatus || '').toLowerCase() === 'closed';
     const recordedEl = document.getElementById('ptsUpdateRecordedAt'); const notesEl = document.getElementById('ptsUpdateNotes'); const hintEl = document.getElementById('ptsUpdateRecordedAtHint');
     if (recordedEl) { recordedEl.value = toDatetimeLocalValue(new Date().toISOString()); recordedEl.readOnly = cfg.canEditTimestamp !== true; if (hintEl) hintEl.textContent = cfg.canEditTimestamp === true ? 'Administrators can adjust when this outreach was recorded.' : 'Timestamp is set automatically for assignees.'; }
     if (notesEl) notesEl.value = ''; const emailRadio = document.getElementById('ptsUpdateChannelEmail'); if (emailRadio) emailRadio.checked = true;
     document.getElementById('ptsUpdateClosedNotice')?.classList.toggle('d-none', !closed);
     const modalEl = getUpdateModalEl(); if (modalEl) modalEl._ptsSurveyUpdateCtx = cfg;
+    renderSentEmailHistory();
+    populateTemplateSelect([]);
+    const previewButton = document.getElementById('ptsEmailPreviewButton');
+    if (previewButton) previewButton.disabled = true;
     emphasizeOutcomeButton();
     syncChannelMode(cfg);
     if (closed) return;
@@ -340,17 +496,14 @@
     if (surveyUpdateModalEventsBound) return;
     surveyUpdateModalEventsBound = true;
     document.getElementById('ptsUpdateSaveAction')?.addEventListener('click', () => void submitUpdate('in_progress'));
-    document.getElementById('ptsOpenAssistedSurvey')?.addEventListener('click', () => {
-      const cfg = getUpdateModalEl()?._ptsSurveyUpdateCtx || {};
-      if (!cfg.surveyId) return;
-      const mode = resolveAssistedOpenMode(cfg);
-      const url = assistedSurveyUrl(cfg.surveyId, mode);
-      const opened = global.open(url, '_blank', 'noopener,noreferrer');
-      if (!opened) global.location.assign(url);
-    });
     document.querySelectorAll('input[name="ptsUpdateChannel"]').forEach((input) => input.addEventListener('change', () => syncChannelMode(getUpdateModalEl()?._ptsSurveyUpdateCtx || {})));
     document.getElementById('btnPtsViewSurveyTimeline')?.addEventListener('click', () => openTimeline(getUpdateModalEl()?._ptsSurveyUpdateCtx || {}));
     document.getElementById('ptsEmailPreviewButton')?.addEventListener('click', () => void previewEmail());
+    document.querySelectorAll('[data-pts-history-step]').forEach((button) => button.addEventListener('click', () => {
+      const cfg = getUpdateModalEl()?._ptsSurveyUpdateCtx;
+      if (!cfg?.emailStatus?.historyPagination) return;
+      void loadEmailPanel(cfg, cfg.emailStatus.historyPagination.currentPage + Number(button.dataset.ptsHistoryStep));
+    }));
     document.getElementById('ptsSurveyEmailSendNow')?.addEventListener('click', () => void sendEmail(true));
     document.getElementById('ptsSurveyEmailSchedule')?.addEventListener('click', () => void sendEmail(false));
     document.getElementById('ptsSurveyEmailCopyForClient')?.addEventListener('click', () => { void copyEmailPreviewForClient(); });
@@ -369,6 +522,7 @@
   global.postTrainingSurveyUpdateModal = {
     install: installSurveyUpdateModal,
     open: openSurveyUpdateModal,
+    syncOpenSurveyLink,
     emphasizeOutcomeButton,
     openTimeline
   };

@@ -1,9 +1,9 @@
 'use strict';
 
 const schoolDataService = require('./schoolDataService');
+const responseRepository = require('../../repositories/school/postTrainingSurveyResponseRepository');
 const { resolveOperationAdminAccess } = require('./schoolAdminAccessService');
 const schoolPersonAccessService = require('./schoolPersonAccessService');
-const postTrainingSurveyPlannerService = require('./postTrainingSurveyPlannerService');
 const postTrainingSurveyActivityService = require('./postTrainingSurveyActivityService');
 const postTrainingSurveyUpdateAccessService = require('./postTrainingSurveyUpdateAccessService');
 const postTrainingSurveyDeleteAccessService = require('./postTrainingSurveyDeleteAccessService');
@@ -190,8 +190,8 @@ function resolveSurveyListCapabilities(row, reqUser, readAll = false) {
   };
 }
 
-async function assertSurveyParticipantAccess(row, reqUser, ipAddress) {
-  const readAll = await userHasReadAll(reqUser, ipAddress);
+async function assertSurveyParticipantAccess(row, reqUser, ipAddress, canReadAll) {
+  const readAll = canReadAll ?? await userHasReadAll(reqUser, ipAddress);
   if (readAll) return;
   const actorPersonId = getActorPersonId(reqUser);
   const { isParticipant } = resolveSurveyParticipantRole(row, actorPersonId);
@@ -249,6 +249,8 @@ function decorateListRow(row, capabilities = null, reqUser = null, updateAccess 
     canView: caps.canView !== false,
     canAddSurveyUpdate: updateAccess?.canAddSurveyUpdate === true,
     canEditSurveyUpdateTimestamp: updateAccess?.canEditSurveyUpdateTimestamp === true,
+    canManageSurveyUpdateReasons: updateAccess?.canManageSurveyUpdateReasons === true,
+    canManageSurveySwagDelivery: updateAccess?.canManageSurveySwagDelivery === true,
     canAdminEditCompletedSurvey: updateAccess?.canAdminEditCompletedSurvey === true
   };
 }
@@ -365,6 +367,10 @@ function parseEnrollmentsFromBody(body = {}) {
     }))
   ));
   return fallback;
+}
+
+function enrollmentSnapshotKey(row) {
+  return row.enrollmentPeriodId || JSON.stringify([row.classId, row.programId, row.teacherName]);
 }
 
 function parseProgramsFromBody(body = {}) {
@@ -516,7 +522,12 @@ async function buildSurveyPayload(orgId, body, reqUser, { mode = 'assign', curre
   const student = await schoolDataService.getDataById('students', studentId, reqUser);
   if (!student) throw new Error('Student not found or inaccessible.');
 
-  const enrollments = parseEnrollmentsFromBody(body);
+  const submittedEnrollments = parseEnrollmentsFromBody(body);
+  const selections = new Map(submittedEnrollments.map((row) => [enrollmentSnapshotKey(row), row.included]));
+  const enrollments = current ? (current.enrollments || []).map((row) => ({
+    ...row,
+    included: selections.get(enrollmentSnapshotKey(row)) ?? row.included
+  })) : submittedEnrollments;
   const includedCount = countIncludedEnrollments(enrollments);
   if (mode === 'assign') {
     const assigneePersonId = toPublicId(body.assigneePersonId);
@@ -524,9 +535,9 @@ async function buildSurveyPayload(orgId, body, reqUser, { mode = 'assign', curre
     if (includedCount < 1) throw new Error('Include at least one class enrollment on the survey.');
   }
 
-  const studentName = await resolvePersonDisplayName(reqUser, student.personId, studentId);
-  const createdByPersonId = getActorPersonId(reqUser);
-  const createdByName = await resolvePersonDisplayName(reqUser, createdByPersonId, String(reqUser?.id || ''));
+  const studentName = current ? current.studentNameSnapshot : await resolvePersonDisplayName(reqUser, student.personId, studentId);
+  const createdByPersonId = current ? current.createdByPersonId : getActorPersonId(reqUser);
+  const createdByName = current ? current.createdByNameSnapshot : await resolvePersonDisplayName(reqUser, createdByPersonId, String(reqUser?.id || ''));
   const offerSwag = body.offerSwagAfterCompletion === true
     || body.offerSwagAfterCompletion === 'true'
     || body.offerSwagAfterCompletion === '1'
@@ -634,20 +645,15 @@ async function deleteSurvey(surveyId, orgId, reqUser, ipAddress) {
 }
 
 async function getSurveyForEdit(surveyId, orgId, reqUser, ipAddress) {
-  const row = await getSurveyById(surveyId, orgId, reqUser, { ipAddress });
+  const row = await getSurveyById(surveyId, orgId, reqUser, { enforceParticipantAccess: false, ipAddress });
   const readAll = await userHasReadAll(reqUser, ipAddress);
+  await assertSurveyParticipantAccess(row, reqUser, ipAddress, readAll);
   const capabilities = resolveSurveyListCapabilities(row, reqUser, readAll);
-  let enrollments = (Array.isArray(row.enrollments) ? row.enrollments : [])
-    .map(normalizeEnrollmentRow);
-  if (!enrollments.length && row.studentId) {
-    const planner = await postTrainingSurveyPlannerService.buildComposerPayload(row.studentId, reqUser);
-    enrollments = postTrainingSurveyPlannerService.mergeEnrollmentsForEdit(
-      planner.enrollments,
-      row.enrollments
-    );
-  }
-  const updateAccess = await postTrainingSurveyUpdateAccessService.evaluateSurveyUpdateAccess(reqUser, row, ipAddress);
-  const deleteAccess = await postTrainingSurveyDeleteAccessService.evaluateSurveyDeleteAccess(reqUser, row, ipAddress);
+  const enrollments = Array.isArray(row.enrollments) ? row.enrollments : [];
+  const [updateAccess, deleteAccess] = await Promise.all([
+    postTrainingSurveyUpdateAccessService.evaluateSurveyUpdateAccess(reqUser, row, ipAddress),
+    postTrainingSurveyDeleteAccessService.evaluateSurveyDeleteAccess(reqUser, row, ipAddress)
+  ]);
   return decorateListRow({
     ...row,
     enrollments,
@@ -816,12 +822,21 @@ async function addSurveyUpdate(surveyId, orgId, reqUser, body, ipAddress) {
 }
 
 async function recordEmailOutreachFromPlatform(surveyId, orgId, reqUser, { notes, ipAddress } = {}) {
-  const notesText = normalizeText(notes) || 'Email sent from platform.';
-  return addSurveyUpdate(surveyId, orgId, reqUser, {
-    updateChannel: 'email',
-    outcome: 'in_progress',
-    notes: notesText
-  }, ipAddress);
+  const survey = await getSurveyById(surveyId, orgId, reqUser, { ipAddress });
+  await postTrainingSurveyUpdateAccessService.assertCanAddSurveyUpdate(reqUser, survey, ipAddress);
+  const at = new Date().toISOString();
+  const entry = postTrainingSurveyActivityService.buildSurveyUpdateActivityEntry({
+    updateChannel: 'email', outcome: 'in_progress', recordedAt: at,
+    notes: normalizeText(notes).slice(0, 4000) || 'Survey email queued from the platform.'
+  }, reqUser);
+  return responseRepository.updateResponse(surveyId, orgId, (current) => {
+    if (['completed', 'closed'].includes(current.status)) return null;
+    return {
+      status: 'in_progress',
+      activityLog: postTrainingSurveyActivityService.appendActivityLog(current.activityLog, entry),
+      audit: { ...current.audit, lastUpdateUser: reqUser?.id || reqUser?._id, lastUpdateDateTime: at }
+    };
+  });
 }
 
 module.exports = {

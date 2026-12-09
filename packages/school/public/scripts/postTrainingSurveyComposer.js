@@ -33,8 +33,8 @@
     studentName: '',
     enrollments: [],
     deliveryMethods: [],
-    staffOptions: [],
-    swagOptions: [],
+    staffOptions: null,
+    swagOptions: null,
     eligibleSwagIds: new Set(),
     offerSwag: false,
     notes: '',
@@ -498,6 +498,10 @@
     if (addUpdateBtn) {
       addUpdateBtn.classList.toggle('d-none', !state.canAddSurveyUpdate);
     }
+    global.postTrainingSurveyUpdateModal?.syncOpenSurveyLink?.(
+      document.getElementById('ptsOpenSurveyFromForm'),
+      state.canAddSurveyUpdate ? state : undefined
+    );
     const markClosedBtn = document.getElementById('ptsMarkSurveyClosed');
     if (markClosedBtn) {
       markClosedBtn.classList.toggle('d-none', !canMarkSurveyClosed());
@@ -559,7 +563,7 @@
     }
     if (empty) empty.classList.add('d-none');
     if (wrap) wrap.classList.remove('d-none');
-    tbody.innerHTML = state.enrollments.map((row) => {
+    tbody.innerHTML = state.enrollments.map((row, index) => {
       const eid = escapeHtml(row.enrollmentPeriodId || '');
       return '<tr data-enrollment-id="' + eid + '">'
         + '<td class="fw-medium">' + escapeHtml(row.classTitle || row.classId || '—') + '</td>'
@@ -567,7 +571,7 @@
         + '<td>' + escapeHtml(row.teacherName || '—') + '</td>'
         + '<td class="text-muted small">' + escapeHtml(row.termLabel || '—') + '</td>'
         + '<td class="text-center">'
-        + '<input type="checkbox" class="form-check-input pts-enrollment-include" data-enrollment-id="' + eid + '"'
+        + '<input type="checkbox" class="form-check-input pts-enrollment-include" data-enrollment-index="' + index + '"'
         + (row.included !== false ? ' checked' : '') + ' aria-label="Include enrollment">'
         + '</td></tr>';
     }).join('');
@@ -576,16 +580,20 @@
   function renderAssigneeOptions(selectedId) {
     const select = document.getElementById('ptsComposerAssignee');
     if (!select) return;
+    const options = state.staffOptions || [];
+    const savedAssignee = selectedId && !options.some((row) => String(row.personId) === selectedId)
+      ? [{ personId: selectedId, name: state.assigneeName || selectedId }]
+      : [];
     select.innerHTML = [
       '<option value="">Select staff member…</option>',
-      ...(state.staffOptions || []).map((row) => (
+      ...[...options, ...savedAssignee].map((row) => (
         '<option value="' + escapeHtml(row.personId) + '">' + escapeHtml(row.name || row.personId) + '</option>'
       ))
     ].join('');
     if (selectedId) select.value = selectedId;
   }
 
-  function renderReassignOptions() {
+  function renderReassignOptions(selectedId = '') {
     const select = document.getElementById('ptsComposerReassignAssignee');
     if (!select) return;
     const activeId = String(
@@ -600,7 +608,7 @@
           '<option value="' + escapeHtml(row.personId) + '">' + escapeHtml(row.name || row.personId) + '</option>'
         ))
     ].join('');
-    select.value = '';
+    select.value = selectedId;
   }
 
   function formatAssigneeHistoryStamp(iso) {
@@ -676,10 +684,10 @@
     if (offer) offer.checked = state.offerSwag;
     if (panel) panel.classList.toggle('d-none', !state.offerSwag);
     if (!list) return;
-    const options = Array.isArray(state.swagOptions) ? state.swagOptions : [];
+    const options = state.swagOptions || [];
     if (!options.length) {
       list.innerHTML = '';
-      if (empty) empty.classList.remove('d-none');
+      if (empty) empty.classList.toggle('d-none', state.swagOptions === null);
       return;
     }
     if (empty) empty.classList.add('d-none');
@@ -713,14 +721,14 @@
     const notesEl = document.getElementById('ptsComposerNotes');
     state.notes = notesEl ? String(notesEl.value || '') : '';
     state.offerSwag = document.getElementById('ptsComposerOfferSwag')?.checked === true;
-    state.eligibleSwagIds = new Set();
-    document.querySelectorAll('.pts-swag-pick:checked').forEach((el) => {
+    document.querySelectorAll('.pts-swag-pick').forEach((el) => {
       const id = el.getAttribute('data-swag-id');
-      if (id) state.eligibleSwagIds.add(id);
+      if (!id) return;
+      if (el.checked) state.eligibleSwagIds.add(id);
+      else state.eligibleSwagIds.delete(id);
     });
     document.querySelectorAll('.pts-enrollment-include').forEach((el) => {
-      const id = el.getAttribute('data-enrollment-id');
-      const row = state.enrollments.find((item) => String(item.enrollmentPeriodId) === String(id));
+      const row = state.enrollments[el.dataset.enrollmentIndex];
       if (row) row.included = el.checked;
     });
     state.deliveryMethods.forEach((row, index) => {
@@ -756,15 +764,44 @@
   }
 
   async function ensureStaffOptions() {
-    if (state.staffOptions.length) return;
+    if (state.staffOptions !== null) return;
     const data = await fetchJson(API_BASE + '/staff-assignees');
     state.staffOptions = Array.isArray(data.options) ? data.options : [];
   }
 
-  async function ensureSwagOptions() {
-    if (state.swagOptions.length) return;
-    const data = await fetchJson(API_BASE + '/swag-options');
-    state.swagOptions = Array.isArray(data.options) ? data.options : [];
+  let staffOptionsLoading = false;
+  let swagOptionsLoading = false;
+
+  async function loadAssigneeOptions() {
+    if (staffOptionsLoading || state.staffOptions !== null
+      || (state.surveyId && !EDITABLE_STATUSES.has(state.surveyStatus.toLowerCase()))) return;
+    staffOptionsLoading = true;
+    try {
+      await ensureStaffOptions();
+      if (surveyIsDraftPhase()) {
+        renderAssigneeOptions(document.getElementById('ptsComposerAssignee')?.value || '');
+      } else {
+        renderReassignOptions(document.getElementById('ptsComposerReassignAssignee')?.value || '');
+      }
+    } catch (error) {
+      await showToast(error.message || 'Unable to load staff assignees.', 'warning');
+    } finally {
+      staffOptionsLoading = false;
+    }
+  }
+
+  async function loadSwagOptions() {
+    if (swagOptionsLoading || state.swagOptions !== null || !state.offerSwag) return;
+    swagOptionsLoading = true;
+    try {
+      const data = await fetchJson(API_BASE + '/swag-options');
+      state.swagOptions = Array.isArray(data.options) ? data.options : [];
+      renderSwagOptions();
+    } catch (error) {
+      await showToast(error.message || 'Unable to load SWAG options.', 'warning');
+    } finally {
+      swagOptionsLoading = false;
+    }
   }
 
   function renderSurveyHubList(surveys) {
@@ -927,8 +964,7 @@
     try {
       const [plannerData] = await Promise.all([
         fetchJson(API_BASE + '/planner/' + encodeURIComponent(state.studentId)),
-        ensureStaffOptions(),
-        ensureSwagOptions()
+        ensureStaffOptions()
       ]);
       state.enrollments = cloneEnrollments(plannerData.payload && plannerData.payload.enrollments);
       state.deliveryMethods = cloneDeliveryMethods(
@@ -955,11 +991,7 @@
     setComposerLoading(true);
     showPtsModal('postTrainingSurveyComposerModal');
     try {
-      const [data] = await Promise.all([
-        fetchJson(API_BASE + '/' + encodeURIComponent(id)),
-        ensureStaffOptions(),
-        ensureSwagOptions()
-      ]);
+      const data = await fetchJson(API_BASE + '/' + encodeURIComponent(id));
       applySurveyToState(data.survey);
       renderStudentHeroBanner(document.getElementById('ptsComposerStudentBanner'), {
         studentId: state.studentId,
@@ -969,6 +1001,8 @@
       renderComposerFormFields(data.survey.assigneePersonId || '');
       setComposerLoading(false);
       updateComposerChrome();
+      void loadAssigneeOptions();
+      void loadSwagOptions();
     } catch (err) {
       setComposerLoading(false);
       await hidePtsModal('postTrainingSurveyComposerModal');
@@ -1290,29 +1324,17 @@
     state.notesByOutcome = normalizeNotesByOutcome(payload.notesByOutcome);
     state.canManageSurveyUpdateReasons = payload.canManageSurveyUpdateReasons === true;
     state.actionStateId = String(payload.actionStateId || '');
-    const loadingToken = beginSurveyLoading('Loading survey…');
-    setComposerLoading(true);
     try {
-      const dependencies = await Promise.allSettled([ensureStaffOptions(), ensureSwagOptions()]);
-      const dependencyError = dependencies.find((result) => result.status === 'rejected')?.reason;
       renderStudentHeroBanner(document.getElementById('ptsComposerStudentBanner'), {
         studentId: state.studentId,
         studentName: state.studentName,
         surveyId: state.surveyId
       });
       renderComposerFormFields(survey.assigneePersonId || '');
-      setComposerLoading(false);
-      updateComposerChrome();
-      if (dependencyError) {
-        await showToast(dependencyError.message || 'Some survey options could not be loaded.', 'warning');
-      }
       installSurveyUpdateModalIfNeeded();
       installSurveyReasonPickerIfNeeded();
     } catch (err) {
-      setComposerLoading(false);
       await showToast(err.message || 'Unable to load survey form.', 'danger');
-    } finally {
-      endSurveyLoading(loadingToken);
     }
   }
 
@@ -1358,10 +1380,8 @@
     document.getElementById('ptsComposerEnrollments')?.addEventListener('change', (event) => {
       const input = event.target.closest('.pts-enrollment-include');
       if (!input) return;
-      const id = input.getAttribute('data-enrollment-id');
-      state.enrollments = state.enrollments.map((row) => (
-        String(row.enrollmentPeriodId) === String(id) ? { ...row, included: input.checked } : row
-      ));
+      const row = state.enrollments[input.dataset.enrollmentIndex];
+      if (row) row.included = input.checked;
     });
 
     document.getElementById('ptsComposerDeliveryList')?.addEventListener('click', (event) => {
@@ -1380,6 +1400,16 @@
     document.getElementById('ptsComposerOfferSwag')?.addEventListener('change', (event) => {
       state.offerSwag = event.target.checked === true;
       renderSwagOptions();
+      void loadSwagOptions();
+    });
+
+    const assigneeSection = document.getElementById('ptsSectionAssigneeTitle')?.closest('details');
+    assigneeSection?.addEventListener('toggle', () => {
+      if (assigneeSection.open) void loadAssigneeOptions();
+    });
+    const swagSection = document.getElementById('ptsSectionSwagTitle')?.closest('details');
+    swagSection?.addEventListener('toggle', () => {
+      if (swagSection.open) void loadSwagOptions();
     });
 
     document.getElementById('ptsComposerSwagList')?.addEventListener('change', () => {

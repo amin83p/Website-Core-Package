@@ -10,6 +10,10 @@ const publicRoutes = require('../MVC/routes/schoolPostTrainingSurveyPublicRoutes
 const questionnaireAccess = require('../MVC/services/school/postTrainingSurveyQuestionnaireAccessService');
 const surveyAccess = require('../MVC/services/school/postTrainingSurveyUpdateAccessService');
 const surveyService = require('../MVC/services/school/postTrainingSurveyService');
+const assistedService = require('../MVC/services/school/postTrainingSurveyAssistedResponseService');
+const surveyEmailTemplates = require('../MVC/services/school/postTrainingSurveyEmailTemplateService');
+const schoolEmailTemplates = require('../MVC/services/school/schoolEmailTemplateService');
+const schoolSwagService = require('../MVC/services/school/schoolSwagService');
 const swagDelivery = require('../MVC/services/school/postTrainingSurveySwagDeliveryService');
 const studentProfileLinks = require('../MVC/services/school/schoolStudentProfileLinkService');
 const personAccess = require('../MVC/services/school/schoolPersonAccessService');
@@ -20,6 +24,7 @@ const surveyModel = require('../MVC/models/school/schoolPostTrainingSurveyModel'
 const tokens = require('../MVC/repositories/school/postTrainingSurveyAccessTokenRepository');
 const responses = require('../MVC/repositories/school/postTrainingSurveyResponseRepository');
 const policyService = require('../MVC/services/school/postTrainingSurveyAccessPolicyService');
+const emailOutbox = require('../../../MVC/services/emailOutboxService');
 const { registerManifestAssets } = require('../../../MVC/services/packageViewAssetService');
 const { buildStaticAssetUrl } = require('../../../MVC/utils/staticAssetUrl');
 const manifest = require('../package.manifest.json');
@@ -34,6 +39,8 @@ const deliveryAddress = {
 
 function setup(t, options = {}) {
   const token = { id: 'issued-invitation', surveyId: 'survey', orgId: 'org', status: 'issued', issuedAt: new Date().toISOString() };
+  const replacement = { ...token, id: 'replacement-invitation', status: 'queued', issuedAt: '' };
+  const deliveryRows = [];
   const assigneePersonId = options.assigneeContact ? 'assignee' : '';
   let survey = surveyModel.normalizeStoredSurvey({
     id: token.surveyId,
@@ -43,6 +50,7 @@ function setup(t, options = {}) {
     assigneePersonId,
     assigneeNameSnapshot: assigneePersonId ? 'Staff Assignee' : '',
     status: 'new',
+    activePublicInvitation: options.legacy ? null : { id: token.id, activatedAt: token.issuedAt },
     offerSwagAfterCompletion: options.offer !== false,
     eligibleSwagIds: options.noSwagAssigned ? [] : ['shirt', 'pin', 'hidden', 'external']
   });
@@ -57,7 +65,7 @@ function setup(t, options = {}) {
     colors: [{ id: 'blue', name: 'Blue' }]
   };
   const policy = policyService.normalizePolicyInput({
-    minimumSwagAverageMark: options.minimum === undefined ? 7.5 : options.minimum,
+    minimumSwagAverageMark: options.minimum === undefined ? 7.4 : options.minimum,
     authentication: { enabled: options.verify === true, fields: ['FIRST_NAME'] }
   });
   const type = options.unrated ? 'text' : 'rating_10';
@@ -72,12 +80,20 @@ function setup(t, options = {}) {
     }]
   };
   t.mock.method(tokens, 'getByToken', async (value) => value === 'other'
-    ? { ...token, id: 'other-invitation', status: 'issued' }
+    ? { ...replacement }
     : { ...token });
-  t.mock.method(tokens, 'completeByToken', async (_token, { completedAt }) => {
-    Object.assign(token, { status: 'completed', completedAt });
-    return { ...token };
+  t.mock.method(tokens, 'listBySurvey', async () => [replacement, token]);
+  t.mock.method(tokens, 'getById', async (id) => id === token.id ? { ...token } : { ...replacement });
+  t.mock.method(tokens, 'completeByToken', async (value, { completedAt }) => {
+    const row = value === 'other' ? replacement : token;
+    Object.assign(row, { status: 'completed', completedAt });
+    return { ...row };
   });
+  t.mock.method(tokens, 'recordSent', async (id, details) => Object.assign(id === token.id ? token : replacement, details));
+  t.mock.method(emailOutbox, 'listEntries', async (query) => deliveryRows
+    .filter((row) => row.orgId === query.orgId__eq && row.meta.source === query['meta.source__eq']
+      && row.meta.surveyId === query['meta.surveyId__eq'] && (!query.status__eq || row.status === query.status__eq))
+    .sort((a, b) => b.sentAt.localeCompare(a.sentAt)).slice(0, query.limit));
   t.mock.method(policyService, 'getPolicyForOrg', async () => policy);
   t.mock.method(policyService, 'getAttemptState', async () => null);
   t.mock.method(policyService, 'clearFailedAttempts', async () => {});
@@ -127,17 +143,21 @@ function setup(t, options = {}) {
     survey = surveyModel.normalizeStoredSurvey({ ...survey, ...patch });
     return survey;
   });
-  return { payload, token, policy, shirt, catalog, survey: () => survey };
+  return {
+    payload, token, replacement, policy, shirt, catalog, questionnaire, deliveryRows, survey: () => survey,
+    patchSurvey: (patch) => { survey = surveyModel.normalizeStoredSurvey({ ...survey, ...patch }); }
+  };
 }
 
-test('SWAG appears at and above the minimum and skips nonqualifying responses', async (t) => {
+test('SWAG appears only above the configured mark and skips nonqualifying responses', async (t) => {
   for (const [label, options, qualifies] of [
-    ['exact minimum', {}, true],
+    ['exact threshold', { minimum: 7.5 }, false],
     ['above minimum', { secondMark: 9 }, true],
     ['below minimum', { secondMark: 7 }, false],
     ['blank minimum', { minimum: null }, false],
     ['no ratings', { unrated: true }, false],
     ['disabled offer', { offer: false }, false],
+    ['no assigned items', { noSwagAssigned: true }, false],
     ['unavailable items', { available: false }, false],
     ['empty catalog', { available: false, emptyCatalog: true }, false]
   ]) {
@@ -145,7 +165,7 @@ test('SWAG appears at and above the minimum and skips nonqualifying responses', 
       const fixture = setup(t, options);
       const result = await delivery.completePublicSurvey('link', {}, fixture.payload);
       assert.equal(result.nextUrl.endsWith('/swag'), qualifies);
-      assert.equal(fixture.survey().status, 'completed');
+      assert.equal(fixture.survey().status, qualifies ? 'in_progress' : 'completed');
       if (options.unrated) assert.equal(fixture.survey().studentResponse.overallMark, null);
       const context = await delivery.getPublicSwagContext('link', {});
       assert.deepEqual(context?.items.map((item) => item.id) || [], qualifies ? ['pin', 'shirt'] : []);
@@ -160,18 +180,16 @@ test('SWAG resumes with the original verified invitation and persists just one s
   await assert.rejects(delivery.completePublicSurvey('link', newSession, fixture.payload), { statusCode: 403 });
   assert.equal((await delivery.getPublicResponseContext('link', newSession)).questionnaire, null);
   await policyService.markSessionVerified(verifiedRequest, 'link');
-  const [first, retry] = await Promise.all([
-    delivery.completePublicSurvey('link', verifiedRequest, fixture.payload),
-    delivery.completePublicSurvey('link', verifiedRequest, fixture.payload)
-  ]);
-  assert.equal(first.nextUrl, retry.nextUrl);
-  assert.equal(fixture.survey().activityLog.length, 1);
-  assert.equal(await delivery.getPublicSwagContext('other', verifiedRequest), null);
+  const first = await delivery.completePublicSurvey('link', verifiedRequest, fixture.payload);
+  assert.equal(first.nextUrl.endsWith('/swag'), true);
+  await assert.rejects(delivery.completePublicSurvey('link', verifiedRequest, fixture.payload), { statusCode: 409 });
+  assert.equal(fixture.survey().activityLog.length, 0);
+  await assert.rejects(delivery.getPublicSwagContext('other', verifiedRequest), { statusCode: 410 });
   assert.equal(await delivery.getPublicSwagContext('link', newSession), null);
   assert.equal((await delivery.getPublicResponseContext('link', newSession)).pendingSwag, true);
   await assert.rejects(delivery.submitPublicSwag('link', newSession, { skip: true }), { statusCode: 403 });
   await delivery.verifyPublicSurvey({ token: 'link', req: newSession, submittedValues: { FIRST_NAME: 'Jordan' } });
-  const { items } = await delivery.getPublicSwagContext('link', newSession);
+  const { items, draftRevision } = await delivery.getPublicSwagContext('link', newSession);
   assert.deepEqual(items.find(({ id }) => id === 'shirt').images, [
     { url: '/uploads/test/training-shirt.png', mimeType: 'image/png' },
     { url: '/uploads/test/training-shirt-back.webp', mimeType: 'image/webp' },
@@ -183,8 +201,8 @@ test('SWAG resumes with the original verified invitation and persists just one s
   await assert.rejects(delivery.submitPublicSwag('link', newSession, { itemId: 'shirt', sizeId: 'small', colorId: 'blue' }), { statusCode: 409 });
   fixture.shirt.available = true;
   await assert.rejects(delivery.submitPublicSwag('link', newSession, { itemId: 'shirt', sizeId: 'small', colorId: 'blue' }), { statusCode: 400 });
-  assert.equal(fixture.survey().studentResponse.swagOffer.status, 'pending');
-  await delivery.submitPublicSwag('link', newSession, { itemId: 'shirt', sizeId: 'small', colorId: 'blue', deliveryAddress });
+  assert.equal(fixture.survey().studentResponse, null);
+  await delivery.submitPublicSwag('link', newSession, { itemId: 'shirt', sizeId: 'small', colorId: 'blue', deliveryAddress, revision: draftRevision });
   await delivery.submitPublicSwag('link', newSession, { skip: true });
   const selection = fixture.survey().studentResponse.swagOffer.selection;
   assert.equal(selection.itemName, 'Training shirt');
@@ -204,7 +222,7 @@ test('a public invitation cannot open a survey in another organization', async (
 test('an authorized admin can compare the student file address and correct the survey address', async (t) => {
   const fixture = setup(t);
   await delivery.completePublicSurvey('link', {}, fixture.payload);
-  await delivery.submitPublicSwag('link', {}, { itemId: 'pin', deliveryAddress });
+  await delivery.submitPublicSwag('link', {}, { itemId: 'pin', deliveryAddress, revision: fixture.survey().publicInviteDraft.revision });
   const admin = { id: 'admin', activeOrgId: 'org' };
   let canEditDelivery = false;
   t.mock.method(surveyService, 'getSurveyById', async () => fixture.survey());
@@ -241,19 +259,180 @@ test('SWAG can be declined, and expired offers cannot be submitted', async (t) =
     const fixture = setup(t);
     await delivery.completePublicSurvey('link', {}, fixture.payload);
     fixture.policy.minimumSwagAverageMark = 10;
-    await delivery.submitPublicSwag('link', {}, { skip: true });
+    await delivery.submitPublicSwag('link', {}, { skip: true, revision: fixture.survey().publicInviteDraft.revision });
     assert.equal(fixture.survey().studentResponse.swagOffer.status, 'skipped');
   });
   await t.test('expire', async (t) => {
     const fixture = setup(t);
     await delivery.completePublicSurvey('link', {}, fixture.payload);
-    fixture.token.issuedAt = new Date(Date.now() - 20 * 86400000).toISOString();
-    assert.equal(await delivery.getPublicSwagContext('link', {}), null);
-    await assert.rejects(delivery.submitPublicSwag('link', {}, { skip: true }), { statusCode: 403 });
+    fixture.patchSurvey({ activePublicInvitation: { id: fixture.token.id, activatedAt: new Date(Date.now() - 20 * 86400000).toISOString() } });
+    await assert.rejects(delivery.getPublicSwagContext('link', {}), { statusCode: 410 });
+    await assert.rejects(delivery.submitPublicSwag('link', {}, { skip: true }), { statusCode: 410 });
   });
 });
 
-async function startSurveySite(t) {
+test('a successful replacement reopens the same draft and rejects the previous link', async (t) => {
+  const fixture = setup(t);
+  await delivery.completePublicSurvey('link', {}, fixture.payload);
+  const first = fixture.survey().publicInviteDraft;
+  const partialAddress = { line1: deliveryAddress.line1 };
+  const { revision } = await delivery.savePublicSwagDraft('link', {}, {
+    itemId: 'shirt', revision: first.revision, deliveryAddress: partialAddress, showAddressPage: true
+  });
+  await assert.rejects(delivery.getPublicResponseContext('other', {}), { statusCode: 410 });
+  const sentAt = new Date(Date.parse(fixture.token.issuedAt) + 100).toISOString();
+  const row = {
+    id: 'email-1', orgId: 'org', to: 'student@example.test', subject: 'Survey invitation', status: 'failed', sentAt,
+    meta: { source: delivery.SOURCE, surveyId: 'survey', tokenId: fixture.replacement.id }
+  };
+  fixture.deliveryRows.push(row);
+  await delivery.syncOutboxStatus(row, 'failed');
+  assert.equal((await delivery.getPublicResponseContext('link', {})).pendingSwag, true);
+  row.status = 'sent';
+  await delivery.syncOutboxStatus(row, 'sent');
+  await delivery.syncOutboxStatus({
+    ...row, id: 'older', sentAt: fixture.token.issuedAt, meta: { ...row.meta, tokenId: fixture.token.id }
+  }, 'sent');
+  await assert.rejects(delivery.savePublicSwagDraft('link', {}, { itemId: 'shirt', revision }), { statusCode: 410 });
+  await assert.rejects(delivery.verifyPublicSurvey({ token: 'link', req: {} }), { statusCode: 410 });
+  const resumed = await delivery.getPublicSwagContext('other', {});
+  assert.equal(resumed.draftRevision, revision);
+  assert.equal(resumed.draftSwag.showAddressPage, true);
+  assert.equal(resumed.draftSwag.deliveryAddress.line1, partialAddress.line1);
+  assert.equal(resumed.draftSwag.deliveryAddress.city, '');
+  assert.deepEqual((await delivery.getPublicResponseContext('other', {})).draftAnswers.map(({ value }) => value), ['7', '8']);
+
+  const edited = { ...fixture.payload, revision, answers: fixture.payload.answers.map((answer) => ({ ...answer, value: '6' })) };
+  const result = await delivery.completePublicSurvey('other', {}, edited);
+  assert.equal(result.nextUrl.endsWith('/swag'), false);
+  assert.equal(fixture.survey().status, 'completed');
+  assert.equal(fixture.survey().studentResponse.overallMark, 6);
+  assert.equal(fixture.survey().studentResponse.swagOffer, null);
+  assert.equal(await delivery.canDispatchInvitation(row), false);
+  fixture.deliveryRows.length = 0;
+  const history = await delivery.getDeliveryStatus({ orgId: 'org', surveyId: 'survey', survey: fixture.survey() });
+  assert.equal(history.canSend, false);
+  assert.deepEqual(history.sentHistory[0], { id: row.id, recipient: row.to, subject: row.subject, sentAt });
+});
+
+test('a copied draft activates after confirmation and retains answers saved by an older link', async (t) => {
+  const fixture = setup(t, { legacy: true });
+  fixture.patchSurvey({ publicInviteDraft: {
+    accessTokenId: fixture.token.id, questionnaireVersion: 1, answers: [{ questionId: 'q1', value: '7' }]
+  } });
+  fixture.replacement.status = 'prepared';
+  fixture.replacement.draftExpiresAt = new Date(Date.now() + 60000).toISOString();
+  t.mock.method(surveyService, 'getSurveyById', async () => fixture.survey());
+  t.mock.method(tokens, 'getById', async () => ({ ...fixture.replacement }));
+  t.mock.method(tokens, 'promotePrepared', async (_id, patch, options) => Object.assign(fixture.replacement, patch, { status: options.status }));
+  assert.deepEqual((await delivery.getPublicResponseContext('link', {})).draftAnswers.map(({ value }) => value), ['7']);
+  const copy = { orgId: 'org', surveyId: 'survey', reqUser: {}, draftId: fixture.replacement.id };
+  await delivery.activateCopiedEmail(copy);
+  await delivery.activateCopiedEmail(copy);
+  await assert.rejects(delivery.getPublicResponseContext('link', {}), { statusCode: 410 });
+  assert.deepEqual((await delivery.getPublicResponseContext('other', {})).draftAnswers.map(({ value }) => value), ['7']);
+});
+
+test('legacy public completion awaiting SWAG resumes, and changed questions require review', async (t) => {
+  const fixture = setup(t, { legacy: true });
+  fixture.token.status = 'completed';
+  fixture.patchSurvey({
+    status: 'completed', completionSource: 'student_submission', completedAt: fixture.token.issuedAt,
+    studentResponse: {
+      questionnaireVersion: 1, completionTokenId: fixture.token.id, submittedAt: fixture.token.issuedAt, overallMark: 8,
+      answers: fixture.payload.answers.map((answer) => ({ ...answer, answerType: 'rating_10' })),
+      swagOffer: { status: 'pending', itemIds: ['pin'] }
+    }
+  });
+  assert.equal((await delivery.getPublicResponseContext('link', {})).pendingSwag, true);
+  assert.equal(fixture.survey().status, 'in_progress');
+  fixture.questionnaire.version = 2;
+  assert.deepEqual(await delivery.getPublicSwagContext('link', {}), { questionnaireChanged: true });
+  await assert.rejects(delivery.submitPublicSwag('link', {}, { skip: true }), { statusCode: 409 });
+});
+
+test('sent history pages keep each original recipient and scope entries to the survey', async (t) => {
+  const fixture = setup(t);
+  const meta = { source: delivery.SOURCE, surveyId: 'survey' };
+  fixture.deliveryRows.push(...Array.from({ length: 21 }, (_, i) => ({
+    id: `email-${i}`, orgId: 'org', status: 'sent', to: `student-${i}@example.test`, subject: `Invitation ${i}`,
+    sentAt: new Date(Date.UTC(2026, 10, 8, i)).toISOString(), meta
+  })));
+  fixture.deliveryRows.push(
+    { ...fixture.deliveryRows[0], id: 'other-survey', meta: { ...meta, surveyId: 'another-survey' } },
+    { ...fixture.deliveryRows[0], id: 'other-org', orgId: 'other-org' },
+    { ...fixture.deliveryRows[0], id: 'not-sent', status: 'queued' }
+  );
+  const status = await delivery.getDeliveryStatus({ orgId: 'org', surveyId: 'survey', survey: fixture.survey(), historyPage: 2 });
+  assert.equal(status.sentCount, 21);
+  assert.equal(status.pendingCount, 1);
+  assert.deepEqual(status.historyPagination, { currentPage: 2, totalPages: 2 });
+  assert.equal(status.sentHistory.length, 1);
+  assert.equal(status.sentHistory[0].recipient, 'student-0@example.test');
+  assert.equal(status.sentHistory[0].subject, 'Invitation 0');
+});
+
+test('history links restore each sent invitation without replacing the current invitation', async (t) => {
+  const fixture = setup(t);
+  Object.assign(fixture.token, { outboxId: 'first-email', sentAt: fixture.token.issuedAt });
+  const newerTimestamp = new Date(Date.parse(fixture.token.issuedAt) + 1000).toISOString();
+  fixture.patchSurvey({ activePublicInvitation: { id: fixture.replacement.id, activatedAt: newerTimestamp } });
+  t.mock.method(surveyService, 'getSurveyById', async () => fixture.survey());
+  t.mock.method(tokens, 'revealToken', async (invite) => invite.id === fixture.token.id ? 'original-link' : 'new-link');
+  t.mock.method(emailOutbox, 'getById', async (id) => ({
+    id, orgId: 'org', status: id === 'queued' ? 'queued' : 'sent',
+    meta: { source: delivery.SOURCE, surveyId: id === 'other-survey' ? 'other' : 'survey', tokenId: fixture.replacement.id }
+  }));
+  const scope = { orgId: 'org', surveyId: 'survey', reqUser: { activeOrgId: 'org' } };
+  assert.match(await delivery.getSentEmailLink({ ...scope, outboxId: 'first-email' }), /\/original-link$/);
+  assert.match(await delivery.getSentEmailLink({ ...scope, outboxId: 'second-email' }), /\/new-link$/);
+  await assert.rejects(delivery.getSentEmailLink({ ...scope, outboxId: 'other-survey' }), { statusCode: 404 });
+  await assert.rejects(delivery.getSentEmailLink({ ...scope, outboxId: 'queued' }), { statusCode: 404 });
+  assert.equal(fixture.survey().activePublicInvitation.id, fixture.replacement.id);
+});
+
+test('email preview and sending use the current Person addresses and one invitation for all selected recipients', async (t) => {
+  const fixture = setup(t);
+  const primary = 'primary@example.test';
+  const alternate = 'alternate@example.test';
+  let emails = [{ email: primary, isPrimary: true }, { email: alternate }, { email: primary.toUpperCase() }];
+  const prepared = { ...fixture.replacement, status: 'prepared', templateId: 'template' };
+  t.mock.method(personAccess, 'getPersonById', async ({ personId }) => {
+    assert.equal(personId, 'person');
+    return { id: personId, contact: { email: 'old@example.test', emails } };
+  });
+  t.mock.method(surveyService, 'getSurveyById', async () => fixture.survey());
+  t.mock.method(surveyService, 'recordEmailOutreachFromPlatform', async () => {});
+  t.mock.method(surveyEmailTemplates, 'getTemplateById', async () => ({ id: 'template', name: 'Invitation' }));
+  t.mock.method(schoolEmailTemplates, 'renderPreviewForInApp', async ({ overrides }) => ({
+    subject: 'Survey', plainText: overrides.SURVEY_LINK, html: overrides.SURVEY_LINK
+  }));
+  t.mock.method(tokens, 'create', async () => prepared);
+  t.mock.method(tokens, 'updateById', async () => {});
+  t.mock.method(tokens, 'getById', async () => prepared);
+  t.mock.method(tokens, 'revealToken', async () => 'one-invitation');
+  const promote = t.mock.method(tokens, 'promotePrepared', async () => {});
+  const enqueue = t.mock.method(emailOutbox, 'enqueue', async (row) => ({ ...row, id: 'email' }));
+  const scope = { orgId: 'org', surveyId: 'survey', reqUser: { activeOrgId: 'org' }, templateId: 'template' };
+  const preview = await delivery.prepareEmail(scope);
+  assert.deepEqual(preview.recipientOptions, [primary, alternate]);
+  assert.deepEqual(preview.recipientEmails, [primary]);
+  const send = { ...scope, draftId: prepared.id, sendNow: true };
+  await assert.rejects(delivery.sendPreparedEmail({ ...send, recipientEmails: ['old@example.test'] }), { statusCode: 400 });
+  await assert.rejects(delivery.sendPreparedEmail({ ...send, recipientEmails: [] }), { statusCode: 400 });
+  emails = [{ email: alternate }, { email: primary, isPrimary: true }];
+  const sent = await delivery.sendPreparedEmail({ ...send, recipientEmails: [primary, alternate] });
+  assert.equal(sent.to, [primary, alternate].join(', '));
+  assert.equal(promote.mock.callCount(), 1);
+  assert.equal(enqueue.mock.callCount(), 1);
+  const [row] = enqueue.mock.calls[0].arguments;
+  assert.equal(row.to, primary);
+  assert.deepEqual(row.meta.recipients, [primary, alternate]);
+  assert.equal(row.meta.tokenId, prepared.id);
+  assert.match(row.text, /\/one-invitation$/);
+});
+
+async function startSurveySite(t, { registerAssets = true } = {}) {
   t.mock.method(questionnaireAccess, 'assertCanManageQuestionnaire', async () => {});
 
   const app = express();
@@ -264,7 +443,7 @@ async function startSurveySite(t) {
   app.set('layout', 'layouts/layout');
   app.use(expressLayouts);
   app.use(express.static(path.join(projectRoot, 'public')));
-  await registerManifestAssets({ app, packageId: 'school', manifest });
+  if (registerAssets) await registerManifestAssets({ app, packageId: 'school', manifest });
   app.use((req, res, next) => {
     req.session = session;
     res.locals.staticAssetUrl = (assetPath) => buildStaticAssetUrl(assetPath, 'abcdef');
@@ -282,6 +461,18 @@ async function startSurveySite(t) {
   app.get('/school/post-training-surveys/questionnaire/preview/thank-you', (req, res) => {
     req.user = { activeOrgId: 'org' };
     return surveyController.showQuestionnaireThankYouPreview(req, res);
+  });
+  app.get('/school/post-training-surveys/:id/assisted-response', (req, res) => {
+    req.user = { id: req.query.admin ? 'admin' : 'assignee', activeOrgId: 'org' };
+    return surveyController.showAssistedResponse(req, res);
+  });
+  app.get('/school/post-training-surveys/:id/assisted-response/swag', (req, res) => {
+    req.user = { id: req.query.admin ? 'admin' : 'assignee', activeOrgId: 'org' };
+    return surveyController.showAssistedSwag(req, res);
+  });
+  app.post('/school/post-training-surveys/api/:id/swag-address', express.json(), (req, res) => {
+    req.user = { id: req.query.admin ? 'admin' : 'assignee', activeOrgId: 'org' };
+    return surveyController.updateSwagDeliveryAddressApi(req, res);
   });
 
   const server = await new Promise((resolve, reject) => {
@@ -304,24 +495,191 @@ function assertPageShell(html) {
   assert.match(html, /postTrainingSurveyPublicForm\.js\?v=abcdef/);
 }
 
+test('admin answer edits use the normal questionnaire, SWAG, delivery address, and thank-you pages', async (t) => {
+  const fixture = setup(t);
+  await delivery.completePublicSurvey('link', {}, fixture.payload);
+  const { draftRevision } = await delivery.getPublicSwagContext('link', {});
+  await delivery.submitPublicSwag('link', {}, {
+    itemId: 'shirt', sizeId: 'small', colorId: 'blue', deliveryAddress, revision: draftRevision
+  });
+  const original = fixture.survey().studentResponse;
+  fixture.patchSurvey({ studentResponse: { ...original, swagOffer: { ...original.swagOffer, status: 'pending' } } });
+  assert.equal(fixture.survey().studentResponse.swagOffer.status, 'selected');
+  t.mock.method(surveyService, 'getSurveyById', async () => fixture.survey());
+  t.mock.method(surveyService, 'getSurveyForEdit', async () => fixture.survey());
+  t.mock.method(questionnaireAccess, 'evaluateSurveySectionAdminAccess', async (user) => user.id === 'admin');
+  t.mock.method(surveyAccess, 'evaluateSurveyUpdateAccess', async (user) => ({
+    canManageSurveySwagDelivery: user.id === 'admin'
+  }));
+  t.mock.method(schoolSwagService, 'getSwagById', async (id) => fixture.catalog.find((item) => item.id === id));
+  const { origin } = await startSurveySite(t, { registerAssets: false });
+  const url = origin + '/school/post-training-surveys/survey/assisted-response';
+  for (const query of ['', '?admin=1&mode=admin_edit']) {
+    const page = await fetch(url + query);
+    assert.equal(page.status, 200);
+    const html = await page.text();
+    if (query) {
+      assert.match(html, /Tell us about your training/);
+      assert.match(html, /First question/);
+      assert.match(html, /id="ptsPublicSurveyForm"/);
+      assert.doesNotMatch(html, /Student survey response|15 Training Avenue|id="ptsAdminSwagAddress"/);
+    } else {
+      assertThankYouPage(html);
+      assert.match(html, /Training shirt/);
+      assert.match(html, /src="\/uploads\/test\/training-shirt\.png"/);
+      assert.match(html, /15 Training Avenue/);
+    }
+    assert.doesNotMatch(html, /Review survey response|id="ptsPublicSwagForm"|Choose your SWAG|awaiting a selection/);
+  }
+  const addressUrl = origin + '/school/post-training-surveys/api/survey/swag-address';
+  const addressEdit = {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ deliveryAddress: { ...deliveryAddress, line2: 'Suite 2' }, deliveryAddressVersion: 0 })
+  };
+  assert.equal((await fetch(addressUrl, addressEdit)).status, 403);
+  assert.equal((await fetch(addressUrl + '?admin=1', addressEdit)).status, 200);
+  const updatedOffer = fixture.survey().studentResponse.swagOffer;
+  assert.equal(updatedOffer.deliveryAddress.line2, 'Suite 2');
+  assert.deepEqual(updatedOffer.selection, original.swagOffer.selection);
+  const admin = { id: 'admin', activeOrgId: 'org' };
+  const adminEdit = { mode: 'admin_edit' };
+  const edit = await assistedService.completeAssistedResponse('survey', 'org', admin, {
+    ...fixture.payload, answers: [{ questionId: 'q1', value: '10' }, { questionId: 'q2', value: '10' }]
+  }, adminEdit);
+  assert.match(edit.nextUrl, /\/assisted-response\/swag\?mode=admin_edit$/);
+  assert.equal(edit.overallMark, 10);
+  assert.equal(fixture.survey().studentResponse.submittedAt, original.submittedAt);
+  assert.deepEqual(fixture.survey().studentResponse.swagOffer, updatedOffer);
+  const swagUrl = origin + edit.nextUrl;
+  const unauthorized = await fetch(swagUrl);
+  assert.equal(unauthorized.status, 403);
+  const swagPage = await fetch(swagUrl + '&admin=1');
+  assert.equal(swagPage.status, 200);
+  const swagHtml = await swagPage.text();
+  assert.match(swagHtml, /id="ptsPublicSwagForm"/);
+  assert.match(swagHtml, /id="ptsPublicSwagAddressForm"/);
+  assert.match(swagHtml, /"draftSwag":\{"itemId":"shirt"/);
+  assert.match(swagHtml, /"line2":"Suite 2"/);
+  const choice = { itemId: 'shirt', sizeId: 'small', colorId: 'blue' };
+  await assistedService.saveAssistedSwagDraft('survey', 'org', admin, {
+    ...choice, deliveryAddress: { line1: deliveryAddress.line1 }, showAddressPage: false
+  }, adminEdit);
+  const draft = await assistedService.getAssistedSwagContext('survey', 'org', admin, adminEdit);
+  assert.equal(draft.assistedSwagDraft.deliveryAddress.line1, deliveryAddress.line1);
+  assert.equal(draft.assistedSwagDraft.deliveryAddress.city, '');
+  assert.equal(fixture.survey().studentResponse.swagOffer.deliveryAddress.line2, 'Suite 2');
+  const submitted = await assistedService.submitAssistedSwag('survey', 'org', admin, {
+    ...choice, deliveryAddress: { ...deliveryAddress, line2: 'Suite 3' }
+  }, adminEdit);
+  assertThankYouPage(await (await fetch(origin + submitted.nextUrl)).text());
+  assert.equal(fixture.survey().studentResponse.swagOffer.deliveryAddress.line2, 'Suite 3');
+  assert.equal(fixture.survey().studentResponse.swagOffer.deliveryAddressVersion, 2);
+  const belowLimit = await assistedService.completeAssistedResponse('survey', 'org', admin, {
+    ...fixture.payload, answers: [{ questionId: 'q1', value: '6' }, { questionId: 'q2', value: '7' }]
+  }, adminEdit);
+  assertThankYouPage(await (await fetch(origin + belowLimit.nextUrl)).text());
+  assert.equal(fixture.survey().studentResponse.swagOffer.deliveryAddress.line2, 'Suite 3');
+});
+
+test('staff resume the shared SWAG page and can use Back to questions', async (t) => {
+  const fixture = setup(t);
+  fixture.patchSurvey({
+    status: 'completed',
+    completionSource: 'staff_assisted',
+    studentResponse: {
+      questionnaireVersion: 1, submittedAt: fixture.token.issuedAt, overallMark: 8,
+      answers: fixture.payload.answers.map((answer) => ({ ...answer, answerType: 'rating_10' })),
+      swagOffer: { status: 'pending', itemIds: ['shirt'] }
+    }
+  });
+  t.mock.method(surveyService, 'getSurveyById', async () => fixture.survey());
+  t.mock.method(questionnaireAccess, 'evaluateSurveySectionAdminAccess', async () => false);
+  const { origin } = await startSurveySite(t, { registerAssets: false });
+  const url = origin + '/school/post-training-surveys/survey/assisted-response';
+  const swag = await fetch(url);
+  assert.equal(swag.status, 200);
+  assert.match(swag.url, /\/assisted-response\/swag\?mode=collect$/);
+  const html = await swag.text();
+  assert.match(html, /id="ptsPublicSwagForm"/);
+  assert.match(html, /step=questions[^>]*data-pts-save-swag-draft[^>]*>[^\n]*Back to questions/);
+  const questions = await fetch(url + '?step=questions');
+  assert.equal(questions.status, 200);
+  assert.match(await questions.text(), /id="ptsPublicSurveyForm"/);
+});
+
+test('staff-assisted submissions route by the same SWAG eligibility rules as emailed invitations', async (t) => {
+  for (const [label, options, eligible] of [
+    ['above threshold', {}, true],
+    ['at threshold', { minimum: 7.5 }, false],
+    ['no assigned SWAG', { noSwagAssigned: true }, false]
+  ]) {
+    await t.test(label, async (t) => {
+      const fixture = setup(t, options);
+      const assignee = { id: 'assignee', activeOrgId: 'org' };
+      t.mock.method(surveyService, 'getSurveyById', async () => fixture.survey());
+      t.mock.method(surveyService, 'getSurveyForEdit', async () => fixture.survey());
+      t.mock.method(surveyService, 'addSurveyUpdate', async () => fixture.survey());
+      t.mock.method(surveyAccess, 'assertCanAddSurveyUpdate', async () => ({}));
+      const result = await assistedService.completeAssistedResponse('survey', 'org', assignee, fixture.payload);
+      assert.equal(result.nextUrl.includes('/swag?'), eligible);
+      if (eligible) {
+        const declined = await assistedService.submitAssistedSwag('survey', 'org', assignee, { skip: true });
+        assert.match(declined.nextUrl, /\/assisted-response\?mode=collect$/);
+        assert.equal(fixture.survey().studentResponse.swagOffer.status, 'skipped');
+        assert.equal(fixture.survey().studentResponse.swagOffer.deliveryAddress, null);
+      } else {
+        assert.equal(fixture.survey().studentResponse.swagOffer, null);
+      }
+    });
+  }
+});
+
+test('an emailed invitation can go from address back to questions and retain edits until submission', async (t) => {
+  const fixture = setup(t, { verify: true });
+  const { origin, session } = await startSurveySite(t, { registerAssets: false });
+  const url = origin + '/school/post-training-surveys/public/respond/link';
+  await policyService.markSessionVerified({ session }, 'link');
+  const post = async (step, payload) => {
+    const response = await fetch(url + '/' + step, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+    });
+    assert.ok(response.ok, await response.clone().text());
+    return (await response.json()).result;
+  };
+  const boot = (html) => JSON.parse(html.match(/id="ptsPublicSurveyBoot">([^<]+)<\/script>/)[1]);
+  await post('complete', fixture.payload);
+  const swag = await fetch(url + '/swag');
+  const swagHtml = await swag.text();
+  assert.match(swagHtml, /id="ptsPublicSwagAddressForm"[\s\S]*?step=questions[^>]*data-pts-save-swag-draft[^>]*>Back to questions/);
+  const choice = { itemId: 'shirt', sizeId: 'small', colorId: 'blue', deliveryAddress };
+  const draft = await post('save-swag-draft', { ...choice, revision: boot(swagHtml).draftRevision, showAddressPage: true });
+  const questions = await fetch(url + '?step=questions');
+  const questionsHtml = await questions.text();
+  assert.match(questionsHtml, /id="ptsPublicSurveyForm"/);
+  assert.equal(boot(questionsHtml).draftRevision, draft.revision);
+  assert.deepEqual(boot(questionsHtml).draftAnswers.map(({ value }) => value), ['7', '8']);
+  const answers = [{ questionId: 'q1', value: '9' }, { questionId: 'q2', value: '8' }];
+  await post('complete', { ...fixture.payload, answers, revision: draft.revision });
+  const reopened = boot(await (await fetch(url + '/swag')).text());
+  assert.equal(reopened.draftSwag.itemId, choice.itemId);
+  assert.equal(reopened.draftSwag.showAddressPage, true);
+  assert.deepEqual(reopened.draftSwag.deliveryAddress, deliveryAddress);
+  assert.equal(fixture.survey().status, 'in_progress');
+  await post('swag', { ...choice, revision: reopened.draftRevision });
+  assert.equal(fixture.survey().status, 'completed');
+  assert.equal(fixture.survey().studentResponse.overallMark, 8.5);
+  const afterSubmission = await fetch(url + '?step=questions');
+  const finalHtml = await afterSubmission.text();
+  assertThankYouPage(finalHtml);
+  assert.doesNotMatch(finalHtml, /15 Training Avenue|Back to questions/);
+});
+
 function assertThankYouPage(html) {
   assertPageShell(html);
   assert.match(html, /id="ptsPublicThankYou"/);
-  assert.match(html, /class="pts-survey-hero"/);
+  assert.match(html, /class="pts-survey-hero pts-thank-you-hero"/);
   assert.match(html, /<h1[^>]*>Thank you for your feedback<\/h1>/);
   assert.doesNotMatch(html, /id="ptsPublicSurveyForm"|id="ptsPublicSwagForm"/);
-}
-
-function assertAssigneeContactPage(html) {
-  assertPageShell(html);
-  assert.match(html, /id="ptsPublicAssigneeContact"/);
-  assert.match(html, /Survey already completed/);
-  assert.doesNotMatch(html, /<dt>Your assignee<\/dt>/);
-  assert.match(html, /please email your assignee at/i);
-  assert.match(html, /mailto:assignee@example\.test/);
-  assert.doesNotMatch(html, /Staff Assignee/);
-  assert.doesNotMatch(html, /class="pts-completion-details"/);
-  assert.doesNotMatch(html, /id="ptsPublicSurveyForm"|id="ptsPublicSwagForm"|id="ptsPublicThankYou"/);
 }
 
 test('survey and verification pages load the site shell and served School assets', async (t) => {
@@ -415,7 +773,7 @@ test('survey and verification pages load the site shell and served School assets
   assert.equal(fixture.survey().status, 'new');
 });
 
-test('survey completion paths lead to the assignee contact page', async (t) => {
+test('survey completion paths lead to the thank-you page with assignee contact', async (t) => {
   for (const [label, options, swagSubmission] of [
     ['delivery address submitted', {}, { itemId: 'shirt', sizeId: 'small', colorId: 'blue', deliveryAddress }],
     ['SWAG skipped', {}, { skip: true }],
@@ -438,15 +796,16 @@ test('survey completion paths lead to the assignee contact page', async (t) => {
       let { nextUrl } = await post('/complete', fixture.payload);
       if (swagSubmission) {
         assert.equal(nextUrl, `${surveyPath}/swag`);
-        ({ nextUrl } = await post('/swag', swagSubmission));
+        ({ nextUrl } = await post('/swag', { ...swagSubmission, revision: fixture.survey().publicInviteDraft.revision }));
       }
       assert.equal(nextUrl, surveyPath);
       const response = await fetch(origin + nextUrl);
       assert.equal(response.status, 200);
       const html = await response.text();
-      assertAssigneeContactPage(html);
+      assertThankYouPage(html);
       assert.match(html, /<h2>Your responses have been recorded<\/h2>/);
-      assert.match(html, /If you need to change your responses/i);
+      assert.match(html, /mailto:assignee@example\.test/);
+      assert.doesNotMatch(html, /15 Training Avenue/);
     });
   }
 });

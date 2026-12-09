@@ -10,7 +10,7 @@ const accessPolicyService = require('./postTrainingSurveyAccessPolicyService');
 const schoolPostTrainingSurveyQuestionnaireModel = require('../../models/school/schoolPostTrainingSurveyQuestionnaireModel');
 const postTrainingSurveyQuestionnaireService = require('./postTrainingSurveyQuestionnaireService');
 const swagService = require('./postTrainingSurveySwagService');
-const { requireDeliveryAddress } = require('../../models/school/postTrainingSurveyDeliveryAddress');
+const { normalizeDeliveryAddress, requireDeliveryAddress } = require('../../models/school/postTrainingSurveyDeliveryAddress');
 const schoolPersonAccessService = require('./schoolPersonAccessService');
 const schoolDataService = require('./schoolDataService');
 const { requireCoreModule, constants } = require('./schoolCoreContracts');
@@ -84,19 +84,21 @@ function addDays(iso, days) {
   return new Date(date.getTime() + ms).toISOString();
 }
 
-function subtractDays(iso, days) {
-  const date = new Date(iso);
-  const amount = Number.isFinite(Number(days)) ? Number(days) : DEFAULT_EXPIRY_DAYS;
-  if (Number.isNaN(date.getTime())) return new Date(Date.now() - amount * 86400000).toISOString();
-  date.setUTCDate(date.getUTCDate() - amount);
-  return date.toISOString();
-}
-
-function maskRecipient(value) {
-  const email = text(value);
-  const at = email.indexOf('@');
-  if (at <= 1) return email;
-  return `${email.slice(0, 1)}***${email.slice(at)}`;
+function readRecipientEmails(person) {
+  const entries = Array.isArray(person?.contact?.emails) ? person.contact.emails : [];
+  const byAddress = new Map();
+  for (const value of [
+    ...entries.filter((entry) => entry?.isPrimary === true).map((entry) => entry.email),
+    ...entries.slice().reverse().map((entry) => entry?.email || entry)
+  ]) {
+    const email = text(value);
+    if (/^[^\s@,<>]+@[^\s@,<>]+\.[^\s@,<>]+$/.test(email) && !byAddress.has(email.toLowerCase())) {
+      byAddress.set(email.toLowerCase(), email);
+    }
+  }
+  if (byAddress.size) return [...byAddress.values()];
+  const legacy = text(schoolPersonAccessService.readPersonEmail(person || {}));
+  return /^[^\s@,<>]+@[^\s@,<>]+\.[^\s@,<>]+$/.test(legacy) ? [legacy] : [];
 }
 
 async function resolveRecipient(survey, reqUser) {
@@ -127,21 +129,29 @@ async function resolveRecipient(survey, reqUser) {
       requireSchoolRole: false
     });
   }
-  const email = text(schoolPersonAccessService.readPersonEmail(person || {}))
-    || text(schoolPersonAccessService.readPersonEmail(student || {}));
-  if (!email) {
+  const emails = readRecipientEmails(person || student);
+  if (!emails.length) {
     const error = new Error('The student does not have an email address on file.');
     error.statusCode = 400;
     throw error;
   }
   return {
-    email,
-    person,
+    emails,
     displayName: schoolPersonAccessService.formatPersonName(
       person || student || {},
       survey?.studentNameSnapshot || survey?.studentId || 'Student'
     )
   };
+}
+
+function selectRecipientEmails(available, requested) {
+  if (requested === undefined) return available.slice(0, 1);
+  const accountAddresses = new Map(available.map((email) => [email.toLowerCase(), email]));
+  if (!Array.isArray(requested) || !requested.length
+    || requested.some((email) => !accountAddresses.has(text(email).toLowerCase()))) {
+    throw invitationError('Choose a current email address from the student’s account. Reopen the preview to refresh the list.', 400);
+  }
+  return [...new Set(requested.map((email) => accountAddresses.get(text(email).toLowerCase())))];
 }
 
 function resolveRecipientPersonId({ survey = {}, student = {} } = {}) {
@@ -199,34 +209,106 @@ async function getActiveTemplate(templateId, orgId, reqUser) {
 }
 
 async function listDeliveryRows(orgId, surveyId) {
-  const rows = await emailOutboxService.listByMetaSource(orgId, SOURCE, {
-    page: 1,
-    limit: 5000,
+  return emailOutboxService.listEntries({
+    ...deliveryQuery(orgId, surveyId),
     sortBy: 'sendAt',
     sortDir: 'desc'
   });
-  return (Array.isArray(rows) ? rows : []).filter(
-    (row) => text(row?.meta?.surveyId) === text(surveyId)
-  );
 }
 
-async function getDeliveryStatus({ orgId, surveyId, survey = null } = {}) {
+function deliveryQuery(orgId, surveyId) {
+  return { orgId__eq: text(orgId), 'meta.source__eq': SOURCE, 'meta.surveyId__eq': text(surveyId) };
+}
+
+function outboxRecipients(row) {
+  return Array.isArray(row.meta?.recipients) && row.meta.recipients.length
+    ? row.meta.recipients.join(', ')
+    : text(row.to);
+}
+
+async function getSentEmailLink({ orgId, surveyId, outboxId, reqUser, req }) {
+  const survey = await getSurveyForScope(surveyId, orgId, reqUser, { ipAddress: req?.ip });
+  const scope = { orgId, surveyId };
+  const receipt = (await tokenRepository.listBySurvey(orgId, surveyId))
+    .find((invite) => invite.outboxId === outboxId && invite.sentAt);
+  let tokenId = receipt?.id;
+  if (!tokenId) {
+    const row = await emailOutboxService.getById(outboxId);
+    const sent = row?.status === 'sent' && row.orgId === orgId
+      && row.meta?.source === SOURCE && row.meta.surveyId === surveyId ? row : null;
+    const activity = (survey.activityLog || []).find(({ email }) => email?.outboxId === outboxId && email.status === 'sent');
+    tokenId = sent?.meta?.tokenId || activity?.email?.attemptId;
+  }
+  const invite = tokenId ? await tokenRepository.getById(tokenId, scope) : null;
+  const rawToken = invite ? await tokenRepository.revealToken(invite) : '';
+  if (!rawToken) throw invitationError('The link for this sent email is unavailable.', 404);
+  return buildSurveyLink(rawToken, req, reqUser);
+}
+
+function isLegacyPending(survey) {
+  return survey?.status !== 'closed' && survey?.completionSource === 'student_submission'
+    && survey.studentResponse?.swagOffer?.status === 'pending';
+}
+
+function isFinalized(survey) {
+  return !isLegacyPending(survey) && (survey?.status === 'completed' || Boolean(survey?.studentResponse?.submittedAt));
+}
+
+function canIssueInvitation(survey) {
+  return Boolean(survey) && survey.status !== 'closed' && !isFinalized(survey);
+}
+
+function publicDraft(survey) {
+  if (!isLegacyPending(survey)) return survey.publicInviteDraft;
+  const response = survey.studentResponse;
+  return {
+    revision: '', questionnaireVersion: response.questionnaireVersion, answers: response.answers,
+    pendingResponse: response, swagItemIds: response.swagOffer.itemIds, swagDraft: null
+  };
+}
+
+function reopenLegacyPending(survey) {
+  return isLegacyPending(survey)
+    ? { status: 'in_progress', completedAt: '', completionSource: '', studentResponse: null, publicInviteDraft: publicDraft(survey) }
+    : {};
+}
+
+async function getDeliveryStatus({ orgId, surveyId, survey = null, historyPage = 1 } = {}) {
   const rows = await listDeliveryRows(orgId, surveyId);
-  const completedByToken = await tokenRepository.hasCompleted(orgId, surveyId);
-  const completed = completedByToken || text(survey?.status).toLowerCase() === 'completed';
+  const completed = isFinalized(survey);
   const sentRows = rows.filter((row) => text(row.status).toLowerCase() === 'sent');
   const pendingRows = rows.filter((row) => ['queued', 'sending'].includes(text(row.status).toLowerCase()));
   const failedRows = rows.filter((row) => text(row.status).toLowerCase() === 'failed');
   const cancelledRows = rows.filter((row) => text(row.status).toLowerCase() === 'cancelled');
+  const history = new Map();
+  for (const entry of survey?.activityLog || []) {
+    const email = entry.email;
+    if (email?.status !== 'sent' || !email.outboxId) continue;
+    history.set(email.outboxId, {
+      id: email.outboxId, recipient: text(email.recipient), subject: text(email.subject), sentAt: text(email.sentAt || entry.at)
+    });
+  }
+  for (const invite of await tokenRepository.listBySurvey(orgId, surveyId)) {
+    if (!invite.sentAt || !invite.outboxId) continue;
+    history.set(invite.outboxId, {
+      id: invite.outboxId, recipient: text(invite.recipient), subject: text(invite.subject), sentAt: text(invite.sentAt)
+    });
+  }
+  for (const row of sentRows) history.set(row.id, {
+    id: row.id, recipient: outboxRecipients(row), subject: text(row.subject), sentAt: text(row.sentAt)
+  });
+  const sentHistory = [...history.values()].sort((a, b) => b.sentAt.localeCompare(a.sentAt) || b.id.localeCompare(a.id));
+  const totalPages = Math.max(1, Math.ceil(sentHistory.length / 20));
+  const currentPage = Math.min(totalPages, Math.max(1, Number.parseInt(historyPage, 10) || 1));
   return {
-    recipient: text(rows[0]?.to),
-    recipientMasked: maskRecipient(rows[0]?.to),
-    sentCount: sentRows.length,
+    sentCount: sentHistory.length,
     pendingCount: pendingRows.length,
     failedCount: failedRows.length,
     cancelledCount: cancelledRows.length,
     completed,
-    canSend: !completed,
+    canSend: canIssueInvitation(survey),
+    sentHistory: sentHistory.slice((currentPage - 1) * 20, currentPage * 20),
+    historyPagination: { currentPage, totalPages },
     attempts: rows.slice(0, 20).map((row) => ({
       id: text(row.id),
       status: text(row.status).toLowerCase(),
@@ -240,18 +322,17 @@ async function getDeliveryStatus({ orgId, surveyId, survey = null } = {}) {
 }
 
 async function assertCanSend({ orgId, surveyId, survey }) {
-  const status = await getDeliveryStatus({ orgId, surveyId, survey });
-  if (status.completed) {
-    const error = new Error('This survey has been completed and another email cannot be sent.');
+  if (!canIssueInvitation(survey)) {
+    const error = new Error('This survey is closed or complete and another invitation cannot be sent.');
     error.statusCode = 409;
-    error.deliveryStatus = status;
+    error.deliveryStatus = await getDeliveryStatus({ orgId, surveyId, survey });
     throw error;
   }
-  return status;
 }
 
-async function buildPreview({ survey, orgId, reqUser, req, template, rawToken, expiresAt, validityDays = DEFAULT_EXPIRY_DAYS }) {
+async function buildPreview({ survey, orgId, reqUser, req, template, rawToken, expiresAt, validityDays = DEFAULT_EXPIRY_DAYS, requestedRecipients }) {
   const recipient = await resolveRecipient(survey, reqUser);
+  const recipientEmails = selectRecipientEmails(recipient.emails, requestedRecipients);
   const timeZone = resolveTimeZone(reqUser);
   const orgName = await resolveOrgName(orgId, reqUser);
   const baseUrl = resolveOrigin(req, reqUser);
@@ -280,7 +361,9 @@ async function buildPreview({ survey, orgId, reqUser, req, template, rawToken, e
   });
   return {
     ...preview,
-    to: recipient.email,
+    to: recipientEmails.join(', '),
+    recipientEmails,
+    recipientOptions: recipient.emails,
     recipientName: recipient.displayName,
     context,
     expiresAt,
@@ -288,46 +371,23 @@ async function buildPreview({ survey, orgId, reqUser, req, template, rawToken, e
   };
 }
 
-async function resolvePreviewInvitationToken(orgId, surveyId, reqUser, accessPolicy) {
-  const rows = await tokenRepository.listBySurvey(orgId, surveyId);
-  for (const row of rows) {
-    const status = text(row.status).toLowerCase();
-    if (status === 'revoked' || status === 'prepared') continue;
-    const issuedAt = text(row.issuedAt);
-    const expiresAt = issuedAt
-      ? accessPolicyService.computeEffectiveExpiry(issuedAt, accessPolicy.validityDays)
-      : text(row.expiresAt);
-    const stillValid = expiresAt && Date.parse(expiresAt) > Date.now();
-    if (!stillValid && status !== 'completed') continue;
-    const stored = await tokenRepository.getById(row.id, { orgId, surveyId });
-    const rawToken = await tokenRepository.revealToken(stored);
-    if (!rawToken) continue;
-    return {
-      rawToken,
-      expiresAt: expiresAt || addDays(new Date().toISOString(), accessPolicy.validityDays)
-    };
-  }
-  const issuedAt = new Date().toISOString();
-  const rawToken = crypto.randomBytes(32).toString('base64url');
-  const expiresAt = addDays(issuedAt, accessPolicy.validityDays);
-  await tokenRepository.create({
-    orgId,
-    surveyId,
-    token: rawToken,
-    status: 'issued',
-    issuedAt,
-    expiresAt,
-    recipient: '',
-    audit: { createUser: userId(reqUser), createDateTime: issuedAt }
-  });
-  return { rawToken, expiresAt };
+async function resolvePreviewInvitationToken(survey, accessPolicy) {
+  const active = survey.activePublicInvitation;
+  const id = active?.id || survey.studentResponse?.completionTokenId;
+  const stored = id ? await tokenRepository.getById(id, { orgId: survey.orgId, surveyId: survey.id }) : null;
+  const issuedAt = active?.activatedAt || stored?.issuedAt;
+  const expiresAt = issuedAt ? accessPolicyService.computeEffectiveExpiry(issuedAt, accessPolicy.validityDays)
+    : addDays(new Date().toISOString(), accessPolicy.validityDays);
+  const rawToken = stored && stored.status !== 'revoked' && Date.parse(expiresAt) > Date.now()
+    ? await tokenRepository.revealToken(stored) : '';
+  return { rawToken: rawToken || 'preview', expiresAt, canCopy: Boolean(rawToken) };
 }
 
 async function prepareEmailPreview({ surveyId, orgId, reqUser, req, templateId } = {}) {
   const survey = await getSurveyForScope(surveyId, orgId, reqUser, { ipAddress: req?.ip });
   const template = await getActiveTemplate(templateId, orgId, reqUser);
   const accessPolicy = await accessPolicyService.getPolicyForOrg(orgId);
-  const invitation = await resolvePreviewInvitationToken(orgId, surveyId, reqUser, accessPolicy);
+  const invitation = await resolvePreviewInvitationToken(survey, accessPolicy);
   const expiresAt = invitation.expiresAt;
   const preview = await buildPreview({
     survey,
@@ -342,9 +402,12 @@ async function prepareEmailPreview({ surveyId, orgId, reqUser, req, templateId }
   return {
     draftId: '',
     previewOnly: true,
+    canCopy: invitation.canCopy,
     templateId: template.id,
     templateName: template.name,
     to: preview.to,
+    recipientOptions: preview.recipientOptions,
+    recipientEmails: preview.recipientEmails,
     subject: preview.subject,
     plainText: preview.plainText,
     html: preview.html,
@@ -391,6 +454,8 @@ async function prepareEmail({ surveyId, orgId, reqUser, req, templateId } = {}) 
     templateId: template.id,
     templateName: template.name,
     to: preview.to,
+    recipientOptions: preview.recipientOptions,
+    recipientEmails: preview.recipientEmails,
     subject: preview.subject,
     plainText: preview.plainText,
     // Keep both names during the transition. The survey modal consumes `html`,
@@ -405,28 +470,82 @@ async function prepareEmail({ surveyId, orgId, reqUser, req, templateId } = {}) 
 }
 
 async function appendEmailActivity({ surveyId, orgId, payload, reqUser } = {}) {
-  const current = await schoolDataService.getDataById('postTrainingSurveys', surveyId, constants.SYSTEM_CONTEXT);
-  if (!current || text(current.orgId) !== text(orgId)) return null;
-  const currentLog = Array.isArray(current.activityLog) ? current.activityLog : [];
-  const duplicate = currentLog.some((entry) => (
-    text(entry?.email?.outboxId) === text(payload?.outboxId)
-      && text(entry?.email?.status).toLowerCase() === text(payload?.status).toLowerCase()
-  ));
-  if (duplicate) return current;
   const entry = postTrainingSurveyActivityService.buildSurveyEmailActivityEntry(payload, reqUser);
-  const activityLog = postTrainingSurveyActivityService.appendActivityLog(currentLog, entry);
-  const actorId = userId(reqUser);
-  return schoolDataService.updateData('postTrainingSurveys', surveyId, {
-    activityLog,
-    audit: {
-      ...(current.audit || {}),
-      lastUpdateUser: actorId,
-      lastUpdateDateTime: new Date().toISOString()
-    }
-  }, constants.SYSTEM_CONTEXT);
+  return responseRepository.updateResponse(surveyId, orgId, (current) => {
+    const log = current.activityLog || [];
+    if (log.some(({ email }) => email?.outboxId === payload.outboxId && email?.status === payload.status)) return null;
+    return { activityLog: postTrainingSurveyActivityService.appendActivityLog(log, entry) };
+  });
 }
 
-async function sendPreparedEmail({ surveyId, orgId, reqUser, req, draftId, sendNow, sendAtLocal, notes } = {}) {
+function invitationError(message, statusCode = 409) {
+  return Object.assign(new Error(message), { statusCode });
+}
+
+async function getTrackedSurvey(orgId, surveyId) {
+  return schoolDataService.getDataById('postTrainingSurveys', surveyId, { activeOrgId: orgId });
+}
+
+function isNewerInvitation(candidate, current) {
+  return !current || candidate.activatedAt > current.activatedAt
+    || (candidate.activatedAt === current.activatedAt && candidate.id > current.id);
+}
+
+async function activateInvitation(orgId, surveyId, invitation) {
+  return responseRepository.updateResponse(surveyId, orgId, (current) => {
+    if ((!canIssueInvitation(current) && current.activePublicInvitation) || current.status === 'closed') return null;
+    if (isFinalized(current) && current.studentResponse?.completionTokenId !== invitation.id) return null;
+    if (!isNewerInvitation(invitation, current.activePublicInvitation)) return null;
+    return { ...reopenLegacyPending(current), activePublicInvitation: invitation };
+  });
+}
+
+async function reconcileSentInvitation(survey) {
+  if (!canIssueInvitation(survey)) return survey;
+  const [latest] = await emailOutboxService.listEntries({
+    ...deliveryQuery(survey.orgId, survey.id), status__eq: 'sent', sortBy: 'sentAt', sortDir: 'desc', limit: 1
+  }, { sort: { sentAt: -1, 'meta.tokenId': -1 } });
+  const id = text(latest?.meta?.tokenId);
+  if (!id || id === survey.activePublicInvitation?.id) return survey;
+  const row = await tokenRepository.getById(id, { orgId: survey.orgId, surveyId: survey.id });
+  const activatedAt = text(row?.sentAt || latest.sentAt);
+  if (!['issued', 'queued', 'completed'].includes(row?.status) || !Number.isFinite(Date.parse(activatedAt))) return survey;
+  const invitation = { id, activatedAt };
+  if (!isNewerInvitation(invitation, survey.activePublicInvitation)) return survey;
+  return await activateInvitation(survey.orgId, survey.id, invitation)
+    || await getTrackedSurvey(survey.orgId, survey.id);
+}
+
+async function activateCopiedEmail({ surveyId, orgId, reqUser, req, draftId }) {
+  const survey = await getSurveyForScope(surveyId, orgId, reqUser, { ipAddress: req?.ip });
+  if (!canIssueInvitation(survey)) throw invitationError('This survey is closed or complete.');
+  let draft = await tokenRepository.getById(draftId, { orgId, surveyId });
+  if (draft?.status === 'prepared' && Date.parse(draft.draftExpiresAt) > Date.now()) {
+    draft = await tokenRepository.promotePrepared(draft.id, {
+      issuedAt: new Date().toISOString(), draftExpiresAt: ''
+    }, { orgId, surveyId, status: 'copied' });
+  }
+  if (draft?.status !== 'copied') throw invitationError('This email preview has expired or was already used. Open a new preview.');
+  const reconciled = await reconcileSentInvitation(survey);
+  const invitation = { id: draft.id, activatedAt: draft.issuedAt };
+  const saved = await activateInvitation(orgId, surveyId, invitation);
+  const current = saved || await getTrackedSurvey(orgId, surveyId);
+  if (!canIssueInvitation(reconciled) || !canIssueInvitation(current) || current.activePublicInvitation?.id !== draft.id) {
+    throw invitationError('This copied invitation is no longer current. Open a new email preview.');
+  }
+  return { activated: true };
+}
+
+async function canDispatchInvitation(row) {
+  const orgId = text(row.orgId);
+  const surveyId = text(row.meta?.surveyId);
+  const survey = await getTrackedSurvey(orgId, surveyId);
+  if (!canIssueInvitation(survey)) return false;
+  const invite = await tokenRepository.getById(row.meta.tokenId, { orgId, surveyId });
+  return ['queued', 'issued'].includes(invite?.status) && !invite.sentAt;
+}
+
+async function sendPreparedEmail({ surveyId, orgId, reqUser, req, draftId, sendNow, sendAtLocal, notes, recipientEmails } = {}) {
   const prepared = await tokenRepository.getById(draftId, { orgId, surveyId });
   if (!prepared || prepared.status !== 'prepared' || (prepared.draftExpiresAt && new Date(prepared.draftExpiresAt).getTime() <= Date.now())) {
     const error = new Error('Survey email preview has expired or was already used.');
@@ -450,12 +569,18 @@ async function sendPreparedEmail({ surveyId, orgId, reqUser, req, draftId, sendN
     template,
     rawToken,
     expiresAt,
-    validityDays: accessPolicy.validityDays
+    validityDays: accessPolicy.validityDays,
+    requestedRecipients: recipientEmails
   });
   const dedupeKey = `pts-email::${text(orgId)}::${text(surveyId)}::${text(prepared.id)}`;
+  await tokenRepository.promotePrepared(prepared.id, {
+    recipient: preview.to,
+    expiresAt,
+    draftExpiresAt: ''
+  }, { orgId, surveyId, status: 'queued' });
   const outbox = await emailOutboxService.enqueue({
     orgId: text(orgId),
-    to: preview.to,
+    to: preview.recipientEmails[0],
     subject: preview.subject,
     text: preview.plainText,
     html: preview.html,
@@ -464,6 +589,7 @@ async function sendPreparedEmail({ surveyId, orgId, reqUser, req, draftId, sendN
     meta: {
       source: SOURCE,
       purpose: PURPOSE,
+      recipients: preview.recipientEmails,
       surveyId: text(surveyId),
       attemptId: text(prepared.id),
       templateId: text(template.id),
@@ -472,13 +598,6 @@ async function sendPreparedEmail({ surveyId, orgId, reqUser, req, draftId, sendN
     }
   });
   if (!outbox) throw new Error('Email was not queued.');
-  await tokenRepository.promotePrepared(prepared.id, {
-    outboxId: outbox.id,
-    recipient: preview.to,
-    issuedAt: new Date().toISOString(),
-    expiresAt,
-    draftExpiresAt: ''
-  }, { orgId, surveyId });
   await appendEmailActivity({
     surveyId,
     orgId,
@@ -513,7 +632,17 @@ async function sendPreparedEmail({ surveyId, orgId, reqUser, req, draftId, sendN
 }
 
 async function syncOutboxStatus(row, status, errorMessage = '') {
-  if (text(row?.meta?.source) !== SOURCE) return null;
+  if (text(row?.meta?.source) !== SOURCE || !text(row.orgId) || !text(row.meta.surveyId)) return null;
+  const recipient = outboxRecipients(row);
+  if (status === 'sent' && row.meta.tokenId && Number.isFinite(Date.parse(row.sentAt))) {
+    const invite = await tokenRepository.recordSent(row.meta.tokenId, {
+      orgId: row.orgId, surveyId: row.meta.surveyId, outboxId: row.id,
+      recipient, subject: row.subject, sentAt: row.sentAt
+    });
+    if (invite && invite.status !== 'revoked') {
+      await activateInvitation(row.orgId, row.meta.surveyId, { id: invite.id, activatedAt: text(invite.sentAt) });
+    }
+  }
   return appendEmailActivity({
     surveyId: row?.meta?.surveyId,
     orgId: row?.orgId,
@@ -523,7 +652,8 @@ async function syncOutboxStatus(row, status, errorMessage = '') {
       outboxId: row?.id,
       templateId: row?.meta?.templateId || row?.templateId,
       templateName: row?.meta?.templateName,
-      recipient: row?.to,
+      recipient,
+      subject: row?.subject,
       status,
       sendAt: row?.sendAt,
       sentAt: row?.sentAt,
@@ -556,8 +686,8 @@ async function loadQuestionnaireForOrg(orgId) {
 }
 
 function assertPublicCanAccessQuestionnaire(scope, req, token) {
-  const { row, survey, policy } = scope;
-  if (row.status === 'completed' || text(survey.status).toLowerCase() === 'completed') {
+  const { policy } = scope;
+  if (isFinalized(scope.survey)) {
     const error = new Error('This survey has already been completed.');
     error.statusCode = 410;
     throw error;
@@ -587,55 +717,63 @@ async function loadPublicSurveyScope(token) {
     throw error;
   }
   const organizationContext = { activeOrgId: row.orgId };
-  const survey = await schoolDataService.getDataById('postTrainingSurveys', row.surveyId, organizationContext);
+  let survey = await getTrackedSurvey(row.orgId, row.surveyId);
   if (!survey || text(survey.orgId) !== text(row.orgId)) {
     const error = new Error('Survey record not found.');
     error.statusCode = 404;
     throw error;
   }
+  if (row.status === 'revoked' || survey.status === 'closed') throw unavailableInvitation();
+  survey = await reconcileSentInvitation(survey);
+  if (!survey.activePublicInvitation) {
+    const legacyRows = await tokenRepository.listBySurvey(row.orgId, row.surveyId);
+    const completionId = survey.studentResponse?.completionTokenId;
+    const legacy = legacyRows.find((candidate) => (
+      completionId ? candidate.id === completionId : candidate.status === 'issued' && (!candidate.outboxId || candidate.sentAt)
+    ));
+    if (legacy?.id !== row.id || !['issued', 'completed'].includes(row.status)) throw unavailableInvitation();
+    const activatedAt = text(legacy.sentAt || legacy.issuedAt || legacy.createdAt);
+    if (!Number.isFinite(Date.parse(activatedAt))) throw unavailableInvitation();
+    survey = await activateInvitation(row.orgId, row.surveyId, { id: row.id, activatedAt })
+      || await getTrackedSurvey(row.orgId, row.surveyId);
+  }
+  if (survey?.activePublicInvitation?.id !== row.id || survey.status === 'closed') throw unavailableInvitation();
   const policy = await accessPolicyService.getPolicyForOrg(row.orgId);
-  const effectiveExpiresAt = row.issuedAt
-    ? accessPolicyService.computeEffectiveExpiry(row.issuedAt, policy.validityDays)
-    : row.expiresAt;
-  return { row, survey, policy, effectiveExpiresAt, organizationContext };
+  const effectiveExpiresAt = accessPolicyService.computeEffectiveExpiry(survey.activePublicInvitation.activatedAt, policy.validityDays);
+  const scope = { row, survey, policy, effectiveExpiresAt, organizationContext };
+  if (!hasCurrentInvitation(scope)) throw unavailableInvitation();
+  return scope;
 }
 
-function hasIssuedInvitation(scope) {
-  const rowStatus = text(scope.row.status).toLowerCase();
-  return rowStatus === 'issued' && Date.parse(scope.effectiveExpiresAt) > Date.now();
+function unavailableInvitation() {
+  return invitationError('Survey link has expired or is no longer available.', 410);
 }
 
 function assertPublicSurveyIsAvailable(scope) {
-  const rowStatus = text(scope.row.status).toLowerCase();
-  if (rowStatus === 'revoked'
-    || !hasIssuedInvitation(scope)
-    || scope.survey.status === 'closed') {
-    const error = new Error('Survey link has expired or is no longer available.');
-    error.statusCode = 410;
-    throw error;
-  }
+  if (!hasCurrentInvitation(scope) || !canIssueInvitation(scope.survey)) throw unavailableInvitation();
 }
 
 function hasCurrentInvitation(scope) {
-  const rowStatus = text(scope.row.status).toLowerCase();
-  if (rowStatus === 'revoked') return false;
-  return ['issued', 'completed'].includes(rowStatus)
+  return scope.survey?.activePublicInvitation?.id === scope.row.id
+    && scope.row.status !== 'revoked' && scope.survey.status !== 'closed'
     && Date.parse(scope.effectiveExpiresAt) > Date.now();
 }
 
-function isCompleted({ row, survey }) {
-  return row.status === 'completed' || text(survey.status).toLowerCase() === 'completed';
+function isCompleted({ survey }) {
+  return isFinalized(survey);
 }
 
-function canAccessSwagOffer(scope) {
-  return hasCurrentInvitation(scope)
-    && text(scope.survey.status).toLowerCase() === 'completed'
-    && scope.survey.studentResponse?.completionTokenId === scope.row.id
-    && Boolean(scope.survey.studentResponse?.swagOffer);
+function assertDraftWrite(scope, current, revision) {
+  if (!hasCurrentInvitation({ ...scope, survey: current })) throw unavailableInvitation();
+  if (isFinalized(current)) throw invitationError('This survey has already been completed.');
+  if (text(publicDraft(current)?.revision) !== text(revision)) {
+    throw invitationError('Your saved progress changed. Reload the page and try again.');
+  }
 }
 
 function hasPendingSwag(scope) {
-  return canAccessSwagOffer(scope) && scope.survey.studentResponse.swagOffer.status === 'pending';
+  const draft = publicDraft(scope.survey);
+  return hasCurrentInvitation(scope) && !isCompleted(scope) && Boolean(draft?.pendingResponse && draft.swagItemIds?.length);
 }
 
 function isPublicSessionVerified(scope, req, token) {
@@ -648,19 +786,24 @@ function publicResponseUrl(token) {
 
 function normalizePartialSurveyAnswers(body, questionnaire) {
   const byId = new Map((questionnaire?.questions || []).map((question) => [text(question.id), question]));
-  const out = [];
+  const out = new Map();
   for (const row of Array.isArray(body?.answers) ? body.answers : []) {
     const questionId = text(row?.questionId);
-    if (!byId.has(questionId)) continue;
-    const value = text(row?.value);
+    const question = byId.get(questionId);
+    if (!question || (row.answerType && row.answerType !== 'draft' && row.answerType !== question.answerType)) continue;
+    const value = text(row?.value).slice(0, 4000);
     if (!value) continue;
-    out.push({
+    if (question.answerType === 'rating_10' && !/^(?:[1-9]|10)$/.test(value)) continue;
+    if (question.answerType === 'yes_no' && !['yes', 'no'].includes(value)) continue;
+    if (question.answerType === 'single_choice' && !question.options.some((option) => option.value === value)) continue;
+    out.set(questionId, {
       questionId,
+      answerType: question.answerType,
       value,
       comment: text(row?.comment).slice(0, 4000)
     });
   }
-  return out;
+  return [...out.values()];
 }
 
 async function resolveAssigneeContact(survey, organizationContext) {
@@ -756,64 +899,71 @@ async function verifyPublicSurvey({ token, submittedValues = {}, req } = {}) {
   };
 }
 
+function finalizeResponse(current, row, response, swagOffer = null) {
+  const completedAt = new Date().toISOString();
+  const studentResponse = { ...response, submittedAt: completedAt, completionTokenId: row.id, swagOffer };
+  return {
+    status: 'completed',
+    completedAt,
+    completionSource: 'student_submission',
+    studentResponse,
+    publicInviteDraft: null,
+    assistedCollectDraft: null,
+    activityLog: postTrainingSurveyActivityService.appendActivityLog(
+      current.activityLog, buildCompletionActivityEntry(current, completedAt, studentResponse)
+    ),
+    audit: { ...current.audit, lastUpdateUser: 'STUDENT', lastUpdateDateTime: completedAt }
+  };
+}
+
+function assertVerified(scope, req, token) {
+  if (!isPublicSessionVerified(scope, req, token)) {
+    throw invitationError('Verify your identity before continuing with this survey.', 403);
+  }
+}
+
 async function completePublicSurvey(token, req, body = {}) {
   const scope = await loadPublicSurveyScope(token);
   const { row, policy, survey } = scope;
-  if (isCompleted(scope)) return completionResult(scope, req, token, true);
-  assertPublicSurveyIsAvailable(scope);
-  if (!isPublicSessionVerified(scope, req, token)) {
-    const error = new Error('Verify your identity before completing the survey.');
-    error.statusCode = 403;
-    throw error;
-  }
+  assertVerified(scope, req, token);
+  if (isCompleted(scope)) return completionResult(scope, token, true);
   const questionnaire = await loadQuestionnaireForOrg(row.orgId);
   const studentResponse = postTrainingSurveyQuestionnaireService.validateSubmissionPayload(questionnaire, body);
-  const candidates = swagService.surveyMeetsSwagMinimum(policy, studentResponse) && survey.offerSwagAfterCompletion
+  const candidates = survey.offerSwagAfterCompletion && swagService.surveyMeetsSwagMinimum(policy, studentResponse)
     ? await swagService.listAvailableItems(row.orgId, survey.eligibleSwagIds)
     : [];
-  const completedAt = studentResponse.submittedAt;
-  assertPublicSurveyIsAvailable(scope);
+  const savedAt = studentResponse.submittedAt;
   const saved = await responseRepository.updateResponse(survey.id, row.orgId, (current) => {
-    if (['completed', 'closed'].includes(current.status) || current.studentResponse?.submittedAt) return null;
+    if (isFinalized(current) && hasCurrentInvitation({ ...scope, survey: current })) return null;
+    assertDraftWrite(scope, current, body.revision);
     const itemIds = current.offerSwagAfterCompletion
-      ? candidates.map((item) => item.id).filter((id) => current.eligibleSwagIds.includes(id))
+      ? candidates.map(({ id }) => id).filter((id) => current.eligibleSwagIds.includes(id))
       : [];
-    const response = {
-      ...studentResponse,
-      completionTokenId: row.id,
-      swagOffer: itemIds.length ? { status: 'pending', itemIds } : null
-    };
+    if (!itemIds.length) return finalizeResponse(current, row, studentResponse);
+    const previousChoice = publicDraft(current)?.swagDraft;
     return {
-      status: 'completed',
-      completedAt,
-      completionSource: 'student_submission',
-      studentResponse: response,
-      publicInviteDraft: null,
-      assistedCollectDraft: null,
-      activityLog: postTrainingSurveyActivityService.appendActivityLog(
-        current.activityLog, buildCompletionActivityEntry(current, completedAt, response)
-      ),
-      audit: { ...current.audit, lastUpdateUser: 'STUDENT', lastUpdateDateTime: completedAt }
+      ...reopenLegacyPending(current),
+      status: 'in_progress',
+      publicInviteDraft: {
+        revision: crypto.randomUUID(), savedAt,
+        questionnaireVersion: studentResponse.questionnaireVersion,
+        answers: studentResponse.answers, pendingResponse: studentResponse, swagItemIds: itemIds,
+        swagDraft: itemIds.includes(previousChoice?.itemId) ? previousChoice : null
+      },
+      audit: { ...current.audit, lastUpdateUser: 'STUDENT', lastUpdateDateTime: savedAt }
     };
   });
-  if (saved) return completionResult({ ...scope, survey: saved }, req, token, false);
+  if (saved) return completionResult({ ...scope, survey: saved }, token, false);
   const latest = await loadPublicSurveyScope(token);
-  if (isCompleted(latest)) return completionResult(latest, req, token, true);
-  const error = new Error('This survey is no longer accepting responses.');
-  error.statusCode = 410;
-  throw error;
+  if (isCompleted(latest)) return completionResult(latest, token, true);
+  throw unavailableInvitation();
 }
 
-async function completionResult(scope, req, token, alreadyCompleted) {
-  const { row, survey, policy } = scope;
-  const completedAt = survey.completedAt || row.completedAt;
-  const verified = isPublicSessionVerified(scope, req, token);
-  if (verified && row.status === 'issued' && survey.studentResponse?.completionTokenId === row.id && completedAt) {
+async function completionResult(scope, token, alreadyCompleted) {
+  const { row, survey } = scope;
+  if (isCompleted(scope) && !alreadyCompleted) {
     try {
-      await tokenRepository.completeByToken(token, {
-        completedAt,
-        issuedAtAfter: row.issuedAt ? subtractDays(completedAt, policy.validityDays) : ''
-      });
+      await tokenRepository.completeByToken(token, { completedAt: survey.completedAt, invitationId: row.id });
     } catch (error) {
       console.error('Unable to update the invitation for a completed Post Training Survey.', error.message);
     }
@@ -822,104 +972,135 @@ async function completionResult(scope, req, token, alreadyCompleted) {
   return {
     surveyId: row.surveyId,
     alreadyCompleted,
-    completedAt,
-    overallMark: verified ? survey.studentResponse?.overallMark ?? null : null,
-    nextUrl: verified && hasPendingSwag(scope) ? `${responseUrl}/swag` : responseUrl
+    completedAt: survey.completedAt || '',
+    overallMark: survey.studentResponse?.overallMark ?? publicDraft(survey)?.pendingResponse?.overallMark ?? null,
+    nextUrl: hasPendingSwag(scope) ? `${responseUrl}/swag` : responseUrl
   };
 }
 
 async function getPublicSwagContext(token, req) {
   const scope = await loadPublicSurveyScope(token);
   if (!hasPendingSwag(scope) || !isPublicSessionVerified(scope, req, token)) return null;
-  const items = await swagService.listAvailableItems(scope.row.orgId, scope.survey.studentResponse.swagOffer.itemIds);
+  const draft = publicDraft(scope.survey);
+  const questionnaire = await loadQuestionnaireForOrg(scope.row.orgId);
+  const questionnaireChanged = postTrainingSurveyQuestionnaireService.buildPublicQuestionnairePayload(questionnaire).version
+    !== draft.pendingResponse.questionnaireVersion;
+  if (questionnaireChanged) return { questionnaireChanged };
+  const itemIds = scope.survey.offerSwagAfterCompletion && swagService.surveyMeetsSwagMinimum(scope.policy, draft.pendingResponse)
+    ? draft.swagItemIds.filter((id) => scope.survey.eligibleSwagIds.includes(id))
+    : [];
   return {
-    items,
-    overallMark: scope.survey.studentResponse.overallMark
+    items: await swagService.listAvailableItems(scope.row.orgId, itemIds),
+    overallMark: draft.pendingResponse.overallMark,
+    draftRevision: draft.revision,
+    draftSwag: draft.swagDraft
   };
 }
 
 async function submitPublicSwag(token, req, body = {}) {
   const scope = await loadPublicSurveyScope(token);
-  if (!canAccessSwagOffer(scope) || !isPublicSessionVerified(scope, req, token)) {
-    const error = new Error('This SWAG offer is unavailable. Reopen your survey link to continue.');
-    error.statusCode = 403;
-    throw error;
-  }
-  const nextUrl = publicResponseUrl(token);
-  if (!hasPendingSwag(scope)) return { nextUrl };
-
   const { row, survey } = scope;
-  const selection = body.skip === true
-    ? null
-    : swagService.buildSelection(
-      await swagService.listAvailableItems(row.orgId, survey.studentResponse.swagOffer.itemIds),
-      body
-    );
+  assertVerified(scope, req, token);
+  const nextUrl = publicResponseUrl(token);
+  if (isCompleted(scope)) return { nextUrl };
+  const swag = await getPublicSwagContext(token, req);
+  if (!swag || swag.questionnaireChanged) {
+    throw invitationError('Review your survey questions before completing the SWAG step.');
+  }
+  const selection = body.skip === true || !swag.items.length ? null : swagService.buildSelection(swag.items, body);
   const deliveryAddress = selection ? requireDeliveryAddress(body.deliveryAddress) : null;
-  await responseRepository.updateResponse(survey.id, row.orgId, (current) => {
-    if (!hasPendingSwag({ ...scope, survey: current })) return null;
-    const resolvedAt = new Date().toISOString();
+  const saved = await responseRepository.updateResponse(survey.id, row.orgId, (current) => {
+    if (isFinalized(current) && hasCurrentInvitation({ ...scope, survey: current })) return null;
+    assertDraftWrite(scope, current, body.revision);
+    const draft = publicDraft(current);
+    if (!draft?.pendingResponse || draft.revision !== swag.draftRevision) throw invitationError('Review your latest survey answers.');
+    if (selection && (!current.offerSwagAfterCompletion || !current.eligibleSwagIds.includes(selection.itemId))) {
+      throw invitationError('The selected item is no longer available for this survey.');
+    }
+    return finalizeResponse(current, row, draft.pendingResponse, {
+      itemIds: draft.swagItemIds, status: selection ? 'selected' : 'skipped', selection,
+      deliveryAddress, deliveryAddressVersion: 0, resolvedAt: new Date().toISOString()
+    });
+  });
+  if (saved) await completionResult({ ...scope, survey: saved }, token, false);
+  return { nextUrl };
+}
+
+async function savePublicSwagDraft(token, req, body = {}) {
+  const scope = await loadPublicSurveyScope(token);
+  assertVerified(scope, req, token);
+  const swag = await getPublicSwagContext(token, req);
+  if (!swag || swag.questionnaireChanged) throw invitationError('Review your survey questions before choosing SWAG.');
+  const item = swag.items.find(({ id }) => id === text(body.itemId));
+  if (!item) throw invitationError('Choose an available item.');
+  const sizeId = text(body.sizeId) || (item.sizes.length === 1 ? item.sizes[0].id : '');
+  const colorId = text(body.colorId) || (item.colors.length === 1 ? item.colors[0].id : '');
+  if ((sizeId && !item.sizes.some(({ id }) => id === sizeId)) || (colorId && !item.colors.some(({ id }) => id === colorId))) {
+    throw invitationError('Choose an available size and color.');
+  }
+  const revision = crypto.randomUUID();
+  const savedAt = new Date().toISOString();
+  const deliveryAddress = body.deliveryAddress === undefined
+    ? undefined
+    : normalizeDeliveryAddress(body.deliveryAddress, { partial: true });
+  if (deliveryAddress === null) throw invitationError('Enter a valid delivery address.', 400);
+  await responseRepository.updateResponse(scope.survey.id, scope.row.orgId, (current) => {
+    assertDraftWrite(scope, current, body.revision);
+    const draft = publicDraft(current);
+    if (!draft?.pendingResponse || draft.revision !== swag.draftRevision
+      || !current.offerSwagAfterCompletion || !current.eligibleSwagIds.includes(item.id)) {
+      throw invitationError('The selected item is no longer available for this survey.');
+    }
     return {
-      studentResponse: {
-        ...current.studentResponse,
-        swagOffer: {
-          ...current.studentResponse.swagOffer,
-          status: selection ? 'selected' : 'skipped',
-          selection,
-          deliveryAddress,
-          deliveryAddressVersion: 0,
-          resolvedAt
+      ...reopenLegacyPending(current),
+      publicInviteDraft: {
+        ...draft, revision, savedAt,
+        swagDraft: {
+          itemId: item.id, sizeId, colorId, showAddressPage: body.showAddressPage === true,
+          deliveryAddress: deliveryAddress ?? draft.swagDraft?.deliveryAddress ?? null, savedAt
         }
-      },
-      audit: { ...current.audit, lastUpdateUser: 'STUDENT', lastUpdateDateTime: resolvedAt }
+      }
     };
   });
-  return { nextUrl };
+  return { revision, savedAt };
 }
 
 async function savePublicSurveyProgress(token, req, body = {}) {
   const scope = await loadPublicSurveyScope(token);
-  const { row, survey, organizationContext } = scope;
-  if (isCompleted(scope)) {
-    const assigneeContact = await resolveAssigneeContact(survey, organizationContext);
-    const error = new Error('This survey has already been completed.');
-    error.statusCode = 409;
-    error.assigneeContact = assigneeContact;
-    throw error;
-  }
-  assertPublicSurveyIsAvailable(scope);
-  if (!isPublicSessionVerified(scope, req, token)) {
-    const error = new Error('Verify your identity before saving survey progress.');
-    error.statusCode = 403;
-    throw error;
-  }
-  const questionnaireDoc = await loadQuestionnaireForOrg(row.orgId);
-  const questionnaire = postTrainingSurveyQuestionnaireService.buildPublicQuestionnairePayload(questionnaireDoc);
+  const { row, survey } = scope;
+  assertVerified(scope, req, token);
+  const questionnaire = postTrainingSurveyQuestionnaireService.buildPublicQuestionnairePayload(
+    await loadQuestionnaireForOrg(row.orgId)
+  );
+  if (Number(body.questionnaireVersion) !== questionnaire.version) throw invitationError('The survey questions were updated. Reload the page.');
   const answers = normalizePartialSurveyAnswers(body, questionnaire);
-  if (!answers.length) {
-    const error = new Error('Answer at least one question before saving progress.');
-    error.statusCode = 400;
-    throw error;
-  }
   const savedAt = new Date().toISOString();
+  const revision = crypto.randomUUID();
   await responseRepository.updateResponse(survey.id, row.orgId, (current) => {
-    if (['completed', 'closed'].includes(text(current.status).toLowerCase()) || current.studentResponse?.submittedAt) {
-      return null;
-    }
-    const statusToken = text(current.status).toLowerCase();
-    const status = ['new', 'read'].includes(statusToken) ? 'in_progress' : current.status;
+    assertDraftWrite(scope, current, body.revision);
+    const previous = publicDraft(current);
+    const unchanged = previous?.pendingResponse?.questionnaireVersion === questionnaire.version
+      && oldAnswersMatch(previous.pendingResponse.answers, answers, questionnaire);
     return {
-      status,
+      ...reopenLegacyPending(current),
+      status: 'in_progress',
       publicInviteDraft: {
-        accessTokenId: row.id,
-        questionnaireVersion: questionnaire.version,
-        answers,
-        savedAt
+        ...previous, revision, questionnaireVersion: questionnaire.version, answers, savedAt,
+        pendingResponse: unchanged ? previous.pendingResponse : null
       },
       audit: { ...current.audit, lastUpdateUser: 'STUDENT', lastUpdateDateTime: savedAt }
     };
   });
-  return { savedAt, answered: answers.length, total: (questionnaire.questions || []).length };
+  return { savedAt, revision, answered: answers.length, total: questionnaire.questions.length };
+}
+
+function oldAnswersMatch(previous, answers, questionnaire) {
+  const byId = new Map(normalizePartialSurveyAnswers({ answers: previous }, questionnaire)
+    .map((answer) => [answer.questionId, answer]));
+  return byId.size === answers.length && answers.every((answer) => {
+    const saved = byId.get(answer.questionId);
+    return saved?.value === answer.value && saved.comment === answer.comment;
+  });
 }
 
 async function getPublicResponseContext(token, req) {
@@ -929,22 +1110,17 @@ async function getPublicResponseContext(token, req) {
   const verified = isPublicSessionVerified(scope, req, token);
   const completed = isCompleted(scope);
   const pendingSwag = hasPendingSwag(scope);
-  const expired = !hasCurrentInvitation(scope) || survey.status === 'closed';
-  // Completed surveys no longer accept edits; staff contact is safe to show to anyone
-  // holding the invitation link without repeating identity verification.
-  const showAssigneeContact = completed && !pendingSwag;
+  const showAssigneeContact = completed;
   let questionnaire = null;
-  if (verified && !completed && !expired) {
+  if (verified && !completed) {
     const orgQuestionnaire = await loadQuestionnaireForOrg(row.orgId);
     questionnaire = postTrainingSurveyQuestionnaireService.buildPublicQuestionnairePayload(orgQuestionnaire);
   }
   const existingResponse = survey.studentResponse && typeof survey.studentResponse === 'object'
     ? survey.studentResponse
     : null;
-  const swagOffer = completed && verified && canAccessSwagOffer(scope) ? existingResponse.swagOffer : null;
-  const inviteDraft = survey.publicInviteDraft && text(survey.publicInviteDraft.accessTokenId) === text(row.id)
-    ? survey.publicInviteDraft
-    : null;
+  const swagOffer = completed && verified && existingResponse?.completionTokenId === row.id ? existingResponse.swagOffer : null;
+  const inviteDraft = !completed && verified ? publicDraft(survey) : null;
   const assigneeContact = showAssigneeContact
     ? await resolveAssigneeContact(survey, organizationContext)
     : null;
@@ -952,7 +1128,7 @@ async function getPublicResponseContext(token, req) {
     survey: {
       studentName: verified ? text(survey.studentNameSnapshot) : ''
     },
-    expired,
+    expired: false,
     completed,
     authenticationRequired,
     verified,
@@ -964,7 +1140,8 @@ async function getPublicResponseContext(token, req) {
     swagSelection: swagOffer?.selection ?? null,
     swagDeliveryAddressSaved: Boolean(swagOffer?.deliveryAddress),
     verificationFields: accessPolicyService.getVerificationFields(policy),
-    draftAnswers: inviteDraft?.answers || []
+    draftRevision: inviteDraft?.revision || '',
+    draftAnswers: questionnaire ? normalizePartialSurveyAnswers({ answers: inviteDraft?.answers }, questionnaire) : []
   };
 }
 
@@ -974,9 +1151,12 @@ module.exports = {
   DEFAULT_EXPIRY_DAYS,
   PUBLIC_RESPONSE_PATH,
   getDeliveryStatus,
+  getSentEmailLink,
   prepareEmail,
   prepareEmailPreview,
   sendPreparedEmail,
+  activateCopiedEmail,
+  canDispatchInvitation,
   syncOutboxStatus,
   verifyPublicSurvey,
   completePublicSurvey,
@@ -985,8 +1165,8 @@ module.exports = {
   getPublicQuestionnairePayload,
   getPublicResponseContext,
   savePublicSurveyProgress,
+  savePublicSwagDraft,
   appendEmailActivity,
   buildSurveyLink,
-  maskRecipient,
   resolveRecipientPersonId
 };

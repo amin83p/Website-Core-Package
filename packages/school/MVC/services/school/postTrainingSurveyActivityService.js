@@ -348,6 +348,7 @@ function buildSurveyEmailActivityEntry(payload, reqUser) {
       templateId: payload?.templateId,
       templateName,
       recipient,
+      subject: payload?.subject,
       status,
       sendAt: payload?.sendAt,
       sentAt: payload?.sentAt,

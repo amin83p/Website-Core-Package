@@ -6,14 +6,14 @@ const resendEmailService = require('./resendEmailService');
 const emailProviderProfileService = require('./emailProviderProfileService');
 const emailOutboxService = require('./emailOutboxService');
 
+function getSurveyDeliveryService(row) {
+  if (cleanText(row?.meta?.source) !== 'post_training_survey') return null;
+  return require(path.join(__dirname, '../../packages/school/MVC/services/school/postTrainingSurveyEmailDeliveryService'));
+}
+
 async function syncSchoolPostTrainingSurveyStatus(row, status, errorMessage = '') {
-  if (cleanText(row?.meta?.source) !== 'post_training_survey') return;
   try {
-    const deliveryService = require(path.join(
-      __dirname,
-      '../../packages/school/MVC/services/school/postTrainingSurveyEmailDeliveryService'
-    ));
-    await deliveryService.syncOutboxStatus(row, status, errorMessage);
+    await getSurveyDeliveryService(row)?.syncOutboxStatus(row, status, errorMessage);
   } catch (_) {
     // Delivery should not be marked failed because an optional survey activity log failed.
   }
@@ -56,7 +56,9 @@ async function sendOutboxRow(row = {}) {
     emailProviderProfileService.validateSenderDomain(sender, credentials.verifiedDomains);
   }
   await resendEmailService.sendEmail({
-    to,
+    to: row.meta?.source === 'post_training_survey' && Array.isArray(row.meta.recipients) && row.meta.recipients.length
+      ? row.meta.recipients
+      : to,
     subject: cleanText(row.subject),
     text: cleanText(row.text),
     html: cleanText(row.html),
@@ -88,7 +90,17 @@ const emailOutboxDispatchService = {
         continue;
       }
       try {
-        await emailOutboxService.markSending(id);
+        const surveyDelivery = getSurveyDeliveryService(row);
+        const claimed = await emailOutboxService.markSending(id, surveyDelivery ? { expectedStatus: 'queued' } : {});
+        if (surveyDelivery && !claimed) {
+          metrics.skipped += 1;
+          continue;
+        }
+        if (surveyDelivery && !await surveyDelivery.canDispatchInvitation(row)) {
+          await emailOutboxService.cancelById(id);
+          metrics.skipped += 1;
+          continue;
+        }
         await sendOutboxRow(row);
         const sentRow = await emailOutboxService.markSent(id);
         await syncSchoolPostTrainingSurveyStatus({ ...row, ...(sentRow || {}) }, 'sent');

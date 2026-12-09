@@ -17,6 +17,13 @@
   canManageSurveyUpdateReasons: _canManageSurveyUpdateReasons,
   actionStateId: typeof actionStateId !== 'undefined' ? actionStateId : ''
 }).replace(/</g, '\\u003c'); %>
+<% const responseSummary = include('school/survey/partials/postTrainingSurveyStudentResponseSummary', {
+  studentResponse: surveyRow.studentResponse,
+  surveyId: recordId,
+  canManageSwagDelivery: typeof canManageSwagDelivery !== 'undefined' && canManageSwagDelivery,
+  studentFile: typeof studentFile === 'undefined' ? null : studentFile,
+  selectedSwagImage: typeof selectedSwagImage === 'undefined' ? '' : selectedSwagImage
+}); %>
 
 <%- include('school/survey/partials/postTrainingSurveyModalStyles') %>
 
@@ -36,19 +43,11 @@
       <span class="pts-status-chip pts-page-status-chip <%= statusChip %>"><i class="bi <%= statusIcon %>" aria-hidden="true"></i><span class="pts-page-status-label"><%= surveyRow.statusLabel || surveyRow.status %></span></span>
     </div>
 
-    <%- include('school/survey/partials/postTrainingSurveyStudentResponseSummary', {
-      studentResponse: surveyRow.studentResponse,
-      surveyId: recordId,
-      canManageSwagDelivery: typeof canManageSwagDelivery !== 'undefined' && canManageSwagDelivery,
-      studentFile: typeof studentFile === 'undefined' ? null : studentFile
-    }) %>
-
     <% if (canEditSurvey) { %>
-      <%- include('school/survey/partials/postTrainingSurveyComposerFields') %>
-      <%- include('school/survey/partials/postTrainingSurveyComposerActions', { ptsFormContext: 'page', ptsListUrl: '/school/post-training-surveys' }) %>
+      <%- include('school/survey/partials/postTrainingSurveyComposerFields', { ptsFormContext: 'page' }) %>
     <% } else { %>
-      <div class="card border-0 shadow-sm mb-4">
-        <div class="card-header bg-light fw-bold"><i class="bi bi-person-circle me-2"></i>Student & assignment</div>
+      <details class="card border-0 shadow-sm mb-4">
+        <summary class="card-header bg-light fw-bold"><i class="bi bi-person-circle me-2" aria-hidden="true"></i>Student &amp; assignment</summary>
         <div class="card-body p-4">
           <div class="row g-3">
             <div class="col-md-4">
@@ -67,25 +66,25 @@
             </div>
           </div>
         </div>
-      </div>
+      </details>
 
       <% if (surveyRow.notes) { %>
-        <div class="card border-0 shadow-sm mb-4">
-          <div class="card-header bg-light fw-bold"><i class="bi bi-card-text me-2"></i>Notes</div>
+        <details class="card border-0 shadow-sm mb-4">
+          <summary class="card-header bg-light fw-bold"><i class="bi bi-card-text me-2" aria-hidden="true"></i>Notes</summary>
           <div class="card-body p-4"><%= surveyRow.notes %></div>
-        </div>
+        </details>
       <% } %>
 
       <% if (surveyRow.deliverySummary) { %>
-        <div class="card border-0 shadow-sm mb-4">
-          <div class="card-header bg-light fw-bold"><i class="bi bi-send me-2"></i>Delivery</div>
+        <details class="card border-0 shadow-sm mb-4">
+          <summary class="card-header bg-light fw-bold"><i class="bi bi-send me-2" aria-hidden="true"></i>Delivery methods</summary>
           <div class="card-body p-4"><%= surveyRow.deliverySummary %></div>
-        </div>
+        </details>
       <% } %>
 
       <% if (includedEnrollments.length) { %>
-        <div class="card border-0 shadow-sm mb-4">
-          <div class="card-header bg-light fw-bold"><i class="bi bi-journal-bookmark me-2"></i>Class enrollments</div>
+        <details class="card border-0 shadow-sm mb-4">
+          <summary class="card-header bg-light fw-bold"><i class="bi bi-journal-bookmark me-2" aria-hidden="true"></i>Class enrollments</summary>
           <div class="table-responsive">
             <table class="table table-sm mb-0 align-middle">
               <thead class="table-light">
@@ -108,12 +107,22 @@
               </tbody>
             </table>
           </div>
-        </div>
+        </details>
       <% } %>
+    <% } %>
 
+    <% if (surveyRow.studentResponse) { %>
+      <div class="mt-4"><%- responseSummary %></div>
+    <% } %>
+    <% if (canEditSurvey) { %>
+      <%- include('school/survey/partials/postTrainingSurveyComposerActions', { ptsFormContext: 'page', ptsListUrl: '/school/post-training-surveys' }) %>
+    <% } else { %>
       <div class="mt-3 d-flex flex-wrap gap-2 align-items-center">
         <a href="/school/post-training-surveys" class="btn btn-outline-secondary">Back to list</a>
         <% if (surveyRow.canAddSurveyUpdate) { %>
+          <a class="btn btn-outline-primary d-none" id="ptsOpenSurveyFromForm" target="_blank" rel="noopener noreferrer" data-no-wait="true">
+            <i class="bi bi-ui-checks me-1" aria-hidden="true"></i>Open Survey<span class="visually-hidden"> (opens in a new tab)</span>
+          </a>
           <button type="button" class="btn btn-outline-primary pts-survey-page-timeline-btn" data-survey-id="<%= recordId %>" data-survey-label="<%= entityName %>">
             <i class="bi bi-clock-history me-1" aria-hidden="true"></i> View Timeline
           </button>

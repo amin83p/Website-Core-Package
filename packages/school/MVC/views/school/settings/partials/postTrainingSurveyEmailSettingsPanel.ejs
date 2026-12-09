@@ -45,7 +45,7 @@
           <input class="form-control" type="number" min="1" max="10" step="0.1" id="postTrainingSurveyMinimumSwagAverageMark" name="minimumSwagAverageMark" value="<%= surveyAccessPolicy.minimumSwagAverageMark ?? '' %>" aria-describedby="postTrainingSurveyMinimumSwagAverageMarkHelp" <%= canUpdateFlag ? '' : 'disabled' %>>
           <span class="input-group-text">/ 10</span>
         </div>
-        <div class="form-text" id="postTrainingSurveyMinimumSwagAverageMarkHelp">Students must meet this average to choose an item from an enabled SWAG offer. Leave blank to skip SWAG.</div>
+        <div class="form-text" id="postTrainingSurveyMinimumSwagAverageMarkHelp">The survey average must be higher than this mark to offer an assigned SWAG item. Leave blank to skip SWAG.</div>
       </div>
       <div class="border rounded p-3 mt-4" id="postTrainingSurveyAuthenticationFieldsPanel">
         <h3 class="h6 fw-semibold mb-1">Information to verify</h3>

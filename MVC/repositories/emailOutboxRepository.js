@@ -154,15 +154,18 @@ const emailOutboxRepository = {
 
   async update(id, data, options = {}) {
     return runByRepositoryBackend(options, {
-      json: async () => model.update(id, data),
+      json: async () => model.update(id, data, options),
       mongo: async () => {
         const collection = getMongoCollection(COLLECTION_NAME);
         const existing = normalizeMongoDocument(await collection.findOne(resolveMongoIdFilter(id)));
         if (!existing) throw new Error('Email outbox entry not found.');
         const normalized = model.normalizeEmailOutboxRecord(data, existing);
         normalized.id = existing.id;
-        await collection.updateOne(resolveMongoIdFilter(id), { $set: normalized });
-        return normalized;
+        const filter = options.expectedStatus
+          ? combineMongoFilters(resolveMongoIdFilter(id), { status: options.expectedStatus })
+          : resolveMongoIdFilter(id);
+        const result = await collection.updateOne(filter, { $set: normalized });
+        return !options.expectedStatus || result.matchedCount ? normalized : null;
       }
     }, 'core.emailOutbox.update');
   },

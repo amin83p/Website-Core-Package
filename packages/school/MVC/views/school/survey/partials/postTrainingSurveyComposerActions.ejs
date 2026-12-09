@@ -3,6 +3,9 @@
 <% if (_ptsFormContext === 'page') { %>
   <div class="d-flex flex-wrap align-items-center gap-2 mt-4 pt-3 border-top pts-survey-form-actions">
     <a href="<%= _ptsListUrl %>" class="btn btn-outline-secondary pts-btn-back">Back to list</a>
+    <a class="btn btn-outline-primary d-none" id="ptsOpenSurveyFromForm" target="_blank" rel="noopener noreferrer" data-no-wait="true">
+      <i class="bi bi-ui-checks me-1" aria-hidden="true"></i>Open Survey<span class="visually-hidden"> (opens in a new tab)</span>
+    </a>
     <button type="button" class="btn btn-outline-primary d-none pts-survey-page-timeline-btn">
       <i class="bi bi-clock-history me-1" aria-hidden="true"></i> View Timeline
     </button>

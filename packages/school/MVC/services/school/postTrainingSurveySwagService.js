@@ -6,7 +6,7 @@ const { listSwagImages } = require('./postTrainingSurveyService');
 function surveyMeetsSwagMinimum(policy, response) {
   const minimum = policy.minimumSwagAverageMark;
   const average = response.overallMark;
-  return Number.isFinite(minimum) && Number.isFinite(average) && average >= minimum;
+  return Number.isFinite(minimum) && Number.isFinite(average) && average > minimum;
 }
 
 async function listAvailableItems(orgId, itemIds = []) {

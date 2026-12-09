@@ -52,6 +52,7 @@ function normalizeSurveyEmailActivity(row = {}) {
     templateId: cleanString(row.templateId, { max: 160, allowEmpty: true }),
     templateName: cleanString(row.templateName, { max: 240, allowEmpty: true }),
     recipient: cleanString(row.recipient, { max: 320, allowEmpty: true }),
+    subject: cleanString(row.subject, { max: 998, allowEmpty: true }),
     status: cleanString(row.status, { max: 40, allowEmpty: true }).toLowerCase(),
     sendAt: cleanString(row.sendAt, { max: 40, allowEmpty: true }),
     sentAt: cleanString(row.sentAt, { max: 40, allowEmpty: true }),
@@ -279,18 +280,23 @@ function normalizeStudentResponseAnswer(row = {}) {
 }
 
 function normalizeSwagOffer(offer) {
-  if (!offer || !['pending', 'selected', 'skipped'].includes(offer.status)) return null;
+  if (!offer || typeof offer !== 'object') return null;
   const selection = offer.selection;
+  const storedStatus = String(offer.status || '').trim().toLowerCase();
+  const itemId = storedStatus === 'skipped' ? '' : cleanId(selection?.itemId, { max: 120, allowEmpty: true });
+  // A submitted item lives in selection. Unsubmitted choices are stored in the draft.
+  const status = itemId ? 'selected' : storedStatus;
+  if (!['pending', 'selected', 'skipped'].includes(status)) return null;
   return {
-    status: offer.status,
+    status,
     itemIds: normalizeEligibleSwagIds(offer.itemIds),
     resolvedAt: cleanString(offer.resolvedAt, { max: 40, allowEmpty: true }),
-    deliveryAddress: offer.status === 'selected' ? normalizeDeliveryAddress(offer.deliveryAddress) : null,
+    deliveryAddress: status === 'selected' ? normalizeDeliveryAddress(offer.deliveryAddress) : null,
     deliveryAddressVersion: Number.isSafeInteger(offer.deliveryAddressVersion) && offer.deliveryAddressVersion >= 0
       ? offer.deliveryAddressVersion
       : 0,
-    selection: offer.status === 'selected' && selection ? {
-      itemId: cleanId(selection.itemId, { max: 120, allowEmpty: true }),
+    selection: status === 'selected' && itemId ? {
+      itemId,
       itemName: cleanString(selection.itemName, { max: 200, allowEmpty: true }),
       sizeId: cleanId(selection.sizeId, { max: 120, allowEmpty: true }),
       sizeName: cleanString(selection.sizeName, { max: 80, allowEmpty: true }),
@@ -317,35 +323,37 @@ function normalizeAssistedCollectDraft(row = {}) {
 
 function normalizePublicInviteDraft(row = {}) {
   if (!row || typeof row !== 'object' || Array.isArray(row)) return null;
-  const accessTokenId = cleanId(row.accessTokenId, { max: 160, allowEmpty: true });
-  if (!accessTokenId) return null;
   const answers = (Array.isArray(row.answers) ? row.answers : [])
-    .map(normalizeStudentResponseAnswer)
+    .map((answer) => answer && normalizeStudentResponseAnswer({ ...answer, answerType: answer.answerType || 'draft' }))
     .filter(Boolean);
-  if (!answers.length) return null;
   const versionRaw = Number(row.questionnaireVersion);
   const questionnaireVersion = Number.isFinite(versionRaw) ? Math.floor(versionRaw) : 0;
   return {
-    accessTokenId,
+    revision: cleanString(row.revision, { max: 80, allowEmpty: true }),
     questionnaireVersion,
     answers,
+    pendingResponse: normalizeStudentResponse(row.pendingResponse),
+    swagItemIds: normalizeEligibleSwagIds(row.swagItemIds),
+    swagDraft: normalizeAssistedSwagDraft(row.swagDraft),
     savedAt: cleanString(row.savedAt, { max: 40, allowEmpty: true })
   };
+}
+
+function normalizeActivePublicInvitation(row) {
+  const id = cleanId(row?.id, { max: 160, allowEmpty: true });
+  const activatedAt = cleanString(row?.activatedAt, { max: 40, allowEmpty: true });
+  return id && Number.isFinite(Date.parse(activatedAt)) ? { id, activatedAt } : null;
 }
 
 function normalizeAssistedSwagDraft(row = {}) {
   if (!row || typeof row !== 'object' || Array.isArray(row)) return null;
   const itemId = cleanId(row.itemId, { max: 120, allowEmpty: true });
   if (!itemId) return null;
-  const deliveryAddress = row.deliveryAddress
-    ? normalizeDeliveryAddress(row.deliveryAddress)
-    : null;
-  const hasAddress = deliveryAddress && Object.values(deliveryAddress).some((value) => String(value || '').trim());
   return {
     itemId,
     sizeId: cleanId(row.sizeId, { max: 120, allowEmpty: true }),
     colorId: cleanId(row.colorId, { max: 120, allowEmpty: true }),
-    deliveryAddress: hasAddress ? deliveryAddress : null,
+    deliveryAddress: normalizeDeliveryAddress(row.deliveryAddress, { partial: true }),
     showAddressPage: cleanBoolean(row.showAddressPage, false),
     savedAt: cleanString(row.savedAt, { max: 40, allowEmpty: true })
   };
@@ -439,6 +447,7 @@ function normalizeStoredSurvey(row = {}) {
     assistedCollectDraft: normalizeAssistedCollectDraft(row.assistedCollectDraft),
     assistedSwagDraft: normalizeAssistedSwagDraft(row.assistedSwagDraft),
     publicInviteDraft: normalizePublicInviteDraft(row.publicInviteDraft),
+    activePublicInvitation: normalizeActivePublicInvitation(row.activePublicInvitation),
     audit: row.audit && typeof row.audit === 'object' ? row.audit : {}
   };
 }
@@ -544,6 +553,14 @@ async function updatePostTrainingSurvey(id, payload, { buildPatch } = {}) {
       studentResponse: payload.studentResponse === undefined
         ? current.studentResponse
         : normalizeStudentResponse(payload.studentResponse),
+      publicInviteDraft: payload.publicInviteDraft === undefined
+        ? current.publicInviteDraft : normalizePublicInviteDraft(payload.publicInviteDraft),
+      activePublicInvitation: payload.activePublicInvitation === undefined
+        ? current.activePublicInvitation : normalizeActivePublicInvitation(payload.activePublicInvitation),
+      assistedCollectDraft: payload.assistedCollectDraft === undefined
+        ? current.assistedCollectDraft : normalizeAssistedCollectDraft(payload.assistedCollectDraft),
+      assistedSwagDraft: payload.assistedSwagDraft === undefined
+        ? current.assistedSwagDraft : normalizeAssistedSwagDraft(payload.assistedSwagDraft),
       audit: buildAudit({ ...current.audit, lastUpdateUser: userId }, userId)
     };
     await fs.writeFile(dataPath, JSON.stringify(rows, null, 2));

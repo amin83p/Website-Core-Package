@@ -118,7 +118,7 @@ async function promotePrepared(id, patch = {}, options = {}) {
   const next = {
     ...current,
     ...patch,
-    status: 'issued',
+    status: options.status || 'issued',
     id: current.id,
     orgId: current.orgId,
     surveyId: current.surveyId,
@@ -141,9 +141,9 @@ async function completeByToken(token, options = {}) {
   const result = await collection.updateOne(
     {
       tokenHash: hashToken(token),
-      status: 'issued',
-      completedAt: { $in: ['', null] },
-      ...expiryFilter
+      ...(options.invitationId
+        ? { id: text(options.invitationId), status: { $in: ['issued', 'queued', 'copied', 'completed'] } }
+        : { status: 'issued', completedAt: { $in: ['', null] }, ...expiryFilter })
     },
     {
       $set: {
@@ -165,6 +165,17 @@ async function listBySurvey(orgId, surveyId) {
   return rows.map(normalize).filter(Boolean);
 }
 
+async function recordSent(id, { orgId, surveyId, outboxId, recipient, subject, sentAt }) {
+  const collection = getMongoCollection(COLLECTION_NAME);
+  const filter = { id: text(id), ...scopeFilter({ orgId, surveyId }) };
+  const updated = await collection.findOneAndUpdate(
+    { ...filter, sentAt: { $in: ['', null] } },
+    { $set: { outboxId: text(outboxId), recipient: text(recipient), subject: text(subject), sentAt: text(sentAt) } },
+    { returnDocument: 'after' }
+  );
+  return normalize(updated || await collection.findOne(filter));
+}
+
 async function hasCompleted(orgId, surveyId) {
   const row = await getMongoCollection(COLLECTION_NAME).findOne({
     ...scopeFilter({ orgId, surveyId }),
@@ -180,7 +191,7 @@ async function revokeActiveInvitationsForSurvey(orgId, surveyId) {
   const result = await collection.updateMany(
     {
       ...scopeFilter({ orgId, surveyId }),
-      status: { $in: ['prepared', 'issued'] }
+      status: { $in: ['prepared', 'issued', 'queued', 'copied'] }
     },
     {
       $set: {
@@ -205,6 +216,7 @@ module.exports = {
   promotePrepared,
   completeByToken,
   listBySurvey,
+  recordSent,
   hasCompleted,
   revokeActiveInvitationsForSurvey
 };

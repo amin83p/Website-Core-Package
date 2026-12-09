@@ -9,14 +9,14 @@ const DELIVERY_ADDRESS_FIELDS = Object.freeze([
   { key: 'country', label: 'Country', autocomplete: 'country-name', maxLength: 120, required: true }
 ]);
 
-function normalizeDeliveryAddress(value) {
+function normalizeDeliveryAddress(value, { partial = false } = {}) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const address = {};
   for (const field of DELIVERY_ADDRESS_FIELDS) {
     const input = value[field.key];
     if (input != null && typeof input !== 'string') return null;
     const text = input?.trim() || '';
-    if ((field.required && !text) || text.length > field.maxLength || /[\r\n]/.test(text)) return null;
+    if ((!partial && field.required && !text) || text.length > field.maxLength || /[\r\n]/.test(text)) return null;
     address[field.key] = text;
   }
   return address;

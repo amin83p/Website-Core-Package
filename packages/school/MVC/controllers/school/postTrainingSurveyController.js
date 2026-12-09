@@ -5,7 +5,6 @@ const postTrainingSurveyTimelineService = require('../../services/school/postTra
 const postTrainingSurveyUpdateReasonPolicyModel = require('../../models/school/postTrainingSurveyUpdateReasonPolicyModel');
 const postTrainingSurveyUpdateReasonPolicyService = require('../../services/school/postTrainingSurveyUpdateReasonPolicyService');
 const postTrainingSurveyUpdateAccessService = require('../../services/school/postTrainingSurveyUpdateAccessService');
-const postTrainingSurveyDeleteAccessService = require('../../services/school/postTrainingSurveyDeleteAccessService');
 const postTrainingSurveyPlannerService = require('../../services/school/postTrainingSurveyPlannerService');
 const postTrainingSurveyEmailTemplateService = require('../../services/school/postTrainingSurveyEmailTemplateService');
 const postTrainingSurveyEmailDeliveryService = require('../../services/school/postTrainingSurveyEmailDeliveryService');
@@ -79,9 +78,6 @@ exports.listSurveys = async (req, res) => {
     const canCreate = await canCreateSurvey(req.user, req.ip);
     const canManageTemplates = await canManageEmailTemplates(req.user, req.ip);
     const canManageQuestionnaire = await postTrainingSurveyQuestionnaireAccessService.evaluateCanManageQuestionnaire(req.user, req.ip);
-    const postTrainingSurveyAccessPolicy = canManageTemplates
-      ? await postTrainingSurveyAccessPolicyService.getPolicyForOrg(orgId)
-      : null;
     const query = await buildDataServiceQuery(req.query, { allowedExactKeys: ['status', 'studentId', 'assigneePersonId'] });
     const searchDefaultKeyword = settingService.getValue('app', 'searchDefaultKeyword') || 'aaa';
     if (query.q === searchDefaultKeyword) query.q = '';
@@ -91,6 +87,9 @@ exports.listSurveys = async (req, res) => {
     });
     const { data, pagination } = paginate(rows, query.page, query.limit);
     if (isAjax(req)) return res.json({ status: 'success', results: data, pagination });
+    const postTrainingSurveyAccessPolicy = canManageTemplates
+      ? await postTrainingSurveyAccessPolicyService.getPolicyForOrg(orgId)
+      : null;
     return res.render('school/survey/postTrainingSurveyList', {
       title: 'Post Training Surveys',
       data,
@@ -121,23 +120,17 @@ exports.showDetail = async (req, res) => {
   try {
     const orgId = getActiveOrgIdOrThrow(req.user);
     const id = String(req.params.id || '').trim();
-    let survey = await postTrainingSurveyService.getSurveyById(id, orgId, req.user, { ipAddress: req.ip });
-    const readAll = await postTrainingSurveyService.userHasReadAll(req.user, req.ip);
-    const capabilities = postTrainingSurveyService.resolveSurveyListCapabilities(survey, req.user, readAll);
-    if (capabilities.canOpen) {
-      survey = await postTrainingSurveyService.getSurveyForEdit(id, orgId, req.user, req.ip);
-    } else {
-      const updateAccess = await postTrainingSurveyUpdateAccessService.evaluateSurveyUpdateAccess(req.user, survey, req.ip);
-      const deleteAccess = await postTrainingSurveyDeleteAccessService.evaluateSurveyDeleteAccess(req.user, survey, req.ip);
-      survey = postTrainingSurveyService.decorateListRow(survey, capabilities, req.user, updateAccess, deleteAccess);
-    }
-    const reasonPolicy = await postTrainingSurveyUpdateReasonPolicyModel.getPolicyForOrg(orgId);
+    const [survey, reasonPolicy, canCreate] = await Promise.all([
+      postTrainingSurveyService.getSurveyForEdit(id, orgId, req.user, req.ip),
+      postTrainingSurveyUpdateReasonPolicyModel.getPolicyForOrg(orgId),
+      canCreateSurvey(req.user, req.ip)
+    ]);
     const normalizedReasonPolicy = postTrainingSurveyUpdateReasonPolicyService.normalizePolicyFromStored(reasonPolicy);
-    const reasonAccess = await postTrainingSurveyUpdateAccessService.evaluateSurveyUpdateAccess(req.user, survey, req.ip);
-    const canManageSwagDelivery = reasonAccess.canManageSurveySwagDelivery && Boolean(survey.studentResponse?.swagOffer?.selection);
-    const studentFile = canManageSwagDelivery
-      ? await postTrainingSurveySwagDeliveryService.getStudentFile(survey, req.user, req.ip)
-      : null;
+    const canManageSwagDelivery = survey.canManageSurveySwagDelivery && Boolean(survey.studentResponse?.swagOffer?.selection);
+    const [studentFile, selectedSwagImage] = await Promise.all([
+      canManageSwagDelivery ? postTrainingSurveySwagDeliveryService.getStudentFile(survey, req.user, req.ip) : null,
+      postTrainingSurveySwagDeliveryService.getSelectedSwagImage(survey, req.user)
+    ]);
     return res.render('school/survey/postTrainingSurveyDetail', {
       title: 'Post Training Survey',
       survey,
@@ -145,13 +138,14 @@ exports.showDetail = async (req, res) => {
       includeModal: true,
       includeModal_Table: true,
       actionStateId: req.actionStateId,
-      canCreateSurvey: await canCreateSurvey(req.user, req.ip),
+      canCreateSurvey: canCreate,
       viewerUrl: postTrainingSurveyService.buildViewerUrl(survey),
       surveyUpdateReasons: normalizedReasonPolicy.reasons,
       notesByOutcome: normalizedReasonPolicy.notesByOutcome,
-      canManageSurveyUpdateReasons: reasonAccess.canManageSurveyUpdateReasons === true,
+      canManageSurveyUpdateReasons: survey.canManageSurveyUpdateReasons,
       canManageSwagDelivery,
       studentFile,
+      selectedSwagImage,
       deliveryAddressFields: DELIVERY_ADDRESS_FIELDS,
       actionStateId: req.actionStateId
     });
@@ -358,7 +352,8 @@ exports.getSurveyEmailStatusApi = async (req, res) => {
     const deliveryStatus = await postTrainingSurveyEmailDeliveryService.getDeliveryStatus({
       orgId,
       surveyId: id,
-      survey
+      survey,
+      historyPage: req.query?.historyPage
     });
     const templates = await postTrainingSurveyEmailTemplateService.listTemplatesForOrg(orgId, req.user);
     return res.json({ status: 'success', deliveryStatus, templates });
@@ -396,6 +391,21 @@ exports.previewSurveyEmailApi = async (req, res) => {
   }
 };
 
+exports.getSentSurveyEmailLinkApi = async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const orgId = getActiveOrgIdOrThrow(req.user);
+    const surveyId = text(req.params.id);
+    await assertCanPerformSurveyEmailOutreach(req, surveyId);
+    const link = await postTrainingSurveyEmailDeliveryService.getSentEmailLink({
+      orgId, surveyId, outboxId: text(req.params.outboxId), reqUser: req.user, req
+    });
+    return res.json({ status: 'success', link });
+  } catch (error) {
+    return res.status(error.statusCode || 400).json({ status: 'error', message: error.message });
+  }
+};
+
 exports.sendSurveyEmailApi = async (req, res) => {
   try {
     const orgId = getActiveOrgIdOrThrow(req.user);
@@ -409,12 +419,27 @@ exports.sendSurveyEmailApi = async (req, res) => {
       draftId: req.body?.draftId,
       sendNow: req.body?.sendNow !== false,
       sendAtLocal: req.body?.sendAtLocal,
-      notes: req.body?.notes
+      notes: req.body?.notes,
+      recipientEmails: req.body?.recipientEmails
     });
     return res.json({ status: 'success', result });
   } catch (error) {
     const status = error.statusCode || 400;
     return res.status(status).json({ status: 'error', message: error.message, deliveryStatus: error.deliveryStatus });
+  }
+};
+
+exports.activateCopiedSurveyEmailApi = async (req, res) => {
+  try {
+    const orgId = getActiveOrgIdOrThrow(req.user);
+    const surveyId = String(req.params.id || '').trim();
+    await assertCanPerformSurveyEmailOutreach(req, surveyId);
+    const result = await postTrainingSurveyEmailDeliveryService.activateCopiedEmail({
+      orgId, surveyId, reqUser: req.user, req, draftId: req.body?.draftId
+    });
+    return res.json({ status: 'success', result });
+  } catch (error) {
+    return res.status(error.statusCode || 400).json({ status: 'error', message: error.message });
   }
 };
 
@@ -483,16 +508,18 @@ function renderStudentSurvey(req, res, responseContext, options = {}) {
     assistedSwagPageUrl: assistedId
       ? postTrainingSurveyAssistedResponseService.assistedResponseSwagUrl(assistedId, assistedMode)
       : '',
+    publicQuestionsUrl: token ? `${surveyUrl}?step=questions` : '',
     progressSaveApiUrl: assistedId
       ? `/school/post-training-surveys/api/${encodeURIComponent(assistedId)}/assisted-response/save-progress`
       : (token ? `${surveyUrl}/save-progress` : ''),
     swagDraftSaveApiUrl: assistedId
       ? `/school/post-training-surveys/api/${encodeURIComponent(assistedId)}/assisted-response/save-swag-draft`
-      : '',
+      : (token ? `${surveyUrl}/save-swag-draft` : ''),
+    draftRevision: responseContext.draftRevision || '',
     draftAnswers: Array.isArray(responseContext.draftAnswers) ? responseContext.draftAnswers : [],
     draftSwag: responseContext.assistedSwagDraft && typeof responseContext.assistedSwagDraft === 'object'
       ? responseContext.assistedSwagDraft
-      : null,
+      : responseContext.publicSwagDraft || null,
     csrfToken: req.session?.csrfToken || ''
   });
 }
@@ -556,7 +583,7 @@ function renderSurveyLinkError(req, res, error) {
 exports.showPublicSurveyResponse = async (req, res) => {
   try {
     const responseContext = await postTrainingSurveyEmailDeliveryService.getPublicResponseContext(req.params.token, req);
-    if (responseContext.pendingSwag && responseContext.verified) {
+    if (responseContext.pendingSwag && responseContext.verified && req.query?.step !== 'questions') {
       return res.redirect(`${postTrainingSurveyEmailDeliveryService.PUBLIC_RESPONSE_PATH}${encodeURIComponent(req.params.token)}/swag`);
     }
     return renderStudentSurvey(req, res, responseContext);
@@ -568,10 +595,28 @@ exports.showPublicSurveyResponse = async (req, res) => {
 exports.showPublicSurveySwag = async (req, res) => {
   try {
     const swag = await postTrainingSurveyEmailDeliveryService.getPublicSwagContext(req.params.token, req);
-    if (!swag) return res.redirect(`${postTrainingSurveyEmailDeliveryService.PUBLIC_RESPONSE_PATH}${encodeURIComponent(req.params.token)}`);
-    return renderStudentSurvey(req, res, { completed: true, overallMark: swag.overallMark }, { swagItems: swag.items });
+    const surveyUrl = `${postTrainingSurveyEmailDeliveryService.PUBLIC_RESPONSE_PATH}${encodeURIComponent(req.params.token)}`;
+    if (!swag) return res.redirect(surveyUrl);
+    if (swag.questionnaireChanged) return res.redirect(`${surveyUrl}?step=questions`);
+    return renderStudentSurvey(req, res, {
+      completed: false,
+      verified: true,
+      overallMark: swag.overallMark,
+      draftRevision: swag.draftRevision,
+      publicSwagDraft: swag.draftSwag,
+      swagUnavailable: !swag.items.length
+    }, { swagItems: swag.items });
   } catch (error) {
     return renderSurveyLinkError(req, res, error);
+  }
+};
+
+exports.savePublicSwagDraftApi = async (req, res) => {
+  try {
+    const result = await postTrainingSurveyEmailDeliveryService.savePublicSwagDraft(req.params.token, req, req.body || {});
+    return res.json({ status: 'success', result });
+  } catch (error) {
+    return res.status(error.statusCode || 400).json({ status: 'error', message: error.message });
   }
 };
 
@@ -814,11 +859,7 @@ exports.showAssistedResponse = async (req, res) => {
       req.user,
       { mode, ipAddress: req.ip, focusQuestions }
     );
-    if (
-      responseContext.pendingSwag
-      && !focusQuestions
-      && mode !== postTrainingSurveyAssistedResponseService.MODES.ADMIN_EDIT
-    ) {
+    if (responseContext.pendingSwag && !focusQuestions && mode !== postTrainingSurveyAssistedResponseService.MODES.ADMIN_EDIT) {
       return res.redirect(postTrainingSurveyAssistedResponseService.assistedResponseSwagUrl(id, mode));
     }
     res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
@@ -840,10 +881,17 @@ exports.showAssistedSwag = async (req, res) => {
       req.user,
       { mode, ipAddress: req.ip }
     );
+    const collectMode = postTrainingSurveyAssistedResponseService.MODES.COLLECT;
     if (!swag) {
-      return res.redirect(postTrainingSurveyAssistedResponseService.assistedResponseUrl(id, mode));
+      return res.redirect(postTrainingSurveyAssistedResponseService.assistedResponseUrl(id, collectMode));
     }
     res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+    if (!swag.items.length) {
+      const context = await postTrainingSurveyAssistedResponseService.getAssistedResponseContext(
+        id, orgId, req.user, { mode: collectMode, ipAddress: req.ip }
+      );
+      return renderStudentSurvey(req, res, context, { assistedSurveyId: id });
+    }
     return renderStudentSurvey(
       req,
       res,

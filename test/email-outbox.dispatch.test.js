@@ -240,3 +240,28 @@ test('cancelById rejects non-queued rows', async () => {
     /Only queued or sending outbox emails can be cancelled/i
   );
 });
+
+test('survey email dispatch sends one message to all chosen addresses', async (t) => {
+  const surveyDelivery = require('../packages/school/MVC/services/school/postTrainingSurveyEmailDeliveryService');
+  const recipients = ['primary@example.com', 'alternate@example.com'];
+  await emailOutboxService.enqueue({
+    orgId: 'ORG_1',
+    to: recipients[0],
+    subject: 'Survey invitation',
+    text: 'Use the same invitation link',
+    sendAt: '2026-08-30T17:00:00.000Z',
+    dedupeKey: 'survey-recipients',
+    meta: { source: surveyDelivery.SOURCE, recipients }
+  });
+  t.mock.method(surveyDelivery, 'canDispatchInvitation', async () => true);
+  const sync = t.mock.method(surveyDelivery, 'syncOutboxStatus', async () => {});
+  t.mock.method(emailProviderProfileService, 'resolveProviderCredentials', async () => ({
+    apiKey: 're_test', fromEmail: 'noreply@example.com', verifiedDomains: ['example.com']
+  }));
+  const send = t.mock.method(resendEmailService, 'sendEmail', async () => ({ id: 'msg_survey' }));
+  const metrics = await emailOutboxDispatchService.dispatchDue({ now: new Date('2026-08-30T18:00:00.000Z') });
+  assert.equal(metrics.sent, 1);
+  assert.equal(send.mock.callCount(), 1);
+  assert.deepEqual(send.mock.calls[0].arguments[0].to, recipients);
+  assert.equal(sync.mock.calls[0].arguments[1], 'sent');
+});

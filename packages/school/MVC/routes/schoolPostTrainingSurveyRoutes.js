@@ -150,6 +150,11 @@ router.get('/api/:id/email/status',
   trackActionState(SURVEYS, OPERATIONS.READ, { requireToken: false, keepActive: true }),
   ctrl.getSurveyEmailStatusApi);
 
+router.get('/api/:id/email/history/:outboxId/link',
+  requireAccess(SURVEYS, OPERATIONS.READ),
+  trackActionState(SURVEYS, OPERATIONS.READ, { requireToken: false, keepActive: true }),
+  ctrl.getSentSurveyEmailLinkApi);
+
 router.post('/api/:id/email/preview',
   requireAccess(SURVEYS, OPERATIONS.READ),
   trackActionState(SURVEYS, OPERATIONS.READ, { requireToken: false, keepActive: true }),
@@ -161,6 +166,12 @@ router.post('/api/:id/email/send',
   trackActionState(SURVEYS, OPERATIONS.UPDATE, mutation),
   express.json(),
   ctrl.sendSurveyEmailApi);
+
+router.post('/api/:id/email/activate-copy',
+  requireAccess(SURVEYS, OPERATIONS.READ),
+  trackActionState(SURVEYS, OPERATIONS.UPDATE, mutation),
+  express.json(),
+  ctrl.activateCopiedSurveyEmailApi);
 
 router.post('/api/:id/assisted-response/save-progress',
   requireAccess(SURVEYS, OPERATIONS.READ),

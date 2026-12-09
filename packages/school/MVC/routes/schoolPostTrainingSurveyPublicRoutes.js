@@ -10,6 +10,7 @@ router.get('/respond/:token/questionnaire', ctrl.getPublicQuestionnaireApi);
 router.post('/respond/:token/verify', express.json(), ctrl.verifyPublicSurveyApi);
 router.post('/respond/:token/complete', express.json(), ctrl.completePublicSurveyApi);
 router.post('/respond/:token/save-progress', express.json(), ctrl.savePublicSurveyProgressApi);
+router.post('/respond/:token/save-swag-draft', express.json(), ctrl.savePublicSwagDraftApi);
 router.get('/respond/:token/swag', ctrl.showPublicSurveySwag);
 router.post('/respond/:token/swag', express.json(), ctrl.submitPublicSurveySwagApi);
 

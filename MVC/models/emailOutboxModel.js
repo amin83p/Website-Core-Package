@@ -119,11 +119,12 @@ async function add(record = {}) {
   });
 }
 
-async function update(id, patch = {}) {
+async function update(id, patch = {}, { expectedStatus } = {}) {
   return queueWrite(async () => {
     const rows = await readAll();
     const index = rows.findIndex((row) => idsEqual(row?.id, id));
     if (index < 0) throw new Error('Email outbox entry not found.');
+    if (expectedStatus && rows[index].status !== expectedStatus) return null;
     const normalized = normalizeEmailOutboxRecord(patch, rows[index]);
     normalized.id = rows[index].id;
     rows[index] = normalized;

@@ -114,6 +114,20 @@ main.pts-public-main [hidden] { display: none !important; }
   line-height: 1.08;
 }
 .pts-survey-hero h1:focus { outline: none; }
+.pts-thank-you-hero { display: grid; justify-items: start; }
+.pts-thank-you-icon {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  margin-top: 1.35rem;
+  border: 1px solid #9ed9df;
+  border-radius: 50%;
+  color: #d9fbf7;
+  background: #226482;
+  font-size: 1.75rem;
+}
+.pts-thank-you-hero h1 { margin-top: .95rem; }
 .pts-survey-hero p {
   margin: .65rem 0 0;
   color: #e2edf6;

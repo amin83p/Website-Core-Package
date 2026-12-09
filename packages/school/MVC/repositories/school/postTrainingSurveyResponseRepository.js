@@ -10,10 +10,13 @@ const { resolveMongoIdFilter, normalizeMongoDocument } = requireCoreModule('MVC/
 const COLLECTION_NAME = 'schoolPostTrainingSurveys';
 const RESPONSE_FIELDS = [
   'status',
+  'completedAt',
+  'completionSource',
   'studentResponse',
   'assistedCollectDraft',
   'assistedSwagDraft',
   'publicInviteDraft',
+  'activePublicInvitation',
   'activityLog',
   'audit',
   'offerSwagAfterCompletion',

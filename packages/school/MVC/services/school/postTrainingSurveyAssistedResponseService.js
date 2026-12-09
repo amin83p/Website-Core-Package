@@ -8,9 +8,10 @@ const postTrainingSurveyAccessPolicyService = require('./postTrainingSurveyAcces
 const postTrainingSurveyActivityService = require('./postTrainingSurveyActivityService');
 const { normalizeActivityLogEntry } = require('../../models/school/schoolPostTrainingSurveyModel');
 const postTrainingSurveySwagService = require('./postTrainingSurveySwagService');
+const postTrainingSurveySwagDeliveryService = require('./postTrainingSurveySwagDeliveryService');
 const schoolPostTrainingSurveyQuestionnaireModel = require('../../models/school/schoolPostTrainingSurveyQuestionnaireModel');
 const responseRepository = require('../../repositories/school/postTrainingSurveyResponseRepository');
-const { requireDeliveryAddress } = require('../../models/school/postTrainingSurveyDeliveryAddress');
+const { normalizeDeliveryAddress, requireDeliveryAddress } = require('../../models/school/postTrainingSurveyDeliveryAddress');
 
 const MODES = Object.freeze({
   COLLECT: 'collect',
@@ -60,6 +61,7 @@ function canAccessAssistedSwagOffer(survey) {
 
 function hasPendingAssistedSwag(survey) {
   return canAccessAssistedSwagOffer(survey)
+    && !survey.studentResponse.swagOffer.selection?.itemId
     && text(survey.studentResponse.swagOffer.status).toLowerCase() === 'pending';
 }
 
@@ -89,11 +91,6 @@ async function assertAssistedAccess(reqUser, survey, mode, ipAddress = '') {
   return true;
 }
 
-async function assertAssistedSurveyRead(reqUser, surveyId, orgId, ipAddress = '') {
-  await postTrainingSurveyService.getSurveyById(surveyId, orgId, reqUser, { ipAddress });
-  return true;
-}
-
 async function getAssistedResponseContext(surveyId, orgId, reqUser, options = {}) {
   const mode = normalizeMode(options.mode);
   const focusQuestions = options.focusQuestions === true;
@@ -103,16 +100,7 @@ async function getAssistedResponseContext(surveyId, orgId, reqUser, options = {}
   const expired = status === 'closed';
   const pendingSwag = hasPendingAssistedSwag(survey);
   const reviewDuringSwag = focusQuestions && completed && pendingSwag;
-  const completionThankYou = completed && !pendingSwag;
-  const useReadOnlyAccess = reviewDuringSwag || (completionThankYou && mode === MODES.COLLECT);
-  if (useReadOnlyAccess) {
-    await assertAssistedSurveyRead(reqUser, surveyId, orgId, options.ipAddress);
-    if (expired) {
-      const error = new Error('This survey is closed and cannot be updated.');
-      error.statusCode = 403;
-      throw error;
-    }
-  } else {
+  if (!completed || mode === MODES.ADMIN_EDIT) {
     await assertAssistedAccess(reqUser, survey, mode, options.ipAddress);
   }
   const existingResponse = survey.studentResponse && typeof survey.studentResponse === 'object'
@@ -130,7 +118,7 @@ async function getAssistedResponseContext(surveyId, orgId, reqUser, options = {}
     const questionnaireDoc = await schoolPostTrainingSurveyQuestionnaireModel.getQuestionnaireForOrg(orgId);
     questionnaire = postTrainingSurveyQuestionnaireService.buildPublicQuestionnairePayload(questionnaireDoc);
   }
-  const swagOffer = completed && canAccessAssistedSwagOffer(survey) ? existingResponse?.swagOffer : null;
+  const swagOffer = completed ? existingResponse?.swagOffer : null;
   const policy = await postTrainingSurveyAccessPolicyService.getPolicyForOrg(orgId);
   return {
     survey: {
@@ -146,6 +134,10 @@ async function getAssistedResponseContext(surveyId, orgId, reqUser, options = {}
     overallMark: completed ? existingResponse?.overallMark ?? null : null,
     swagSelection: swagOffer?.selection ?? null,
     swagDeliveryAddressSaved: Boolean(swagOffer?.deliveryAddress),
+    savedSwagAddress: swagOffer?.selection ? swagOffer.deliveryAddress : null,
+    selectedSwagImage: !showQuestionnaire && swagOffer?.selection
+      ? await postTrainingSurveySwagDeliveryService.getSelectedSwagImage(survey, reqUser)
+      : '',
     verificationFields: postTrainingSurveyAccessPolicyService.getVerificationFields(policy),
     assistedMode: mode,
     allowReviewQuestionnaire,
@@ -272,13 +264,6 @@ function buildStaffCompletionActivityEntry(survey, at, reqUser, studentResponse)
   };
 }
 
-function buildCompletionNextUrl(surveyId, survey, mode) {
-  if (hasPendingAssistedSwag(survey)) {
-    return assistedResponseSwagUrl(surveyId, mode);
-  }
-  return assistedResponseUrl(surveyId, mode);
-}
-
 async function completeAssistedResponse(surveyId, orgId, reqUser, body = {}, options = {}) {
   const mode = normalizeMode(options.mode);
   const ipAddress = options.ipAddress || '';
@@ -306,10 +291,15 @@ async function completeAssistedResponse(surveyId, orgId, reqUser, body = {}, opt
     const itemIds = current.offerSwagAfterCompletion
       ? candidates.map((item) => item.id).filter((id) => (current.eligibleSwagIds || []).includes(id))
       : [];
+    const previousOffer = current.studentResponse?.swagOffer;
+    const savedOffer = mode === MODES.ADMIN_EDIT && ['selected', 'skipped'].includes(previousOffer?.status)
+      ? previousOffer
+      : null;
     const response = {
       ...studentResponse,
+      submittedAt: current.studentResponse?.submittedAt || completedAt,
       completionTokenId: text(current.studentResponse?.completionTokenId),
-      swagOffer: itemIds.length ? { status: 'pending', itemIds } : null
+      swagOffer: savedOffer || (itemIds.length ? { status: 'pending', itemIds } : null)
     };
     const activityEntry = mode === MODES.ADMIN_EDIT && currentStatus === 'completed'
       ? normalizeActivityLogEntry({
@@ -324,10 +314,11 @@ async function completeAssistedResponse(surveyId, orgId, reqUser, body = {}, opt
       : buildStaffCompletionActivityEntry(current, completedAt, reqUser, studentResponse);
     return {
       status: 'completed',
-      completedAt,
+      completedAt: mode === MODES.ADMIN_EDIT ? current.completedAt || completedAt : completedAt,
       completionSource,
       studentResponse: response,
       assistedCollectDraft: null,
+      assistedSwagDraft: itemIds.includes(current.assistedSwagDraft?.itemId) ? current.assistedSwagDraft : null,
       activityLog: postTrainingSurveyActivityService.appendActivityLog(
         current.activityLog,
         activityEntry
@@ -341,6 +332,8 @@ async function completeAssistedResponse(surveyId, orgId, reqUser, body = {}, opt
     throw error;
   }
   const updated = await postTrainingSurveyService.getSurveyForEdit(surveyId, orgId, reqUser, ipAddress);
+  const continueToSwag = saved.offerSwagAfterCompletion
+    && candidates.some((item) => saved.eligibleSwagIds.includes(item.id));
   if (mode === MODES.COLLECT) {
     const total = (questionnaire.questions || []).length;
     await recordPhoneSurveyUpdate(surveyId, orgId, reqUser, {
@@ -355,31 +348,51 @@ async function completeAssistedResponse(surveyId, orgId, reqUser, body = {}, opt
     alreadyCompleted: false,
     completedAt: updated.completedAt || completedAt,
     overallMark: updated.studentResponse?.overallMark ?? null,
-    nextUrl: buildCompletionNextUrl(surveyId, updated, mode)
+    nextUrl: continueToSwag ? assistedResponseSwagUrl(surveyId, mode) : assistedResponseUrl(surveyId, MODES.COLLECT)
   };
+}
+
+function hasAssistedSwagStep(survey, mode) {
+  return mode === MODES.ADMIN_EDIT
+    ? survey.status === 'completed' && Boolean(survey.studentResponse?.submittedAt)
+    : hasPendingAssistedSwag(survey);
+}
+
+async function listAssistedSwagItems(survey, mode) {
+  const policy = await postTrainingSurveyAccessPolicyService.getPolicyForOrg(survey.orgId);
+  if (!survey.offerSwagAfterCompletion || !postTrainingSurveySwagService.surveyMeetsSwagMinimum(policy, survey.studentResponse)) {
+    return [];
+  }
+  const assigned = survey.eligibleSwagIds || [];
+  const itemIds = mode === MODES.ADMIN_EDIT
+    ? assigned
+    : survey.studentResponse.swagOffer.itemIds.filter((id) => assigned.includes(id));
+  return postTrainingSurveySwagService.listAvailableItems(survey.orgId, itemIds);
 }
 
 async function getAssistedSwagContext(surveyId, orgId, reqUser, options = {}) {
   const mode = normalizeMode(options.mode);
   const survey = await postTrainingSurveyService.getSurveyById(surveyId, orgId, reqUser, { ipAddress: options.ipAddress });
-  await assertAssistedSurveyRead(reqUser, surveyId, orgId, options.ipAddress);
-  if (!hasPendingAssistedSwag(survey)) return null;
-  const items = await postTrainingSurveySwagService.listAvailableItems(
-    orgId,
-    survey.studentResponse.swagOffer.itemIds
-  );
+  if (mode === MODES.ADMIN_EDIT) await assertAssistedAccess(reqUser, survey, mode, options.ipAddress);
+  if (!hasAssistedSwagStep(survey, mode)) return null;
+  const items = await listAssistedSwagItems(survey, mode);
+  const offer = survey.studentResponse.swagOffer;
+  const draft = survey.assistedSwagDraft || (offer?.selection && {
+    ...offer.selection, deliveryAddress: offer.deliveryAddress, showAddressPage: false
+  });
   return {
     items,
     overallMark: survey.studentResponse.overallMark,
-    assistedSwagDraft: survey.assistedSwagDraft || null
+    assistedSwagDraft: items.some((item) => item.id === draft?.itemId) ? draft : null
   };
 }
 
 async function saveAssistedSwagDraft(surveyId, orgId, reqUser, body = {}, options = {}) {
+  const mode = normalizeMode(options.mode);
   const ipAddress = options.ipAddress || '';
   const survey = await postTrainingSurveyService.getSurveyById(surveyId, orgId, reqUser, { ipAddress });
-  await assertAssistedSurveyRead(reqUser, surveyId, orgId, ipAddress);
-  if (!hasPendingAssistedSwag(survey)) {
+  if (mode === MODES.ADMIN_EDIT) await assertAssistedAccess(reqUser, survey, mode, ipAddress);
+  if (!hasAssistedSwagStep(survey, mode)) {
     const error = new Error('This SWAG offer is unavailable.');
     error.statusCode = 409;
     throw error;
@@ -390,18 +403,19 @@ async function saveAssistedSwagDraft(surveyId, orgId, reqUser, body = {}, option
     error.statusCode = 400;
     throw error;
   }
-  const items = await postTrainingSurveySwagService.listAvailableItems(
-    orgId,
-    survey.studentResponse.swagOffer.itemIds
-  );
+  const items = await listAssistedSwagItems(survey, mode);
   const item = items.find((row) => text(row.id) === itemId);
   if (!item) {
     const error = new Error('The selected item is not available for this survey.');
     error.statusCode = 400;
     throw error;
   }
-  const sizeId = text(body.sizeId);
-  const colorId = text(body.colorId);
+  const sizeId = text(body.sizeId) || (item.sizes.length === 1 ? item.sizes[0].id : '');
+  const colorId = text(body.colorId) || (item.colors.length === 1 ? item.colors[0].id : '');
+  if ((sizeId && !item.sizes.some((size) => size.id === sizeId))
+    || (colorId && !item.colors.some((color) => color.id === colorId))) {
+    throw Object.assign(new Error('Choose an available size and color.'), { statusCode: 400 });
+  }
   const requireOptionChoices = body.showAddressPage === true;
   if (requireOptionChoices && item.sizes.length > 1 && !sizeId) {
     const error = new Error('Choose a size for your item.');
@@ -413,29 +427,27 @@ async function saveAssistedSwagDraft(surveyId, orgId, reqUser, body = {}, option
     error.statusCode = 400;
     throw error;
   }
-  let deliveryAddress = null;
-  if (body.deliveryAddress && typeof body.deliveryAddress === 'object') {
-    try {
-      deliveryAddress = requireDeliveryAddress(body.deliveryAddress);
-    } catch (_) {
-      deliveryAddress = null;
-    }
-  }
+  const deliveryAddress = body.deliveryAddress === undefined
+    ? undefined
+    : normalizeDeliveryAddress(body.deliveryAddress, { partial: true });
+  if (deliveryAddress === null) throw Object.assign(new Error('Enter a valid delivery address.'), { statusCode: 400 });
   const savedAt = new Date().toISOString();
-  await responseRepository.updateResponse(survey.id, orgId, (current) => {
-    if (!hasPendingAssistedSwag(current)) return null;
+  const saved = await responseRepository.updateResponse(survey.id, orgId, (current) => {
+    if (!hasAssistedSwagStep(current, mode) || !current.offerSwagAfterCompletion || !current.eligibleSwagIds.includes(itemId)
+      || current.studentResponse.overallMark !== survey.studentResponse.overallMark) return null;
     return {
       assistedSwagDraft: {
         itemId,
-        sizeId: sizeId || text(item.sizes[0]?.id),
-        colorId: colorId || text(item.colors[0]?.id),
-        deliveryAddress,
+        sizeId,
+        colorId,
+        deliveryAddress: deliveryAddress ?? current.assistedSwagDraft?.deliveryAddress ?? current.studentResponse.swagOffer?.deliveryAddress,
         showAddressPage: body.showAddressPage === true,
         savedAt
       },
       audit: { ...current.audit, lastUpdateUser: actorId(reqUser), lastUpdateDateTime: savedAt }
     };
   });
+  if (!saved) throw Object.assign(new Error('This SWAG offer is no longer available. Reload the survey.'), { statusCode: 409 });
   return { savedAt, itemId };
 }
 
@@ -443,34 +455,29 @@ async function submitAssistedSwag(surveyId, orgId, reqUser, body = {}, options =
   const mode = normalizeMode(options.mode);
   const ipAddress = options.ipAddress || '';
   const survey = await postTrainingSurveyService.getSurveyById(surveyId, orgId, reqUser, { ipAddress });
-  await assertAssistedSurveyRead(reqUser, surveyId, orgId, ipAddress);
-  if (!canAccessAssistedSwagOffer(survey)) {
-    const error = new Error('This SWAG offer is unavailable. Reopen the survey to continue.');
-    error.statusCode = 403;
-    throw error;
-  }
-  const nextUrl = assistedResponseUrl(surveyId, mode);
-  if (!hasPendingAssistedSwag(survey)) return { nextUrl };
-
-  const selection = body.skip === true
-    ? null
-    : postTrainingSurveySwagService.buildSelection(
-      await postTrainingSurveySwagService.listAvailableItems(orgId, survey.studentResponse.swagOffer.itemIds),
-      body
-    );
+  if (mode === MODES.ADMIN_EDIT) await assertAssistedAccess(reqUser, survey, mode, ipAddress);
+  const nextUrl = assistedResponseUrl(surveyId, MODES.COLLECT);
+  if (!hasAssistedSwagStep(survey, mode)) return { nextUrl };
+  const items = await listAssistedSwagItems(survey, mode);
+  const selection = body.skip === true || !items.length ? null : postTrainingSurveySwagService.buildSelection(items, body);
   const deliveryAddress = selection ? requireDeliveryAddress(body.deliveryAddress) : null;
   await responseRepository.updateResponse(survey.id, orgId, (current) => {
-    if (!hasPendingAssistedSwag(current)) return null;
+    if (!hasAssistedSwagStep(current, mode)) return null;
+    if (selection && (!current.offerSwagAfterCompletion || !current.eligibleSwagIds.includes(selection.itemId)
+      || current.studentResponse.overallMark !== survey.studentResponse.overallMark)) {
+      throw Object.assign(new Error('The selected item is no longer available for this survey.'), { statusCode: 409 });
+    }
+    const previousOffer = current.studentResponse.swagOffer;
     const resolvedAt = new Date().toISOString();
     return {
       studentResponse: {
         ...current.studentResponse,
-        swagOffer: {
-          ...current.studentResponse.swagOffer,
+        swagOffer: !selection && previousOffer?.selection ? previousOffer : {
+          itemIds: items.map((item) => item.id),
           status: selection ? 'selected' : 'skipped',
           selection,
           deliveryAddress,
-          deliveryAddressVersion: 0,
+          deliveryAddressVersion: (previousOffer?.selection ? previousOffer.deliveryAddressVersion ?? 0 : -1) + 1,
           resolvedAt
         }
       },

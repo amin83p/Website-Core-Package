@@ -1,10 +1,10 @@
 <section class="pts-survey-page pts-fulfillment-page" aria-labelledby="ptsPublicTitle">
   <header class="pts-survey-hero">
     <div class="pts-public-kicker">Post Training Survey<% if (isPreview) { %> <span class="pts-public-preview">Preview</span><% } %></div>
-    <h1 id="ptsPublicTitle" tabindex="-1">Choose your SWAG</h1>
+    <h1 id="ptsPublicTitle" tabindex="-1"><%= items.length ? 'Choose your SWAG' : 'SWAG unavailable' %></h1>
     <p id="ptsSwagIntro"><%= usesSampleItems
       ? 'The catalog has no active items. Choose a sample to try the delivery address step.'
-      : 'Thank you for completing the survey. Choose one item below.' %></p>
+      : items.length ? 'Choose one item below.' : 'The assigned items are no longer available. You can still submit your feedback.' %></p>
     <p id="ptsDeliveryIntro" hidden>Enter the address where you’d like your item delivered.</p>
   </header>
 
@@ -66,13 +66,15 @@
     </fieldset>
     <div class="pts-public-actions pts-survey-submit pts-fulfillment-actions pts-assisted-actions">
       <div class="pts-assisted-actions-start">
-        <% if (typeof assistedSurveyId !== 'undefined' && assistedSurveyId && typeof assistedQuestionsUrl !== 'undefined' && assistedQuestionsUrl) { %>
-          <a href="<%= assistedQuestionsUrl %>" class="btn btn-outline-secondary" data-pts-save-swag-draft="true"><i class="bi bi-arrow-left" aria-hidden="true"></i> Back to questions</a>
+        <% if (questionsUrl) { %>
+          <a href="<%= questionsUrl %>" class="btn btn-outline-secondary" data-pts-save-swag-draft="true"><i class="bi bi-arrow-left" aria-hidden="true"></i> Back to questions</a>
         <% } %>
       </div>
       <div class="pts-assisted-actions-end d-flex flex-wrap gap-2">
-        <button type="submit" class="btn btn-primary">Continue to delivery address <i class="bi bi-arrow-right" aria-hidden="true"></i></button>
-        <button type="submit" name="skip" value="true" class="btn btn-outline-secondary">No thanks</button>
+        <% if (items.length) { %>
+          <button type="submit" class="btn btn-primary">Continue to delivery address <i class="bi bi-arrow-right" aria-hidden="true"></i></button>
+        <% } %>
+        <button type="submit" name="skip" value="true" class="btn <%= items.length ? 'btn-outline-secondary' : 'btn-primary' %>"><%= items.length ? 'No thanks' : 'Submit survey' %></button>
       </div>
     </div>
   </form>
@@ -91,11 +93,17 @@
         fields: deliveryAddressFields, fieldPrefix: 'ptsDelivery_', address: null, allowShippingAutofill: !isPreview
       }) %>
       <div class="pts-public-actions pts-survey-submit pts-fulfillment-actions pts-assisted-actions">
-        <div class="pts-assisted-actions-start">
+        <div class="pts-assisted-actions-start d-flex flex-wrap gap-2">
           <button type="button" class="btn btn-outline-secondary" id="ptsSwagBack"><i class="bi bi-arrow-left" aria-hidden="true"></i> Back to items</button>
+          <% if (questionsUrl) { %>
+            <a href="<%= questionsUrl %>" class="btn btn-outline-secondary" data-pts-save-swag-draft="true">Back to questions</a>
+          <% } %>
         </div>
         <div class="pts-assisted-actions-end d-flex flex-wrap gap-2">
           <button type="submit" class="btn btn-primary"><%= isPreview ? 'Finish preview' : 'Save selection and address' %></button>
+          <% if (typeof publicQuestionsUrl !== 'undefined' && publicQuestionsUrl) { %>
+            <button type="submit" name="saveProgress" class="btn btn-outline-secondary">Save progress</button>
+          <% } %>
         </div>
       </div>
     </div>

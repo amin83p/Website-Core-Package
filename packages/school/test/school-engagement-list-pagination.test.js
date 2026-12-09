@@ -14,6 +14,7 @@ const wordController = require('../MVC/controllers/school/wordOfDayController');
 const wisdomController = require('../MVC/controllers/school/wisdomOfDayController');
 const surveyService = require('../MVC/services/school/postTrainingSurveyService');
 const questionnaireAccess = require('../MVC/services/school/postTrainingSurveyQuestionnaireAccessService');
+const surveyPolicy = require('../MVC/services/school/postTrainingSurveyAccessPolicyService');
 const surveyUpdateAccess = require('../MVC/services/school/postTrainingSurveyUpdateAccessService');
 const wordService = require('../MVC/services/school/wordOfDayService');
 const wisdomService = require('../MVC/services/school/wisdomOfDayService');
@@ -47,6 +48,7 @@ test('engagement lists count matches before applying the requested page', async 
     operationId === OPERATIONS.READ_ALL ? readEvaluation : { allowed: false }
   ));
   t.mock.method(questionnaireAccess, 'evaluateCanManageQuestionnaire', async () => false);
+  t.mock.method(surveyPolicy, 'getPolicyForOrg', async () => surveyPolicy.normalizePolicyInput({}));
 
   const rows = Array.from({ length: 13 }, (_, index) => {
     const id = String(index + 1).padStart(2, '0');

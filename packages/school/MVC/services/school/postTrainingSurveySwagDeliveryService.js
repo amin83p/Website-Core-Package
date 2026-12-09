@@ -4,6 +4,7 @@ const surveyService = require('./postTrainingSurveyService');
 const surveyAccess = require('./postTrainingSurveyUpdateAccessService');
 const surveyActivity = require('./postTrainingSurveyActivityService');
 const schoolDataService = require('./schoolDataService');
+const schoolSwagService = require('./schoolSwagService');
 const personAccess = require('./schoolPersonAccessService');
 const studentProfileLinks = require('./schoolStudentProfileLinkService');
 const { collectLabeledContactAddresses } = require('./studentContactInfoHubService');
@@ -14,6 +15,17 @@ function deliveryError(statusCode, message) {
   const error = new Error(message);
   error.statusCode = statusCode;
   return error;
+}
+
+async function getSelectedSwagImage(survey, reqUser) {
+  const itemId = survey.studentResponse?.swagOffer?.selection?.itemId;
+  if (!itemId) return '';
+  try {
+    const item = await schoolSwagService.getSwagById(itemId, survey.orgId, reqUser);
+    return surveyService.listSwagImages(item)[0]?.url || '';
+  } catch (_) {
+    return '';
+  }
 }
 
 async function getStudentFile(survey, reqUser, ipAddress) {
@@ -64,4 +76,4 @@ async function updateDeliveryAddress(surveyId, orgId, reqUser, body, ipAddress) 
   return saved.studentResponse.swagOffer.deliveryAddress;
 }
 
-module.exports = { getStudentFile, updateDeliveryAddress };
+module.exports = { getSelectedSwagImage, getStudentFile, updateDeliveryAddress };

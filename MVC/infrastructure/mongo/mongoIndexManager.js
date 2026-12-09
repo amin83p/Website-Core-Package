@@ -186,7 +186,11 @@ const INDEX_DEFINITIONS = Object.freeze({
         }
       }
     },
-    { key: { orgId: 1, sendAt: -1 }, options: { name: 'idx_email_outbox_org_send_at' } }
+    { key: { orgId: 1, sendAt: -1 }, options: { name: 'idx_email_outbox_org_send_at' } },
+    {
+      key: { orgId: 1, 'meta.source': 1, 'meta.surveyId': 1, status: 1, sentAt: -1, 'meta.tokenId': -1 },
+      options: { name: 'idx_email_outbox_survey_delivery' }
+    }
   ],
   smsOutbox: [
     { key: { id: 1 }, options: { name: 'idx_sms_outbox_id', unique: true } },
