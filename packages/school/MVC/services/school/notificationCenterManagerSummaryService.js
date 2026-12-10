@@ -22,7 +22,8 @@ const {
   zonedWallClockToIso
 } = requireCoreModule('MVC/utils/timezoneUtils');
 const emailOutboxService = requireCoreModule('MVC/services/emailOutboxService');
-
+const appPublicUrlService = requireCoreModule('MVC/services/appPublicUrlService');
+const notificationRuleModel = require('../../models/school/notificationRuleModel');
 const DEFAULT_SUBJECT = '{{RULE_LABEL}} — manager summary ({{TEACHER_COUNT}} teachers, {{TOTAL_ITEM_COUNT}} items)';
 const DEFAULT_BODY_TEXT = [
   'Hi {{MANAGER_NAME}},',
@@ -94,10 +95,19 @@ function buildTeacherSummaryListText(rows = []) {
   return lines.join('\n');
 }
 
-function buildTeacherSummaryListHtml(rows = []) {
-  if (!rows.length) {
-    return `<p style="margin:0;color:${NEWS_MUTED};">No teachers in this run.</p>`;
+function resolveSummaryRecipientColumnLabel(rule = {}) {
+  const ruleType = cleanText(rule?.ruleType).toLowerCase();
+  if (notificationRuleModel.isStudentMetricRuleType(ruleType)) {
+    return 'Recipient';
   }
+  return 'Teacher';
+}
+
+function buildTeacherSummaryListHtml(rows = [], { recipientColumnLabel = 'Teacher' } = {}) {
+  if (!rows.length) {
+    return `<p style="margin:0;color:${NEWS_MUTED};">No recipients in this run.</p>`;
+  }
+  const columnLabel = cleanText(recipientColumnLabel) || 'Recipient';
   const tableClass = NC_EMAIL_CLASSES.summaryTable;
   const bodyRows = rows.map((row) => (
     '<tr>'
@@ -108,7 +118,7 @@ function buildTeacherSummaryListHtml(rows = []) {
   return `<table role="presentation" cellpadding="0" cellspacing="0" class="${tableClass}" width="100%"`
     + ` style="width:100%;border-collapse:collapse;border:1px solid ${NEWS_LINE};border-radius:12px;overflow:hidden;background:#ffffff;">`
     + '<thead><tr style="background:#f4f8fc;">'
-    + `<th style="padding:10px 14px;text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:0.04em;color:${NEWS_MUTED};">Teacher</th>`
+    + `<th style="padding:10px 14px;text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:0.04em;color:${NEWS_MUTED};">${escapeHtml(columnLabel)}</th>`
     + `<th style="padding:10px 14px;text-align:right;font-size:12px;text-transform:uppercase;letter-spacing:0.04em;color:${NEWS_MUTED};">Items</th>`
     + `</tr></thead><tbody>${bodyRows}</tbody></table>`;
 }
@@ -131,7 +141,9 @@ function buildManagerSummaryContext({
     TOTAL_ITEM_COUNT: String(totalItemCount),
     ITEM_COUNT: String(totalItemCount),
     TEACHER_SUMMARY_LIST: buildTeacherSummaryListText(teacherRows),
-    TEACHER_SUMMARY_LIST_HTML: buildTeacherSummaryListHtml(teacherRows)
+    TEACHER_SUMMARY_LIST_HTML: buildTeacherSummaryListHtml(teacherRows, {
+      recipientColumnLabel: resolveSummaryRecipientColumnLabel(rule)
+    })
   };
 }
 
@@ -160,11 +172,14 @@ async function buildManagerSummaryPreview({
   const subjectTemplate = cleanText(custom.subjectTemplate) || DEFAULT_SUBJECT;
   const bodyTextTemplate = cleanText(custom.bodyTextTemplate) || DEFAULT_BODY_TEXT;
   const bodyHtmlTemplate = cleanText(custom.bodyHtmlTemplate) || DEFAULT_BODY_HTML;
-  const subject = notificationCenterEmailComposeService.renderTemplate(subjectTemplate, context);
+  const subjectRendered = notificationCenterEmailComposeService.renderTemplate(subjectTemplate, context);
+  const subject = cleanText(subjectRendered)
+    || `${context.RULE_LABEL} — manager summary (${context.TEACHER_COUNT} teachers, ${context.TOTAL_ITEM_COUNT} items)`;
   const plainText = notificationCenterEmailComposeService.renderTemplate(bodyTextTemplate, context);
   const bodyInner = notificationCenterEmailComposeService.renderTemplate(bodyHtmlTemplate, context);
+  const resolvedBaseUrl = cleanText(baseUrl) || appPublicUrlService.resolvePublicSiteUrl();
   const htmlBody = buildBrandedEmailLayout({
-    baseUrl: cleanText(baseUrl),
+    baseUrl: resolvedBaseUrl,
     eyebrow: 'Manager summary',
     title: context.RULE_LABEL,
     preheader: `Manager summary — ${context.TEACHER_COUNT} teachers, ${context.TOTAL_ITEM_COUNT} items`,
@@ -247,10 +262,12 @@ async function queueManagerSummaryForRun({
       continue;
     }
 
+    const managerSubject = cleanText(preview.subject)
+      || `${cleanText(rule?.label || run?.ruleLabel) || 'Notification rule'} — manager summary`;
     const created = await emailOutboxService.enqueue({
       orgId: orgKey,
       to,
-      subject: preview.subject,
+      subject: managerSubject,
       text: preview.plainText,
       html: preview.htmlBody || undefined,
       sendAt: resolvedSendAt,

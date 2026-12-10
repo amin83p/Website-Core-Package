@@ -11,6 +11,10 @@ const {
 } = requireCoreModule('MVC/utils/timezoneUtils');
 const notificationRuleModel = require('../../models/school/notificationRuleModel');
 const notificationCenterRuleService = require('./notificationCenterRuleService');
+const {
+  resolveNotificationCenterTaskScheduleType,
+  buildNotificationCenterTaskDescription
+} = require('./notificationCenterRulePresentationService');
 
 async function resolveOrgTimeZone(orgId) {
   const orgKey = cleanText(orgId);
@@ -81,21 +85,26 @@ async function syncRuleScheduledTasks(orgId, rule, options = {}) {
   const active = isScheduledTaskEnabledForRule(rule, timezone);
   const sourceRef = buildRuleSourceRef(ruleId);
   const label = cleanText(rule.label) || ruleId;
+  const { scheduleType, daysOfWeek: taskDaysOfWeek } = resolveNotificationCenterTaskScheduleType(daysOfWeek);
+  const input = { ruleId };
+  if (scheduleType === 'weekly' && taskDaysOfWeek.length) {
+    input.daysOfWeek = taskDaysOfWeek;
+  }
 
   return scheduledTaskDefinitionService.upsertDefinition({
     orgId: orgKey,
     packageName: 'SCHOOL',
     taskKey: PREPARE_TASK_KEY,
     label: `Notification centre: ${label}`,
-    description: 'Runs a scheduled notification rule evaluation and stores preview results for review.',
-    scheduleType: 'weekly',
+    description: buildNotificationCenterTaskDescription(rule),
+    scheduleType,
     runAtTime: active ? runAtTime : (runAtTime || '08:00'),
     timezone,
     enabled: active,
     paused: false,
     source: SOURCE,
     sourceRef,
-    input: { ruleId, daysOfWeek }
+    input
   }, options);
 }
 
@@ -198,6 +207,7 @@ module.exports = {
   buildRuleSourceRef,
   isScheduleActive,
   syncRuleScheduledTasks,
+  resolveNotificationCenterTaskScheduleType,
   syncAllRulesForOrg,
   disableNotificationCenterScheduledTasks,
   syncOrgRules,

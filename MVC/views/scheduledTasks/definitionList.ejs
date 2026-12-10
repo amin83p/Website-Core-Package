@@ -129,6 +129,9 @@
           <td class="ps-4">
             <div class="fw-semibold text-dark"><%= row.label || row.taskKey %></div>
             <div class="x-small text-muted"><%= row.packageName || 'CORE' %> · <%= row.source || 'manual' %></div>
+            <% if (row.source === 'school.notificationCenter' && row.description) { %>
+              <div class="x-small text-muted mt-1"><%= row.description %></div>
+            <% } %>
           </td>
           <td class="font-monospace small"><%= row.taskKey %></td>
           <td><%= row.orgId || 'System' %></td>

@@ -1,7 +1,5 @@
 'use strict';
 
-
-
 const notificationRunModel = require('../../models/school/notificationRunModel');
 
 const notificationCenterRuleService = require('./notificationCenterRuleService');
@@ -10,13 +8,20 @@ const notificationCenterEvaluatorRegistry = require('./notificationCenterEvaluat
 
 const notificationCenterDeliveryService = require('./notificationCenterDeliveryService');
 const notificationCenterLegacyDeliveryAdapter = require('./notificationCenterLegacyDeliveryAdapter');
+const notificationCenterComposeService = require('./notificationCenterComposeService');
 const notificationRuleModel = require('../../models/school/notificationRuleModel');
 
 const schoolDataService = require('./schoolDataService');
 
 const { requireCoreModule } = require('./schoolCoreContracts');
 
+const appPublicUrlService = requireCoreModule('MVC/services/appPublicUrlService');
 const { idsEqual } = requireCoreModule('MVC/utils/idAdapter');
+const {
+  getTodayDateKeyInTimezone,
+  resolveActiveOrgTimezoneFromUser,
+  resolveDefaultTimezone
+} = requireCoreModule('MVC/utils/timezoneUtils');
 
 
 
@@ -41,6 +46,13 @@ function resolveReqUser(orgId, reqUser) {
     return notificationCenterRuleService.buildNcReqUser(orgId, getActorId(reqUser));
   }
   return notificationCenterRuleService.buildNcReqUser(orgId, reqUser);
+}
+
+function resolveDefaultAsOfDate(user, explicit = '') {
+  const token = cleanText(explicit);
+  if (token) return token;
+  const tz = resolveActiveOrgTimezoneFromUser(user) || resolveDefaultTimezone();
+  return getTodayDateKeyInTimezone(tz);
 }
 
 
@@ -79,8 +91,6 @@ async function executeRun({
 
   if (!evaluator) throw new Error(`Unsupported rule type: ${rule.ruleType}`);
 
-
-
   const run = await schoolDataService.addData('notificationRuns', {
 
     orgId: orgKey,
@@ -95,7 +105,7 @@ async function executeRun({
 
     status: 'pending',
 
-    asOfDate: cleanText(asOfDate) || cleanText(new Date().toISOString().slice(0, 10)),
+    asOfDate: resolveDefaultAsOfDate(user, asOfDate),
 
     auditUserId: getActorId(user)
 
@@ -105,6 +115,8 @@ async function executeRun({
 
   try {
 
+    const evaluationUser = user || reqUser;
+
     const { findings = [] } = await evaluator.evaluate({
 
       orgId: orgKey,
@@ -113,13 +125,15 @@ async function executeRun({
 
       asOfDate: run.asOfDate,
 
-      reqUser: user || reqUser
+      reqUser: evaluationUser
 
     });
 
     const grouped = evaluator.groupFindings(findings, rule);
 
     const batches = [];
+    const emailBaseUrl = appPublicUrlService.resolvePublicSiteUrl();
+    const orgTimeZone = await notificationCenterComposeService.resolveOrgTimeZone(orgKey);
 
     for (const [recipientPersonId, items] of grouped.entries()) {
 
@@ -129,7 +143,13 @@ async function executeRun({
 
         items,
 
-        rule
+        rule,
+
+        orgId: orgKey,
+
+        baseUrl: emailBaseUrl,
+
+        orgTimeZone
 
       });
 
@@ -170,7 +190,8 @@ async function executeRun({
 
 
     if (queueDelivery) {
-      if (notificationRuleModel.isDailyDigestNotificationTiming(rule)) {
+      const useBatchDispatch = notificationRuleModel.shouldUseNotificationCenterRunBatchDispatch(rule);
+      if (useBatchDispatch) {
         await notificationCenterDeliveryService.dispatchRunBatches({
           orgId: orgKey,
           rule,
@@ -186,12 +207,9 @@ async function executeRun({
       }
     }
 
-
-
     return updated;
 
   } catch (error) {
-
     await schoolDataService.updateData('notificationRuns', run.id, {
 
       status: 'failed',

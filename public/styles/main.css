@@ -4511,6 +4511,14 @@ a .spinner-border.spinner-border-sm,
   letter-spacing: -0.01em;
 }
 
+.nc-rule-tile-icons {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
 .nc-rule-tile--runnable {
   cursor: pointer;
 }

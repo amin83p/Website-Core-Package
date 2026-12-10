@@ -55,6 +55,46 @@ test('normalizeCriteria coerces student metric departmentIds from array and stri
   assert.deepEqual(fromString.departmentIds, ['DEPT/X']);
 });
 
+test('normalizeCriteria coerces student scope and daily session status fields', () => {
+  const criteria = notificationRuleModel.normalizeCriteria({
+    sessionDateRange: { type: 'two_weeks' },
+    thresholds: { minAbsenceCount: { enabled: true, value: 2 } },
+    studentIds: ['STU_B', 'STU_A'],
+    evaluationMode: 'daily_session_status',
+    sessionStatuses: {
+      absent: { enabled: true },
+      late: { enabled: false },
+      leftEarly: { enabled: 'true' },
+      present: false
+    }
+  }, 'student_poor_attendance');
+
+  assert.deepEqual(criteria.studentIds, ['STU_A', 'STU_B']);
+  assert.equal(criteria.evaluationMode, 'daily_session_status');
+  assert.equal(criteria.sessionStatuses.absent.enabled, true);
+  assert.equal(criteria.sessionStatuses.late.enabled, false);
+  assert.equal(criteria.sessionStatuses.leftEarly.enabled, true);
+  assert.equal(criteria.sessionStatuses.present.enabled, false);
+});
+
+test('sanitizeRuleInput requires session statuses for daily student metric rules', () => {
+  assert.throws(() => notificationRuleModel.sanitizeRuleInput({
+    orgId: 'ORG1',
+    label: 'Daily watch',
+    ruleType: 'student_poor_attendance',
+    criteria: {
+      evaluationMode: 'daily_session_status',
+      sessionStatuses: {
+        absent: { enabled: false },
+        late: { enabled: false },
+        leftEarly: { enabled: false },
+        present: { enabled: false }
+      }
+    },
+    managerSummary: { recipientPersonIds: ['PERSON/1'] }
+  }), /session status/i);
+});
+
 test('sanitizeRuleInput requires managers and thresholds for student metric rules', () => {
   assert.throws(() => notificationRuleModel.sanitizeRuleInput({
     orgId: 'ORG1',
@@ -184,6 +224,122 @@ test('evaluatePoorPunctualityThresholds respects AND/OR logic', () => {
 test('registry exposes student metric evaluators', () => {
   assert.ok(registry.getEvaluator('student_poor_attendance'));
   assert.ok(registry.getEvaluator('student_poor_punctuality'));
+});
+
+test('classifySessionRecordStatuses detects absent late and on-time present', () => {
+  const absent = { expectedForSession: true, status: 'absent', date: '2026-09-10' };
+  assert.ok(studentMetrics.classifySessionRecordStatuses(absent).has('absent'));
+
+  const late = {
+    expectedForSession: true,
+    status: 'present',
+    lateMinutes: 12,
+    earlyLeaveMinutes: 0
+  };
+  const classifiedLate = studentMetrics.classifySessionRecordStatuses(late);
+  assert.ok(classifiedLate.has('late'));
+  assert.ok(!classifiedLate.has('present'));
+
+  const onTime = {
+    expectedForSession: true,
+    status: 'present',
+    lateMinutes: 0,
+    earlyLeaveMinutes: 0
+  };
+  assert.ok(studentMetrics.classifySessionRecordStatuses(onTime).has('present'));
+});
+
+test('evaluatePoorAttendanceThresholds matches metric session status conditions in period', () => {
+  const metrics = {
+    _rollupRecords: [
+      { expectedForSession: true, status: 'absent', date: '2026-09-10', sessionId: 'A1' },
+      { expectedForSession: true, status: 'absent', date: '2026-09-11', sessionId: 'A2' },
+      {
+        expectedForSession: true,
+        status: 'present',
+        lateMinutes: 10,
+        earlyLeaveMinutes: 0,
+        date: '2026-09-12',
+        sessionId: 'L1'
+      }
+    ]
+  };
+  const criteria = {
+    metricConditions: [{ status: 'absent', minOccurrences: 2, enabled: true }],
+    conditionLogic: 'any',
+    thresholds: {
+      minAbsenceCount: { enabled: false, value: 1 },
+      minConsecutiveAbsenceSessions: { enabled: false, value: 1 },
+      maxAttendancePercent: { enabled: false, value: 80 }
+    }
+  };
+  const hit = studentMetrics.evaluatePoorAttendanceThresholds(metrics, criteria);
+  assert.equal(hit.matches, true);
+
+  const criteriaLate = {
+    metricConditions: [{ status: 'late', minOccurrences: 1, enabled: true }],
+    conditionLogic: 'all',
+    thresholds: {
+      minAbsenceCount: { enabled: true, value: 99 },
+      minConsecutiveAbsenceSessions: { enabled: false, value: 1 },
+      maxAttendancePercent: { enabled: false, value: 80 }
+    }
+  };
+  const lateHit = studentMetrics.evaluatePoorAttendanceThresholds(metrics, criteriaLate);
+  assert.equal(lateHit.matches, false);
+
+  const lateOnly = studentMetrics.evaluatePoorAttendanceThresholds(metrics, {
+    ...criteriaLate,
+    conditionLogic: 'any'
+  });
+  assert.equal(lateOnly.matches, true);
+});
+
+test('evaluateDailySessionStatus matches enabled statuses on run date only', () => {
+  const metrics = {
+    _rollupRecords: [
+      { expectedForSession: true, status: 'absent', date: '2026-09-10', sessionId: 'S1' },
+      { expectedForSession: true, status: 'absent', date: '2026-09-09', sessionId: 'S0' }
+    ]
+  };
+  const criteria = {
+    sessionStatuses: { absent: { enabled: true }, late: { enabled: false }, leftEarly: { enabled: false }, present: { enabled: false } }
+  };
+  const hit = studentMetrics.evaluateDailySessionStatus(metrics, criteria, '2026-09-10');
+  assert.equal(hit.matches, true);
+  assert.deepEqual(hit.matchedStatuses, ['absent']);
+  assert.equal(hit.dailyMatches.length, 1);
+
+  const miss = studentMetrics.evaluateDailySessionStatus(metrics, criteria, '2026-09-11');
+  assert.equal(miss.matches, false);
+});
+
+test('filterAggregatesByStudentIds limits evaluation rows', () => {
+  const aggregates = [
+    { studentId: 'STU_A', name: 'A' },
+    { studentId: 'STU_B', name: 'B' }
+  ];
+  const filtered = studentMetrics.filterAggregatesByStudentIds(aggregates, ['STU_B']);
+  assert.equal(filtered.length, 1);
+  assert.equal(filtered[0].studentId, 'STU_B');
+});
+
+test('resolveStudentMetricTableRow maps daily status payload to table columns', () => {
+  const row = studentMetrics.resolveStudentMetricTableRow({
+    payload: {
+      evaluationMode: 'daily_session_status',
+      studentId: 'S1',
+      period: { fromDate: '2026-09-10', throughDate: '2026-09-10' },
+      name: 'Daily Student',
+      matchedStatuses: ['absent', 'late'],
+      dailyMatches: [{ sessionId: 'S1' }, { sessionId: 'S2' }],
+      metrics: { classNames: ['Homeroom'] }
+    }
+  }, 'student_poor_attendance', {});
+  assert.equal(row.kind, 'daily_status');
+  assert.match(row.missedLabel, /Absent/);
+  assert.match(row.missedLabel, /Late/);
+  assert.equal(row.percentLabel, '2 session(s)');
 });
 
 test('resolveStudentMetricTableRow maps attendance payload to table columns', () => {

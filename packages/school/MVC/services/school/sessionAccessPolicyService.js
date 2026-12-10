@@ -4,6 +4,7 @@ const { validateCustomMappings } = require('./sessionNotificationEmailPlaceholde
 const SEND_WHEN_VALUES = Object.freeze(['same_day', 'next_day', 'daily_all']);
 const DAILY_DIGEST_SESSION_ID = 'daily_digest';
 const SESSION_DATE_RANGE_TYPES = Object.freeze([
+  'today',
   'this_week',
   'two_weeks',
   'this_month',

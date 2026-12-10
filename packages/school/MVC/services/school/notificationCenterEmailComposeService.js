@@ -288,7 +288,7 @@ function buildDefaultTemplates(ruleType = '') {
       bodyText: [
         'Hi {{TEACHER_NAME}},',
         '',
-        'Students below the attendance thresholds for {{PERIOD_LABEL}}:',
+        'The following students matched this rule\'s attendance criteria for {{PERIOD_LABEL}}:',
         '',
         '{{STUDENT_LIST}}',
         '',
@@ -297,7 +297,7 @@ function buildDefaultTemplates(ruleType = '') {
       ].join('\n'),
       bodyHtml: [
         `<p class="${NC_EMAIL_CLASSES.prose}" style="margin:0 0 18px;font-size:16px;color:${NEWS_INK};">Hi {{TEACHER_NAME}},</p>`,
-        `<p class="${NC_EMAIL_CLASSES.prose}" style="margin:0 0 20px;color:${NEWS_MUTED};">Students below the attendance thresholds for <strong>{{PERIOD_LABEL}}</strong>:</p>`,
+        `<p class="${NC_EMAIL_CLASSES.prose}" style="margin:0 0 20px;color:${NEWS_MUTED};">The following students matched this rule&rsquo;s attendance criteria for <strong>{{PERIOD_LABEL}}</strong>:</p>`,
         `<div style="padding:14px 16px;border:1px solid ${NEWS_LINE};border-radius:12px;background:#f8fbfd;">{{STUDENT_LIST_HTML}}</div>`,
         `<p class="${NC_EMAIL_CLASSES.prose}" style="margin:24px 0 0;color:${NEWS_MUTED};">Thank you,<br><strong style="color:${NEWS_INK};">{{ORG_NAME}}</strong></p>`
       ].join(''),
@@ -311,7 +311,7 @@ function buildDefaultTemplates(ruleType = '') {
       bodyText: [
         'Hi {{TEACHER_NAME}},',
         '',
-        'Students below the punctuality thresholds for {{PERIOD_LABEL}}:',
+        'The following students matched this rule\'s punctuality criteria for {{PERIOD_LABEL}}:',
         '',
         '{{STUDENT_LIST}}',
         '',
@@ -320,7 +320,7 @@ function buildDefaultTemplates(ruleType = '') {
       ].join('\n'),
       bodyHtml: [
         `<p class="${NC_EMAIL_CLASSES.prose}" style="margin:0 0 18px;font-size:16px;color:${NEWS_INK};">Hi {{TEACHER_NAME}},</p>`,
-        `<p class="${NC_EMAIL_CLASSES.prose}" style="margin:0 0 20px;color:${NEWS_MUTED};">Students below the punctuality thresholds for <strong>{{PERIOD_LABEL}}</strong>:</p>`,
+        `<p class="${NC_EMAIL_CLASSES.prose}" style="margin:0 0 20px;color:${NEWS_MUTED};">The following students matched this rule&rsquo;s punctuality criteria for <strong>{{PERIOD_LABEL}}</strong>:</p>`,
         `<div style="padding:14px 16px;border:1px solid ${NEWS_LINE};border-radius:12px;background:#f8fbfd;">{{STUDENT_LIST_HTML}}</div>`,
         `<p class="${NC_EMAIL_CLASSES.prose}" style="margin:24px 0 0;color:${NEWS_MUTED};">Thank you,<br><strong style="color:${NEWS_INK};">{{ORG_NAME}}</strong></p>`
       ].join(''),
@@ -349,10 +349,12 @@ function buildStudentMetricListText(items = [], baseUrl = '', ruleType = '', cri
   const rows = list.map((item) => studentMetricsRuleService.resolveStudentMetricTableRow(item, ruleType, criteria));
   const nameWidth = Math.max(7, ...rows.map((row) => row.name.length));
   const classWidth = Math.max(5, ...rows.map((row) => row.classNameLabel.length));
-  const missedHeader = ruleType === 'student_poor_punctuality' ? 'Issues' : 'Missed';
+  const isDaily = criteria?.evaluationMode === 'daily_session_status';
+  const missedHeader = isDaily ? 'Status' : (ruleType === 'student_poor_punctuality' ? 'Issues' : 'Missed');
+  const percentHeader = isDaily ? 'Sessions' : '%';
   const lines = [
-    `${'Student'.padEnd(nameWidth)}  ${missedHeader.padEnd(6)}  %       ${'Class'.padEnd(classWidth)}`,
-    `${'-'.repeat(nameWidth)}  ${'-'.repeat(6)}  ------  ${'-'.repeat(classWidth)}`
+    `${'Student'.padEnd(nameWidth)}  ${missedHeader.padEnd(6)}  ${percentHeader.padEnd(7)}  ${'Class'.padEnd(classWidth)}`,
+    `${'-'.repeat(nameWidth)}  ${'-'.repeat(6)}  ${'-'.repeat(7)}  ${'-'.repeat(classWidth)}`
   ];
   rows.forEach((row) => {
     const href = resolveStudentMetricHref(row.href, baseUrl);
@@ -378,7 +380,9 @@ function buildStudentMetricListHtml(items = [], baseUrl = '', ruleType = '', cri
   if (!list.length) {
     return `<p style="margin:0;color:${NEWS_MUTED};">No students matched this rule.</p>`;
   }
-  const missedHeader = ruleType === 'student_poor_punctuality' ? 'Late / early' : 'Missed sessions';
+  const isDaily = criteria?.evaluationMode === 'daily_session_status';
+  const missedHeader = isDaily ? 'Status today' : (ruleType === 'student_poor_punctuality' ? 'Late / early' : 'Missed sessions');
+  const percentHeader = isDaily ? 'Sessions' : (ruleType === 'student_poor_punctuality' ? 'Punctuality %' : 'Attendance %');
   const tableClass = NC_EMAIL_CLASSES.summaryTable;
   const bodyRows = list.map((item) => {
     const row = studentMetricsRuleService.resolveStudentMetricTableRow(item, ruleType, criteria);
@@ -401,7 +405,7 @@ function buildStudentMetricListHtml(items = [], baseUrl = '', ruleType = '', cri
     '<thead><tr style="background:#f4f8fc;">',
     `<th style="padding:10px 14px;text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:0.04em;color:${NEWS_MUTED};">Student</th>`,
     `<th style="padding:10px 14px;text-align:right;font-size:12px;text-transform:uppercase;letter-spacing:0.04em;color:${NEWS_MUTED};">${escapeHtml(missedHeader)}</th>`,
-    `<th style="padding:10px 14px;text-align:right;font-size:12px;text-transform:uppercase;letter-spacing:0.04em;color:${NEWS_MUTED};">%</th>`,
+    `<th style="padding:10px 14px;text-align:right;font-size:12px;text-transform:uppercase;letter-spacing:0.04em;color:${NEWS_MUTED};">${escapeHtml(percentHeader)}</th>`,
     `<th style="padding:10px 14px;text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:0.04em;color:${NEWS_MUTED};">Class</th>`,
     `</tr></thead><tbody>${bodyRows}</tbody></table>`
   ].join('');
@@ -607,10 +611,24 @@ async function buildEmailPreview({
   const sessionEntries = mapItemsToSessionEntries(items);
   const custom = readEmailTemplates(rule);
   const defaults = buildDefaultTemplates(ruleType);
-  const periodLabel = sessionUncompletedNotificationService.describeSessionDateRange(
-    rule?.criteria?.sessionDateRange || {}
+  const criteria = rule?.criteria && typeof rule.criteria === 'object' ? rule.criteria : {};
+  const periodFromItems = studentMetricsRuleService.collectStudentMetricReportPeriod(items);
+  const asOfForPeriod = cleanText(periodFromItems.throughDate) || cleanText(periodFromItems.fromDate);
+  const periodLabel = sessionUncompletedNotificationService.formatNotificationEmailPeriodLabel(
+    criteria.sessionDateRange || {},
+    asOfForPeriod
   );
   const resolvedBaseUrl = cleanText(baseUrl) || appPublicUrlService.resolvePublicSiteUrl();
+  let resolvedOrgName = cleanText(orgName);
+  if (!resolvedOrgName && cleanText(orgId)) {
+    try {
+      const organizationModel = requireCoreModule('MVC/models/organizationModel');
+      const row = await organizationModel.getOrganizationById(orgId);
+      resolvedOrgName = cleanText(row?.name || row?.displayName || row?.title);
+    } catch (_) {
+      resolvedOrgName = '';
+    }
+  }
   const context = await buildListContext({
     items,
     sessionEntries,
@@ -618,7 +636,7 @@ async function buildEmailPreview({
     orgTimeZone,
     baseUrl: resolvedBaseUrl,
     teacherName: name,
-    orgName,
+    orgName: resolvedOrgName,
     ruleLabel,
     periodLabel,
     ruleType,

@@ -14,6 +14,7 @@ const notificationCenterComposeService = require('../../services/school/notifica
 const notificationCenterEmailComposeService = require('../../services/school/notificationCenterEmailComposeService');
 const notificationCenterManagerSummaryService = require('../../services/school/notificationCenterManagerSummaryService');
 const notificationCenterRulesViewPreferencesService = require('../../services/school/notificationCenterRulesViewPreferencesService');
+const notificationCenterRulePresentationService = require('../../services/school/notificationCenterRulePresentationService');
 const personDisplayNameService = require('../../services/school/personDisplayNameService');
 const weeklyReportsHubService = require('../../services/school/weeklyReportsHubService');
 
@@ -31,6 +32,9 @@ const { OPERATIONS } = require('../../../config/accessConstants');
 const notificationCenterOperationPolicyService = require('../../services/school/notificationCenterOperationPolicyService');
 
 const { requireCoreModule } = require('../../services/school/schoolCoreContracts');
+
+const studentModel = require('../../models/school/studentModel');
+const { toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 
 const paginate = requireCoreModule('MVC/utils/paginationHelper');
 const { stripPaginationFromQuery } = require('../../services/school/schoolPaginationUtils');
@@ -118,6 +122,58 @@ async function listNcOutboxRowsForDisplay(orgId, reqUser, { limit = 20 } = {}) {
 
 
 
+async function buildNotificationCenterStudentRecipients(criteriaStudentIds = []) {
+  const ids = Array.isArray(criteriaStudentIds)
+    ? criteriaStudentIds.map((raw) => toPublicId(String(raw || '').trim())).filter(Boolean)
+    : [];
+  if (!ids.length) return [];
+
+  let allStudents = [];
+  try {
+    allStudents = await studentModel.getAllStudents();
+  } catch (_error) {
+    allStudents = [];
+  }
+  const byRecordId = new Map();
+  const byPersonId = new Map();
+  const byCustomId = new Map();
+  (Array.isArray(allStudents) ? allStudents : []).forEach((student) => {
+    const recordId = toPublicId(student?.id);
+    if (recordId) byRecordId.set(recordId.toLowerCase(), student);
+    const personId = toPublicId(student?.personId);
+    if (personId) byPersonId.set(personId.toLowerCase(), student);
+    const customId = String(student?.customStudentId || '').trim();
+    if (customId) byCustomId.set(customId.toLowerCase(), student);
+  });
+
+  const rows = [];
+  for (const token of ids) {
+    const key = String(token || '').toLowerCase();
+    const student = byRecordId.get(key) || byPersonId.get(key) || byCustomId.get(key) || null;
+    const studentId = toPublicId(student?.id || token);
+    let displayName = '';
+    if (student) {
+      const personId = toPublicId(student.personId);
+      if (personId) {
+        displayName = await personDisplayNameService.resolvePersonDisplayName(personId, { fallback: '' });
+      }
+      if (!displayName) {
+        const parts = [student.firstName, student.lastName].map((p) => String(p || '').trim()).filter(Boolean);
+        displayName = parts.join(' ');
+      }
+    }
+    if (!displayName) displayName = studentId;
+    const publicIdLabel = String(student?.customStudentId || studentId).trim() || studentId;
+    rows.push({
+      studentId,
+      name: displayName,
+      displayName,
+      publicIdLabel
+    });
+  }
+  return rows;
+}
+
 function parseSelectionKeys(body = {}) {
 
   const raw = body.selectionKeys ?? body['selectionKeys[]'] ?? body.selectionKey;
@@ -177,9 +233,19 @@ async function baseView(req, res, extra = {}) {
 
     isRuleOutsideActivityWindow,
 
+    isRuleScheduleConfigured: notificationRuleModel.isRuleScheduleConfigured,
+
     access,
 
     isRunViewedByUser: notificationCenterRunService.isRunViewedByUser,
+
+    formatRuleRunScheduleSummary: (rule) => notificationCenterRulePresentationService.formatRuleRunScheduleSummary(rule, orgTimeZone),
+
+    formatRuleCriteriaSummary: (rule) => notificationCenterRulePresentationService.formatRuleCriteriaSummary(rule),
+
+    formatRuleDeliverySummary: (rule) => notificationCenterRulePresentationService.formatRuleDeliverySummary(rule),
+
+    formatRuleAtAGlance: (rule) => notificationCenterRulePresentationService.formatRuleAtAGlance(rule, orgTimeZone),
 
     ...extra
 
@@ -387,6 +453,14 @@ async function showRuleForm(req, res) {
 
     const departmentOptions = await weeklyReportsHubService.resolveWeeklyReportsDepartmentOptions(req.user);
 
+    const criteriaStudentIds = Array.isArray(rule?.criteria?.studentIds) ? rule.criteria.studentIds : [];
+    const ruleAtAGlance = notificationCenterRulePresentationService.formatRuleAtAGlance(
+      rule,
+      String(req.orgTimeZone || req.user?.activeOrgTimeZone || resolveActiveOrgTimezoneFromUser(req.user) || resolveDefaultTimezone()).trim()
+    );
+
+    const studentRecipients = await buildNotificationCenterStudentRecipients(criteriaStudentIds);
+
     return res.render('school/notificationCenter/ruleForm', await baseView(req, res, {
 
       title: isEdit ? 'Edit Notification Rule' : 'New Notification Rule',
@@ -396,6 +470,10 @@ async function showRuleForm(req, res) {
       rule,
 
       managerRecipients,
+
+      studentRecipients,
+
+      ruleAtAGlance,
 
       departmentOptions
 
@@ -650,6 +728,10 @@ async function showRun(req, res) {
       cycleDate: run.asOfDate
     });
 
+    const ruleAtAGlance = rule
+      ? notificationCenterRulePresentationService.formatRuleAtAGlance(rule, managerTimeZone)
+      : null;
+
     return res.render('school/notificationCenter/runDetail', await baseView(req, res, {
 
       title: `Run review: ${run.ruleLabel || run.id}`,
@@ -657,6 +739,8 @@ async function showRun(req, res) {
       run,
 
       rule,
+
+      ruleAtAGlance,
 
       presentationTree,
 

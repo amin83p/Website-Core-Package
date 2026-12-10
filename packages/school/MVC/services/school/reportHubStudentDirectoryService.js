@@ -10,6 +10,7 @@ const schoolStudentProfileLinkService = require('./schoolStudentProfileLinkServi
 const { requireCoreModule } = require('./schoolCoreContracts');
 const { getActiveOrgIdOrThrow } = requireCoreModule('MVC/utils/orgContextUtils');
 const { toPublicId } = requireCoreModule('MVC/utils/idAdapter');
+const { formatPersonGenderLabel } = requireCoreModule('MVC/constants/personGenderConstants');
 const accessService = requireCoreModule('MVC/services/security');
 const { SECTIONS, OPERATIONS } = require('../../../config/accessConstants');
 const { CANONICAL_STUDENT_PICKER_SEARCH_FIELDS } = require('../../../config/studentPickerSearchFields');
@@ -305,7 +306,8 @@ async function buildPersonalProfile(studentId, req) {
   const phones = collectPersonPhones(person);
   const addresses = collectPersonAddresses(person);
   const dateOfBirth = normalizeText(demographics.dateOfBirth || person?.dateOfBirth);
-  const gender = normalizeText(demographics.gender);
+  const genderToken = normalizeText(demographics.gender).toLowerCase();
+  const gender = formatPersonGenderLabel(genderToken) || genderToken;
   const feeCategory = normalizeText(student.feeCategory);
   const claimNumbers = resolveClaimNumbersForProfile(student);
   const clbLevelHistory = reportService.getSortedClbLevelHistory(student);
@@ -413,11 +415,14 @@ async function buildPersonalProfile(studentId, req) {
 
 function classifyHubStudentGender(raw) {
   const g = normalizeText(raw).toLowerCase();
-  if (!g || g === 'u' || g === 'unknown' || g === 'unspecified' || g === 'prefer not to say') {
-    return 'other';
+  if (!g || g === 'u') return 'unknown';
+  if (g === 'unknown' || g === 'unspecified' || g === 'prefer not to say' || g === 'prefer_not_to_say') {
+    return 'unknown';
   }
   if (g === 'f' || g === 'female' || g.startsWith('female')) return 'female';
   if (g === 'm' || g === 'male' || g.startsWith('male')) return 'male';
+  if (g === 'nonbinary' || g === 'non-binary') return 'other';
+  if (g === 'other') return 'other';
   return 'other';
 }
 
@@ -431,7 +436,7 @@ async function getStudentPopulationSummary(req) {
     personIds: students.map((student) => student.personId)
   });
 
-  const counts = { total: students.length, female: 0, male: 0, other: 0 };
+  const counts = { total: students.length, female: 0, male: 0, other: 0, unknown: 0 };
   students.forEach((student) => {
     const person = personById.get(toPublicId(student.personId));
     const demographics = person?.demographics && typeof person.demographics === 'object' ? person.demographics : {};

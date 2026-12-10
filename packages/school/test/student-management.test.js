@@ -267,4 +267,6 @@ test('student directory service classifies gender buckets for population summary
   assert.equal(reportHubStudentDirectoryService.classifyHubStudentGender('female'), 'female');
   assert.equal(reportHubStudentDirectoryService.classifyHubStudentGender('Male'), 'male');
   assert.equal(reportHubStudentDirectoryService.classifyHubStudentGender('other'), 'other');
+  assert.equal(reportHubStudentDirectoryService.classifyHubStudentGender('unknown'), 'unknown');
+  assert.equal(reportHubStudentDirectoryService.classifyHubStudentGender('unspecified'), 'unknown');
 });

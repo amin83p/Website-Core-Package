@@ -10,8 +10,13 @@
     ? isStudentMetricRuleType(rule?.ruleType)
   : false;
   const selectionUnit = isStudentMetricRun ? 'student' : 'session';
-  const missedColLabel = rule?.ruleType === 'student_poor_punctuality' ? 'Late / early' : 'Missed sessions';
-  const percentColLabel = rule?.ruleType === 'student_poor_punctuality' ? 'Punctuality %' : 'Attendance %';
+  const isDailyStudentMetric = isStudentMetricRun && rule?.criteria?.evaluationMode === 'daily_session_status';
+  const missedColLabel = isDailyStudentMetric
+    ? 'Status today'
+    : (rule?.ruleType === 'student_poor_punctuality' ? 'Late / early' : 'Missed sessions');
+  const percentColLabel = isDailyStudentMetric
+    ? 'Sessions'
+    : (rule?.ruleType === 'student_poor_punctuality' ? 'Punctuality %' : 'Attendance %');
 
 %>
 
@@ -192,9 +197,22 @@
 
         · <%= run.batchCount || 0 %> teacher(s)
 
-        · As of <%= presentationTree.asOfDate || run.asOfDate || '' %>
+        <% if (run.startedAt && typeof formatOrgDateTime === 'function') { %>
+          · Run started <strong><%= formatOrgDateTime(run.startedAt) %></strong>
+        <% } %>
+
+        · Evaluation date <strong><%= presentationTree.asOfDate || run.asOfDate || '' %></strong>
+
+        <% if (ruleAtAGlance && typeof ruleAtAGlance === 'object') { %>
+          <span class="d-none d-xl-inline"> · <%= ruleAtAGlance.criteria %></span>
+        <% } %>
 
       </div>
+      <% if (ruleAtAGlance && typeof ruleAtAGlance === 'object') { %>
+        <div class="small text-muted mt-1 d-xl-none">
+          <%= ruleAtAGlance.runSchedule %> · <%= ruleAtAGlance.criteria %>
+        </div>
+      <% } %>
 
     </div>
 

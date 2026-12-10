@@ -30,6 +30,10 @@
             <td class="ps-4">
               <% if (showRuleMetadata) { %>
               <div class="fw-semibold text-dark"><%= rule.label %></div>
+              <% if (typeof formatRuleRunScheduleSummary === 'function') { %>
+                <div class="x-small text-muted mt-1"><%= formatRuleRunScheduleSummary(rule) %></div>
+                <div class="x-small text-muted"><%= typeof formatRuleCriteriaSummary === 'function' ? formatRuleCriteriaSummary(rule) : '' %></div>
+              <% } %>
               <% } else { %>
               <span class="text-muted">—</span>
               <% } %>
@@ -79,6 +83,8 @@
     <div class="nc-rules-tile-grid">
       <% (data || []).forEach((rule) => { %>
         <% const ruleLabel = String(rule.label || rule.ruleType || 'Rule').trim(); %>
+        <% const scheduleOn = typeof isRuleScheduleConfigured === 'function' ? isRuleScheduleConfigured(rule) === true : (rule.schedule?.scheduleEnabled === true); %>
+        <% const emailOn = rule.channels?.email?.enabled === true; %>
         <article
           class="nc-rule-tile<%= access?.canRunNow ? ' nc-rule-tile--runnable' : '' %>"
           data-nc-rule-id="<%= rule.id %>"
@@ -101,6 +107,10 @@
             </div>
           <% } %>
           <span class="nc-rule-tile-name" title="<%= ruleLabel %>"><%= ruleLabel %></span>
+          <div class="nc-rule-tile-icons mt-2" aria-label="Rule delivery indicators">
+            <i class="bi <%= scheduleOn ? 'bi-calendar-check text-success' : 'bi-calendar-x text-muted' %>" title="<%= scheduleOn ? 'Scheduled evaluation on' : 'Scheduled evaluation off' %>"></i>
+            <i class="bi <%= emailOn ? 'bi-envelope-fill text-primary' : 'bi-envelope text-muted' %>" title="<%= emailOn ? 'Email delivery on' : 'Email delivery off' %>"></i>
+          </div>
         </article>
       <% }) %>
     </div>

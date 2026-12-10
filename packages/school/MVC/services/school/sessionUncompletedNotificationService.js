@@ -117,6 +117,9 @@ async function resolveSessionDateRangeBounds({
   let fromDate = '';
 
   switch (type) {
+    case 'today':
+      fromDate = cutoff;
+      break;
     case 'this_week':
       fromDate = startOfWeekMondayDateKey(cutoff);
       break;
@@ -153,6 +156,7 @@ async function resolveSessionDateRangeBounds({
 function describeSessionDateRange(sessionDateRange = {}) {
   const type = cleanText(sessionDateRange?.type) || 'this_week';
   const labels = {
+    today: 'today',
     this_week: 'this week',
     two_weeks: 'the last two weeks',
     this_month: 'this month',
@@ -160,6 +164,32 @@ function describeSessionDateRange(sessionDateRange = {}) {
     days_before_today: `the last ${sessionDateRange?.daysBeforeToday || '?'} day(s)`
   };
   return labels[type] || type;
+}
+
+function formatNotificationEmailPeriodLabel(sessionDateRange = {}, asOfDate = '') {
+  const type = cleanText(sessionDateRange?.type) || 'this_week';
+  const dateKey = cleanDateKey(asOfDate);
+  switch (type) {
+    case 'today':
+      return dateKey ? `today (${dateKey})` : 'today';
+    case 'this_week':
+      return dateKey ? `this week (ending ${dateKey})` : 'this week';
+    case 'two_weeks':
+      return dateKey ? `the last two weeks (ending ${dateKey})` : 'the last two weeks';
+    case 'this_month':
+      return dateKey ? `this month (ending ${dateKey})` : 'this month';
+    case 'timesheet_period':
+      return dateKey ? `the current timesheet period (through ${dateKey})` : 'the current timesheet period';
+    case 'days_before_today': {
+      const days = Number(sessionDateRange?.daysBeforeToday);
+      const dayLabel = Number.isFinite(days) && days > 0 ? String(days) : '?';
+      return dateKey
+        ? `the last ${dayLabel} day(s) (ending ${dateKey})`
+        : `the last ${dayLabel} day(s)`;
+    }
+    default:
+      return dateKey ? `${describeSessionDateRange(sessionDateRange)} (through ${dateKey})` : describeSessionDateRange(sessionDateRange);
+  }
 }
 
 function buildSessionManagerPath(classData = {}, session = {}) {
@@ -679,6 +709,7 @@ module.exports = {
   startOfMonthDateKey,
   resolveSessionDateRangeBounds,
   describeSessionDateRange,
+  formatNotificationEmailPeriodLabel,
   buildSessionManagerPath,
   buildSessionListText,
   buildSessionListHtml,

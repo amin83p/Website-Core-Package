@@ -17,6 +17,8 @@ const { invalidateAuthContextForPersonId } = require('../services/cache/authCont
 const HIGH_ACCESS_MIN = Number(DEFAULTS?.HIGH_ACCESS_MIN || 8);
 const HIGH_ACCESS_MAX = Number(DEFAULTS?.HIGH_ACCESS_MAX || 10);
 const PERSON_QUERY_OPTIONS = Object.freeze({ enrichment: { includeSchoolRoles: false } });
+const { PERSON_GENDER_OPTIONS } = require('../constants/personGenderConstants');
+
 const PERSON_LIST_QUERY_OPTIONS = Object.freeze({
   allowedExactKeys: ['id', 'active', 'name.first', 'name.last', 'name.preferred'],
   allowedSearchFields: [
@@ -171,6 +173,7 @@ async function showAddPersonForm(req, res) {
       manualTagPresets: personRepository.getAllowedManualTags(),
       systemTagKeys: personRepository.getSystemTagKeys(),
       linkedUsers: null,
+      genderOptions: PERSON_GENDER_OPTIONS,
       // ✅ PASS TRACKING ID
       actionStateId: req.actionStateId
     });
@@ -261,6 +264,7 @@ async function showEditPersonForm(req, res) {
       manualTagPresets: personRepository.getAllowedManualTags(),
       systemTagKeys: personRepository.getSystemTagKeys(),
       linkedUser,
+      genderOptions: PERSON_GENDER_OPTIONS,
       // ✅ PASS TRACKING ID
       actionStateId: req.actionStateId
     });
@@ -364,7 +368,8 @@ async function showRegisterForm(req, res) {
     availableOrganizations: [],
     fixedOrganizations: [],
     manualTagPresets: personRepository.getAllowedManualTags(),
-    systemTagKeys: personRepository.getSystemTagKeys()
+    systemTagKeys: personRepository.getSystemTagKeys(),
+    genderOptions: PERSON_GENDER_OPTIONS
   });
 }
 
@@ -422,7 +427,8 @@ async function showPublicJoinForm(req, res) {
     formAction: '/persons/join',
     joinHeadingTitle: 'Join Our Community',
     joinHeadingSubtitle: 'Create your profile to get started.',
-    submitButtonLabel: 'Create Account'
+    submitButtonLabel: 'Create Account',
+    genderOptions: PERSON_GENDER_OPTIONS
   });
 }
 

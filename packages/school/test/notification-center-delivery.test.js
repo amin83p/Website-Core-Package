@@ -106,6 +106,57 @@ test('prepareScheduledRule passes queueDelivery when autoQueueOnSchedule is true
   }
 });
 
+test('executeRun routes auto-queue via shouldUseNotificationCenterRunBatchDispatch', () => {
+  const runServicePath = path.join(__dirname, '../MVC/services/school/notificationCenterRunService.js');
+  const src = fs.readFileSync(runServicePath, 'utf8');
+  assert.match(src, /shouldUseNotificationCenterRunBatchDispatch\(rule\)/);
+  assert.doesNotMatch(src, /if \(notificationRuleModel\.isDailyDigestNotificationTiming\(rule\)\) \{\s*\n\s*await notificationCenterDeliveryService\.dispatchRunBatches/);
+});
+
+test('queueChannelForBatch prefers NC composed preview for scheduled batch email', () => {
+  const deliveryPath = path.join(__dirname, '../MVC/services/school/notificationCenterDeliveryService.js');
+  const src = fs.readFileSync(deliveryPath, 'utf8');
+  assert.match(src, /ncBatchPreviewHasDeliveryBody/);
+  assert.match(src, /useNcBatchPreview/);
+  assert.match(src, /resolveEmailDeliveryPayload/);
+});
+
+test('legacy adapter skips student metric rules for per-session queue', async () => {
+  const legacy = require('../MVC/services/school/notificationCenterLegacyDeliveryAdapter');
+  const result = await legacy.queuePerSessionNotificationsFromRule({
+    orgId: 'ORG1',
+    rule: {
+      id: 'R1',
+      ruleType: 'student_poor_attendance',
+      channels: { email: { enabled: true } }
+    }
+  });
+  assert.equal(result.reason, 'non_session_rule');
+  assert.equal(result.skipped, 1);
+});
+
+test('shouldUseNotificationCenterRunBatchDispatch for student rules despite same_day sendWhen', () => {
+  const rule = {
+    ruleType: 'student_poor_attendance',
+    channels: { email: { enabled: true, sendWhen: 'same_day' } },
+    criteria: {}
+  };
+  assert.equal(notificationRuleModel.isDailyDigestNotificationTiming(rule), false);
+  assert.equal(notificationRuleModel.shouldUseNotificationCenterRunBatchDispatch(rule), true);
+});
+
+test('prepareScheduledRule resolves asOfDate with org timezone helper', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const delivery = fs.readFileSync(
+    path.join(__dirname, '../MVC/services/school/notificationCenterDeliveryService.js'),
+    'utf8'
+  );
+  assert.match(delivery, /getTodayDateKeyInTimezone\(orgTimeZone/);
+  assert.match(delivery, /asOfDate:\s*todayKey/);
+  assert.doesNotMatch(delivery, /asOfDate:\s*cleanText\(now\.toISOString\(\)\.slice\(0,\s*10\)\)/);
+});
+
 test('rule form includes Delivery tab fields', () => {
   const ruleFormPath = path.join(__dirname, '../MVC/views/school/notificationCenter/ruleForm.ejs');
   const html = fs.readFileSync(ruleFormPath, 'utf8');

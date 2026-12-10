@@ -7,7 +7,7 @@
     : (value) => String(value || '');
   const dateRangeTypes = Array.isArray(sessionDateRangeTypes) && sessionDateRangeTypes.length
     ? sessionDateRangeTypes
-    : ['this_week', 'two_weeks', 'this_month', 'days_before_today', 'timesheet_period'];
+    : ['today', 'this_week', 'two_weeks', 'this_month', 'days_before_today', 'timesheet_period'];
   const types = Array.isArray(ruleTypes) && ruleTypes.length ? ruleTypes : [];
   const weekdayLabels = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   let selectedDays = Array.isArray(row.schedule?.daysOfWeek) ? row.schedule.daysOfWeek.map((d) => Number(d)) : [];
@@ -46,6 +46,26 @@
     ? row.criteria.departmentIds.map((id) => String(id || '').trim()).filter(Boolean)
     : [];
   const selectedDepartmentIdSet = new Set(selectedDepartmentIds);
+  const selectedStudentIds = Array.isArray(row.criteria?.studentIds)
+    ? row.criteria.studentIds.map((id) => String(id || '').trim()).filter(Boolean)
+    : [];
+  const studentScopeMode = selectedStudentIds.length ? 'selected' : 'all';
+  const evaluationMode = String(row.criteria?.evaluationMode || 'period_thresholds').trim() === 'daily_session_status'
+    ? 'daily_session_status'
+    : 'period_thresholds';
+  const sessionStatuses = row.criteria?.sessionStatuses && typeof row.criteria.sessionStatuses === 'object'
+    ? row.criteria.sessionStatuses
+    : {};
+  let metricConditionRows = Array.isArray(row.criteria?.metricConditions) ? row.criteria.metricConditions : [];
+  if (!metricConditionRows.length && evaluationMode === 'daily_session_status') {
+    metricConditionRows = ['absent', 'late', 'leftEarly', 'present']
+      .filter((key) => sessionStatuses[key]?.enabled === true)
+      .map((status) => ({ status, minOccurrences: 1, enabled: true }));
+  }
+  const metricStatusOptions = ['absent', 'late', 'leftEarly', 'present'];
+  const studentRecipientRows = Array.isArray(studentRecipients) && studentRecipients.length
+    ? studentRecipients
+    : selectedStudentIds.map((id) => ({ studentId: id, name: id, displayName: id, publicIdLabel: id }));
 %>
 
 <div class="sections-page">
@@ -61,6 +81,18 @@
         <span class="badge bg-primary border font-monospace">ID: <%= row.id %></span>
       <% } %>
       <a href="/school/notification-center" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-left me-1"></i>Back to List</a>
+    </div>
+  </div>
+
+  <% const glance = (typeof ruleAtAGlance === 'object' && ruleAtAGlance) ? ruleAtAGlance : null; %>
+  <div class="card border-0 shadow-sm mb-3" id="ncRuleAtAGlanceCard">
+    <div class="card-body py-3">
+      <h6 class="fw-bold text-primary m-0 mb-2"><i class="bi bi-eye me-1"></i>At a glance</h6>
+      <ul class="small text-muted mb-0 list-unstyled d-flex flex-column gap-1">
+        <li><strong class="text-dark">Run schedule:</strong> <span id="ncGlanceRun"><%= glance?.runSchedule || (typeof formatRuleRunScheduleSummary === 'function' ? formatRuleRunScheduleSummary(row) : '—') %></span></li>
+        <li><strong class="text-dark">Evaluates:</strong> <span id="ncGlanceCriteria"><%= glance?.criteria || (typeof formatRuleCriteriaSummary === 'function' ? formatRuleCriteriaSummary(row) : '—') %></span></li>
+        <li><strong class="text-dark">Sends:</strong> <span id="ncGlanceDelivery"><%= glance?.delivery || (typeof formatRuleDeliverySummary === 'function' ? formatRuleDeliverySummary(row) : '—') %></span></li>
+      </ul>
     </div>
   </div>
 
@@ -214,7 +246,7 @@
         </div>
 
         <div class="tab-pane fade" id="tab-nc-schedule" role="tabpanel">
-          <p class="small text-muted mb-3">Optional scheduled runs create a Scheduled Tasks entry. Run time uses your organization timezone (same as uncompleted session notifications in School Settings).</p>
+          <p class="small text-muted mb-3">Controls <strong>when the rule is evaluated</strong> (prepare run). This is separate from the Criteria tab (what data is scanned) and the Delivery tab (when messages are sent). Optional scheduled runs create an Auto Scheduled Tasks entry. Times use organization timezone: <strong><%= deliveryTz %></strong>.</p>
 
           <div class="card border-0 shadow-sm mb-3">
             <div class="card-body">
@@ -272,10 +304,10 @@
           <p class="small text-muted mb-3 d-none" id="ncCriteriaIntroStudent">Evaluate student metrics across classes for the period below. Manager recipients on the <strong>Managers</strong> tab receive findings.</p>
           <div class="card border-0 shadow-sm mb-3 d-none" id="ncStudentMetricsPeriodCard">
             <div class="card-body">
-              <h6 class="fw-bold text-primary m-0 mb-3"><i class="bi bi-calendar-range me-1"></i>Evaluation period</h6>
-              <div class="row g-3">
+              <h6 class="fw-bold text-primary m-0 mb-3"><i class="bi bi-calendar-range me-1"></i>Student evaluation scope</h6>
+              <div class="row g-3" id="ncStudentPeriodRollupFields">
                 <div class="col-md-6">
-                  <label class="form-label" for="ncStudentSessionDateRange">Period to include</label>
+                  <label class="form-label" for="ncStudentSessionDateRange" id="ncStudentPeriodLabel">Evaluation period (through run date)</label>
                   <select class="form-select size-md" id="ncStudentSessionDateRange" name="rule[criteria][sessionDateRange][type]">
                     <% dateRangeTypes.forEach((opt) => { %>
                       <option value="<%= opt %>" <%= sessionRangeType === opt ? 'selected' : '' %>><%= formatLabel(opt) %></option>
@@ -295,74 +327,176 @@
                   </select>
                   <div class="form-text small">Limit evaluation to classes in the selected delivery department(s). Leave empty to include all departments. Hold Ctrl (Windows) or Command (Mac) to select multiple.</div>
                 </div>
+                <div class="col-12">
+                  <label class="form-label d-block">Student scope</label>
+                  <div class="d-flex flex-wrap gap-3 mb-2">
+                    <div class="form-check">
+                      <input class="form-check-input" type="radio" name="rule[criteria][studentScopeMode]" id="ncStudentScopeAll" value="all" <%= studentScopeMode === 'all' ? 'checked' : '' %>>
+                      <label class="form-check-label" for="ncStudentScopeAll">All students in departments above</label>
+                    </div>
+                    <div class="form-check">
+                      <input class="form-check-input" type="radio" name="rule[criteria][studentScopeMode]" id="ncStudentScopeSelected" value="selected" <%= studentScopeMode === 'selected' ? 'checked' : '' %>>
+                      <label class="form-check-label" for="ncStudentScopeSelected">Only selected students</label>
+                    </div>
+                  </div>
+                  <div id="ncStudentScopePickerBlock" class="<%= studentScopeMode === 'selected' ? '' : 'd-none' %>">
+                    <div class="d-flex align-items-center justify-content-between mb-2">
+                      <span class="form-label mb-0">Selected students</span>
+                      <button type="button" class="btn btn-outline-primary btn-sm" id="btnNcAddStudent"><i class="bi bi-person-plus me-1"></i>Add students</button>
+                    </div>
+                    <ul class="list-group list-group-flush border rounded" id="ncStudentRecipientList">
+                      <% if (!studentRecipientRows.length) { %>
+                        <li class="list-group-item text-muted small py-3" id="ncStudentRecipientEmpty">No students selected.</li>
+                      <% } %>
+                      <% studentRecipientRows.forEach((recipient) => { %>
+                        <li class="list-group-item d-flex align-items-center justify-content-between gap-2 nc-student-recipient-row" data-student-id="<%= recipient.studentId %>" data-student-public-id="<%= recipient.publicIdLabel || recipient.studentId %>">
+                          <div>
+                            <div class="fw-semibold text-dark"><%= recipient.displayName || recipient.name || recipient.studentId %></div>
+                            <div class="x-small text-muted">Student ID: <span class="font-monospace"><%= recipient.publicIdLabel || recipient.studentId %></span></div>
+                          </div>
+                          <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2 nc-student-remove" title="Remove" aria-label="Remove student"><i class="bi bi-x-lg"></i></button>
+                          <input type="hidden" name="rule[criteria][studentIds][]" value="<%= recipient.studentId %>">
+                        </li>
+                      <% }); %>
+                    </ul>
+                  </div>
+                </div>
               </div>
-              <p class="small text-muted mb-0 mt-2">Bounds are resolved when the rule runs, using the run date as the end of the period.</p>
+              <p class="small text-muted mb-0 mt-2" id="ncStudentPeriodHelp">Bounds are resolved when the rule runs using the organization calendar. Choose <strong>Today</strong> to evaluate only the run date (for daily monitoring).</p>
+            </div>
+          </div>
+          <div class="card border-0 shadow-sm mb-3 d-none" id="ncStudentMetricConditionsCard">
+            <div class="card-body">
+              <h6 class="fw-bold text-primary m-0 mb-2"><i class="bi bi-sliders me-1"></i>Session status conditions</h6>
+              <p class="small text-muted mb-3">Count how many sessions in the evaluation period match each status. Use <strong>And</strong> / <strong>Or</strong> on each row after the first to chain with the previous enabled condition (rollup thresholds chain the same way below).</p>
+              <div id="ncMetricConditionsList" class="d-flex flex-column gap-2 mb-3">
+                <% metricConditionRows.forEach((cond, idx) => {
+                  const rowStatus = metricStatusOptions.includes(String(cond?.status || '')) ? String(cond.status) : 'absent';
+                  const rowMin = cond?.minOccurrences != null ? cond.minOccurrences : 1;
+                  const rowEnabled = cond?.enabled !== false;
+                  const rowCombine = String(cond?.combineWithPrevious || 'or').toLowerCase() === 'and' ? 'and' : 'or';
+                %>
+                  <div class="row g-2 align-items-center nc-metric-condition-row" data-index="<%= idx %>">
+                    <% if (idx > 0) { %>
+                    <div class="col-auto">
+                      <select class="form-select form-select-sm nc-metric-condition-combine" name="rule[criteria][metricConditions][<%= idx %>][combineWithPrevious]" aria-label="Combine with previous row">
+                        <option value="or" <%= rowCombine === 'or' ? 'selected' : '' %>>Or</option>
+                        <option value="and" <%= rowCombine === 'and' ? 'selected' : '' %>>And</option>
+                      </select>
+                    </div>
+                    <% } %>
+                    <div class="col-auto">
+                      <div class="form-check mb-0">
+                        <input class="form-check-input nc-metric-condition-enabled" type="checkbox" name="rule[criteria][metricConditions][<%= idx %>][enabled]" value="true" <%= rowEnabled ? 'checked' : '' %>>
+                      </div>
+                    </div>
+                    <div class="col-md-4">
+                      <select class="form-select form-select-sm nc-metric-condition-status" name="rule[criteria][metricConditions][<%= idx %>][status]">
+                        <% metricStatusOptions.forEach((opt) => { %>
+                          <option value="<%= opt %>" <%= rowStatus === opt ? 'selected' : '' %>><%= formatLabel(opt) %></option>
+                        <% }); %>
+                      </select>
+                    </div>
+                    <div class="col-md-5">
+                      <label class="small text-muted mb-0">At least
+                        <input class="form-control form-control-sm d-inline-block mx-1 nc-metric-condition-min" style="width:4.5rem;" type="number" min="1" max="9999" name="rule[criteria][metricConditions][<%= idx %>][minOccurrences]" value="<%= rowMin %>">
+                        occurrence(s) in period</label>
+                    </div>
+                    <div class="col-auto">
+                      <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2 nc-metric-condition-remove" title="Remove condition" aria-label="Remove condition"><i class="bi bi-trash"></i></button>
+                    </div>
+                  </div>
+                <% }); %>
+              </div>
+              <button type="button" class="btn btn-outline-primary btn-sm" id="btnNcAddMetricCondition"><i class="bi bi-plus-lg me-1"></i>Add condition</button>
+              <input type="hidden" name="rule[criteria][conditionLogic]" value="<%= thresholdConditionLogic %>">
             </div>
           </div>
           <div class="card border-0 shadow-sm mb-3 d-none" id="ncStudentPoorAttendanceCard">
             <div class="card-body">
-              <h6 class="fw-bold text-primary m-0 mb-3"><i class="bi bi-person-x me-1"></i>Poor attendance thresholds</h6>
-              <p class="small text-muted">A student is listed when enabled thresholds match using the logic below.</p>
+              <h6 class="fw-bold text-primary m-0 mb-3"><i class="bi bi-person-x me-1"></i>Period rollup thresholds (attendance)</h6>
+              <p class="small text-muted">Optional rollups across the same evaluation period (totals, streaks, attendance %).</p>
               <div class="form-check form-switch mb-3">
                 <input class="form-check-input" type="checkbox" role="switch" id="ncIncludeExcusedAbsences" name="rule[criteria][includeExcusedAbsences]" value="true" <%= includeExcusedAbsences ? 'checked' : '' %>>
                 <label class="form-check-label" for="ncIncludeExcusedAbsences">Include excused absences</label>
                 <div class="form-text small">When on, total and consecutive absence counts include excused absences and excused ACF. When off, only unexcused absence sessions count.</div>
               </div>
+              <% const thrMinAbsenceCombine = String(thrMinAbsence.combineWithPrevious || 'or').toLowerCase() === 'and' ? 'and' : 'or'; %>
+              <% const thrMinConsecutiveCombine = String(thrMinConsecutiveAbsence.combineWithPrevious || 'or').toLowerCase() === 'and' ? 'and' : 'or'; %>
+              <% const thrMaxAttPctCombine = String(thrMaxAttPct.combineWithPrevious || 'or').toLowerCase() === 'and' ? 'and' : 'or'; %>
               <div class="mb-3">
                 <div class="d-flex flex-column gap-2">
-                  <div class="form-check">
+                  <div class="d-flex flex-wrap align-items-center gap-2 nc-rollup-threshold-row">
+                    <select class="form-select form-select-sm nc-rollup-combine" style="width:4.5rem;" name="rule[criteria][thresholds][minAbsenceCount][combineWithPrevious]" aria-label="Combine min absence with previous">
+                      <option value="or" <%= thrMinAbsenceCombine === 'or' ? 'selected' : '' %>>Or</option>
+                      <option value="and" <%= thrMinAbsenceCombine === 'and' ? 'selected' : '' %>>And</option>
+                    </select>
+                    <div class="form-check mb-0">
                     <input class="form-check-input" type="checkbox" id="thrMinAbsenceEnabled" name="rule[criteria][thresholds][minAbsenceCount][enabled]" value="true" <%= thrMinAbsence.enabled === true ? 'checked' : '' %>>
                     <label class="form-check-label" for="thrMinAbsenceEnabled">At least <input class="form-control form-control-sm d-inline-block mx-1" style="width:5rem;" type="number" min="1" max="9999" name="rule[criteria][thresholds][minAbsenceCount][value]" value="<%= thrMinAbsence.value != null ? thrMinAbsence.value : 3 %>"> <span class="js-nc-absence-count-noun"><%= includeExcusedAbsences ? 'absence sessions' : 'unexcused absences' %></span></label>
+                    </div>
                   </div>
-                  <div class="form-check">
+                  <div class="d-flex flex-wrap align-items-center gap-2 nc-rollup-threshold-row">
+                    <select class="form-select form-select-sm nc-rollup-combine" style="width:4.5rem;" name="rule[criteria][thresholds][minConsecutiveAbsenceSessions][combineWithPrevious]" aria-label="Combine consecutive absence with previous">
+                      <option value="or" <%= thrMinConsecutiveCombine === 'or' ? 'selected' : '' %>>Or</option>
+                      <option value="and" <%= thrMinConsecutiveCombine === 'and' ? 'selected' : '' %>>And</option>
+                    </select>
+                    <div class="form-check mb-0">
                     <input class="form-check-input" type="checkbox" id="thrMinConsecutiveAbsenceEnabled" name="rule[criteria][thresholds][minConsecutiveAbsenceSessions][enabled]" value="true" <%= thrMinConsecutiveAbsence.enabled === true ? 'checked' : '' %>>
                     <label class="form-check-label" for="thrMinConsecutiveAbsenceEnabled">At least <input class="form-control form-control-sm d-inline-block mx-1" style="width:5rem;" type="number" min="1" max="9999" name="rule[criteria][thresholds][minConsecutiveAbsenceSessions][value]" value="<%= thrMinConsecutiveAbsence.value != null ? thrMinConsecutiveAbsence.value : 3 %>"> <span class="js-nc-absence-streak-noun"><%= includeExcusedAbsences ? 'absence sessions' : 'unexcused absences' %></span> <strong>in a row</strong> (by session date)</label>
+                    </div>
                   </div>
-                  <div class="form-check">
+                  <div class="d-flex flex-wrap align-items-center gap-2 nc-rollup-threshold-row">
+                    <select class="form-select form-select-sm nc-rollup-combine" style="width:4.5rem;" name="rule[criteria][thresholds][maxAttendancePercent][combineWithPrevious]" aria-label="Combine attendance percent with previous">
+                      <option value="or" <%= thrMaxAttPctCombine === 'or' ? 'selected' : '' %>>Or</option>
+                      <option value="and" <%= thrMaxAttPctCombine === 'and' ? 'selected' : '' %>>And</option>
+                    </select>
+                    <div class="form-check mb-0">
                     <input class="form-check-input" type="checkbox" id="thrMaxAttPctEnabled" name="rule[criteria][thresholds][maxAttendancePercent][enabled]" value="true" <%= thrMaxAttPct.enabled === true ? 'checked' : '' %>>
                     <label class="form-check-label" for="thrMaxAttPctEnabled">Attendance rollup at or below <input class="form-control form-control-sm d-inline-block mx-1" style="width:5rem;" type="number" min="0" max="100" step="0.01" name="rule[criteria][thresholds][maxAttendancePercent][value]" value="<%= thrMaxAttPct.value != null ? thrMaxAttPct.value : 80 %>">%</label>
+                    </div>
                   </div>
-                </div>
-              </div>
-              <label class="form-label d-block">Match logic</label>
-              <div class="d-flex flex-wrap gap-3">
-                <div class="form-check">
-                  <input class="form-check-input" type="radio" name="rule[criteria][conditionLogic]" id="ncAttLogicAny" value="any" <%= thresholdConditionLogic === 'any' ? 'checked' : '' %>>
-                  <label class="form-check-label" for="ncAttLogicAny">Any enabled threshold</label>
-                </div>
-                <div class="form-check">
-                  <input class="form-check-input" type="radio" name="rule[criteria][conditionLogic]" id="ncAttLogicAll" value="all" <%= thresholdConditionLogic === 'all' ? 'checked' : '' %>>
-                  <label class="form-check-label" for="ncAttLogicAll">All enabled thresholds</label>
                 </div>
               </div>
             </div>
           </div>
           <div class="card border-0 shadow-sm mb-3 d-none" id="ncStudentPoorPunctualityCard">
             <div class="card-body">
-              <h6 class="fw-bold text-primary m-0 mb-3"><i class="bi bi-clock me-1"></i>Poor punctuality thresholds</h6>
+              <h6 class="fw-bold text-primary m-0 mb-3"><i class="bi bi-clock me-1"></i>Period rollup thresholds (punctuality)</h6>
+              <p class="small text-muted mb-3">Optional rollups across the same evaluation period.</p>
+              <% const thrMinLateCombine = String(thrMinLate.combineWithPrevious || 'or').toLowerCase() === 'and' ? 'and' : 'or'; %>
+              <% const thrMinEarlyCombine = String(thrMinEarly.combineWithPrevious || 'or').toLowerCase() === 'and' ? 'and' : 'or'; %>
+              <% const thrMaxPunctPctCombine = String(thrMaxPunctPct.combineWithPrevious || 'or').toLowerCase() === 'and' ? 'and' : 'or'; %>
               <div class="mb-3">
-                <div class="form-check mb-2">
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-2 nc-rollup-threshold-row">
+                  <select class="form-select form-select-sm nc-rollup-combine" style="width:4.5rem;" name="rule[criteria][thresholds][minLateSessions][combineWithPrevious]" aria-label="Combine late sessions with previous">
+                    <option value="or" <%= thrMinLateCombine === 'or' ? 'selected' : '' %>>Or</option>
+                    <option value="and" <%= thrMinLateCombine === 'and' ? 'selected' : '' %>>And</option>
+                  </select>
+                  <div class="form-check mb-0">
                   <input class="form-check-input" type="checkbox" id="thrMinLateEnabled" name="rule[criteria][thresholds][minLateSessions][enabled]" value="true" <%= thrMinLate.enabled === true ? 'checked' : '' %>>
                   <label class="form-check-label" for="thrMinLateEnabled">At least <input class="form-control form-control-sm d-inline-block mx-1" style="width:5rem;" type="number" min="1" max="9999" name="rule[criteria][thresholds][minLateSessions][value]" value="<%= thrMinLate.value != null ? thrMinLate.value : 3 %>"> late session(s)</label>
+                  </div>
                 </div>
-                <div class="form-check mb-2">
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-2 nc-rollup-threshold-row">
+                  <select class="form-select form-select-sm nc-rollup-combine" style="width:4.5rem;" name="rule[criteria][thresholds][minEarlyLeaveSessions][combineWithPrevious]" aria-label="Combine early leave with previous">
+                    <option value="or" <%= thrMinEarlyCombine === 'or' ? 'selected' : '' %>>Or</option>
+                    <option value="and" <%= thrMinEarlyCombine === 'and' ? 'selected' : '' %>>And</option>
+                  </select>
+                  <div class="form-check mb-0">
                   <input class="form-check-input" type="checkbox" id="thrMinEarlyEnabled" name="rule[criteria][thresholds][minEarlyLeaveSessions][enabled]" value="true" <%= thrMinEarly.enabled === true ? 'checked' : '' %>>
                   <label class="form-check-label" for="thrMinEarlyEnabled">At least <input class="form-control form-control-sm d-inline-block mx-1" style="width:5rem;" type="number" min="1" max="9999" name="rule[criteria][thresholds][minEarlyLeaveSessions][value]" value="<%= thrMinEarly.value != null ? thrMinEarly.value : 3 %>"> early leave session(s)</label>
+                  </div>
                 </div>
-                <div class="form-check">
+                <div class="d-flex flex-wrap align-items-center gap-2 nc-rollup-threshold-row">
+                  <select class="form-select form-select-sm nc-rollup-combine" style="width:4.5rem;" name="rule[criteria][thresholds][maxPunctualityPercent][combineWithPrevious]" aria-label="Combine punctuality percent with previous">
+                    <option value="or" <%= thrMaxPunctPctCombine === 'or' ? 'selected' : '' %>>Or</option>
+                    <option value="and" <%= thrMaxPunctPctCombine === 'and' ? 'selected' : '' %>>And</option>
+                  </select>
+                  <div class="form-check mb-0">
                   <input class="form-check-input" type="checkbox" id="thrMaxPunctPctEnabled" name="rule[criteria][thresholds][maxPunctualityPercent][enabled]" value="true" <%= thrMaxPunctPct.enabled === true ? 'checked' : '' %>>
                   <label class="form-check-label" for="thrMaxPunctPctEnabled">Punctuality at or below <input class="form-control form-control-sm d-inline-block mx-1" style="width:5rem;" type="number" min="0" max="100" step="0.01" name="rule[criteria][thresholds][maxPunctualityPercent][value]" value="<%= thrMaxPunctPct.value != null ? thrMaxPunctPct.value : 85 %>">%</label>
-                </div>
-              </div>
-              <label class="form-label d-block">Match logic</label>
-              <div class="d-flex flex-wrap gap-3">
-                <div class="form-check">
-                  <input class="form-check-input" type="radio" name="rule[criteria][conditionLogic]" id="ncPunctLogicAny" value="any" <%= thresholdConditionLogic === 'any' ? 'checked' : '' %>>
-                  <label class="form-check-label" for="ncPunctLogicAny">Any enabled threshold</label>
-                </div>
-                <div class="form-check">
-                  <input class="form-check-input" type="radio" name="rule[criteria][conditionLogic]" id="ncPunctLogicAll" value="all" <%= thresholdConditionLogic === 'all' ? 'checked' : '' %>>
-                  <label class="form-check-label" for="ncPunctLogicAll">All enabled thresholds</label>
+                  </div>
                 </div>
               </div>
             </div>
@@ -370,6 +504,7 @@
           <div class="card border-0 shadow-sm mb-3" id="ncCriteriaTimingCard">
             <div class="card-body">
               <h6 class="fw-bold text-primary m-0 mb-3"><i class="bi bi-clock-history me-1"></i>Session timing</h6>
+              <p class="small text-muted mb-2">Defines which sessions match when the rule runs. The Schedule tab controls how often evaluation runs; digest mode additionally uses the session date range below.</p>
               <div class="d-flex flex-column gap-2 mb-2">
                 <div class="form-check">
                   <input class="form-check-input" type="radio" name="rule[criteria][notificationTiming][mode]" id="ncTimingSameDay" value="same_day" <%= timingMode === 'same_day' ? 'checked' : '' %>>
@@ -649,6 +784,17 @@
   const studentRangeSelect = document.getElementById('ncStudentSessionDateRange');
   const studentDaysBeforeRow = document.getElementById('ncStudentDaysBeforeRow');
   const includeExcusedAbsencesInput = document.getElementById('ncIncludeExcusedAbsences');
+  const studentScopePickerBlock = document.getElementById('ncStudentScopePickerBlock');
+  const studentRecipientList = document.getElementById('ncStudentRecipientList');
+  const studentRecipientEmpty = document.getElementById('ncStudentRecipientEmpty');
+  const btnAddStudent = document.getElementById('btnNcAddStudent');
+  const studentPeriodHelp = document.getElementById('ncStudentPeriodHelp');
+  const studentScopeAll = document.getElementById('ncStudentScopeAll');
+  const studentScopeSelected = document.getElementById('ncStudentScopeSelected');
+  const studentMetricConditionsCard = document.getElementById('ncStudentMetricConditionsCard');
+  const metricConditionsList = document.getElementById('ncMetricConditionsList');
+  const btnAddMetricCondition = document.getElementById('btnNcAddMetricCondition');
+  const METRIC_STATUS_OPTIONS = ['absent', 'late', 'leftEarly', 'present'];
 
   const STUDENT_METRIC_RULE_TYPES = new Set(['student_poor_attendance', 'student_poor_punctuality']);
 
@@ -693,6 +839,93 @@
     return false;
   }
 
+  function studentMetricHasEnabledMetricCondition() {
+  return Boolean(metricConditionsList?.querySelector('.nc-metric-condition-enabled:checked'));
+  }
+
+  function formatMetricStatusLabel(value) {
+    const token = String(value || '').trim();
+    if (!token) return '';
+    return token.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase()).replace(/_/g, ' ');
+  }
+
+  function reindexMetricConditionRows() {
+    if (!metricConditionsList) return;
+    metricConditionsList.querySelectorAll('.nc-metric-condition-row').forEach((row, index) => {
+      row.dataset.index = String(index);
+      row.querySelectorAll('[name]').forEach((input) => {
+        input.name = input.name.replace(/metricConditions\]\[\d+\]/, `metricConditions][${index}]`);
+      });
+      const combineCol = row.querySelector('.nc-metric-condition-combine')?.closest('.col-auto');
+      if (index === 0 && combineCol) combineCol.remove();
+      if (index > 0 && !row.querySelector('.nc-metric-condition-combine')) {
+        const comboWrap = document.createElement('div');
+        comboWrap.className = 'col-auto';
+        comboWrap.innerHTML = `<select class="form-select form-select-sm nc-metric-condition-combine" name="rule[criteria][metricConditions][${index}][combineWithPrevious]" aria-label="Combine with previous row"><option value="or" selected>Or</option><option value="and">And</option></select>`;
+        row.insertBefore(comboWrap, row.firstChild);
+      }
+    });
+  }
+
+  function resolveStudentPickerFields(student = {}) {
+    const studentId = String(
+      student.studentRecordId || student.id || student.studentId || ''
+    ).trim();
+    const name = String(
+      student.name || student.displayName || [student.firstName, student.lastName].filter(Boolean).join(' ')
+    ).trim();
+    const publicId = String(student.customStudentId || student.publicIdLabel || studentId).trim();
+    return { studentId, name: name || studentId, publicId: publicId || studentId };
+  }
+
+  function addMetricConditionRow({ status = 'absent', minOccurrences = 1, enabled = true, combineWithPrevious = 'or' } = {}) {
+    if (!metricConditionsList) return;
+    const index = metricConditionsList.querySelectorAll('.nc-metric-condition-row').length;
+    const statusOpts = METRIC_STATUS_OPTIONS.map((opt) => {
+      const selected = opt === status ? ' selected' : '';
+      return `<option value="${opt}"${selected}>${escapeManagerHtml(formatMetricStatusLabel(opt))}</option>`;
+    }).join('');
+    const combineHtml = index > 0
+      ? `<div class="col-auto"><select class="form-select form-select-sm nc-metric-condition-combine" name="rule[criteria][metricConditions][${index}][combineWithPrevious]" aria-label="Combine with previous row"><option value="or"${combineWithPrevious === 'or' ? ' selected' : ''}>Or</option><option value="and"${combineWithPrevious === 'and' ? ' selected' : ''}>And</option></select></div>`
+      : '';
+    const row = document.createElement('div');
+    row.className = 'row g-2 align-items-center nc-metric-condition-row';
+    row.dataset.index = String(index);
+    row.innerHTML = combineHtml
+      + `<div class="col-auto"><div class="form-check mb-0"><input class="form-check-input nc-metric-condition-enabled" type="checkbox" name="rule[criteria][metricConditions][${index}][enabled]" value="true"${enabled ? ' checked' : ''}></div></div>`
+      + `<div class="col-md-4"><select class="form-select form-select-sm nc-metric-condition-status" name="rule[criteria][metricConditions][${index}][status]">${statusOpts}</select></div>`
+      + `<div class="col-md-5"><label class="small text-muted mb-0">At least <input class="form-control form-control-sm d-inline-block mx-1 nc-metric-condition-min" style="width:4.5rem;" type="number" min="1" max="9999" name="rule[criteria][metricConditions][${index}][minOccurrences]" value="${minOccurrences}"> occurrence(s) in period</label></div>`
+      + `<div class="col-auto"><button type="button" class="btn btn-outline-danger btn-sm py-0 px-2 nc-metric-condition-remove" title="Remove condition" aria-label="Remove condition"><i class="bi bi-trash"></i></button></div>`;
+    metricConditionsList.appendChild(row);
+  }
+
+  function isStudentScopeSelected() {
+    return Boolean(studentScopeSelected?.checked);
+  }
+
+  function syncStudentRecipientEmptyState() {
+    if (!studentRecipientList || !studentRecipientEmpty) return;
+    const hasRows = studentRecipientList.querySelectorAll('.nc-student-recipient-row').length > 0;
+    studentRecipientEmpty.classList.toggle('d-none', hasRows);
+  }
+
+  function addStudentRecipient(student) {
+    if (!studentRecipientList || !student) return;
+    const resolved = resolveStudentPickerFields(student);
+    const studentId = resolved.studentId;
+    if (!studentId) return;
+    if (studentRecipientList.querySelector(`.nc-student-recipient-row[data-student-id="${studentId}"]`)) return;
+    const li = document.createElement('li');
+    li.className = 'list-group-item d-flex align-items-center justify-content-between gap-2 nc-student-recipient-row';
+    li.dataset.studentId = studentId;
+    li.dataset.studentPublicId = resolved.publicId;
+    li.innerHTML = `<div><div class="fw-semibold text-dark">${escapeManagerHtml(resolved.name)}</div><div class="x-small text-muted">Student ID: <span class="font-monospace">${escapeManagerHtml(resolved.publicId)}</span></div></div>`
+      + `<button type="button" class="btn btn-outline-danger btn-sm py-0 px-2 nc-student-remove" title="Remove" aria-label="Remove student"><i class="bi bi-x-lg"></i></button>`
+      + `<input type="hidden" name="rule[criteria][studentIds][]" value="${escapeManagerHtml(studentId)}">`;
+    studentRecipientList.appendChild(li);
+    syncStudentRecipientEmptyState();
+  }
+
   function refreshStudentDaysBeforeRow() {
     const rangeType = String(studentRangeSelect?.value || '');
     studentDaysBeforeRow?.classList.toggle('d-none', rangeType !== 'days_before_today');
@@ -708,13 +941,19 @@
 
     timingCard?.classList.toggle('d-none', isTimesheet || isStudentMetric);
     studentPeriodCard?.classList.toggle('d-none', !isStudentMetric);
+    studentMetricConditionsCard?.classList.toggle('d-none', !isStudentMetric);
     studentAttendanceCard?.classList.toggle('d-none', ruleType !== 'student_poor_attendance');
     studentPunctualityCard?.classList.toggle('d-none', ruleType !== 'student_poor_punctuality');
 
+    studentScopePickerBlock?.classList.toggle('d-none', !isStudentScopeSelected());
+    refreshStudentDaysBeforeRow();
+
     setContainerInputsDisabled(timingCard, isTimesheet || isStudentMetric);
     setContainerInputsDisabled(studentPeriodCard, !isStudentMetric);
+    setContainerInputsDisabled(studentMetricConditionsCard, !isStudentMetric);
     setContainerInputsDisabled(studentAttendanceCard, ruleType !== 'student_poor_attendance');
     setContainerInputsDisabled(studentPunctualityCard, ruleType !== 'student_poor_punctuality');
+    setContainerInputsDisabled(studentScopePickerBlock, !isStudentScopeSelected());
 
     if (isStudentMetric && managerEnabled && !managerEnabled.checked) {
       managerEnabled.checked = true;
@@ -737,8 +976,51 @@
   sessionRangeSelect?.addEventListener('change', refreshCriteriaTimingUi);
   studentRangeSelect?.addEventListener('change', refreshStudentDaysBeforeRow);
   includeExcusedAbsencesInput?.addEventListener('change', refreshAbsenceCriteriaLabels);
+  studentScopeAll?.addEventListener('change', refreshCriteriaTimingUi);
+  metricConditionsList?.addEventListener('click', (event) => {
+    const removeBtn = event.target.closest('.nc-metric-condition-remove');
+    if (!removeBtn) return;
+    removeBtn.closest('.nc-metric-condition-row')?.remove();
+    reindexMetricConditionRows();
+  });
+  btnAddMetricCondition?.addEventListener('click', () => addMetricConditionRow({ enabled: true }));
+  studentScopeSelected?.addEventListener('change', refreshCriteriaTimingUi);
+
+  studentRecipientList?.addEventListener('click', (event) => {
+    const removeBtn = event.target.closest('.nc-student-remove');
+    if (!removeBtn) return;
+    removeBtn.closest('.nc-student-recipient-row')?.remove();
+    syncStudentRecipientEmptyState();
+  });
+
+  btnAddStudent?.addEventListener('click', () => {
+    if (!window.GenericPicker || !window.GenericPickerPresets) {
+      showMessageModal({ title: 'Student picker', message: 'The student picker is not available on this page.', icon: 'warning', size: 'md' });
+      return;
+    }
+    const selectedItems = [...(studentRecipientList?.querySelectorAll('.nc-student-recipient-row') || [])].map((row) => {
+      const studentId = String(row.dataset.studentId || '').trim();
+      const name = row.querySelector('.fw-semibold')?.textContent?.trim() || studentId;
+      const customStudentId = String(row.dataset.studentPublicId || '').trim();
+      return { id: studentId, studentRecordId: studentId, name, customStudentId };
+    });
+    window.GenericPicker.open(window.GenericPickerPresets.student({
+      title: 'Select students',
+      placeholder: 'Search students...',
+      multiselect: true,
+      selectedItems,
+      onSelect: (items) => {
+        const list = Array.isArray(items) ? items : (items ? [items] : []);
+        studentRecipientList.querySelectorAll('.nc-student-recipient-row').forEach((row) => row.remove());
+        list.forEach((item) => addStudentRecipient(item));
+        syncStudentRecipientEmptyState();
+      }
+    }));
+  });
+
   refreshStudentDaysBeforeRow();
   refreshAbsenceCriteriaLabels();
+  syncStudentRecipientEmptyState();
   refreshCriteriaTimingUi();
 
   form?.addEventListener('submit', (event) => {
@@ -759,13 +1041,31 @@
       return;
     }
 
-    if (!studentMetricHasEnabledThreshold(ruleType)) {
+    if (!isStudentScopeSelected()) {
+      studentRecipientList?.querySelectorAll('input[name="rule[criteria][studentIds][]"]').forEach((input) => input.remove());
+    } else {
+      const studentRows = studentRecipientList?.querySelectorAll('.nc-student-recipient-row') || [];
+      if (!studentRows.length) {
+        event.preventDefault();
+        const criteriaTab = document.querySelector('#notificationRuleTabs [data-bs-target="#tab-nc-criteria"]');
+        if (criteriaTab && typeof bootstrap !== 'undefined') bootstrap.Tab.getOrCreateInstance(criteriaTab).show();
+        showMessageModal({
+          title: 'Students required',
+          message: 'Add at least one student, or choose all students in departments.',
+          icon: 'warning',
+          size: 'md'
+        });
+        return;
+      }
+    }
+
+    if (!studentMetricHasEnabledMetricCondition() && !studentMetricHasEnabledThreshold(ruleType)) {
       event.preventDefault();
       const criteriaTab = document.querySelector('#notificationRuleTabs [data-bs-target="#tab-nc-criteria"]');
       if (criteriaTab && typeof bootstrap !== 'undefined') bootstrap.Tab.getOrCreateInstance(criteriaTab).show();
       showMessageModal({
-        title: 'Threshold required',
-        message: 'Enable at least one threshold on the Criteria tab.',
+        title: 'Criteria required',
+        message: 'Enable at least one session status condition or period rollup threshold on the Criteria tab.',
         icon: 'warning',
         size: 'md'
       });

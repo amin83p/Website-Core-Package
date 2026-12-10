@@ -7,6 +7,10 @@ const { toIdArray, toPublicId, idsEqual } = require('../utils/idAdapter');
 const { getEntityQueryExecutor } = require('./queryExecutionBridge');
 const { projectPersonForRead } = require('../services/person/personTagProjectionService');
 const roleRegistryService = require('../services/person/roleRegistryService');
+const {
+  PERSON_GENDER_VALUES,
+  normalizePersonGender
+} = require('../constants/personGenderConstants');
 
 const dataPath = path.join(__dirname, '../../data/persons.json');
 
@@ -502,11 +506,10 @@ function validateData(person) {
     }
   }
 
-  const validGenders = ['male', 'female', 'nonbinary', 'other'];
   if (!isOrganization && !person.demographics?.gender) {
     errors.push('Gender is required.');
-  } else if (!isOrganization && !validGenders.includes(String(person.demographics.gender).toLowerCase())) {
-    errors.push(`Gender must be one of: ${validGenders.join(', ')}.`);
+  } else if (!isOrganization && !PERSON_GENDER_VALUES.includes(normalizePersonGender(person.demographics.gender))) {
+    errors.push(`Gender must be one of: ${PERSON_GENDER_VALUES.join(', ')}.`);
   }
 
   if (!Array.isArray(person.contact?.emails)) {

@@ -208,7 +208,7 @@
 
             <td data-sort-value="<%= run.findingCount || 0 %>"><%= run.findingCount || 0 %></td>
 
-            <td data-sort-value="<%= run.startedAt || '' %>"><%= run.startedAt ? (typeof formatOrgDateTime === 'function' ? formatOrgDateTime(run.startedAt) : run.startedAt) : '—' %></td>
+            <td data-sort-value="<%= run.startedAt || '' %>"><%= run.startedAt ? (typeof formatOrgDateTime === 'function' ? formatOrgDateTime(run.startedAt, { month: 'short', day: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : run.startedAt) : '—' %></td>
 
             <td class="table-actions text-end pe-4">
 

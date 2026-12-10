@@ -181,10 +181,7 @@
                             <select name="gender" class="form-select size-md">
                                 <% const g = dem.gender || ''; %>
                                 <option value="" <%= g==''?'selected':'' %>>Select...</option>
-                                <option value="male" <%= g=='male'?'selected':'' %>>Male</option>
-                                <option value="female" <%= g=='female'?'selected':'' %>>Female</option>
-                                <option value="nonbinary" <%= g=='nonbinary'?'selected':'' %>>Non-binary</option>
-                                <option value="other" <%= g=='other'?'selected':'' %>>Other</option>
+                                <%- include('../partials/personGenderSelectOptions', { genderOptions: typeof genderOptions !== 'undefined' ? genderOptions : [], selectedGender: g }) %>
                             </select>
                         </div>
                         <div class="col-md-6">

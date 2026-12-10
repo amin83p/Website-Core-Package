@@ -37,7 +37,7 @@ test('prepareScheduledRule and handler are preview-only', () => {
     path.join(ROOT, 'packages/school/MVC/services/school/notificationCenterDeliveryService.js'),
     'utf8'
   );
-  assert.match(delivery, /queueDelivery:\s*false/);
+  assert.match(delivery, /queueDelivery:\s*autoQueue/);
   assert.match(delivery, /outside_activity_window/);
 
   const reg = fs.readFileSync(
@@ -56,7 +56,9 @@ test('task sync module exports rule scheduling helpers', () => {
   assert.match(source, /syncRuleScheduledTasks/);
   assert.match(source, /syncAllRulesForOrg/);
   assert.match(source, /buildRuleSourceRef\(ruleId\)/);
-  assert.match(source, /scheduleType:\s*'weekly'/);
+  assert.match(source, /resolveNotificationCenterTaskScheduleType/);
+  assert.match(source, /buildNotificationCenterTaskDescription/);
+  assert.doesNotMatch(source, /scheduleType:\s*'weekly'/);
   assert.match(source, /resolveOrgTimeZone/);
   assert.match(source, /resolveOrganizationTimezoneFromRow/);
   assert.doesNotMatch(source, /schedule\.timezone/);

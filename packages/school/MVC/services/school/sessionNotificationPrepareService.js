@@ -353,11 +353,14 @@ function buildEmailOutboxEntry({
   prepareRunId = ''
 }) {
   const payload = resolved.payload || {};
+  const subjectFallback = cleanText(payload.subject || resolved.subject)
+    || cleanText(sessionAccessPolicyService.renderTemplate(channelConfig.subjectTemplate, context))
+    || `Session reminder: ${cleanText(context.sessionName) || cleanText(sessionId) || 'session'}`;
   return {
     orgId: orgKey,
     eventKey: usesManagedEmailTemplate(channelConfig) ? 'SCHOOL_UNCOMPLETED_SESSION_EMAIL' : '',
     to: cleanText(payload.to || resolved.recipient),
-    subject: cleanText(payload.subject || resolved.subject),
+    subject: subjectFallback,
     text: cleanText(payload.text || resolved.text),
     html: cleanText(payload.html),
     from: cleanText(payload.from),

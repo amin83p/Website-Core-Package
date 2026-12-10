@@ -8,6 +8,7 @@ const { registerSchoolScheduledTasks } = require('../services/school/schoolSched
 const { syncAllSessionAccessPolicyTasks } = require('../services/school/sessionAccessPolicyTaskSyncService');
 const { migrateAllOrgsSessionNotificationToNc } = require('../services/school/uncompletedSessionNotificationMigrationService');
 const schoolStudentProfileLinkService = require('../services/school/schoolStudentProfileLinkService');
+const { PERSON_GENDER_OPTIONS } = require('../../../../MVC/constants/personGenderConstants');
 
 const SCHOOL_MOUNT_GUARD_KEY = '__schoolMainRouteMounted';
 
@@ -26,6 +27,7 @@ router.use((req, _res, next) => {
 
 router.use((req, res, next) => {
   res.locals.schoolSectionDashboardHref = `/dashboard/section-nav/${encodeURIComponent(SECTIONS.SCHOOL || 'SCHOOL')}`;
+  res.locals.personGenderOptions = PERSON_GENDER_OPTIONS;
   next();
 });
 

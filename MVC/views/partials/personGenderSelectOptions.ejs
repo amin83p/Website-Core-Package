@@ -1,0 +1,19 @@
+<%
+  const selectedToken = String(typeof selectedGender !== 'undefined' ? selectedGender : '').trim().toLowerCase();
+  const options = Array.isArray(genderOptions) && genderOptions.length
+    ? genderOptions
+    : [
+      { value: 'male', label: 'Male' },
+      { value: 'female', label: 'Female' },
+      { value: 'nonbinary', label: 'Non-binary' },
+      { value: 'other', label: 'Other' },
+      { value: 'unknown', label: 'Unknown' }
+    ];
+%>
+<% options.forEach(function (opt) {
+  const value = String(opt.value || '').trim();
+  const label = String(opt.label || value);
+  const selected = selectedToken && selectedToken === value.toLowerCase() ? 'selected' : '';
+%>
+<option value="<%= value %>" <%= selected %>><%= label %></option>
+<% }); %>

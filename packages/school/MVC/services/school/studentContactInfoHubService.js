@@ -157,7 +157,7 @@ function parseCommaCityList(value) {
 }
 
 function parseGenderFilterList(value) {
-  const allowed = new Set(['female', 'male', 'other']);
+  const allowed = new Set(['female', 'male', 'other', 'unknown']);
   const raw = Array.isArray(value) ? value : String(value || '').split(',');
   return raw
     .map((item) => normalizeText(item).toLowerCase())
@@ -372,7 +372,8 @@ async function resolveFilterOptions(reqUser = {}) {
   const genderOptions = [
     { id: 'female', name: 'Female', label: 'Female' },
     { id: 'male', name: 'Male', label: 'Male' },
-    { id: 'other', name: 'Other', label: 'Other' }
+    { id: 'other', name: 'Other', label: 'Other' },
+    { id: 'unknown', name: 'Unknown', label: 'Unknown' }
   ];
   const feeCategoryOptions = getFeeCategories().map((name) => ({
     id: name,

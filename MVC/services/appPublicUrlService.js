@@ -47,15 +47,34 @@ function resolveRequestOrigin(req) {
   return `${proto}://${host}`.replace(/\/$/, '');
 }
 
+const ENV_PUBLIC_SITE_KEYS = [
+  'PUBLIC_SITE_URL',
+  'PUBLIC_APP_URL',
+  'WEBSITE_BASE_URL',
+  'APP_URL',
+  'BASE_URL'
+];
+
+function resolvePublicSiteUrlFromEnv() {
+  for (const key of ENV_PUBLIC_SITE_KEYS) {
+    const { url } = normalizePublicSiteUrl(process.env[key]);
+    if (url) return url;
+  }
+  return '';
+}
+
 function resolvePublicSiteUrl({ req } = {}) {
   const configured = getConfiguredPublicSiteUrl();
   if (configured) return configured;
+  const fromEnv = resolvePublicSiteUrlFromEnv();
+  if (fromEnv) return fromEnv;
   return resolveRequestOrigin(req);
 }
 
 module.exports = {
   normalizePublicSiteUrl,
   getConfiguredPublicSiteUrl,
+  resolvePublicSiteUrlFromEnv,
   resolveRequestOrigin,
   resolvePublicSiteUrl
 };

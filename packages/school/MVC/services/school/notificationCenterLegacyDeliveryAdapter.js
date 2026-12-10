@@ -2,7 +2,6 @@
 
 const notificationRuleModel = require('../../models/school/notificationRuleModel');
 const sessionNotificationPrepareService = require('./sessionNotificationPrepareService');
-
 function cleanText(value) {
   return String(value || '').trim();
 }
@@ -59,6 +58,10 @@ async function queuePerSessionNotificationsFromRule({
   now = new Date(),
   logger = null
 } = {}) {
+  const ruleType = cleanText(rule?.ruleType).toLowerCase();
+  if (notificationRuleModel.isStudentMetricRuleType(ruleType) || ruleType === 'timesheet_not_submitted') {
+    return { prepared: 0, skipped: 1, reason: 'non_session_rule' };
+  }
   const channels = rule?.channels || {};
   let prepared = 0;
   let skipped = 0;

@@ -15,12 +15,15 @@ if (!fsSync.existsSync(dataPath)) {
 }
 
 const SESSION_DATE_RANGE_TYPES = Object.freeze([
+  'today',
   'this_week',
   'two_weeks',
   'this_month',
   'days_before_today',
   'timesheet_period'
 ]);
+
+const METRIC_SESSION_STATUSES = Object.freeze(['absent', 'late', 'leftEarly', 'present']);
 
 const NOTIFICATION_RULE_TYPE_LABELS = Object.freeze({
   session_without_book_report: 'Sessions without Book Coverage Reports',
@@ -39,6 +42,11 @@ const STUDENT_METRIC_RULE_TYPES = Object.freeze([
 ]);
 
 const THRESHOLD_CONDITION_LOGIC = Object.freeze(['all', 'any']);
+
+const STUDENT_METRIC_EVALUATION_MODES = Object.freeze([
+  'period_thresholds',
+  'daily_session_status'
+]);
 
 function formatNotificationTokenLabel(value) {
   const text = cleanString(value, { max: 200, allowEmpty: true });
@@ -110,6 +118,13 @@ function resolveRuleNotificationTimingMode(rule = {}) {
 
 function isDailyDigestNotificationTiming(rule = {}) {
   return resolveRuleNotificationTimingMode(rule) === 'daily_digest';
+}
+
+function shouldUseNotificationCenterRunBatchDispatch(rule = {}) {
+  const ruleType = cleanString(rule?.ruleType, { max: 80, allowEmpty: true }).toLowerCase();
+  if (isStudentMetricRuleType(ruleType)) return true;
+  if (ruleType === 'timesheet_not_submitted') return true;
+  return isDailyDigestNotificationTiming(rule);
 }
 
 function normalizeSessionDateRange(raw = {}) {
@@ -340,6 +355,12 @@ function isRuleScheduledEvaluationAllowed(rule = {}, dateKey = '') {
   return isDateWithinActivityWindow(rule.activityDateWindow, dateKey);
 }
 
+function normalizeCombineWithPrevious(value, fallback = 'or') {
+  const token = cleanString(value, { max: 8, allowEmpty: true }).toLowerCase();
+  if (token === 'and' || token === 'or') return token;
+  return fallback === 'and' ? 'and' : 'or';
+}
+
 function normalizeThresholdToggle(raw = {}, { min = 0, max = 99999, integer = true } = {}) {
   const input = isPlainObject(raw) ? raw : {};
   const enabled = normalizeBoolean(input.enabled, false);
@@ -347,7 +368,8 @@ function normalizeThresholdToggle(raw = {}, { min = 0, max = 99999, integer = tr
   if (!Number.isFinite(value)) value = min;
   if (integer) value = Math.floor(value);
   value = Math.max(min, Math.min(max, value));
-  return { enabled, value };
+  const combineWithPrevious = normalizeCombineWithPrevious(input.combineWithPrevious, 'or');
+  return { enabled, value, combineWithPrevious };
 }
 
 function normalizeConditionLogic(value, fallback = 'any') {
@@ -372,6 +394,53 @@ function normalizeDepartmentIds(raw = '') {
   return out.sort((a, b) => a.localeCompare(b));
 }
 
+function normalizeStudentIds(raw = '') {
+  return normalizeDepartmentIds(raw);
+}
+
+function normalizeStudentMetricEvaluationMode(value, fallback = 'period_thresholds') {
+  const token = cleanString(value, { max: 40, allowEmpty: true }).toLowerCase();
+  return STUDENT_METRIC_EVALUATION_MODES.includes(token) ? token : fallback;
+}
+
+function normalizeSessionStatusToggles(raw = {}) {
+  const input = isPlainObject(raw) ? raw : {};
+  const keys = ['absent', 'late', 'leftEarly', 'present'];
+  const out = {};
+  keys.forEach((key) => {
+    const row = input[key];
+    const enabled = isPlainObject(row) ? normalizeBoolean(row.enabled, false) : normalizeBoolean(row, false);
+    out[key] = { enabled };
+  });
+  return out;
+}
+
+function normalizeMetricConditionRow(raw = {}) {
+  const input = isPlainObject(raw) ? raw : {};
+  const statusToken = cleanString(input.status, { max: 32, allowEmpty: true }).trim();
+  const status = METRIC_SESSION_STATUSES.includes(statusToken) ? statusToken : 'absent';
+  let minOccurrences = Number.parseInt(String(input.minOccurrences ?? ''), 10);
+  if (!Number.isFinite(minOccurrences)) minOccurrences = 1;
+  minOccurrences = Math.max(1, Math.min(9999, minOccurrences));
+  const enabled = normalizeBoolean(input.enabled, false);
+  const combineWithPrevious = normalizeCombineWithPrevious(input.combineWithPrevious, 'or');
+  return { status, minOccurrences, enabled, combineWithPrevious };
+}
+
+function normalizeMetricConditions(raw) {
+  const source = Array.isArray(raw) ? raw : [];
+  return source.map((row) => normalizeMetricConditionRow(row));
+}
+
+function normalizeStudentMetricScopeCriteria(input = {}) {
+  return {
+    studentIds: normalizeStudentIds(input.studentIds),
+    evaluationMode: normalizeStudentMetricEvaluationMode(input.evaluationMode),
+    sessionStatuses: normalizeSessionStatusToggles(input.sessionStatuses),
+    metricConditions: normalizeMetricConditions(input.metricConditions)
+  };
+}
+
 function normalizeStudentPoorAttendanceCriteria(input = {}) {
   const thresholdsRaw = isPlainObject(input.thresholds) ? input.thresholds : {};
   const thresholds = {
@@ -384,7 +453,8 @@ function normalizeStudentPoorAttendanceCriteria(input = {}) {
     thresholds,
     conditionLogic: normalizeConditionLogic(input.conditionLogic, 'any'),
     includeExcusedAbsences: normalizeBoolean(input.includeExcusedAbsences, false),
-    departmentIds: normalizeDepartmentIds(input.departmentIds)
+    departmentIds: normalizeDepartmentIds(input.departmentIds),
+    ...normalizeStudentMetricScopeCriteria(input)
   };
 }
 
@@ -399,8 +469,21 @@ function normalizeStudentPoorPunctualityCriteria(input = {}) {
     sessionDateRange: normalizeSessionDateRange(input.sessionDateRange),
     thresholds,
     conditionLogic: normalizeConditionLogic(input.conditionLogic, 'any'),
-    departmentIds: normalizeDepartmentIds(input.departmentIds)
+    departmentIds: normalizeDepartmentIds(input.departmentIds),
+    ...normalizeStudentMetricScopeCriteria(input)
   };
+}
+
+function studentMetricCriteriaHasEnabledSessionStatus(criteria = {}) {
+  const statuses = criteria?.sessionStatuses;
+  if (!isPlainObject(statuses)) return false;
+  return METRIC_SESSION_STATUSES.some((key) => statuses[key]?.enabled === true);
+}
+
+function studentMetricCriteriaHasEnabledMetricCondition(criteria = {}) {
+  const list = criteria?.metricConditions;
+  if (!Array.isArray(list) || !list.length) return false;
+  return list.some((row) => row && row.enabled === true);
 }
 
 function studentMetricCriteriaHasEnabledThreshold(criteria = {}, ruleType = '') {
@@ -425,8 +508,13 @@ function validateStudentMetricRuleInput(ruleType, criteria, managerSummary) {
   if (!recipients.length) {
     throw new Error('Add at least one manager recipient for this student metrics rule.');
   }
-  if (!studentMetricCriteriaHasEnabledThreshold(criteria, ruleType)) {
-    throw new Error('Enable at least one threshold on the Criteria tab for this rule.');
+  const evaluationMode = normalizeStudentMetricEvaluationMode(criteria?.evaluationMode);
+  const hasMetricConditions = studentMetricCriteriaHasEnabledMetricCondition(criteria);
+  const hasThresholds = studentMetricCriteriaHasEnabledThreshold(criteria, ruleType);
+  const hasLegacyDaily = evaluationMode === 'daily_session_status'
+    && studentMetricCriteriaHasEnabledSessionStatus(criteria);
+  if (!hasMetricConditions && !hasThresholds && !hasLegacyDaily) {
+    throw new Error('Enable at least one session status condition or period rollup threshold on the Criteria tab.');
   }
 }
 
@@ -616,9 +704,17 @@ module.exports = {
   NOTIFICATION_RULE_TYPES,
   NOTIFICATION_RULE_TYPE_LABELS,
   STUDENT_METRIC_RULE_TYPES,
+  STUDENT_METRIC_EVALUATION_MODES,
   THRESHOLD_CONDITION_LOGIC,
   isStudentMetricRuleType,
   studentMetricCriteriaHasEnabledThreshold,
+  studentMetricCriteriaHasEnabledMetricCondition,
+  studentMetricCriteriaHasEnabledSessionStatus,
+  normalizeMetricConditions,
+  METRIC_SESSION_STATUSES,
+  normalizeStudentIds,
+  normalizeSessionStatusToggles,
+  normalizeStudentMetricEvaluationMode,
   SESSION_DATE_RANGE_TYPES,
   formatNotificationTokenLabel,
   LEGACY_SESSION_RULE_KEY,
@@ -627,6 +723,7 @@ module.exports = {
   notificationTimingModeToSendWhen,
   resolveRuleNotificationTimingMode,
   isDailyDigestNotificationTiming,
+  shouldUseNotificationCenterRunBatchDispatch,
   normalizeSessionDateRange,
   applyNotificationTimingToChannels,
   sanitizeRuleInput,

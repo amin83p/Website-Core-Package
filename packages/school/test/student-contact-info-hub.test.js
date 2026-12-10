@@ -22,6 +22,7 @@ test('parseCommaCityList trims and lowercases tokens', () => {
 
 test('parseGenderFilterList accepts only hub gender buckets', () => {
   assert.deepEqual(studentContactInfoHubService.parseGenderFilterList('female,male,invalid'), ['female', 'male']);
+  assert.deepEqual(studentContactInfoHubService.parseGenderFilterList('unknown,female'), ['unknown', 'female']);
 });
 
 test('collectLabeledContactEmails preserves type labels', () => {

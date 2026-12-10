@@ -9,9 +9,10 @@ const matrixRollupService = require('./matrixRollupService');
 const studentPunctualityMetricsService = require('./studentPunctualityMetricsService');
 const notificationRuleModel = require('../../models/school/notificationRuleModel');
 const weeklyReportsHubService = require('./weeklyReportsHubService');
+const { buildAttendanceMatrixRequest } = require('./notificationCenterEvaluationContextService');
 const { buildAttendanceMatrixPayload } = require('../../controllers/school/attendanceController');
 const { requireCoreModule } = require('./schoolCoreContracts');
-const { toPublicId } = requireCoreModule('MVC/utils/idAdapter');
+const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 
 function cleanText(value) {
   return String(value || '').trim();
@@ -175,43 +176,191 @@ function evaluateThresholdFlags(results = [], logic = 'any') {
   return enabled.some((row) => row.matched);
 }
 
+function countSessionStatusOccurrences(rollupRecords = [], statusKey = '', { includeExcusedAbsences = false } = {}) {
+  const key = cleanText(statusKey);
+  if (!key) return 0;
+  const records = Array.isArray(rollupRecords) ? rollupRecords : [];
+  let count = 0;
+  for (const record of records) {
+    const classified = classifySessionRecordStatuses(record, { includeExcusedAbsences });
+    if (classified.has(key)) count += 1;
+  }
+  return count;
+}
+
+function buildMetricConditionChecks(metrics = {}, criteria = {}) {
+  const includeExcused = criteria?.includeExcusedAbsences === true;
+  const records = Array.isArray(metrics?._rollupRecords) ? metrics._rollupRecords : [];
+  const conditions = Array.isArray(criteria?.metricConditions) ? criteria.metricConditions : [];
+  return conditions
+    .filter((row) => row && row.enabled === true)
+    .map((row, index) => {
+      const status = cleanText(row.status);
+      const minOccurrences = Math.max(1, Number(row.minOccurrences) || 1);
+      const count = countSessionStatusOccurrences(records, status, { includeExcusedAbsences: includeExcused });
+      return {
+        key: `metricCondition_${index}_${status}`,
+        enabled: true,
+        matched: count >= minOccurrences,
+        status,
+        count,
+        minOccurrences,
+        combineWithPrevious: cleanText(row.combineWithPrevious).toLowerCase() === 'and' ? 'and' : (
+          cleanText(row.combineWithPrevious).toLowerCase() === 'or' ? 'or' : ''
+        )
+      };
+    });
+}
+
+function evaluateCombinedChecks(checks = [], fallbackLogic = 'any') {
+  const enabled = checks.filter((row) => row.enabled);
+  if (!enabled.length) return false;
+  let result = Boolean(enabled[0].matched);
+  for (let i = 1; i < enabled.length; i += 1) {
+    const row = enabled[i];
+    const comb = row.combineWithPrevious === 'and' || row.combineWithPrevious === 'or'
+      ? row.combineWithPrevious
+      : (fallbackLogic === 'all' ? 'and' : 'or');
+    result = comb === 'and' ? (result && row.matched) : (result || row.matched);
+  }
+  return result;
+}
+
+function mergeStudentMetricEvaluation(checks = [], criteria = {}) {
+  const logic = cleanText(criteria?.conditionLogic).toLowerCase() || 'any';
+  return {
+    matches: evaluateCombinedChecks(checks, logic),
+    checks,
+    logic
+  };
+}
+
 function evaluatePoorAttendanceThresholds(metrics = {}, criteria = {}) {
   const thresholds = criteria?.thresholds && typeof criteria.thresholds === 'object' ? criteria.thresholds : {};
-  const logic = cleanText(criteria?.conditionLogic).toLowerCase() || 'any';
   const resolved = resolveAbsenceMetricsForCriteria(metrics, criteria);
   const absenceCount = resolved.absenceCount;
   const maxConsecutiveAbsences = resolved.maxConsecutiveAbsenceSessions;
   const rollupPercent = metrics?.attendanceRollupPercent;
   const rollupFinite = Number.isFinite(Number(rollupPercent));
 
-  const checks = [
+  const rollupChecks = [
     {
       key: 'minAbsenceCount',
       enabled: thresholds.minAbsenceCount?.enabled === true,
-      matched: absenceCount >= Number(thresholds.minAbsenceCount?.value || 0)
+      matched: absenceCount >= Number(thresholds.minAbsenceCount?.value || 0),
+      combineWithPrevious: thresholds.minAbsenceCount?.combineWithPrevious
     },
     {
       key: 'minConsecutiveAbsenceSessions',
       enabled: thresholds.minConsecutiveAbsenceSessions?.enabled === true,
-      matched: maxConsecutiveAbsences >= Number(thresholds.minConsecutiveAbsenceSessions?.value || 0)
+      matched: maxConsecutiveAbsences >= Number(thresholds.minConsecutiveAbsenceSessions?.value || 0),
+      combineWithPrevious: thresholds.minConsecutiveAbsenceSessions?.combineWithPrevious
     },
     {
       key: 'maxAttendancePercent',
       enabled: thresholds.maxAttendancePercent?.enabled === true,
-      matched: rollupFinite && Number(rollupPercent) <= Number(thresholds.maxAttendancePercent?.value ?? 100)
+      matched: rollupFinite && Number(rollupPercent) <= Number(thresholds.maxAttendancePercent?.value ?? 100),
+      combineWithPrevious: thresholds.maxAttendancePercent?.combineWithPrevious
     }
   ];
 
-  return {
-    matches: evaluateThresholdFlags(checks, logic),
-    checks,
-    logic
+  const metricChecks = buildMetricConditionChecks(metrics, criteria);
+  return mergeStudentMetricEvaluation([...metricChecks, ...rollupChecks], criteria);
+}
+
+const DAILY_SESSION_STATUS_KEYS = ['absent', 'late', 'leftEarly', 'present'];
+
+function formatSessionStatusLabel(key = '') {
+  const map = {
+    absent: 'Absent',
+    late: 'Late',
+    leftEarly: 'Left early',
+    present: 'Present'
   };
+  return map[cleanText(key)] || cleanText(key) || '—';
+}
+
+function recordSessionDateKey(record = {}) {
+  return cleanText(record?.date || record?.sessionDate);
+}
+
+function isAttendedSessionRecord(record = {}) {
+  if (record?.expectedForSession !== true) return false;
+  const status = String(attendanceMatrixMetricsService.normalizeStatus(record?.status, '')).toLowerCase();
+  return status === 'present' || status === 'late';
+}
+
+function classifySessionRecordStatuses(record = {}, { includeExcusedAbsences = false } = {}) {
+  const statuses = new Set();
+  if (isAbsenceSessionRecord(record, { includeExcusedAbsences })) {
+    statuses.add('absent');
+    return statuses;
+  }
+  if (!isAttendedSessionRecord(record)) return statuses;
+  const timing = attendanceMatrixMetricsService.normalizeAttendanceTimingFields(record);
+  const late = Number(timing.lateMinutes) || 0;
+  const early = Number(timing.earlyLeaveMinutes) || 0;
+  if (late > 0) statuses.add('late');
+  if (early > 0) statuses.add('leftEarly');
+  if (late <= 0 && early <= 0) statuses.add('present');
+  return statuses;
+}
+
+function evaluateDailySessionStatus(metrics = {}, criteria = {}, evaluationDate = '') {
+  const toggles = criteria?.sessionStatuses && typeof criteria.sessionStatuses === 'object'
+    ? criteria.sessionStatuses
+    : {};
+  const enabledKeys = DAILY_SESSION_STATUS_KEYS.filter((key) => toggles[key]?.enabled === true);
+  if (!enabledKeys.length) {
+    return { matches: false, dailyMatches: [], matchedStatuses: [] };
+  }
+  const includeExcused = criteria?.includeExcusedAbsences === true;
+  const dateKey = cleanText(evaluationDate);
+  const records = sortRollupRecordsChronologically(
+    Array.isArray(metrics?._rollupRecords) ? metrics._rollupRecords : []
+  ).filter((record) => recordSessionDateKey(record) === dateKey);
+
+  const dailyMatches = [];
+  const matchedStatuses = new Set();
+  for (const record of records) {
+    const classified = classifySessionRecordStatuses(record, { includeExcusedAbsences: includeExcused });
+    const hit = enabledKeys.filter((key) => classified.has(key));
+    if (!hit.length) continue;
+    hit.forEach((key) => matchedStatuses.add(key));
+    dailyMatches.push({
+      sessionDate: dateKey,
+      sessionId: cleanText(record?.sessionId),
+      className: cleanText(record?.className || record?.classTitle) || '',
+      statuses: hit
+    });
+  }
+
+  return {
+    matches: dailyMatches.length > 0,
+    dailyMatches,
+    matchedStatuses: [...matchedStatuses].sort((a, b) => a.localeCompare(b))
+  };
+}
+
+function filterAggregatesByStudentIds(aggregates = [], studentIds = []) {
+  const allowed = Array.isArray(studentIds) ? studentIds.filter(Boolean) : [];
+  if (!allowed.length) return aggregates;
+  const list = Array.isArray(aggregates) ? aggregates : [];
+  return list.filter((row) => allowed.some((id) => idsEqual(id, row?.studentId)));
+}
+
+function resolveStudentMetricRunDate(asOfDate) {
+  return cleanText(asOfDate) || cleanText(new Date().toISOString().slice(0, 10));
+}
+
+function formatDailySessionStatusFindingTitle(name, evaluation = {}, evaluationDate = '') {
+  const statuses = (evaluation.matchedStatuses || []).map(formatSessionStatusLabel).join(', ');
+  const dateLabel = cleanText(evaluationDate) || 'run date';
+  return `${name} — ${statuses || 'status match'} on ${dateLabel}`;
 }
 
 function evaluatePoorPunctualityThresholds(metrics = {}, criteria = {}) {
   const thresholds = criteria?.thresholds && typeof criteria.thresholds === 'object' ? criteria.thresholds : {};
-  const logic = cleanText(criteria?.conditionLogic).toLowerCase() || 'any';
   const punctuality = metrics?.punctuality && typeof metrics.punctuality === 'object'
     ? metrics.punctuality
     : studentPunctualityMetricsService.emptyStudentPunctualitySummary();
@@ -220,29 +369,29 @@ function evaluatePoorPunctualityThresholds(metrics = {}, criteria = {}) {
   const punctualityPercent = punctuality.punctualityPercent;
   const pctFinite = Number.isFinite(Number(punctualityPercent));
 
-  const checks = [
+  const rollupChecks = [
     {
       key: 'minLateSessions',
       enabled: thresholds.minLateSessions?.enabled === true,
-      matched: lateSessions >= Number(thresholds.minLateSessions?.value || 0)
+      matched: lateSessions >= Number(thresholds.minLateSessions?.value || 0),
+      combineWithPrevious: thresholds.minLateSessions?.combineWithPrevious
     },
     {
       key: 'minEarlyLeaveSessions',
       enabled: thresholds.minEarlyLeaveSessions?.enabled === true,
-      matched: earlySessions >= Number(thresholds.minEarlyLeaveSessions?.value || 0)
+      matched: earlySessions >= Number(thresholds.minEarlyLeaveSessions?.value || 0),
+      combineWithPrevious: thresholds.minEarlyLeaveSessions?.combineWithPrevious
     },
     {
       key: 'maxPunctualityPercent',
       enabled: thresholds.maxPunctualityPercent?.enabled === true,
-      matched: pctFinite && Number(punctualityPercent) <= Number(thresholds.maxPunctualityPercent?.value ?? 100)
+      matched: pctFinite && Number(punctualityPercent) <= Number(thresholds.maxPunctualityPercent?.value ?? 100),
+      combineWithPrevious: thresholds.maxPunctualityPercent?.combineWithPrevious
     }
   ];
 
-  return {
-    matches: evaluateThresholdFlags(checks, logic),
-    checks,
-    logic
-  };
+  const metricChecks = buildMetricConditionChecks(metrics, criteria);
+  return mergeStudentMetricEvaluation([...metricChecks, ...rollupChecks], criteria);
 }
 
 function listManagerRecipientIds(rule = {}) {
@@ -276,6 +425,20 @@ function resolveStudentMetricTableRow(item = {}, ruleType = '', criteria = {}) {
     cleanText(period.throughDate)
   ) || cleanText(item?.href);
   const type = cleanText(ruleType).toLowerCase();
+  if (payload.evaluationMode === 'daily_session_status') {
+    const statusLabel = (Array.isArray(payload.matchedStatuses) ? payload.matchedStatuses : [])
+      .map(formatSessionStatusLabel)
+      .join(', ') || '—';
+    const sessionCount = Array.isArray(payload.dailyMatches) ? payload.dailyMatches.length : 0;
+    return {
+      name,
+      missedLabel: statusLabel,
+      percentLabel: sessionCount ? `${sessionCount} session(s)` : '—',
+      classNameLabel,
+      href,
+      kind: 'daily_status'
+    };
+  }
   if (type === 'student_poor_punctuality') {
     const punctuality = metrics.punctuality || {};
     const late = Number(punctuality.lateSessions) || 0;
@@ -379,14 +542,14 @@ async function buildOrgStudentMetricAggregates({
       });
       if (!filteredSessions.length) continue;
 
-      const attendancePayload = await buildAttendanceMatrixPayload({
-        user: scopedUser,
-        query: {
+      const attendancePayload = await buildAttendanceMatrixPayload(
+        buildAttendanceMatrixRequest(scopedUser, {
           classId,
           startDate: fromDate,
           endDate: throughDate
-        }
-      }, { applyWindow: false });
+        }),
+        { applyWindow: false }
+      );
 
       const sessionIdSet = new Set(
         (Array.isArray(attendancePayload?.sessions) ? attendancePayload.sessions : [])
@@ -453,7 +616,8 @@ async function buildOrgStudentMetricAggregates({
       attendanceRollupPercent,
       punctuality: row?.punctuality || studentPunctualityMetricsService.emptyStudentPunctualitySummary(),
       sessionCount: Number(row?.sessionCount) || 0,
-      classNames
+      classNames,
+      _rollupRecords: Array.isArray(row?._rollupRecords) ? row._rollupRecords : []
     });
   }
 
@@ -473,44 +637,78 @@ async function evaluateStudentMetricsRule({
     return { findings: [], metadata: { skipped: 'no_managers' } };
   }
 
-  const { fromDate, throughDate: resolvedThrough } = await resolveEvaluationDateWindow({ orgId, rule, asOfDate });
+  const criteria = rule?.criteria && typeof rule.criteria === 'object' ? rule.criteria : {};
+  const evaluationMode = notificationRuleModel.normalizeStudentMetricEvaluationMode(criteria.evaluationMode);
+  const hasMetricConditions = notificationRuleModel.studentMetricCriteriaHasEnabledMetricCondition(criteria);
+  const legacyDailyOnly = evaluationMode === 'daily_session_status'
+    && !hasMetricConditions
+    && notificationRuleModel.studentMetricCriteriaHasEnabledSessionStatus(criteria);
+  let fromDate = '';
+  let resolvedThrough = '';
+  let evaluationDate = '';
+
+  const window = await resolveEvaluationDateWindow({ orgId, rule, asOfDate });
+  fromDate = window.fromDate;
+  resolvedThrough = window.throughDate;
+  evaluationDate = resolveStudentMetricRunDate(asOfDate);
+
+  if (legacyDailyOnly) {
+    fromDate = evaluationDate;
+    resolvedThrough = evaluationDate;
+  }
   if (!fromDate || !resolvedThrough) {
     return { findings: [], metadata: { skipped: 'invalid_date_window' } };
   }
 
-  const criteria = rule?.criteria && typeof rule.criteria === 'object' ? rule.criteria : {};
   const departmentIds = Array.isArray(criteria.departmentIds) ? criteria.departmentIds : [];
-  const { aggregates } = await buildOrgStudentMetricAggregates({
+  const studentIds = Array.isArray(criteria.studentIds) ? criteria.studentIds : [];
+  const { aggregates: rawAggregates } = await buildOrgStudentMetricAggregates({
     orgId,
     reqUser,
     fromDate,
     throughDate: resolvedThrough,
     departmentIds
   });
+  const aggregates = filterAggregatesByStudentIds(rawAggregates, studentIds);
 
   const findings = [];
+  const isAttendance = evaluateThresholds === evaluatePoorAttendanceThresholds;
+  const isDaily = legacyDailyOnly;
+
   for (const metrics of aggregates) {
-    const evaluation = evaluateThresholds(metrics, rule?.criteria || {});
+    const evaluation = isDaily
+      ? evaluateDailySessionStatus(metrics, criteria, evaluationDate)
+      : evaluateThresholds(metrics, criteria);
     if (!evaluation.matches) continue;
 
     const studentId = metrics.studentId;
     const name = metrics.name || studentId;
-    const isAttendance = evaluateThresholds === evaluatePoorAttendanceThresholds;
+    let title = '';
+    if (isDaily) {
+      title = formatDailySessionStatusFindingTitle(name, evaluation, evaluationDate);
+    } else if (isAttendance) {
+      title = formatAttendanceFindingTitle(name, metrics, criteria);
+    } else {
+      title = formatPunctualityFindingTitle(name, metrics);
+    }
+
     findings.push({
       id: studentId,
       recipientPersonIds: [...managerIds],
-      title: isAttendance
-        ? formatAttendanceFindingTitle(name, metrics, rule?.criteria || {})
-        : formatPunctualityFindingTitle(name, metrics),
+      title,
       classTitle: 'Students',
-      sessionDate: '',
+      sessionDate: isDaily ? evaluationDate : '',
       href: buildStudentAttendanceReportHref(studentId, fromDate, resolvedThrough),
       payload: {
         studentId,
         personId: metrics.personId,
         name,
+        evaluationMode,
+        evaluationDate: isDaily ? evaluationDate : '',
+        matchedStatuses: isDaily ? (evaluation.matchedStatuses || []) : [],
+        dailyMatches: isDaily ? (evaluation.dailyMatches || []) : [],
         metrics: {
-          ...resolveAbsenceMetricsForCriteria(metrics, rule?.criteria || {}),
+          ...resolveAbsenceMetricsForCriteria(metrics, criteria),
           absenceCountUnexcused: metrics.absenceCountUnexcused,
           absenceCountIncludingExcused: metrics.absenceCountIncludingExcused,
           maxConsecutiveUnexcusedAbsenceSessions: metrics.maxConsecutiveUnexcusedAbsenceSessions,
@@ -521,7 +719,9 @@ async function evaluateStudentMetricsRule({
           classNames: Array.isArray(metrics.classNames) ? metrics.classNames : []
         },
         period: { fromDate, throughDate: resolvedThrough },
-        matchedThresholds: evaluation.checks.filter((row) => row.enabled && row.matched).map((row) => row.key)
+        matchedThresholds: isDaily
+          ? []
+          : evaluation.checks.filter((row) => row.enabled && row.matched).map((row) => row.key)
       }
     });
   }
@@ -531,9 +731,12 @@ async function evaluateStudentMetricsRule({
     metadata: {
       fromDate,
       throughDate: resolvedThrough,
+      evaluationMode,
+      evaluationDate: evaluationDate || '',
       studentCount: aggregates.length,
       matchCount: findings.length,
-      departmentIds: [...departmentIds]
+      departmentIds: [...departmentIds],
+      studentIds: [...studentIds]
     }
   };
 }
@@ -565,6 +768,10 @@ module.exports = {
   evaluateThresholdFlags,
   evaluatePoorAttendanceThresholds,
   evaluatePoorPunctualityThresholds,
+  classifySessionRecordStatuses,
+  evaluateDailySessionStatus,
+  filterAggregatesByStudentIds,
+  formatSessionStatusLabel,
   evaluateStudentPoorAttendance,
   evaluateStudentPoorPunctuality,
   listManagerRecipientIds,

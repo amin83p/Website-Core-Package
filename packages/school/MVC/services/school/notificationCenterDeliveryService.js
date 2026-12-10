@@ -14,6 +14,7 @@ const {
 } = requireCoreModule('MVC/utils/timezoneUtils');
 const emailOutboxService = requireCoreModule('MVC/services/emailOutboxService');
 const smsOutboxService = requireCoreModule('MVC/services/smsOutboxService');
+const appPublicUrlService = requireCoreModule('MVC/services/appPublicUrlService');
 const notificationCenterManagerSummaryService = require('./notificationCenterManagerSummaryService');
 
 function cleanText(value) {
@@ -43,6 +44,13 @@ async function resolveOrgTimeZone(orgId) {
 
 function buildSendAtIso(cycleDate, sendAtTime, timeZone) {
   return zonedWallClockToIso(cycleDate, sendAtTime || '18:00', timeZone);
+}
+
+function ncBatchPreviewHasDeliveryBody(preview = {}, channelName = 'email') {
+  if (channelName === 'email') {
+    return Boolean(cleanText(preview.plainText) || cleanText(preview.htmlBody));
+  }
+  return Boolean(cleanText(preview.smsText) || cleanText(preview.plainText));
 }
 
 async function queueChannelForBatch({
@@ -85,13 +93,31 @@ async function queueChannelForBatch({
     orgName: orgId
   };
 
-  const resolvePayload = channelName === 'email'
-    ? sessionNotificationDeliveryService.resolveEmailPayload?.bind(sessionNotificationDeliveryService)
-    : sessionNotificationDeliveryService.resolveSmsPayload?.bind(sessionNotificationDeliveryService);
+  let resolved = {
+    status: 'ready',
+    subject: preview.subject,
+    body: preview.plainText,
+    html: preview.htmlBody,
+    text: preview.plainText
+  };
 
-  let resolved = { status: 'ready', subject: preview.subject, body: preview.plainText, html: preview.htmlBody };
-  if (typeof resolvePayload === 'function') {
-    resolved = await resolvePayload({ channelConfig, teacher, context, orgId });
+  const useNcBatchPreview = ncBatchPreviewHasDeliveryBody(preview, channelName);
+  if (!useNcBatchPreview) {
+    const resolvePayload = channelName === 'email'
+      ? sessionNotificationDeliveryService.resolveEmailDeliveryPayload?.bind(sessionNotificationDeliveryService)
+      : sessionNotificationDeliveryService.resolveSmsPayload?.bind(sessionNotificationDeliveryService);
+    if (typeof resolvePayload === 'function') {
+      if (channelName === 'email') {
+        resolved = await resolvePayload({
+          emailChannel: channelConfig,
+          teacher,
+          context,
+          orgId
+        });
+      } else {
+        resolved = await resolvePayload({ channelConfig, teacher, context, orgId });
+      }
+    }
   }
 
   if (resolved.status !== 'ready') {
@@ -128,10 +154,15 @@ async function queueChannelForBatch({
   if (channelName === 'email') {
     const { text, html } = buildNcEmailOutboxBodies({ preview, channelConfig, resolved });
     if (!text && !html) return { queued: 0, skipped: 1 };
+    const subjectLine = cleanText(resolved.subject)
+      || cleanText(resolved.payload?.subject)
+      || cleanText(preview.subject)
+      || cleanText(rule?.label)
+      || `${cleanText(rule?.ruleType) || 'notification'} reminder`;
     entry = {
       orgId,
       to,
-      subject: resolved.subject || preview.subject || rule.label,
+      subject: subjectLine,
       text,
       html: html || undefined,
       sendAt,
@@ -205,6 +236,7 @@ async function dispatchRunBatches({ orgId, rule, run, user, logger } = {}) {
     rule,
     run,
     user,
+    baseUrl: appPublicUrlService.resolvePublicSiteUrl(),
     logger
   });
 
@@ -218,7 +250,8 @@ async function prepareScheduledRule({ orgId, ruleId, logger, now = new Date() } 
   const rule = await notificationCenterRuleService.getRule(orgKey, ruleId, { activeOrgId: orgKey, id: 'scheduled-task' });
   if (!rule || rule.enabled !== true) return { prepared: 0, skipped: 0 };
   const orgTimeZone = await resolveOrgTimeZone(orgKey);
-  const todayKey = getTodayDateKeyInTimezone(orgTimeZone, now.getTime());
+  const nowMs = now instanceof Date ? now.getTime() : new Date(now).getTime();
+  const todayKey = getTodayDateKeyInTimezone(orgTimeZone, nowMs);
   if (!notificationRuleModel.isRuleScheduledEvaluationAllowed(rule, todayKey)) {
     return { prepared: 0, skipped: 1, reason: 'outside_activity_window' };
   }
@@ -226,9 +259,14 @@ async function prepareScheduledRule({ orgId, ruleId, logger, now = new Date() } 
   const run = await notificationCenterRunService.executeRun({
     orgId: orgKey,
     ruleId: rule.id,
-    user: { activeOrgId: orgKey, id: 'scheduled-task' },
+    user: {
+      activeOrgId: orgKey,
+      id: 'scheduled-task',
+      activeOrgTimeZone: orgTimeZone,
+      notificationCenterInternalEvaluation: true
+    },
     trigger: 'scheduled',
-    asOfDate: cleanText(now.toISOString().slice(0, 10)),
+    asOfDate: todayKey,
     queueDelivery: autoQueue
   });
   if (!run) return { prepared: 0, skipped: 1 };
