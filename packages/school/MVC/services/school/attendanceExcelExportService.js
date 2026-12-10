@@ -2521,37 +2521,49 @@ function buildUnionSessionDatesFromClassRows(classRows = []) {
     const set = row?.sessionDateSet instanceof Set ? row.sessionDateSet : new Set();
     set.forEach((date) => {
       const token = clean(date);
-      if (token) dates.add(token);
+      if (parseDateOnly(token)) dates.add(token);
     });
   });
   return Array.from(dates).sort();
 }
 
-function groupOfficialClassRowsByClaimGroupKey(classRows = []) {
-  const groups = [];
-  let current = null;
-  (Array.isArray(classRows) ? classRows : []).forEach((row) => {
-    const key = String(row?.claimGroupKey ?? '');
-    if (!current || current.claimGroupKey !== key) {
-      current = {
-        claimGroupKey: key,
-        claimHeaderDisplay: clean(row?.claimHeaderDisplay),
-        classRows: []
-      };
-      groups.push(current);
-    }
-    current.classRows.push(row);
-    if (!current.claimHeaderDisplay && clean(row?.claimHeaderDisplay)) {
-      current.claimHeaderDisplay = clean(row.claimHeaderDisplay);
-    }
+function resolveWcbSummaryMonthTitle(monthKey, range) {
+  const firstDate = `${monthKey}-01`;
+  const start = parseDateOnly(firstDate);
+  const lastDay = new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate();
+  const lastDate = `${monthKey}-${lastDay}`;
+  return resolveWcbSummaryPeriodTitle({
+    startDate: range.startDate > firstDate ? range.startDate : firstDate,
+    endDate: range.endDate < lastDate ? range.endDate : lastDate
   });
-  return groups;
 }
 
 function resolveWcbSummaryMergeEndCol(unionSessionDates = []) {
   const firstSessionCol = WCB_FIRST_SESSION_COL;
   const sessionCount = Array.isArray(unionSessionDates) ? unionSessionDates.length : 0;
   return Math.max(firstSessionCol + sessionCount - 1, firstSessionCol + 2);
+}
+
+function formatWcbSummaryClassName(rawName, teacherName) {
+  const name = clean(rawName);
+  const structuredName = name.match(/^EAL\s*\/\s*(.+?)\s*-\s*(AM|PM)(?=\s*(?:-|$))/i);
+  const periodToken = /(^|[-_/]\s*)(AM|PM)(?=\s*(?:[-_/]|$))/i;
+  const period = structuredName?.[2] || name.match(periodToken)?.[2];
+  const className = structuredName
+    ? structuredName[1].trim()
+    : formatOfficialExportClassName(name.replace(periodToken, '$1'), teacherName);
+  if (!period) return className;
+  const label = /\bClass$/i.test(className) ? className : `${className} Class`;
+  return `${label} (${period.toUpperCase()})`;
+}
+
+function resolveWcbSummaryAttendanceStatus(record) {
+  const status = resolveExportRecordAttendanceStatus(record);
+  if (status === ATTENDANCE_STATUS.ACF) return ATTENDANCE_STATUS.ABSENT;
+  if (status !== ATTENDANCE_STATUS.NOT_APPLICABLE && hasAttendanceTiming(record)) {
+    return ATTENDANCE_STATUS.LATE;
+  }
+  return status === ATTENDANCE_STATUS.EXCUSED ? ATTENDANCE_STATUS.ABSENT : status;
 }
 
 function buildWcbSummaryLegendRichText(legend = []) {
@@ -2603,6 +2615,15 @@ function writeWcbSummaryMergedLegendRow(sheet, row, legend, colStart, colEnd) {
   rowRef.height = Math.max(rowRef.height || 0, OFFICIAL_ATTENDANCE_ROW_HEIGHT);
 }
 
+function isWcbSummaryEnrolledSession(classRow, date) {
+  if (classRow.enrolledSessionDateSet instanceof Set) {
+    return classRow.enrolledSessionDateSet.has(date);
+  }
+  const record = classRow.recordsByDate instanceof Map ? classRow.recordsByDate.get(date) : null;
+  return classRow.sessionDateSet instanceof Set && classRow.sessionDateSet.has(date)
+    && record?.withinEnrollmentWindow !== false;
+}
+
 function writeWcbSummaryAttendanceGrid(sheet, {
   classRows = [],
   unionSessionDates = [],
@@ -2641,7 +2662,8 @@ function writeWcbSummaryAttendanceGrid(sheet, {
     const recordsByDate = classRow.recordsByDate instanceof Map
       ? classRow.recordsByDate
       : new Map();
-    const displayClassName = formatOfficialExportClassName(
+    const enrollmentBoundariesByDate = classRow.enrollmentBoundariesByDate;
+    const displayClassName = formatWcbSummaryClassName(
       classRow.className,
       classRow.teacherName
     );
@@ -2659,9 +2681,19 @@ function writeWcbSummaryAttendanceGrid(sheet, {
         applyNoClassCellStyle(cell);
         return;
       }
-      const record = recordsByDate.get(date) || {};
-      cell.value = resolveOfficialConsolidatedCellPresentation(record).code;
-      applyOfficialConsolidatedAttendanceCellStyle(cell, record);
+      const status = isWcbSummaryEnrolledSession(classRow, date)
+        ? resolveWcbSummaryAttendanceStatus(recordsByDate.get(date) || {})
+        : ATTENDANCE_STATUS.NOT_APPLICABLE;
+      cell.value = STATUS_EXPORT_META[status]?.code || '';
+      applyStatusCellStyle(cell, status);
+      const boundaries = enrollmentBoundariesByDate?.get(date);
+      if (boundaries) {
+        const notes = [
+          ...Array.from(boundaries.starts, (start) => `Enrollment starts ${formatOfficialReportLongDate(start)}`),
+          ...Array.from(boundaries.ends, (end) => `Enrollment ends ${formatOfficialReportLongDate(end)}`)
+        ];
+        cell.note = { texts: [{ text: notes.join('\n') }], author: resolveNoteAuthorLabel() };
+      }
     });
     bodyRow += 1;
   });
@@ -2671,76 +2703,75 @@ function writeWcbSummaryAttendanceGrid(sheet, {
     sheet.getRow(row).height = OFFICIAL_ATTENDANCE_ROW_HEIGHT;
   }
 
-  return {
-    endRow: tableEndRow,
-    firstSessionCol,
-    mergeEndCol: resolveWcbSummaryMergeEndCol(unionSessionDates)
-  };
+  return tableEndRow;
 }
 
 function writeWcbSummaryStudentAttendanceBlock(sheet, exportModel = {}, options = {}) {
   const classRows = Array.isArray(exportModel.classRows) ? exportModel.classRows : [];
-  const enabledAttendanceStatuses = exportModel.enabledAttendanceStatuses
-    || attendanceMatrixMetricsService.resolveEnabledAttendanceStatuses({});
   const studentName = clean(exportModel.student?.name) || clean(options.studentName) || 'Student';
-  const legend = buildOfficialLegendEntries(enabledAttendanceStatuses);
+  const legend = [
+    { status: ATTENDANCE_STATUS.PRESENT, ...STATUS_EXPORT_META[ATTENDANCE_STATUS.PRESENT] },
+    { status: ATTENDANCE_STATUS.ABSENT, ...STATUS_EXPORT_META[ATTENDANCE_STATUS.ABSENT] },
+    { status: ATTENDANCE_STATUS.LATE, ...STATUS_EXPORT_META[ATTENDANCE_STATUS.LATE], label: 'Late /Left Early' }
+  ];
   const classStartCol = OFFICIAL_CLASS_START_COL;
-  const claimGroups = groupOfficialClassRowsByClaimGroupKey(classRows);
-  const globalMergeEndCol = claimGroups.reduce((max, group) => {
-    const dates = buildUnionSessionDatesFromClassRows(group.classRows);
-    return Math.max(max, resolveWcbSummaryMergeEndCol(dates));
+  const unionSessionDates = buildUnionSessionDatesFromClassRows(classRows);
+  const enrolledSessionDates = unionSessionDates.filter((date) => (
+    classRows.some((classRow) => isWcbSummaryEnrolledSession(classRow, date))
+  ));
+  const months = groupDatesByCalendarMonth(enrolledSessionDates);
+  const globalMergeEndCol = months.reduce((max, month) => {
+    return Math.max(max, resolveWcbSummaryMergeEndCol(month.dates));
   }, resolveWcbSummaryMergeEndCol([]));
-
-  let row = Math.max(1, Number(options.startRow) || 1);
-  const periodTitle = resolveWcbSummaryPeriodTitle({
+  const range = resolveExportRangeDates({
     startDate: exportModel.startDate,
-    endDate: exportModel.endDate
+    endDate: exportModel.endDate,
+    sessions: unionSessionDates.map((date) => ({ date }))
   });
-  const periodCell = sheet.getCell(row, classStartCol);
-  periodCell.value = periodTitle;
-  periodCell.font = {
-    ...OFFICIAL_REPORT_META_FONT,
-    size: 15,
-    color: { argb: OFFICIAL_APPENDIX_CLASS_COLOR_ARGB }
-  };
-  periodCell.alignment = { vertical: 'middle', horizontal: 'left' };
-  mergeHeaderBlock(sheet, row, classStartCol, globalMergeEndCol);
-  row += 1;
 
-  const studentCell = sheet.getCell(row, classStartCol);
+  const claimNumbers = clean(exportModel.claimNumbersDisplay);
+  const classClaimLines = [...new Set(classRows.map((row) => clean(row.claimHeaderDisplay)).filter(Boolean))];
+  const claimLine = clean(exportModel.claimHeaderDisplay)
+    || (claimNumbers ? `Claim Number: ${claimNumbers}` : classClaimLines.join('; '));
+  let endRow = Math.max(1, Number(options.startRow) || 1) + WCB_SUMMARY_BLOCK_GAP_ROWS;
+  mergeHeaderBlock(sheet, endRow, classStartCol, globalMergeEndCol);
+  const studentCell = sheet.getCell(endRow, classStartCol);
   studentCell.value = studentName;
-  studentCell.font = { ...OFFICIAL_REPORT_META_FONT, bold: true };
-  studentCell.alignment = { vertical: 'middle', horizontal: 'left' };
-  mergeHeaderBlock(sheet, row, classStartCol, globalMergeEndCol);
-  row += 1;
+  studentCell.font = { ...OFFICIAL_REPORT_TITLE_FONT };
+  studentCell.alignment = { vertical: 'middle', horizontal: 'left', shrinkToFit: true };
 
-  claimGroups.forEach((group, groupIndex) => {
-    if (groupIndex > 0) {
-      row += WCB_SUMMARY_BLOCK_GAP_ROWS;
-    }
-    const blockDates = buildUnionSessionDatesFromClassRows(group.classRows);
-    const mergeEndCol = resolveWcbSummaryMergeEndCol(blockDates);
+  if (claimLine) {
+    endRow += 1;
+    mergeHeaderBlock(sheet, endRow, classStartCol, globalMergeEndCol);
+    const claimCell = sheet.getCell(endRow, classStartCol);
+    claimCell.value = claimLine;
+    claimCell.font = { ...OFFICIAL_REPORT_TITLE_FONT };
+    claimCell.alignment = { vertical: 'middle', horizontal: 'left', shrinkToFit: true };
+  }
 
-    const claimLine = clean(group.claimHeaderDisplay);
-    if (claimLine) {
-      const claimCell = sheet.getCell(row, classStartCol);
-      claimCell.value = claimLine;
-      claimCell.font = { ...OFFICIAL_REPORT_META_FONT };
-      claimCell.alignment = { vertical: 'middle', horizontal: 'left' };
-      mergeHeaderBlock(sheet, row, classStartCol, mergeEndCol);
-      row += 1;
-    }
+  for (const month of months) {
+    const titleRow = endRow + WCB_SUMMARY_BLOCK_GAP_ROWS + 1;
+    const mergeEndCol = resolveWcbSummaryMergeEndCol(month.dates);
+    const monthClassRows = classRows.filter((classRow) => (
+      month.dates.some((date) => isWcbSummaryEnrolledSession(classRow, date))
+    ));
+    mergeHeaderBlock(sheet, titleRow, classStartCol, mergeEndCol);
+    const periodCell = sheet.getCell(titleRow, classStartCol);
+    periodCell.value = resolveWcbSummaryMonthTitle(month.monthKey, range);
+    periodCell.font = {
+      ...OFFICIAL_REPORT_TITLE_FONT,
+      color: { argb: OFFICIAL_APPENDIX_CLASS_COLOR_ARGB }
+    };
+    periodCell.alignment = { vertical: 'middle', horizontal: 'left' };
 
-    const gridResult = writeWcbSummaryAttendanceGrid(sheet, {
-      classRows: group.classRows,
-      unionSessionDates: blockDates,
-      studentName,
-      startRow: row
+    const tableEndRow = writeWcbSummaryAttendanceGrid(sheet, {
+      classRows: monthClassRows,
+      unionSessionDates: month.dates,
+      startRow: titleRow + 1
     });
-    row = gridResult.endRow + 1;
-    writeWcbSummaryMergedLegendRow(sheet, row, legend, classStartCol, mergeEndCol);
-    row += 1;
-  });
+    endRow = tableEndRow + 1;
+    writeWcbSummaryMergedLegendRow(sheet, endRow, legend, classStartCol, mergeEndCol);
+  }
 
   if (options.applyColumnWidths !== false) {
     applyWcbSummaryUniformColumnWidths(sheet, globalMergeEndCol);
@@ -2748,9 +2779,9 @@ function writeWcbSummaryStudentAttendanceBlock(sheet, exportModel = {}, options 
 
   return {
     legend,
-    title: periodTitle,
+    title: resolveWcbSummaryPeriodTitle(range),
     threadedCommentTargets: [],
-    endRow: row - 1
+    endRow
   };
 }
 
@@ -2951,7 +2982,6 @@ module.exports = {
   STUDENT_EXCEL_TEMPLATE_WCB_SUMMARY,
   isFullCalendarMonthFilter,
   resolveWcbSummaryPeriodTitle,
-  groupOfficialClassRowsByClaimGroupKey,
   buildUnionSessionDatesFromClassRows,
   writeWcbSummaryStudentAttendanceBlock,
   buildWcbSummaryStudentAttendanceExcelWorkbook,

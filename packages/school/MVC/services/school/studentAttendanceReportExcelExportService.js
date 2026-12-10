@@ -9,15 +9,17 @@ async function buildStudentAttendanceReportExcelExport(req, options = {}) {
     options.exportTemplate
   );
   const sheetLayout = attendanceExcelExportService.normalizeStudentExcelSheetLayout(options.sheetLayout);
+  const isWcbSummary = exportTemplate === attendanceExcelExportService.STUDENT_EXCEL_TEMPLATE_WCB_SUMMARY;
 
-  if (exportTemplate === attendanceExcelExportService.STUDENT_EXCEL_TEMPLATE_OFFICIAL
-    || exportTemplate === attendanceExcelExportService.STUDENT_EXCEL_TEMPLATE_WCB_SUMMARY) {
+  if (exportTemplate === attendanceExcelExportService.STUDENT_EXCEL_TEMPLATE_OFFICIAL || isWcbSummary) {
     const exportModel = await studentAttendanceReportService.buildOfficialStudentAttendanceExportModel(req, {
       personId,
       startDate,
-      endDate
+      endDate,
+      requireOverlappingClaims: isWcbSummary,
+      includeEnrollmentSessionDates: isWcbSummary
     });
-    if (exportTemplate === attendanceExcelExportService.STUDENT_EXCEL_TEMPLATE_WCB_SUMMARY) {
+    if (isWcbSummary) {
       return attendanceExcelExportService.buildWcbSummaryStudentAttendanceExcelWorkbook(exportModel, {
         studentName: exportModel.student?.name || personId,
         startDate: exportModel.startDate,

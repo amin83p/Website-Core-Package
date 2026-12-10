@@ -6,6 +6,7 @@ const ExcelJS = require('exceljs');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const attendanceExcelExportService = require('../MVC/services/school/attendanceExcelExportService');
+const studentAttendanceReportExcelExportService = require('../MVC/services/school/studentAttendanceReportExcelExportService');
 const studentAttendanceReportService = require('../MVC/services/school/studentAttendanceReportService');
 
 function read(relativePath) {
@@ -930,24 +931,70 @@ test('resolveOfficialClaimGroupKey dedupes sorted claim numbers', () => {
   assert.equal(studentAttendanceReportService.resolveOfficialClaimGroupKey([]), '');
 });
 
-test('buildWcbSummaryStudentAttendanceExcelWorkbook uses month title and omits summaries and notes', async () => {
+test('resolveClaimEntriesForEnrollmentPeriods can restrict claims to the selected range', () => {
+  const resolveClaims = (periodRows) => studentAttendanceReportService.resolveClaimEntriesForEnrollmentPeriods({
+    periodRows,
+    studentRecordId: 'S1',
+    windowStart: '2026-11-16',
+    windowEnd: '2027-01-12',
+    requireOverlap: true
+  });
+  const previousPeriod = { studentId: 'S1', startDate: '2026-09-01', endDate: '2026-10-30', claimNumber: '000' };
+  assert.deepEqual(resolveClaims([previousPeriod]), []);
+  assert.deepEqual(resolveClaims([
+    previousPeriod,
+    { studentId: 'S1', startDate: '2026-11-01', endDate: '2026-12-15', claimNumber: '111' },
+    { studentId: 'S1', startDate: '2026-12-16', endDate: '2027-01-31', claimNumber: '222' }
+  ]).map((entry) => entry.number), ['111', '222']);
+});
+
+test('enrollment boundaries share a session date and exclude events outside the report range', () => {
+  const oneDayPeriod = { personId: 'P1', status: 'completed', startDate: '2026-11-06', endDate: '2026-11-06' };
+  const { enrolledSessionDateSet, enrollmentBoundariesByDate } = studentAttendanceReportService.buildEnrollmentSessionDetails(
+    new Set(['2026-11-12', '2026-11-06', '2026-11-05']),
+    {
+      personId: 'P1',
+      periodRows: [
+        { personId: 'P1', status: 'active', startDate: '2026-10-01', endDate: '2026-12-02' },
+        { personId: 'P1', status: 'active', startDate: '2026-10-15' },
+        { personId: 'P2', status: 'completed', startDate: '2026-11-05', endDate: '2026-11-05' },
+        oneDayPeriod,
+        { ...oneDayPeriod }
+      ]
+    },
+    { startDate: '2026-11-01', endDate: '2026-11-30' }
+  );
+  assert.deepEqual(enrolledSessionDateSet, new Set(['2026-11-05', '2026-11-06', '2026-11-12']));
+  assert.deepEqual(enrollmentBoundariesByDate, new Map([['2026-11-06', {
+    starts: new Set(['2026-11-06']),
+    ends: new Set(['2026-11-06'])
+  }]]));
+});
+
+test('buildWcbSummaryStudentAttendanceExcelWorkbook simplifies class names and attendance marks', async () => {
+  const attendanceCases = [
+    ['2026-09-08', { status: 'present' }, 'P', 'present'],
+    ['2026-09-09', { status: 'late' }, 'L', 'late'],
+    ['2026-09-10', { status: 'present', lateMinutes: 12, lateExcused: true }, 'L', 'late'],
+    ['2026-09-11', { status: 'present', earlyLeaveMinutes: 8, earlyLeaveExcused: true }, 'L', 'late'],
+    ['2026-09-12', { status: 'late', lateMinutes: 12, earlyLeaveMinutes: 8 }, 'L', 'late'],
+    ['2026-09-13', { status: 'absent' }, 'A', 'absent'],
+    ['2026-09-14', { status: 'acf' }, 'A', 'absent'],
+    ['2026-09-15', { status: 'acf', absenceExcused: true, lateMinutes: 12 }, 'A', 'absent'],
+    ['2026-09-16', { status: 'absent', absenceExcused: true, excuseRef: 'medical appointment' }, 'A', 'absent'],
+    ['2026-09-17', { status: 'excused' }, 'A', 'absent'],
+    ['2026-09-18', { status: 'not_applicable' }, 'N/A', 'not_applicable']
+  ];
   const exportModel = {
     student: { name: 'Ada Lovelace', email: 'ada@example.com' },
     startDate: '2026-09-01',
     endDate: '2026-09-30',
     enabledAttendanceStatuses: ['present', 'absent', 'not_applicable'],
     classRows: [{
-      className: 'Alpha Class',
-      teacherName: 'Fatima Majoka',
+      className: 'EAL/BEGINNER CONVERSATION-PM-I/G-ALEKSA',
       claimHeaderDisplay: 'WCB Claim Number: 791 8022',
-      claimGroupKey: '791 8022',
-      sessionDateSet: new Set(['2026-09-08']),
-      recordsByDate: new Map([['2026-09-08', {
-        status: 'late',
-        excuseRef: 'medical appointment',
-        lateMinutes: 12,
-        lateExcused: true
-      }]])
+      sessionDateSet: new Set(attendanceCases.map(([date]) => date)),
+      recordsByDate: new Map(attendanceCases.map(([date, record]) => [date, record]))
     }]
   };
 
@@ -968,14 +1015,25 @@ test('buildWcbSummaryStudentAttendanceExcelWorkbook uses month title and omits s
   assert.doesNotMatch(text, /Attendance minutes/);
   assert.doesNotMatch(text, /Attendance notes/);
   assert.doesNotMatch(text, /Student:/);
-  assert.notEqual(String(sheet.getCell(1, 1).value), 'P');
+  assert.equal(sheet.getCell('A3').value, 'Ada Lovelace');
+  assert.equal(sheet.getCell('A4').value, 'WCB Claim Number: 791 8022');
+  assert.equal(sheet.getCell('A7').value, 'September 2026');
+  assert.equal(sheet.getCell('A3').font.size, sheet.getCell('A7').font.size);
+  assert.equal(sheet.getCell('A4').font.size, sheet.getCell('A7').font.size);
   const gridHeaderRow = firstWorksheetRowMatching(sheet, /^Class$/);
-  assert.ok(gridHeaderRow);
-  const lateCell = sheet.getCell(gridHeaderRow + 2, 9);
-  assert.equal(String(lateCell.value), 'L');
-  assert.equal(lateCell.note, undefined);
+  assert.equal(gridHeaderRow, 8);
+  const classRow = gridHeaderRow + 2;
+  assert.equal(sheet.getCell(classRow, 1).value, 'BEGINNER CONVERSATION Class (PM)');
+  attendanceCases.forEach(([date, , code, status], index) => {
+    const cell = sheet.getCell(classRow, 9 + index);
+    assert.equal(cell.value, code, date);
+    assert.equal(cell.fill?.fgColor?.argb, attendanceExcelExportService.STATUS_FILL_ARGB[status], date);
+    assert.equal(cell.font?.color?.argb, 'FF000000', date);
+    assert.equal(Boolean(cell.font?.bold), false, date);
+    assert.equal(cell.note, undefined, date);
+  });
   assert.equal(
-    sheet.getCell(1, 1).font?.color?.argb,
+    sheet.getCell('A7').font?.color?.argb,
     attendanceExcelExportService.OFFICIAL_APPENDIX_CLASS_COLOR_ARGB
   );
   assert.equal(sheet.getColumn(1).width, sheet.getColumn(8).width);
@@ -983,53 +1041,106 @@ test('buildWcbSummaryStudentAttendanceExcelWorkbook uses month title and omits s
   const legendRow = gridHeaderRow + 3;
   const legendCell = sheet.getCell(legendRow, 1);
   assert.ok(legendCell.value && typeof legendCell.value === 'object' && Array.isArray(legendCell.value.richText));
-  assert.ok(legendCell.value.richText.length >= 2);
+  assert.deepEqual(
+    legendCell.value.richText.filter((run) => run.font?.bold).map((run) => run.text),
+    ['Present (P)', 'Absent (A)', 'Late /Left Early (L)']
+  );
 });
 
-test('buildWcbSummaryStudentAttendanceExcelWorkbook splits blocks when claim keys differ', async () => {
+test('WCB Summary lists classes by enrolled sessions and puts the student above the combined claims', async (t) => {
+  const reportRange = { startDate: '2026-11-16', endDate: '2027-01-12' };
+  const betaSessionDates = new Set(['2026-11-25', '2026-11-30', '2026-12-08', '2027-01-10']);
+  const betaEnrollment = studentAttendanceReportService.buildEnrollmentSessionDetails(betaSessionDates, {
+    periodRows: [{
+      orgId: 'O1',
+      studentId: 'S1',
+      status: 'completed',
+      startDate: '2026-11-29',
+      endDate: '2026-12-09',
+      claimNumber: '222'
+    }],
+    studentToPersonMap: new Map([['S1', 'P1']]),
+    personId: 'P1',
+    activeOrgId: 'O1'
+  }, reportRange);
+  assert.deepEqual([...betaEnrollment.enrolledSessionDateSet], ['2026-11-30', '2026-12-08']);
+
   const exportModel = {
     student: { name: 'Ada Lovelace' },
-    startDate: '2026-09-01',
-    endDate: '2026-09-15',
-    enabledAttendanceStatuses: ['present'],
+    ...reportRange,
+    claimHeaderDisplay: 'WCB Claim Number: 111, 222',
     classRows: [
       {
-        className: 'Alpha Class',
-        teacherName: 'Teacher A',
+        className: 'EAL/READING & WRITING-am-O/1-TEACHER',
         claimHeaderDisplay: 'WCB Claim Number: 111',
         claimGroupKey: '111',
-        sessionDateSet: new Set(['2026-09-08']),
-        recordsByDate: new Map([['2026-09-08', { status: 'present' }]])
+        sessionDateSet: new Set(['2026-12-05', '2027-01-09', '2026-11-25', '2026-12-06']),
+        recordsByDate: new Map([
+          ['2026-11-25', { status: 'present' }],
+          ['2026-12-05', { status: 'late' }],
+          ['2026-12-06', { status: 'not_applicable', withinEnrollmentWindow: false }],
+          ['2027-01-09', { status: 'acf' }]
+        ])
       },
       {
         className: 'Beta Class',
-        teacherName: 'Teacher B',
         claimHeaderDisplay: 'WCB Claim Number: 222',
         claimGroupKey: '222',
-        sessionDateSet: new Set(['2026-09-09']),
-        recordsByDate: new Map([['2026-09-09', { status: 'present' }]])
+        sessionDateSet: betaSessionDates,
+        ...betaEnrollment,
+        recordsByDate: new Map([
+          ['2026-11-25', { status: 'present' }],
+          ['2026-11-30', { status: 'absent' }],
+          ['2026-12-08', { status: 'not_applicable', expectedForSession: false, hasApprovedLeave: true }],
+          ['2027-01-10', { status: 'present' }]
+        ])
       }
     ]
   };
 
-  const { buffer } = await attendanceExcelExportService.buildWcbSummaryStudentAttendanceExcelWorkbook(exportModel, {
-    studentName: 'Ada Lovelace',
-    startDate: '2026-09-01',
-    endDate: '2026-09-15'
+  const buildModel = t.mock.method(studentAttendanceReportService, 'buildOfficialStudentAttendanceExportModel', async () => exportModel);
+  const { buffer } = await studentAttendanceReportExcelExportService.buildStudentAttendanceReportExcelExport({}, {
+    personId: 'P1',
+    startDate: exportModel.startDate,
+    endDate: exportModel.endDate,
+    exportTemplate: 'wcbSummaryAttendanceReport'
   });
+  assert.equal(buildModel.mock.calls[0].arguments[1].requireOverlappingClaims, true);
+  assert.equal(buildModel.mock.calls[0].arguments[1].includeEnrollmentSessionDates, true);
 
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(buffer);
   const sheet = workbook.getWorksheet(1);
-  const text = collectWorksheetText(sheet);
-  assert.match(text, /WCB Claim Number: 111/);
-  assert.match(text, /WCB Claim Number: 222/);
-  const classHeaderRows = [];
+  const populatedRows = new Map();
   sheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
-    if (String(sheet.getCell(rowNumber, 1).value) === 'Class') classHeaderRows.push(rowNumber);
+    populatedRows.set(rowNumber, cellValueAsText(row.getCell(1)));
   });
-  assert.equal(classHeaderRows.length, 2);
-  assert.ok(classHeaderRows[1] - classHeaderRows[0] >= 3);
+  for (const row of [1, 2, 5, 6, 13, 14, 21, 22, 28, 29]) {
+    assert.equal(populatedRows.has(row), false, `row ${row} should be blank`);
+  }
+  assert.deepEqual([...populatedRows].filter(([, text]) => text.includes('Claim Number')), [
+    [4, 'WCB Claim Number: 111, 222']
+  ]);
+  assert.equal(sheet.getCell('A3').value, 'Ada Lovelace');
+  assert.deepEqual([...populatedRows].filter(([, text]) => text === 'Class').map(([row]) => row), [8, 16, 24]);
+  assert.equal(populatedRows.get(7), 'November 16, 2026 - November 30, 2026');
+  assert.equal(populatedRows.get(15), 'December 2026');
+  assert.equal(populatedRows.get(23), 'January 01, 2027 - January 12, 2027');
+  assert.deepEqual(['I8', 'J8', 'I16', 'J16', 'I24', 'J24'].map((address) => sheet.getCell(address).value),
+    [25, 30, 5, 8, 9, null]);
+  assert.deepEqual([...populatedRows].filter(([, text]) => text === 'Beta Class').map(([row]) => row), [11, 19]);
+  for (const row of [10, 18, 26]) {
+    assert.equal(populatedRows.get(row), 'READING & WRITING Class (AM)');
+  }
+  assert.deepEqual(['I10', 'J10', 'I11', 'J11', 'I18', 'J19', 'I26'].map((address) => sheet.getCell(address).value),
+    ['P', 'X', 'N/A', 'A', 'L', 'N/A', 'A']);
+  assert.equal(sheet.getCell('J11').note, 'Enrollment starts November 29, 2026');
+  assert.equal(sheet.getCell('J19').note, 'Enrollment ends December 09, 2026');
+  assert.equal(sheet.getCell('I11').note, undefined);
+  assert.equal(sheet.getCell('I26').note, undefined);
+  for (const row of [12, 20, 27]) {
+    assert.match(populatedRows.get(row), /Present \(P\).*Absent \(A\).*Late \/Left Early \(L\)/);
+  }
 });
 
 test('normalizeStudentExcelSheetLayout accepts singleSheet alias', () => {

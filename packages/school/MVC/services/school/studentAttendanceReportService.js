@@ -659,7 +659,8 @@ function resolveClaimEntriesForEnrollmentPeriods({
   studentRecordId = '',
   windowStart = '',
   windowEnd = '',
-  student = null
+  student = null,
+  requireOverlap = false
 } = {}) {
   const targetPersonId = String(personId || '').trim();
   const targetStudentId = String(studentRecordId || '').trim();
@@ -680,7 +681,7 @@ function resolveClaimEntriesForEnrollmentPeriods({
     const effectiveEnd = classEnrollmentSessionApplicabilityService.periodEffectiveEndDate(row) || '9999-12-31';
     return start <= we && effectiveEnd >= ws;
   });
-  const pool = overlapping.length ? overlapping : matches;
+  const pool = requireOverlap || overlapping.length ? overlapping : matches;
   const entriesByKey = new Map();
 
   pool.forEach((row) => {
@@ -791,6 +792,40 @@ function buildClassSessionDateSet(payload = {}) {
   return set;
 }
 
+function buildEnrollmentSessionDetails(sessionDates, { periodRows = [], ...enrollment }, range) {
+  const enrolledSessionDateSet = new Set();
+  const enrollmentBoundariesByDate = new Map();
+  const dates = [...sessionDates].sort();
+
+  const addBoundary = (sessionDate, kind, boundaryDate) => {
+    if (boundaryDate < range.startDate || boundaryDate > range.endDate || boundaryDate === '9999-12-31') return;
+    if (!enrollmentBoundariesByDate.has(sessionDate)) {
+      enrollmentBoundariesByDate.set(sessionDate, { starts: new Set(), ends: new Set() });
+    }
+    enrollmentBoundariesByDate.get(sessionDate)[kind].add(boundaryDate);
+  };
+
+  for (const period of periodRows) {
+    const startDate = normalizeDateOnly(period?.startDate);
+    const window = classEnrollmentSessionApplicabilityService.resolveRollingEnrollmentWindowForPerson({
+      ...enrollment,
+      periodRows: [period],
+      session: { date: startDate }
+    });
+    if (!window.withinEnrollmentWindow) continue;
+
+    const endDate = classEnrollmentSessionApplicabilityService.periodEffectiveEndDate(period);
+    const periodSessions = dates.filter((date) => startDate <= date && date <= endDate);
+    if (!periodSessions.length) continue;
+
+    periodSessions.forEach((date) => enrolledSessionDateSet.add(date));
+    addBoundary(periodSessions[0], 'starts', startDate);
+    addBoundary(periodSessions.at(-1), 'ends', endDate);
+  }
+
+  return { enrolledSessionDateSet, enrollmentBoundariesByDate };
+}
+
 function buildRecordsByDateFromMatrixPayload(payload = {}) {
   const matrix = Array.isArray(payload?.matrix) ? payload.matrix : [];
   const studentRow = matrix[0] || {};
@@ -850,13 +885,18 @@ async function buildOfficialStudentAttendanceExportModel(req, options = {}) {
   const orgPolicyCatalog = collected.orgPolicyCatalog || entries[0]?.payload?.orgPolicyCatalog || {};
   const headerClaimEntriesByKey = new Map();
   const classRows = [];
+  const historicalEnrollmentStatuses = new Set(classEnrollmentReadService.HISTORICAL_ROLLING_ROSTER_STATUSES);
 
   for (const entry of entries) {
     const payload = entry?.payload && typeof entry.payload === 'object' ? entry.payload : {};
     const matrix = Array.isArray(payload.matrix) ? payload.matrix : [];
     const studentRow = matrix[0] || {};
     const periodRows = await schoolDataService.getClassEnrollmentPeriodsByClassId(entry.classId, req.user)
-      .catch(() => []);
+      .then((rows) => (Array.isArray(rows) ? rows : []))
+      .catch((error) => {
+        if (options.includeEnrollmentSessionDates) throw error;
+        return [];
+      });
     const claimEntries = resolveClaimEntriesForEnrollmentPeriods({
       periodRows,
       studentToPersonMap,
@@ -864,14 +904,15 @@ async function buildOfficialStudentAttendanceExportModel(req, options = {}) {
       studentRecordId,
       windowStart: collected.startDate,
       windowEnd: collected.endDate,
-      student: claimStudent
+      student: claimStudent,
+      requireOverlap: options.requireOverlappingClaims
     });
     claimEntries.forEach((claimEntry) => {
       const key = String(claimEntry?.number || '').trim();
       if (key) headerClaimEntriesByKey.set(key, claimEntry);
     });
 
-    classRows.push({
+    const classRow = {
       classId: entry.classId,
       className: entry.className,
       teacherName: String(payload.teacherName || '').trim(),
@@ -884,7 +925,19 @@ async function buildOfficialStudentAttendanceExportModel(req, options = {}) {
       classDataForExport: payload.classDataForExport || {},
       orgPolicyCatalog: payload.orgPolicyCatalog || orgPolicyCatalog,
       studentRow
-    });
+    };
+    if (options.includeEnrollmentSessionDates) {
+      Object.assign(classRow, buildEnrollmentSessionDetails(classRow.sessionDateSet, {
+        periodRows,
+        studentToPersonMap,
+        personId: resolvedPersonId,
+        activeOrgId: String(req.user?.activeOrgId || classRow.classDataForExport.orgId || '').trim(),
+        allowedStatuses: payload.registrationMode === 'rolling'
+          ? classEnrollmentSessionApplicabilityService.ROLLING_ATTENDANCE_WINDOW_STATUSES
+          : historicalEnrollmentStatuses
+      }, { startDate: collected.startDate, endDate: collected.endDate }));
+    }
+    classRows.push(classRow);
   }
 
   const firstPayload = entries[0]?.payload || {};
@@ -1138,6 +1191,7 @@ module.exports = {
   buildStudentAttendanceReportExportContextPayload,
   collectStudentClassMatrixPayloadsForExport,
   buildOfficialStudentAttendanceExportModel,
+  buildEnrollmentSessionDetails,
   buildUnionSessionDatesFromExportEntries,
   buildSessionsByDateFromMatrixPayload,
   resolveClaimNumbersForEnrollmentPeriods,
