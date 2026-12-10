@@ -423,6 +423,7 @@
 
 <%- include('school/report/partials/reportByFunderModal', { funderPickerOptions: typeof funderPickerOptions !== 'undefined' ? funderPickerOptions : [] }) %>
 <%- include('school/report/partials/reviewReportsModal') %>
+<%- include('school/report/partials/reviewInstanceBookModal') %>
 <%- include('school/report/partials/lowMarkReviewModal', {
   funderPickerOptions: typeof funderPickerOptions !== 'undefined' ? funderPickerOptions : [],
   reportTemplateOptions: typeof reportTemplateOptions !== 'undefined' ? reportTemplateOptions : []
@@ -488,6 +489,7 @@
 <script src="/scripts/reportByFunderModal.js"></script>
 <script src="/scripts/reportAssignmentDelete.js"></script>
 <script src="/scripts/reviewReportsModal.js"></script>
+<script src="/scripts/reviewInstanceBookModal.js"></script>
 <script src="/scripts/lowMarkReviewModal.js"></script>
 <% if (typeof canShowEnrollmentClaims !== 'undefined' && canShowEnrollmentClaims === true) { %>
 <script src="/scripts/enrollmentClaimToggle.js"></script>
@@ -2036,6 +2038,14 @@ window.__schoolRollingEnrollmentAccess = { canOpen: true };
         }
         return { start: '', end: '' };
       }
+    });
+  }
+
+  if (typeof window.ReviewInstanceBookModal !== 'undefined' && typeof window.ReviewInstanceBookModal.init === 'function') {
+    window.ReviewInstanceBookModal.init({
+      actionStateId: smmrActionStateId,
+      escapeHtml,
+      showReportMessage
     });
   }
 

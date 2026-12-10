@@ -5,6 +5,7 @@ const semiMonthlyReportPolicyService = require('../../services/school/semiMonthl
 const schoolSemiMonthlyReportService = require('../../services/school/schoolSemiMonthlyReportService');
 const schoolSemiMonthlyReportByFunderService = require('../../services/school/schoolSemiMonthlyReportByFunderService');
 const schoolSemiMonthlyReportReviewService = require('../../services/school/schoolSemiMonthlyReportReviewService');
+const schoolSemiMonthlyReportInstanceBookService = require('../../services/school/schoolSemiMonthlyReportInstanceBookService');
 const schoolSemiMonthlyReportExportService = require('../../services/school/schoolSemiMonthlyReportExportService');
 const schoolSemiMonthlyLowMarkReviewService = require('../../services/school/schoolSemiMonthlyLowMarkReviewService');
 const schoolDataService = require('../../services/school/schoolDataService');
@@ -402,6 +403,56 @@ async function unlockReviewAssignmentRow(req, res) {
   }
 }
 
+async function getReviewInstanceBookIndex(req, res) {
+  try {
+    const query = req.query && typeof req.query === 'object' ? req.query : {};
+    const payload = await schoolSemiMonthlyReportInstanceBookService.buildBookIndex({
+      assignmentId: query.assignmentId,
+      assignmentRowId: query.assignmentRowId || query.rowId || '',
+      teacherId: query.teacherId || '',
+      req
+    });
+    return res.json({ status: 'success', book: payload });
+  } catch (error) {
+    return res.status(Number(error?.statusCode) || 400).json({
+      status: 'error',
+      message: error.message || 'Could not load instance review book.'
+    });
+  }
+}
+
+async function getReviewInstanceBookPage(req, res) {
+  try {
+    const payload = await schoolSemiMonthlyReportInstanceBookService.buildBookPage({
+      instanceId: req.params.instanceId,
+      req
+    });
+    return res.json({ status: 'success', page: payload });
+  } catch (error) {
+    return res.status(Number(error?.statusCode) || 400).json({
+      status: 'error',
+      message: error.message || 'Could not load instance review page.'
+    });
+  }
+}
+
+async function getReviewInstanceBookPrevious(req, res) {
+  try {
+    const query = req.query && typeof req.query === 'object' ? req.query : {};
+    const payload = await schoolSemiMonthlyReportInstanceBookService.buildPreviousSnapshot({
+      instanceId: req.params.instanceId,
+      offset: query.offset,
+      req
+    });
+    return res.json({ status: 'success', previous: payload });
+  } catch (error) {
+    return res.status(Number(error?.statusCode) || 400).json({
+      status: 'error',
+      message: error.message || 'Could not load previous instance snapshot.'
+    });
+  }
+}
+
 module.exports = {
   showSemiMonthlyReportPage,
   getSemiMonthlyReportData,
@@ -413,6 +464,9 @@ module.exports = {
   getReviewAssignments,
   lockReviewAssignmentRow,
   unlockReviewAssignmentRow,
+  getReviewInstanceBookIndex,
+  getReviewInstanceBookPage,
+  getReviewInstanceBookPrevious,
   startLowMarkReviewJob,
   getLowMarkReviewJob,
   cancelLowMarkReviewJob

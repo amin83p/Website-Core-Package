@@ -9,7 +9,7 @@
     line-height: 1;
   }
   .review-reports-row-actions {
-    max-width: 11rem;
+    max-width: 14rem;
   }
 </style>
 <div class="modal fade" id="reviewReportsModal" tabindex="-1" aria-labelledby="reviewReportsModalLabel" aria-hidden="true">
@@ -54,8 +54,11 @@
         <div id="reviewReportsEmpty" class="text-center text-muted py-4 d-none">No semi-monthly report assignments match this date range.</div>
         <div id="reviewReportsResults" class="d-none"></div>
       </div>
-      <div class="modal-footer py-2">
-        <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+      <div class="modal-footer py-2 d-flex flex-wrap align-items-center gap-2">
+        <button type="button" class="btn btn-primary btn-sm d-none" id="btn_reviewAllInstances">
+          <i class="bi bi-journal-bookmark me-1"></i>Review all instances
+        </button>
+        <button type="button" class="btn btn-outline-secondary btn-sm ms-auto" data-bs-dismiss="modal">Close</button>
       </div>
     </div>
   </div>

@@ -200,6 +200,10 @@ test('semi-monthly export routes are registered', () => {
   assert.match(routes, /\/semi-monthly\/api\/review-assignments\/unlock/);
   assert.match(routes, /semiMonthlyCtrl\.lockReviewAssignmentRow/);
   assert.match(routes, /semiMonthlyCtrl\.unlockReviewAssignmentRow/);
+  assert.match(routes, /\/semi-monthly\/api\/review-instance-book/);
+  assert.match(routes, /semiMonthlyCtrl\.getReviewInstanceBookIndex/);
+  assert.match(routes, /semiMonthlyCtrl\.getReviewInstanceBookPage/);
+  assert.match(routes, /semiMonthlyCtrl\.getReviewInstanceBookPrevious/);
 });
 
 test('semi-monthly report viewer includes Review Reports modal and API', () => {
@@ -227,6 +231,12 @@ test('semi-monthly report viewer includes Review Reports modal and API', () => {
   assert.match(reviewJs, /review-reports-icon-btn/);
   assert.match(reviewJs, /Open report assignment/);
   assert.match(reviewJs, /Open linked class session/);
+  assert.match(reviewJs, /js-review-open-instance-book/);
+  assert.match(reviewJs, /btn_reviewAllInstances/);
+  assert.match(reviewPartial, /btn_reviewAllInstances/);
+  assert.match(view, /reviewInstanceBookModal/);
+  assert.match(view, /reviewInstanceBookModal\.js/);
+  assert.match(view, /ReviewInstanceBookModal\.init/);
   assert.match(reviewJs, /js-review-lock-submitted/);
   assert.match(reviewJs, /js-review-unlock-locked/);
   assert.match(reviewJs, /refreshSingleReviewRow/);
@@ -248,7 +258,7 @@ test('semi-monthly viewer wires shared-link prompt and report load progress', ()
   assert.match(view, /showSmmrReportWaiting/);
   assert.match(view, /SMMR_REPORT_ASYNC_MIN_STUDENTS/);
   assert.match(view, /buildSmmrSharedLinkConfirmHtml/);
-  assert.match(view, /selectedStudents\.length > 0 && initialStartDate && initialEndDate/);
+  assert.match(view, /smmrHasUrlShareQuery\(\) && selectedStudents\.length > 0/);
   assert.match(view, /showValidationMessages/);
 });
 

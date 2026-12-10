@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const reviewService = require('../packages/school/MVC/services/school/schoolSemiMonthlyReportReviewService');
+const instanceBookService = require('../packages/school/MVC/services/school/schoolSemiMonthlyReportInstanceBookService');
 const sessionReportInstanceService = require('../packages/school/MVC/services/school/sessionReportInstanceService');
 
 test('periodOverlaps and targetRowOverlapsDateRange respect inclusive ranges', () => {
@@ -112,6 +113,51 @@ test('review service links Fill Reports matrix for student-scoped assignments', 
   );
   assert.match(source, /\/school\/reports\/instances\/matrix\//);
   assert.match(source, /fillReportsUrl/);
+});
+
+test('listPriorTargetRows returns earlier periods in reverse chronological order', () => {
+  const assignment = {
+    targetRows: [
+      { rowId: 'R1', status: 'active', reportDueDate: '2026-01-15' },
+      { rowId: 'R2', status: 'active', reportDueDate: '2026-01-31' },
+      { rowId: 'R3', status: 'active', reportDueDate: '2026-02-15' }
+    ]
+  };
+  const priors = instanceBookService.listPriorTargetRows(assignment, 'R3');
+  assert.deepEqual(priors.map((row) => row.rowId), ['R2', 'R1']);
+  assert.deepEqual(instanceBookService.listPriorTargetRows(assignment, 'R1').map((row) => row.rowId), []);
+});
+
+test('findInstanceForStudentPeriod matches assignment row and student', async () => {
+  const assignment = { id: 'ASN-1' };
+  const instances = [
+    {
+      id: 'INS-1',
+      assignmentId: 'ASN-1',
+      assignmentRowId: 'R1',
+      teacherId: 'TEA-1',
+      studentId: 'STU-1',
+      targetKey: 'student:STU-1',
+      status: 'submitted'
+    },
+    {
+      id: 'INS-2',
+      assignmentId: 'ASN-1',
+      assignmentRowId: 'R2',
+      teacherId: 'TEA-1',
+      studentId: 'STU-1',
+      targetKey: 'student:STU-1',
+      status: 'draft'
+    }
+  ];
+  const found = await instanceBookService.findInstanceForStudentPeriod({
+    assignment,
+    priorTargetRow: { rowId: 'R1', teacherId: 'TEA-1' },
+    studentId: 'STU-1',
+    teacherId: 'TEA-1',
+    cachedInstances: instances
+  });
+  assert.equal(found?.id, 'INS-1');
 });
 
 test('mapRowToDto builds matrix href for each-student assignments', () => {

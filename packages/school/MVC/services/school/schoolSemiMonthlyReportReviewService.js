@@ -328,6 +328,8 @@ async function buildReviewAssignmentsPayload(req) {
         sessionManageUrl: resolveSessionManageUrl(assignment, targetRow, classId),
         reviewComplete: progress.total > 0 && progress.pending === 0 && progress.draft === 0
           && progress.submitted + progress.locked === progress.total,
+        instanceCount: progress.total,
+        canOpenInstanceBook: progress.total > 0,
         ...buildRowLifecycleMeta(related, canUnlockReportInstance)
       };
 
@@ -528,6 +530,7 @@ module.exports = {
   resolvePrimaryInstructorForClass,
   filterRelatedInstanceRows,
   resolveSessionDelivererTeacherId,
+  resolveFillReportsUrl,
   buildReviewAssignmentsPayload,
   parseIdListParam,
   lockReviewAssignmentRow,

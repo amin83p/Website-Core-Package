@@ -4,6 +4,7 @@
   let ctx = null;
   let modalInstance = null;
   let canUnlockReportInstance = false;
+  let lastReviewPayload = null;
 
   function qs(id) {
     return document.getElementById(id);
@@ -167,6 +168,22 @@
     if (fillUrl) {
       actionParts.push(iconLink(fillUrl, 'bi-table', 'btn-outline-primary', 'Open Fill Reports matrix'));
     }
+    if (row.canOpenInstanceBook || (row.instanceCount > 0) || (row.progress && row.progress.total > 0)) {
+      actionParts.push(iconButton(
+        'js-review-open-instance-book',
+        {
+          'assignment-id': row.assignmentId,
+          'assignment-row-id': row.assignmentRowId,
+          'teacher-id': row.teacherId,
+          'class-name': row.className,
+          'template-title': row.templateTitle,
+          'period-label': [row.reportStartDate, row.reportDueDate].filter(Boolean).join(' → ')
+        },
+        'bi-journal-bookmark',
+        'btn-outline-primary',
+        'Review instances (flip book)'
+      ));
+    }
     if (row.canLockSubmitted) {
       actionParts.push(iconButton(
         'js-review-lock-submitted',
@@ -284,9 +301,40 @@
     ].join('');
   }
 
+  function collectReviewBookQueue(payload) {
+    const out = [];
+    (Array.isArray(payload?.teachers) ? payload.teachers : []).forEach((section) => {
+      (Array.isArray(section.rows) ? section.rows : []).forEach((row) => {
+        if (row.canOpenInstanceBook || row.instanceCount > 0 || (row.progress && row.progress.total > 0)) {
+          out.push({
+            assignmentId: row.assignmentId,
+            assignmentRowId: row.assignmentRowId,
+            teacherId: row.teacherId,
+            className: row.className,
+            templateTitle: row.templateTitle,
+            periodLabel: [row.reportStartDate, row.reportDueDate].filter(Boolean).join(' → ')
+          });
+        }
+      });
+    });
+    return out;
+  }
+
+  function syncReviewAllInstancesButton(payload) {
+    const btn = qs('btn_reviewAllInstances');
+    if (!btn) return;
+    const queue = collectReviewBookQueue(payload);
+    const show = queue.length > 0;
+    btn.classList.toggle('d-none', !show);
+    btn.disabled = !show;
+    btn.dataset.reviewQueueCount = String(queue.length);
+  }
+
   function renderResults(payload) {
     const host = qs('reviewReportsResults');
     if (!host) return;
+    lastReviewPayload = payload;
+    syncReviewAllInstancesButton(payload);
     canUnlockReportInstance = Boolean(payload?.canUnlockReportInstance);
     const teachers = Array.isArray(payload?.teachers) ? payload.teachers : [];
     if (!teachers.length) {
@@ -444,6 +492,8 @@
     setEmpty(false);
     setResults(false);
     renderWarning('');
+    lastReviewPayload = null;
+    syncReviewAllInstancesButton(null);
     try {
       const payload = await fetchReviewAssignmentsPayload();
       if (!payload) throw new Error('Unable to load review assignments.');
@@ -459,6 +509,8 @@
     setEmpty(false);
     setResults(false);
     renderWarning('');
+    lastReviewPayload = null;
+    syncReviewAllInstancesButton(null);
     qs('reviewReportsResults') && (qs('reviewReportsResults').innerHTML = '');
     getModal()?.show();
   }
@@ -470,6 +522,18 @@
         showMessage({ icon: 'error', message: error.message || 'Load failed.' });
       });
     });
+    qs('btn_reviewAllInstances')?.addEventListener('click', () => {
+      const queue = collectReviewBookQueue(lastReviewPayload);
+      if (!queue.length) {
+        showMessage({ icon: 'warning', message: 'Load assignments first, then review all instances.' });
+        return;
+      }
+      if (typeof global.ReviewInstanceBookModal?.openQueue === 'function') {
+        global.ReviewInstanceBookModal.openQueue(queue);
+      } else {
+        showMessage({ icon: 'error', message: 'Instance review is unavailable. Refresh the page and try again.' });
+      }
+    });
     qs('reviewReportsRangeChips')?.addEventListener('click', (event) => {
       const btn = event.target.closest('.review-reports-range-chip[data-range]');
       if (!btn) return;
@@ -478,6 +542,23 @@
       applyDateRangeToInputs(api.resolveRangeChip(btn.getAttribute('data-range')));
     });
     qs('reviewReportsResults')?.addEventListener('click', (event) => {
+      const bookBtn = event.target.closest('.js-review-open-instance-book');
+      if (bookBtn) {
+        event.preventDefault();
+        if (typeof global.ReviewInstanceBookModal?.open === 'function') {
+          global.ReviewInstanceBookModal.open({
+            assignmentId: String(bookBtn.getAttribute('data-assignment-id') || '').trim(),
+            assignmentRowId: String(bookBtn.getAttribute('data-assignment-row-id') || '').trim(),
+            teacherId: String(bookBtn.getAttribute('data-teacher-id') || '').trim(),
+            className: String(bookBtn.getAttribute('data-class-name') || '').trim(),
+            templateTitle: String(bookBtn.getAttribute('data-template-title') || '').trim(),
+            periodLabel: String(bookBtn.getAttribute('data-period-label') || '').trim()
+          });
+        } else {
+          showMessage({ icon: 'error', message: 'Instance review is unavailable. Refresh the page and try again.' });
+        }
+        return;
+      }
       const lockBtn = event.target.closest('.js-review-lock-submitted');
       if (lockBtn) {
         event.preventDefault();
