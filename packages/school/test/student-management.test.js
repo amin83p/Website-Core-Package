@@ -92,6 +92,9 @@ test('student management view and client expose workspace', () => {
   assert.match(studentManagementScript, /buildHubWcbSummaryPeriodGroups/);
   assert.match(studentManagementScript, /__HUB_STUDENTS_CAN_EXPORT_ATTENDANCE_EXCEL__/);
   assert.match(managementModals, /id="hubStudentsWcbSummaryModal"/);
+  assert.match(managementModals, /hubStudentsWcbSummaryCustomStart/);
+  assert.match(managementModals, /hubStudentsWcbSummaryShortcuts/);
+  assert.match(studentManagementScript, /hubStudentsApplyWcbSummaryCustomRange/);
   assert.match(studentManagementView, /__HUB_STUDENTS_CAN_EXPORT_ATTENDANCE_EXCEL__/);
   assert.match(managementController, /canExportStudentAttendanceExcel/);
   const rollingClbManager = fs.readFileSync(

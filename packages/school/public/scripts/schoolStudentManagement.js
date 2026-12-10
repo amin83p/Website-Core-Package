@@ -884,22 +884,105 @@
     return byMonth;
   }
 
+  function hubStudentsNormalizeHubDateInput(value = '') {
+    return String(value || '').trim();
+  }
+
+  function hubStudentsValidateWcbDateRange(startDate = '', endDate = '') {
+    const start = hubStudentsNormalizeHubDateInput(startDate);
+    const end = hubStudentsNormalizeHubDateInput(endDate);
+    if (!start || !end) return { ok: false, message: 'Choose both start and end dates.' };
+    if (end < start) return { ok: false, message: 'End date must be on or after start date.' };
+    return { ok: true, startDate: start, endDate: end };
+  }
+
+  function hubStudentsSetWcbSummaryCustomError(message = '') {
+    const el = document.getElementById('hubStudentsWcbSummaryCustomError');
+    if (!el) return;
+    const text = String(message || '').trim();
+    if (!text) {
+      el.classList.add('d-none');
+      el.textContent = '';
+      return;
+    }
+    el.textContent = text;
+    el.classList.remove('d-none');
+  }
+
+  function hubStudentsSetWcbSummarySelection(selection) {
+    hubStudentsWcbSummarySelection = selection && typeof selection === 'object' ? selection : null;
+    hubStudentsSetWcbSummaryCustomError('');
+    renderHubStudentsWcbSummaryPeriodGrid();
+  }
+
+  function hubStudentsSyncWcbSummaryToolbarUi() {
+    const selection = hubStudentsWcbSummarySelection;
+    const customWrap = document.getElementById('hubStudentsWcbSummaryCustomRange');
+    const startEl = document.getElementById('hubStudentsWcbSummaryCustomStart');
+    const endEl = document.getElementById('hubStudentsWcbSummaryCustomEnd');
+    const isCustom = selection?.source === 'custom';
+    if (customWrap) customWrap.classList.toggle('hub-students-wcb-custom-range--active', isCustom);
+    if (isCustom && startEl && endEl) {
+      startEl.value = selection.startDate || '';
+      endEl.value = selection.endDate || '';
+    }
+    document.querySelectorAll('#hubStudentsWcbSummaryShortcuts [data-hub-wcb-range-token]').forEach(function (btn) {
+      const token = String(btn.getAttribute('data-hub-wcb-range-token') || '').trim();
+      const active = Boolean(selection?.rangeToken && selection.rangeToken === token);
+      btn.classList.toggle('active', active);
+    });
+  }
+
   function hubStudentsSyncWcbSummarySelectionUi() {
     const bar = document.getElementById('hubStudentsWcbSummarySelectionBar');
     const textEl = document.getElementById('hubStudentsWcbSummarySelectionText');
     const exportBtn = document.getElementById('hubStudentsWcbSummaryExportBtn');
     const selection = hubStudentsWcbSummarySelection;
     const hasSelection = Boolean(selection?.startDate && selection?.endDate);
+    hubStudentsSyncWcbSummaryToolbarUi();
     if (bar) {
       bar.classList.toggle('hub-students-wcb-selection-bar--active', hasSelection);
     }
     if (textEl) {
+      const rangeLabel = hubStudentsFormatWcbPeriodRangeLabel(selection?.startDate, selection?.endDate);
       textEl.textContent = hasSelection
-        ? ('Selected: ' + (selection.choiceLabel || hubStudentsFormatWcbPeriodRangeLabel(selection.startDate, selection.endDate))
-          + ' (' + hubStudentsFormatWcbPeriodRangeLabel(selection.startDate, selection.endDate) + ')')
-        : 'Select a reporting period below.';
+        ? ('Selected: ' + (selection.choiceLabel || rangeLabel) + (rangeLabel ? ' (' + rangeLabel + ')' : ''))
+        : 'Select a shortcut, custom range, or semi-monthly period below.';
     }
     if (exportBtn) exportBtn.disabled = !hasSelection;
+  }
+
+  function hubStudentsApplyWcbSummaryShortcut(token, label) {
+    const range = hubStudentsDatesFromRangeToken(token);
+    const check = hubStudentsValidateWcbDateRange(range.startDate, range.endDate);
+    if (!check.ok) {
+      hubStudentsSetWcbSummaryCustomError(check.message);
+      return;
+    }
+    hubStudentsSetWcbSummarySelection({
+      startDate: check.startDate,
+      endDate: check.endDate,
+      choiceLabel: String(label || token).trim() || 'Quick range',
+      source: 'shortcut',
+      rangeToken: String(token || '').trim()
+    });
+  }
+
+  function hubStudentsApplyWcbSummaryCustomRange() {
+    const startEl = document.getElementById('hubStudentsWcbSummaryCustomStart');
+    const endEl = document.getElementById('hubStudentsWcbSummaryCustomEnd');
+    const check = hubStudentsValidateWcbDateRange(startEl?.value, endEl?.value);
+    if (!check.ok) {
+      hubStudentsSetWcbSummaryCustomError(check.message);
+      return;
+    }
+    hubStudentsSetWcbSummarySelection({
+      startDate: check.startDate,
+      endDate: check.endDate,
+      choiceLabel: 'Custom range',
+      source: 'custom',
+      rangeToken: ''
+    });
   }
 
   function renderHubStudentsWcbSummaryPeriodGrid() {
@@ -959,6 +1042,11 @@
       return;
     }
     hubStudentsWcbSummarySelection = null;
+    hubStudentsSetWcbSummaryCustomError('');
+    const customStart = document.getElementById('hubStudentsWcbSummaryCustomStart');
+    const customEnd = document.getElementById('hubStudentsWcbSummaryCustomEnd');
+    if (customStart) customStart.value = '';
+    if (customEnd) customEnd.value = '';
     const studentLabel = document.getElementById('hubStudentsWcbSummaryStudentLabel');
     if (studentLabel) studentLabel.textContent = String(profile.name || profile.id).trim();
     renderHubStudentsWcbSummaryPeriodGrid();
@@ -1035,12 +1123,34 @@
     grid?.addEventListener('click', function (event) {
       const btn = event.target.closest('[data-hub-wcb-start]');
       if (!btn) return;
-      hubStudentsWcbSummarySelection = {
+      hubStudentsSetWcbSummarySelection({
         startDate: String(btn.getAttribute('data-hub-wcb-start') || '').trim(),
         endDate: String(btn.getAttribute('data-hub-wcb-end') || '').trim(),
-        choiceLabel: String(btn.getAttribute('data-hub-wcb-choice') || '').trim()
-      };
-      renderHubStudentsWcbSummaryPeriodGrid();
+        choiceLabel: String(btn.getAttribute('data-hub-wcb-choice') || '').trim(),
+        source: 'semi-monthly',
+        rangeToken: ''
+      });
+    });
+    document.getElementById('hubStudentsWcbSummaryShortcuts')?.addEventListener('click', function (event) {
+      const chip = event.target.closest('[data-hub-wcb-range-token]');
+      if (!chip) return;
+      hubStudentsApplyWcbSummaryShortcut(
+        chip.getAttribute('data-hub-wcb-range-token'),
+        chip.textContent
+      );
+    });
+    document.getElementById('hubStudentsWcbSummaryCustomApply')?.addEventListener('click', function () {
+      hubStudentsApplyWcbSummaryCustomRange();
+    });
+    const customStart = document.getElementById('hubStudentsWcbSummaryCustomStart');
+    const customEnd = document.getElementById('hubStudentsWcbSummaryCustomEnd');
+    [customStart, customEnd].forEach(function (input) {
+      input?.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          hubStudentsApplyWcbSummaryCustomRange();
+        }
+      });
     });
     document.getElementById('hubStudentsWcbSummaryExportBtn')?.addEventListener('click', function () {
       void hubStudentsExportWcbSummaryAttendance();

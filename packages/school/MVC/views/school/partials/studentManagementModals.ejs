@@ -184,8 +184,66 @@
     font-weight: 800;
   }
 
+  #hubStudentsWcbSummaryModal .hub-students-wcb-period-toolbar {
+    border: 1px solid #e2e8f0;
+    border-radius: 0.65rem;
+    background: linear-gradient(180deg, #f8fafc 0%, #ffffff 100%);
+    padding: 0.65rem 0.75rem;
+    margin-bottom: 0.65rem;
+  }
+  #hubStudentsWcbSummaryModal .hub-students-wcb-shortcuts-label,
+  #hubStudentsWcbSummaryModal .hub-students-wcb-custom-range-label {
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #64748b;
+    margin-bottom: 0.4rem;
+  }
+  #hubStudentsWcbSummaryModal .hub-students-wcb-shortcuts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-bottom: 0.65rem;
+    padding-bottom: 0.65rem;
+    border-bottom: 1px dashed #e2e8f0;
+  }
+  #hubStudentsWcbSummaryModal .hub-students-wcb-shortcut-chip.active {
+    background: rgba(25, 135, 84, 0.12);
+    border-color: #198754;
+    color: #14532d;
+    box-shadow: 0 0 0 1px rgba(25, 135, 84, 0.2) inset;
+  }
+  #hubStudentsWcbSummaryModal .hub-students-wcb-custom-range {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+    gap: 0.5rem 0.65rem;
+    align-items: end;
+  }
+  @media (max-width: 767.98px) {
+    #hubStudentsWcbSummaryModal .hub-students-wcb-custom-range {
+      grid-template-columns: 1fr;
+    }
+  }
+  #hubStudentsWcbSummaryModal .hub-students-wcb-custom-range--active {
+    border-radius: 0.55rem;
+    outline: 2px solid rgba(25, 135, 84, 0.35);
+    outline-offset: 2px;
+    padding: 0.45rem;
+    margin: -0.45rem;
+    background: rgba(25, 135, 84, 0.04);
+  }
+  #hubStudentsWcbSummaryModal .hub-students-wcb-custom-range .form-label {
+    font-size: 0.78rem;
+    font-weight: 600;
+    margin-bottom: 0.2rem;
+  }
+  #hubStudentsWcbSummaryModal #hubStudentsWcbSummaryCustomError {
+    grid-column: 1 / -1;
+    font-size: 0.78rem;
+  }
   #hubStudentsWcbSummaryModal .hub-students-wcb-period-scroll {
-    max-height: min(52vh, 26rem);
+    max-height: min(46vh, 24rem);
     overflow: auto;
     border: 1px solid #e2e8f0;
     border-radius: 0.65rem;
@@ -347,7 +405,35 @@
         <p class="hub-students-wcb-format-note mb-0">Select one period below. The <strong>Summary Report for WCB</strong> includes monthly tables and notes for enrollment starts and ends.</p>
         <div id="hubStudentsWcbSummarySelectionBar" class="hub-students-wcb-selection-bar hub-students-wcb-selection-bar--empty" role="status" aria-live="polite">
           <i class="bi bi-hand-index-thumb me-1" aria-hidden="true"></i>
-          <span id="hubStudentsWcbSummarySelectionText">Select a reporting period below.</span>
+          <span id="hubStudentsWcbSummarySelectionText">Select a shortcut, custom range, or semi-monthly period below.</span>
+        </div>
+        <div class="hub-students-wcb-period-toolbar">
+          <div class="hub-students-wcb-shortcuts-label">Quick ranges</div>
+          <div class="hub-students-wcb-shortcuts" id="hubStudentsWcbSummaryShortcuts" role="group" aria-label="Quick date ranges">
+            <button type="button" class="btn btn-sm btn-outline-secondary hub-students-wcb-shortcut-chip" data-hub-wcb-range-token="m0-full">This month</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary hub-students-wcb-shortcut-chip" data-hub-wcb-range-token="m-1-full">Last month</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary hub-students-wcb-shortcut-chip" data-hub-wcb-range-token="last-2-months">Last 2 months</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary hub-students-wcb-shortcut-chip" data-hub-wcb-range-token="last-3-months">Last 3 months</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary hub-students-wcb-shortcut-chip" data-hub-wcb-range-token="last-6-months">Last 6 months</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary hub-students-wcb-shortcut-chip" data-hub-wcb-range-token="year">This year</button>
+          </div>
+          <div class="hub-students-wcb-custom-range-label">Custom date range</div>
+          <div class="hub-students-wcb-custom-range" id="hubStudentsWcbSummaryCustomRange">
+            <div>
+              <label class="form-label" for="hubStudentsWcbSummaryCustomStart">From</label>
+              <input type="date" class="form-control form-control-sm" id="hubStudentsWcbSummaryCustomStart" autocomplete="off">
+            </div>
+            <div>
+              <label class="form-label" for="hubStudentsWcbSummaryCustomEnd">To</label>
+              <input type="date" class="form-control form-control-sm" id="hubStudentsWcbSummaryCustomEnd" autocomplete="off">
+            </div>
+            <div>
+              <button type="button" class="btn btn-outline-primary btn-sm w-100" id="hubStudentsWcbSummaryCustomApply">
+                <i class="bi bi-check2-circle me-1" aria-hidden="true"></i>Use range
+              </button>
+            </div>
+            <div id="hubStudentsWcbSummaryCustomError" class="text-danger d-none" role="alert"></div>
+          </div>
         </div>
         <div class="hub-students-wcb-period-scroll">
           <div id="hubStudentsWcbSummaryPeriodGrid" class="hub-students-wcb-period-grid" role="radiogroup" aria-label="Attendance report periods"></div>
