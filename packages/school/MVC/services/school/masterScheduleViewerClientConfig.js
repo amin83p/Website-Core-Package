@@ -52,6 +52,7 @@ function buildMasterScheduleViewerClientConfig({
       updateClassSessionSchedule: '/school/schedules/api/update-class-session-schedule',
       bulkUpdateClassSessionSchedule: '/school/schedules/api/bulk-update-class-session-schedule',
       sessionManagementPolicy: '/school/schedules/api/session-management-policy',
+      personScheduleSessionManagement: '/school/schedules/api/person-schedule-session-management',
       updateClassSessionStatus: '/school/schedules/api/update-class-session-status',
       updateWorkSessionSchedule: '/school/schedules/api/update-work-session-schedule',
       bulkDeleteSessionsPreview: '/school/schedules/api/bulk-delete-sessions/preview',

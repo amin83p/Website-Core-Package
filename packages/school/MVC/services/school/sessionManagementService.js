@@ -228,13 +228,22 @@ function inspectExternalSessionActivity({
 }
 
 async function resolveOrgBookCoveringRows(orgId, reqUser, accessContext = {}, cacheMap = null) {
-  const orgKey = toPublicId(orgId) || '_all';
+  const resolvedOrgId = toPublicId(orgId);
+  const orgKey = resolvedOrgId || '_all';
   if (cacheMap instanceof Map && cacheMap.has(orgKey)) {
     return cacheMap.get(orgKey);
   }
-  const bookCoveringRows = await schoolDataService.fetchAllData('bookCoveringReports', {}, reqUser, accessContext).catch(() => []);
-  const orgBookCoveringRows = (Array.isArray(bookCoveringRows) ? bookCoveringRows : [])
-    .filter((row) => !orgId || idsEqual(row?.orgId, orgId));
+  let bookCoveringRows = [];
+  if (resolvedOrgId) {
+    bookCoveringRows = await schoolDataService.fetchData('bookCoveringReports', {
+      orgId__eq: resolvedOrgId,
+      page: 1,
+      limit: 10000
+    }, reqUser, accessContext).catch(() => []);
+  } else {
+    bookCoveringRows = await schoolDataService.fetchAllData('bookCoveringReports', {}, reqUser, accessContext).catch(() => []);
+  }
+  const orgBookCoveringRows = Array.isArray(bookCoveringRows) ? bookCoveringRows : [];
   if (cacheMap instanceof Map) {
     cacheMap.set(orgKey, orgBookCoveringRows);
   }
@@ -982,26 +991,39 @@ async function buildSessionManagementFlagsForClassSessions({
   classData,
   sessions = [],
   allSessions = null,
+  sessionIds = null,
   reqUser,
   source = 'master_schedule',
   accessContext = {},
   orgId = '',
   orgTimeZone = '',
-  bookCoveringRowsCache = null
+  bookCoveringRowsCache = null,
+  statusMap: providedStatusMap = null,
+  canRevertCompletedStatus: providedCanRevertCompletedStatus = null
 }) {
   const classRow = classData || await schoolDataService.getDataById('classes', toPublicId(classId), reqUser, accessContext);
   const resolvedOrgId = toPublicId(orgId || classRow?.orgId || reqUser?.activeOrgId);
   const resolvedOrgTimeZone = String(orgTimeZone || reqUser?.activeOrgTimeZone || '').trim();
-  const statusMap = resolvedOrgId
-    ? await sessionStatusPolicyService.getStatusMap(resolvedOrgId, { includeInactive: true })
-    : new Map();
-  const canRevertCompletedStatus = await schoolAdminAccessService.canRevertCompletedSessionStatusAsync(reqUser);
+  const statusMap = providedStatusMap instanceof Map
+    ? providedStatusMap
+    : (resolvedOrgId
+      ? await sessionStatusPolicyService.getStatusMap(resolvedOrgId, { includeInactive: true })
+      : new Map());
+  const canRevertCompletedStatus = providedCanRevertCompletedStatus === null
+    ? await schoolAdminAccessService.canRevertCompletedSessionStatusAsync(reqUser)
+    : Boolean(providedCanRevertCompletedStatus);
+  const scopedSessionIds = normalizePrefetchSessionIds(
+    sessionIds !== null && sessionIds !== undefined
+      ? sessionIds
+      : sessions.map((session) => session?.sessionId || session?.id)
+  );
   const batch = await prefetchClassSessionActivityData({
     classId,
     classData: classRow,
     reqUser,
     accessContext,
-    bookCoveringRowsCache
+    bookCoveringRowsCache,
+    sessionIds: scopedSessionIds.length ? scopedSessionIds : null
   });
   const ledger = Array.isArray(allSessions) ? allSessions : sessions;
   const flagsBySessionId = new Map();

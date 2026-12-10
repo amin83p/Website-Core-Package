@@ -63,7 +63,23 @@ test('my schedule builds selected period range not full year', () => {
 test('master schedule viewer requests minimal enrichment on load', () => {
   const viewer = read('public/scripts/masterScheduleViewer.js');
   assert.match(viewer, /params\.set\('enrichment', 'minimal'\)/);
-  assert.match(viewer, /includeSessionManagement/);
+  assert.doesNotMatch(viewer, /person-schedule\?[\s\S]*includeSessionManagement/);
+  assert.match(viewer, /SCHEDULE_PERSON_SESSION_MANAGEMENT_API/);
+  assert.match(viewer, /fetchSessionManagementFlagsForPerson/);
+});
+
+test('person schedule build scopes session management to in-range sessions', () => {
+  const controller = read('MVC/controllers/school/scheduleController.js');
+  assert.match(controller, /inRangeSessions/);
+  assert.match(controller, /sessionIds: inRangeSessionIds/);
+  assert.match(controller, /sessionManagementOnly/);
+  assert.match(controller, /getPersonScheduleSessionManagement/);
+});
+
+test('session management org book covering uses org-scoped fetch when orgId is known', () => {
+  const sessionMgmt = read('MVC/services/school/sessionManagementService.js');
+  assert.match(sessionMgmt, /async function resolveOrgBookCoveringRows/);
+  assert.match(sessionMgmt, /if \(resolvedOrgId\)[\s\S]*orgId__eq: resolvedOrgId/);
 });
 
 test('merge link expansion reuses embedded class sessions when classMap is populated', () => {

@@ -21,6 +21,7 @@ module.exports = Object.freeze({
   ],
   schoolReportAssignments: [
     { key: { id: 1 }, options: { name: 'idx_school_report_assignments_id', unique: true } },
+    { key: { orgId: 1, classId: 1 }, options: { name: 'idx_school_report_assignments_org_class' } },
     { key: { orgId: 1, classId: 1, sessionId: 1 }, options: { name: 'idx_school_report_assignments_org_class_session' } },
     { key: { orgId: 1, classId: 1, status: 1 }, options: { name: 'idx_school_report_assignments_org_class_status' } },
     { key: { orgId: 1, templateId: 1, status: 1 }, options: { name: 'idx_school_report_assignments_org_template_status' } },
@@ -28,6 +29,7 @@ module.exports = Object.freeze({
   ],
   schoolReportInstances: [
     { key: { id: 1 }, options: { name: 'idx_school_report_instances_id', unique: true } },
+    { key: { orgId: 1, classId: 1 }, options: { name: 'idx_school_report_instances_org_class' } },
     { key: { orgId: 1, classId: 1, sessionId: 1, studentId: 1 }, options: { name: 'idx_school_report_instances_org_class_session_student' } },
     { key: { orgId: 1, assignmentId: 1, studentId: 1 }, options: { name: 'idx_school_report_instances_org_assignment_student' } },
     { key: { orgId: 1, studentId: 1, status: 1 }, options: { name: 'idx_school_report_instances_org_student_status' } },
@@ -83,7 +85,22 @@ module.exports = Object.freeze({
   ],
   schoolSessionStudentCases: [
     { key: { id: 1 }, options: { name: 'idx_school_session_student_cases_id', unique: true } },
+    { key: { orgId: 1, classId: 1 }, options: { name: 'idx_school_session_student_cases_org_class' } },
     { key: { orgId: 1, classId: 1, sessionId: 1 }, options: { name: 'idx_school_session_student_cases_org_class_session' } }
+  ],
+  schoolBookCoveringReports: [
+    { key: { id: 1 }, options: { name: 'idx_school_book_covering_reports_id', unique: true } },
+    { key: { orgId: 1 }, options: { name: 'idx_school_book_covering_reports_org' } },
+    { key: { orgId: 1, classId: 1 }, options: { name: 'idx_school_book_covering_reports_org_class' } },
+    {
+      key: { orgId: 1, classId: 1, sessionId: 1 },
+      options: {
+        name: 'idx_school_book_covering_reports_org_class_session',
+        partialFilterExpression: {
+          sessionId: { $exists: true, $type: 'string', $gt: '' }
+        }
+      }
+    }
   ],
   schoolEmailTemplates: [
     { key: { id: 1 }, options: { name: 'idx_school_email_templates_id', unique: true } },

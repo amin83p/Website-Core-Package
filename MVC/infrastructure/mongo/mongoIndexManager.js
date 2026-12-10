@@ -378,6 +378,8 @@ const INDEX_DEFINITIONS = Object.freeze({
   ],
   schoolBookCoveringReports: [
     { key: { id: 1 }, options: { name: 'idx_school_book_covering_reports_id', unique: true } },
+    { key: { orgId: 1 }, options: { name: 'idx_school_book_covering_reports_org' } },
+    { key: { orgId: 1, classId: 1 }, options: { name: 'idx_school_book_covering_reports_org_class' } },
     { key: { orgId: 1, classId: 1, periodStartDate: 1 }, options: { name: 'idx_school_book_covering_reports_org_class_start' } },
     { key: { orgId: 1, teacherId: 1, status: 1 }, options: { name: 'idx_school_book_covering_reports_org_teacher_status' } },
     {

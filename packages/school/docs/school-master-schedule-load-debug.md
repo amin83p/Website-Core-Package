@@ -85,7 +85,7 @@ Important fields:
 Check **person-schedule** query string:
 
 - `enrichment=minimal` — expected on normal load (faster).
-- `includeSessionManagement=1` — only if user can drag-create / delete sessions / assign reports (adds per-class work).
+- `includeSessionManagement=1` — legacy full reload only; Master Schedule now loads edit rules via `GET .../api/person-schedule-session-management` after the schedule is on screen (scoped to the visible date range).
 
 Compare **Waiting (TTFB)** on `person-schedule` to server `durationMs` in `[schedule-person-schedule-api]`. They should be close; if TTFB ≈ totalMs, slowness is **server-side build**.
 

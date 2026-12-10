@@ -37,6 +37,7 @@
     const SCHEDULE_DRAFT_BACKUP_KEY = String(cfg.constants?.draftBackupKey || 'schoolMasterViewer.scheduleDraftBackup');
     const SCHEDULE_UPDATE_CLASS_SESSION_SCHEDULE_API = String(cfg.api?.updateClassSessionSchedule || '/school/schedules/api/update-class-session-schedule');
     const SCHEDULE_SESSION_MANAGEMENT_POLICY_API = String(cfg.api?.sessionManagementPolicy || '/school/schedules/api/session-management-policy');
+    const SCHEDULE_PERSON_SESSION_MANAGEMENT_API = String(cfg.api?.personScheduleSessionManagement || '/school/schedules/api/person-schedule-session-management');
     const SCHEDULE_UPDATE_CLASS_SESSION_STATUS_API = String(cfg.api?.updateClassSessionStatus || '/school/schedules/api/update-class-session-status');
     const SCHEDULE_UPDATE_WORK_SESSION_SCHEDULE_API = String(cfg.api?.updateWorkSessionSchedule || '/school/schedules/api/update-work-session-schedule');
     const SCHEDULE_BULK_DELETE_SESSIONS_PREVIEW_API = String(cfg.api?.bulkDeleteSessionsPreview || '/school/schedules/api/bulk-delete-sessions/preview');
@@ -6596,7 +6597,13 @@
                 syncScheduleOnScreenManageRailButton();
                 const person = activeSchedulePerson();
                 if (enablingManage && person) {
-                    void loadSchedulePerson(person, { showProgressModal: true });
+                    const scheduleAlreadyLoaded = scheduleState.loadedPersonIds.has(person.id)
+                        && Array.isArray(scheduleState.eventsByPersonId[person.id]);
+                    if (scheduleAlreadyLoaded) {
+                        void fetchSessionManagementFlagsForPerson(person, { showProgressModal: true });
+                    } else {
+                        void loadSchedulePerson(person, { showProgressModal: true });
+                    }
                 } else {
                     scheduleState.sessionManagementLoadedByPersonId.clear();
                     refreshScheduleActiveView();
@@ -7694,6 +7701,103 @@
         syncScheduleAdminWeekRailVisibility();
     }
 
+    function mergeSessionManagementFlagsIntoPersonEvents(personId, flags = []) {
+        const events = scheduleState.eventsByPersonId[personId];
+        if (!Array.isArray(events) || !events.length) return;
+        const byKey = new Map();
+        (Array.isArray(flags) ? flags : []).forEach((row) => {
+            const classId = String(row?.classId || '').trim();
+            const sessionId = String(row?.sessionId || '').trim();
+            if (!classId || !sessionId || !row?.sessionManagement) return;
+            byKey.set(`${classId}::${sessionId}`, row.sessionManagement);
+        });
+        events.forEach((event) => {
+            if (!event?.classId || !event?.sessionId) return;
+            const policy = byKey.get(`${event.classId}::${event.sessionId}`);
+            if (policy) event.sessionManagement = policy;
+        });
+    }
+
+    async function fetchSessionManagementFlagsForPerson(person, options = {}) {
+        if (!person?.id) return false;
+        const range = getScheduleRange();
+        if (!range.startDate || !range.endDate) return false;
+        const role = person.id === scheduleState.activePersonId
+            ? String(selectedScheduleRole() || person.selectedRole || '').trim()
+            : String(person.selectedRole || '').trim();
+        const personLabel = String(person.name || person.id || '').trim() || 'selected person';
+        const showProgressModal = options.showProgressModal === true;
+        const parentLoadingToken = options.loadingToken || null;
+        let loadingToken = parentLoadingToken;
+        let manageLoadProgressTimer = null;
+        const stopManageLoadProgressPulse = () => {
+            if (manageLoadProgressTimer) {
+                clearInterval(manageLoadProgressTimer);
+                manageLoadProgressTimer = null;
+            }
+        };
+        if (showProgressModal && !loadingToken && typeof window.showLoading === 'function') {
+            loadingToken = window.showLoading({
+                title: 'On-screen manage',
+                note: `Loading session edit rules for ${personLabel}.`,
+                operation: 'Starting',
+                progress: 5
+            });
+        }
+        const bumpManageLoadProgress = (progress, operation) => {
+            if (!loadingToken || typeof window.updateLoading !== 'function') return;
+            window.updateLoading({ progress, operation });
+        };
+        const startManageLoadProgressPulse = (startProgress = 36, capProgress = 78) => {
+            stopManageLoadProgressPulse();
+            let current = startProgress;
+            manageLoadProgressTimer = setInterval(() => {
+                current = Math.min(capProgress, current + 1);
+                bumpManageLoadProgress(current, 'Loading session edit rules');
+                if (current >= capProgress) stopManageLoadProgressPulse();
+            }, 400);
+        };
+        const ownsLoadingToken = showProgressModal && loadingToken && !parentLoadingToken;
+        try {
+            bumpManageLoadProgress(20, 'Loading session edit rules');
+            startManageLoadProgressPulse(25, 78);
+            const params = new URLSearchParams({
+                personId: person.id,
+                startDate: range.startDate,
+                endDate: range.endDate
+            });
+            if (role) params.set('role', role);
+            const res = await fetch(`${SCHEDULE_PERSON_SESSION_MANAGEMENT_API}?${params.toString()}`, {
+                cache: 'no-store',
+                headers: { 'X-AJAX-Request': 'true', Accept: 'application/json' },
+                credentials: 'same-origin'
+            });
+            stopManageLoadProgressPulse();
+            const result = await res.json();
+            if (!res.ok || result.status !== 'success') {
+                throw new Error(result.message || 'Unable to load session edit rules.');
+            }
+            bumpManageLoadProgress(85, 'Applying edit rules');
+            mergeSessionManagementFlagsIntoPersonEvents(person.id, result.flags);
+            if (Array.isArray(result.availableRoles)) person.availableRoles = result.availableRoles;
+            if (result.selectedRole) person.selectedRole = result.selectedRole;
+            scheduleState.sessionManagementLoadedByPersonId.add(person.id);
+            bumpManageLoadProgress(95, 'Rendering');
+            return true;
+        } catch (error) {
+            scheduleState.errorByPersonId[person.id] = error.message || 'Unable to load session edit rules.';
+            return false;
+        } finally {
+            stopManageLoadProgressPulse();
+            if (ownsLoadingToken && typeof window.hideLoading === 'function') {
+                window.hideLoading(loadingToken);
+            }
+            if (person.id === scheduleState.activePersonId) {
+                refreshScheduleActiveView();
+            }
+        }
+    }
+
     async function loadSchedulePerson(person, options = {}) {
         if (!person) return false;
         const silent = options.silent === true;
@@ -7712,40 +7816,19 @@
             && typeof isScheduleOnScreenManageEnabled === 'function'
             && isScheduleOnScreenManageEnabled()
         );
-        const personLabel = String(person.name || person.id || '').trim() || 'selected person';
         let loadingToken = null;
-        let manageLoadProgressTimer = null;
-        const stopManageLoadProgressPulse = () => {
-            if (manageLoadProgressTimer) {
-                clearInterval(manageLoadProgressTimer);
-                manageLoadProgressTimer = null;
-            }
-        };
         if (showProgressModal && typeof window.showLoading === 'function') {
+            const personLabel = String(person.name || person.id || '').trim() || 'selected person';
             loadingToken = window.showLoading({
                 title: 'On-screen manage',
-                note: `Loading session edit rules for ${personLabel}.`,
+                note: `Loading schedule and session edit rules for ${personLabel}.`,
                 operation: 'Starting',
                 progress: 5
             });
         } else if (!silent && typeof window.showLoading === 'function') {
             window.showLoading(`Loading schedule for ${person.name || person.id}...`);
         }
-        const bumpManageLoadProgress = (progress, operation) => {
-            if (!loadingToken || typeof window.updateLoading !== 'function') return;
-            window.updateLoading({ progress, operation });
-        };
-        const startManageLoadProgressPulse = (startProgress = 36, capProgress = 78) => {
-            stopManageLoadProgressPulse();
-            let current = startProgress;
-            manageLoadProgressTimer = setInterval(() => {
-                current = Math.min(capProgress, current + 1);
-                bumpManageLoadProgress(current, 'Loading session edit rules');
-                if (current >= capProgress) stopManageLoadProgressPulse();
-            }, 400);
-        };
         try {
-            bumpManageLoadProgress(15, 'Syncing holidays');
             await syncScheduleHolidayDates();
             scheduleState.pendingLoadTiming = { personId: person.id, startedAt: performance.now() };
             if (person.id === scheduleState.activePersonId) {
@@ -7754,17 +7837,11 @@
             const params = new URLSearchParams({ personId: person.id, startDate: range.startDate, endDate: range.endDate });
             if (role) params.set('role', role);
             params.set('enrichment', 'minimal');
-            if (requestSessionManagement) {
-                params.set('includeSessionManagement', '1');
-            }
-            bumpManageLoadProgress(35, 'Loading session edit rules');
-            startManageLoadProgressPulse(36, 78);
             const res = await fetch(`/school/schedules/api/person-schedule?${params.toString()}`, {
                 cache: 'no-store',
                 headers: { 'X-AJAX-Request': 'true', Accept: 'application/json' },
                 credentials: 'same-origin'
             });
-            stopManageLoadProgressPulse();
             const result = await res.json();
             const guarded = typeof window.applyGuardedApiResult === 'function'
                 ? await window.applyGuardedApiResult(result, { busyTitle: 'Schedule Load In Progress', replayTitle: 'Schedule Already Loaded' })
@@ -7774,7 +7851,6 @@
                 return false;
             }
             if (!res.ok || result.status !== 'success') throw new Error(result.message || 'Unable to load schedule.');
-            bumpManageLoadProgress(80, 'Applying data');
             if (Array.isArray(result.availableRoles)) person.availableRoles = result.availableRoles;
             person.selectedRole = result.selectedRole || role;
             scheduleState.eventsByPersonId[person.id] = Array.isArray(result.events) ? result.events : [];
@@ -7790,12 +7866,10 @@
             scheduleState.staleAfterHidden = false;
             const fingerprint = String(result.fingerprint || '').trim();
             if (fingerprint) scheduleState.scheduleFingerprintByPersonId[person.id] = fingerprint;
+            scheduleState.sessionManagementLoadedByPersonId.delete(person.id);
             if (requestSessionManagement) {
-                scheduleState.sessionManagementLoadedByPersonId.add(person.id);
-            } else {
-                scheduleState.sessionManagementLoadedByPersonId.delete(person.id);
+                await fetchSessionManagementFlagsForPerson(person, { loadingToken });
             }
-            bumpManageLoadProgress(95, 'Rendering');
             clearRemoteUpdatePending();
             if (person.id === scheduleState.activePersonId) startScheduleAutoRefresh();
             return true;
@@ -7807,11 +7881,10 @@
             if (person.id === scheduleState.activePersonId) stopScheduleAutoRefresh();
             return false;
         } finally {
-            stopManageLoadProgressPulse();
             const loadedPersonId = person.id;
             const activeOnComplete = loadedPersonId === scheduleState.activePersonId;
             scheduleState.loadingPersonId = '';
-            if (loadingToken && typeof window.hideLoading === 'function') {
+            if (showProgressModal && loadingToken && typeof window.hideLoading === 'function') {
                 window.hideLoading(loadingToken);
             } else if (!silent && typeof window.hideLoading === 'function') {
                 window.hideLoading({ force: true });
@@ -8107,7 +8180,13 @@ if (canLoadAllSchedules) {
         ) {
             const person = scheduleState.persons.find((row) => row.id === personId);
             if (person) {
-                void loadSchedulePerson(person, { showProgressModal: true });
+                const scheduleAlreadyLoaded = scheduleState.loadedPersonIds.has(person.id)
+                    && Array.isArray(scheduleState.eventsByPersonId[person.id]);
+                if (scheduleAlreadyLoaded) {
+                    void fetchSessionManagementFlagsForPerson(person, { showProgressModal: true });
+                } else {
+                    void loadSchedulePerson(person, { showProgressModal: true });
+                }
                 return;
             }
         }

@@ -1953,6 +1953,7 @@ async function buildEventsForPersonAndRange({
     accessContext = {},
     skipEnrichment = false,
     includeSessionManagement = false,
+    sessionManagementOnly = false,
     orgTimeZone = ''
 }) {
     const buildTimer = createPersonScheduleBuildTimer(`${normalizeId(personId)}:${startDate}:${endDate}`);
@@ -2303,27 +2304,37 @@ async function buildEventsForPersonAndRange({
     droppedClassIds.forEach((classId) => candidateClassIds.delete(classId));
     buildTimer.mark('classHydration');
 
-    allAssignments = await schedulePersonPrefetchService.listReportAssignmentsForPersonSchedule({
-        classIds: [...candidateClassIds],
-        assignmentListScope,
-        subjectPersonScope,
-        accessContext,
-        startDate,
-        endDate
-    });
-    const orgScopedAssignments = (Array.isArray(allAssignments) ? allAssignments : []).filter((row) => {
-        if (!activeOrgId) return true;
-        return idsEqual(row?.orgId, activeOrgId);
-    });
-    templateTitleMap = await enrichReportTemplateTitleMap(
-        schedulePersonPrefetchService.buildTemplateTitleMapSeed(orgScopedAssignments),
-        orgScopedAssignments
-    );
-    if (buildContext.scheduleFetchMetrics) {
-        buildContext.scheduleFetchMetrics.assignmentCount = orgScopedAssignments.length;
-        buildContext.scheduleFetchMetrics.templateCount = templateTitleMap.size;
+    if (!sessionManagementOnly) {
+        allAssignments = await schedulePersonPrefetchService.listReportAssignmentsForPersonSchedule({
+            classIds: [...candidateClassIds],
+            assignmentListScope,
+            subjectPersonScope,
+            accessContext,
+            startDate,
+            endDate
+        });
+        const orgScopedAssignments = (Array.isArray(allAssignments) ? allAssignments : []).filter((row) => {
+            if (!activeOrgId) return true;
+            return idsEqual(row?.orgId, activeOrgId);
+        });
+        templateTitleMap = await enrichReportTemplateTitleMap(
+            schedulePersonPrefetchService.buildTemplateTitleMapSeed(orgScopedAssignments),
+            orgScopedAssignments
+        );
+        if (buildContext.scheduleFetchMetrics) {
+            buildContext.scheduleFetchMetrics.assignmentCount = orgScopedAssignments.length;
+            buildContext.scheduleFetchMetrics.templateCount = templateTitleMap.size;
+        }
     }
     buildTimer.mark('reportAssignmentsScoped');
+
+    const scheduleSessionMgmtStatusMap = includeSessionManagement && effectiveStatusMap instanceof Map
+        ? effectiveStatusMap
+        : null;
+    let scheduleSessionMgmtCanRevertCompleted = null;
+    if (includeSessionManagement) {
+        scheduleSessionMgmtCanRevertCompleted = await schoolAdminAccessService.canRevertCompletedSessionStatusAsync(reqUser);
+    }
 
     const schedulePersonNameById = await buildSchedulePersonNameById({
         reqUser,
@@ -2368,18 +2379,32 @@ async function buildEventsForPersonAndRange({
         }
         let managementFlagsBySessionId = null;
         if (includeSessionManagement) {
-            managementFlagsBySessionId = await sessionManagementService.buildSessionManagementFlagsForClassSessions({
-                classId,
-                classData: classDef,
-                sessions: normalizedSessions,
-                allSessions: normalizedSessions,
-                reqUser,
-                source: 'master_schedule',
-                accessContext,
-                orgId: activeOrgId,
-                orgTimeZone: orgTimeZone || reqUser?.activeOrgTimeZone || '',
-                bookCoveringRowsCache: buildContext.bookCoveringRowsByOrgKey
+            const inRangeSessions = normalizedSessions.filter((session) => {
+                const sessionDate = normalizeId(session?.date);
+                return sessionDate && sessionDate >= startDate && sessionDate <= endDate;
             });
+            if (inRangeSessions.length) {
+                const inRangeSessionIds = inRangeSessions
+                    .map((session) => normalizeId(session?.sessionId || session?.id))
+                    .filter(Boolean);
+                managementFlagsBySessionId = await sessionManagementService.buildSessionManagementFlagsForClassSessions({
+                    classId,
+                    classData: classDef,
+                    sessions: inRangeSessions,
+                    allSessions: normalizedSessions,
+                    sessionIds: inRangeSessionIds,
+                    reqUser,
+                    source: 'master_schedule',
+                    accessContext,
+                    orgId: activeOrgId,
+                    orgTimeZone: orgTimeZone || reqUser?.activeOrgTimeZone || '',
+                    bookCoveringRowsCache: buildContext.bookCoveringRowsByOrgKey,
+                    statusMap: scheduleSessionMgmtStatusMap,
+                    canRevertCompletedStatus: scheduleSessionMgmtCanRevertCompleted
+                });
+            } else {
+                managementFlagsBySessionId = new Map();
+            }
         }
 
         for (const session of normalizedSessions) {
@@ -2527,6 +2552,25 @@ async function buildEventsForPersonAndRange({
         (Array.isArray(result.events) ? result.events : []).forEach((event) => events.push(event));
     });
     buildTimer.mark('classSessionScan');
+
+    if (sessionManagementOnly) {
+        sortEventsChronologically(events);
+        buildTimer.finish({
+            personId: normalizedPersonId,
+            startDate,
+            endDate,
+            candidateClassCount: candidateClassIds.size,
+            classIdsToScan: classIdsToScan.length,
+            eventCount: events.length,
+            skipEnrichment: true,
+            includeSessionManagement: true,
+            sessionManagementOnly: true,
+            ...(buildContext.scheduleFetchMetrics && typeof buildContext.scheduleFetchMetrics === 'object'
+                ? buildContext.scheduleFetchMetrics
+                : {})
+        });
+        return { events, personName, personOrgRoles, allStudents, allTeachers, person, activeClasses: [] };
+    }
 
     await appendReportEventsForPerson({
         events,
@@ -3059,6 +3103,89 @@ async function getPersonSchedule(req, res) {
         });
     } catch (error) {
         res.status(400).json({ status: 'error', message: error.message });
+    }
+}
+
+async function getPersonScheduleSessionManagement(req, res) {
+    try {
+        if (typeof res.set === 'function') {
+            res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+            res.set('Pragma', 'no-cache');
+            res.set('Expires', '0');
+        }
+        const requestStartedAt = performance.now();
+        const {
+            effectivePersonId,
+            effectiveRole,
+            startDate,
+            endDate,
+            activeOrgId
+        } = await resolvePersonScheduleRequest(req);
+
+        const scheduleCapabilities = await resolveScheduleCapabilitiesForRequest(req, {
+            accessScope: req?.accessScope || '',
+            ipAddress: req?.ip || ''
+        });
+        const canLoadSessionManagement = (
+            scheduleCapabilities.canDragCreateSessions === true
+            || scheduleCapabilities.canDeleteClassSessions === true
+            || scheduleCapabilities.canAssignSessionReports === true
+        );
+        if (!canLoadSessionManagement) {
+            return res.status(403).json({
+                status: 'error',
+                message: 'You do not have permission to load session edit rules.'
+            });
+        }
+
+        const routeAccessContext = buildScheduleAccessContext(req);
+        const statusMeta = await getScheduleClientStatusMetaForRequest(req, activeOrgId || '', { includeInactive: true });
+        const statusMap = sessionStatusPolicyService.getStatusMetaMap(statusMeta);
+        const personResult = await buildEventsForPersonAndRange({
+            personId: effectivePersonId,
+            startDate,
+            endDate,
+            reqUser: req.user,
+            activeOrgId,
+            statusMap,
+            accessContext: routeAccessContext,
+            skipEnrichment: true,
+            includeSessionManagement: true,
+            sessionManagementOnly: true,
+            orgTimeZone: req.orgTimeZone || req.user?.activeOrgTimeZone || ''
+        });
+
+        const roleFilteredEvents = filterScheduleEventsForRole(personResult?.events || [], effectiveRole);
+        const flags = [];
+        roleFilteredEvents.forEach((event) => {
+            if (!event?.classId || !event?.sessionId) return;
+            if (String(event?.eventType || '').trim() && event.eventType !== 'class_session') return;
+            flags.push({
+                classId: event.classId,
+                sessionId: event.sessionId,
+                date: event.date || '',
+                sessionManagement: event.sessionManagement || { ...DEFAULT_SCHEDULE_SESSION_MANAGEMENT }
+            });
+        });
+
+        if (scheduleBuildTimingService.isSchedulePersonBuildTimingEnabled()) {
+            console.info('[schedule-person-session-management-api]', {
+                personId: effectivePersonId,
+                startDate,
+                endDate,
+                flagCount: flags.length,
+                dataBackend: resolveScheduleDataBackendLabel(),
+                durationMs: Math.round((performance.now() - requestStartedAt) * 100) / 100
+            });
+        }
+
+        return res.json({
+            status: 'success',
+            flags,
+            selectedRole: effectiveRole
+        });
+    } catch (error) {
+        return res.status(400).json({ status: 'error', message: error.message });
     }
 }
 
@@ -4349,6 +4476,7 @@ module.exports = {
     getMyScheduleData,
     getScheduleHolidayDatesInRange,
     getPersonSchedule,
+    getPersonScheduleSessionManagement,
     getPersonScheduleVersion,
     postScheduleViewerRefreshSessions,
     pickerSchoolSchedulePersons,
