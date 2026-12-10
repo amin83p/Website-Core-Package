@@ -38,6 +38,11 @@ function isVisualField(field = {}) {
   return VISUAL_TYPES.has(clean(field?.type).toLowerCase());
 }
 
+function isFieldHiddenFromDisplay(field = {}) {
+  if (!field || isVisualField(field)) return false;
+  return field.hiddenFromDisplay === true || String(field.hiddenFromDisplay || '').trim().toLowerCase() === 'true';
+}
+
 function isCalculatedField(field = {}) {
   return clean(field?.valueMode || 'manual').toLowerCase() === 'calculated';
 }
@@ -461,7 +466,7 @@ async function buildStudentMatrixRow({
 
 function classifyMatrixFields(template, rows, assignment, contextHints = {}) {
   const fields = (Array.isArray(template?.schema?.fields) ? template.schema.fields : [])
-    .filter((field) => field?.id && !isVisualField(field));
+    .filter((field) => field?.id && !isVisualField(field) && !isFieldHiddenFromDisplay(field));
   const sectionMap = buildMatrixSharedSectionMap(template);
   const dtoExtras = (field) => {
     const section = sectionMap.get(clean(field.id)) || { id: 'shared-default', label: 'Shared fields' };
@@ -1439,6 +1444,7 @@ async function deleteMatrixReportInstance({
 
 module.exports = {
   isVisualField,
+  isFieldHiddenFromDisplay,
   isCalculatedField,
   toFieldDto,
   isReadOnlyField,

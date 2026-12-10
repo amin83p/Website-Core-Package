@@ -15,6 +15,23 @@
   let assignmentQueue = [];
   let assignmentQueueIndex = 0;
   let activeBookContext = null;
+  let chartDialogMounted = false;
+  let textFieldDialogMounted = false;
+  let activeTextFieldControl = null;
+  const expandedTextFieldIds = new Set();
+  let suppressStudentSelectChange = false;
+  let suppressClassSelectChange = false;
+  let uniqueClassNameList = [];
+  let hiddenFieldIds = new Set();
+  let fieldCustomizeMode = false;
+  let fieldPreferencesTemplateId = '';
+  let saveFieldPreferencesTimer = 0;
+  let selectMeasureCanvas = null;
+  let matrixColumnLayoutFrame = 0;
+  let pendingColumnLayoutOptions = null;
+  let expandedTextSyncFrame = 0;
+  const MATRIX_MAX_VISIBLE_COLUMNS = 4;
+  const MATRIX_MIN_COLUMN_WIDTH = 200;
 
   function qs(id) {
     return document.getElementById(id);
@@ -86,20 +103,55 @@
     return pages[pageIndex] || null;
   }
 
-  async function fetchJson(url) {
+  async function fetchJson(url, options = {}) {
+    const method = options.method || 'GET';
+    const headers = {
+      Accept: 'application/json',
+      'X-Requested-With': 'XMLHttpRequest',
+      'x-ajax-request': 'true'
+    };
+    if (options.body) headers['Content-Type'] = 'application/json';
     const res = await fetch(url, {
+      method,
       credentials: 'same-origin',
-      headers: {
-        Accept: 'application/json',
-        'X-Requested-With': 'XMLHttpRequest',
-        'x-ajax-request': 'true'
-      }
+      headers,
+      body: options.body ? JSON.stringify(options.body) : undefined
     });
     const payload = await res.json().catch(() => ({}));
     if (!res.ok || payload.status === 'error') {
       throw new Error(payload.message || 'Request failed.');
     }
     return payload;
+  }
+
+  function measureSelectTextWidth(select, text) {
+    if (!select) return 0;
+    if (!selectMeasureCanvas) selectMeasureCanvas = document.createElement('canvas');
+    const context = selectMeasureCanvas.getContext('2d');
+    if (!context) return 0;
+    const style = global.getComputedStyle(select);
+    context.font = `${style.fontWeight || 400} ${style.fontSize || '14px'} ${style.fontFamily || 'sans-serif'}`;
+    return context.measureText(String(text || '')).width;
+  }
+
+  function fitHeaderSelectWidth(select) {
+    if (!select || select.disabled || !select.options.length) return;
+    let maxText = 0;
+    Array.from(select.options).forEach((option) => {
+      maxText = Math.max(maxText, measureSelectTextWidth(select, option.text));
+    });
+    const selected = select.options[select.selectedIndex];
+    if (selected) maxText = Math.max(maxText, measureSelectTextWidth(select, selected.text));
+    const arrowPad = select.id === 'ribClassSelect' ? 44 : 40;
+    const min = select.id === 'ribClassSelect' ? 256 : 224;
+    const cap = Math.floor(global.innerWidth * (select.id === 'ribClassSelect' ? 0.52 : 0.48));
+    const width = Math.min(Math.max(Math.ceil(maxText + arrowPad), min), cap);
+    select.style.width = `${width}px`;
+  }
+
+  function fitHeaderSelects() {
+    fitHeaderSelectWidth(qs('ribClassSelect'));
+    fitHeaderSelectWidth(qs('ribStudentSelect'));
   }
 
   function displayValue(value) {
@@ -133,27 +185,278 @@
   }
 
   function currentFields() {
-    return [
+    return filterTemplateVisibleFields([
       ...(pageDetail?.commonFields || book?.commonFields || []),
       ...(pageDetail?.sharedFields || book?.sharedFields || []),
       ...(pageDetail?.tableFields || book?.tableFields || []),
       ...(pageDetail?.commonFieldsTrailing || book?.commonFieldsTrailing || [])
-    ];
+    ]);
+  }
+
+  function filterVisibleFields(fields) {
+    const list = Array.isArray(fields) ? fields : [];
+    if (!hiddenFieldIds.size) return list;
+    return list.filter((field) => !hiddenFieldIds.has(field.id));
+  }
+
+  function fieldsForMatrixDisplay() {
+    return filterVisibleFields(currentFields());
+  }
+
+  function fieldsForLabelRows() {
+    const fields = currentFields();
+    return fieldCustomizeMode ? fields : filterVisibleFields(fields);
+  }
+
+  async function loadFieldPreferences(templateId) {
+    const normalized = String(templateId || book?.templateId || '').trim();
+    fieldPreferencesTemplateId = normalized;
+    hiddenFieldIds = new Set();
+    if (!normalized) return;
+    try {
+      const params = new URLSearchParams({ templateId: normalized });
+      const payload = await fetchJson(`${API_BASE}/field-preferences?${params.toString()}`);
+      hiddenFieldIds = new Set(Array.isArray(payload.hiddenFieldIds) ? payload.hiddenFieldIds : []);
+    } catch {
+      hiddenFieldIds = new Set();
+    }
+  }
+
+  function scheduleSaveFieldPreferences() {
+    if (!fieldPreferencesTemplateId) return;
+    if (saveFieldPreferencesTimer) global.clearTimeout(saveFieldPreferencesTimer);
+    saveFieldPreferencesTimer = global.setTimeout(() => {
+      saveFieldPreferencesTimer = 0;
+      saveFieldPreferences().catch(() => {});
+    }, 450);
+  }
+
+  async function saveFieldPreferences() {
+    const templateId = fieldPreferencesTemplateId;
+    if (!templateId) return;
+    const hiddenFieldIdsList = [...hiddenFieldIds];
+    const payload = await fetchJson(`${API_BASE}/field-preferences`, {
+      method: 'PUT',
+      body: { templateId, hiddenFieldIds: hiddenFieldIdsList }
+    });
+    hiddenFieldIds = new Set(Array.isArray(payload.hiddenFieldIds) ? payload.hiddenFieldIds : hiddenFieldIdsList);
+  }
+
+  function setFieldCustomizeMode(enabled, options = {}) {
+    fieldCustomizeMode = Boolean(enabled);
+    const button = qs('ribFieldCustomizeBtn');
+    if (button) {
+      button.classList.toggle('active', fieldCustomizeMode);
+      button.setAttribute('aria-pressed', fieldCustomizeMode ? 'true' : 'false');
+      button.title = fieldCustomizeMode ? 'Done customizing fields' : 'Customize visible fields';
+    }
+    if (options.render !== false && pageDetail) renderPageView();
+  }
+
+  function isMultilineField(field) {
+    const type = String(field?.type || 'text').toLowerCase();
+    return type === 'textarea' || (type === 'text' && field.fullPageWidth);
+  }
+
+  function isTemplateHiddenField(field) {
+    return field?.hiddenFromDisplay === true
+      || String(field?.hiddenFromDisplay || '').trim().toLowerCase() === 'true';
+  }
+
+  function filterTemplateVisibleFields(fields) {
+    return (Array.isArray(fields) ? fields : []).filter((field) => field?.id && !isTemplateHiddenField(field));
+  }
+
+  function truncatePreviewText(text, maxLen = 72) {
+    const compact = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!compact) return '—';
+    if (compact.length <= maxLen) return compact;
+    return `${compact.slice(0, maxLen - 1)}…`;
+  }
+
+  function textPreviewLabel(text, editable) {
+    const compact = String(text || '').trim();
+    if (!compact) return editable ? 'Empty — click to edit' : '—';
+    return truncatePreviewText(compact);
+  }
+
+  function syncTextPreviewButton(control) {
+    if (!control) return;
+    const fieldCell = control.closest('.rib-field');
+    const preview = fieldCell?.querySelector('.rib-text-preview-text');
+    if (!preview) return;
+    const editable = !control.readOnly && !control.disabled;
+    preview.textContent = textPreviewLabel(control.value, editable);
+  }
+
+  function rowsForMultilineText(text, columnWidth = 220) {
+    const raw = String(text || '');
+    if (!raw.trim()) return 2;
+    const charsPerLine = Math.max(16, Math.floor(columnWidth / 7.2));
+    let totalLines = 0;
+    raw.split('\n').forEach((line) => {
+      totalLines += Math.max(1, Math.ceil(Math.max(1, line.length) / charsPerLine));
+    });
+    return Math.min(16, Math.max(2, totalLines));
+  }
+
+  function textareaValuesForFieldId(fieldId) {
+    const values = [];
+    qs('ribMatrixScroll')?.querySelectorAll('textarea[data-field-id]').forEach((node) => {
+      if (node.dataset.fieldId !== fieldId) return;
+      values.push({ node, text: node.value });
+    });
+    return values;
+  }
+
+  function reportColumnContentWidth() {
+    const matrix = qs('ribTimeline');
+    if (matrix) {
+      const cssWidth = parseFloat(global.getComputedStyle(matrix).getPropertyValue('--rib-report-width'));
+      if (Number.isFinite(cssWidth) && cssWidth > 0) return Math.max(120, cssWidth - 28);
+    }
+    const sample = qs('ribMatrixScroll')?.querySelector('.rib-report .rib-text-inline, .rib-report .rib-text-source');
+    if (sample?.clientWidth > 40) return sample.clientWidth;
+    return 200;
+  }
+
+  function longestMultilineRowsForField(fieldId) {
+    const fallbackWidth = reportColumnContentWidth();
+    const entries = textareaValuesForFieldId(fieldId);
+    if (!entries.length) return 3;
+    let maxRows = 2;
+    entries.forEach(({ node, text }) => {
+      const width = node.clientWidth > 40 ? node.clientWidth : fallbackWidth;
+      maxRows = Math.max(maxRows, rowsForMultilineText(text, width));
+    });
+    return maxRows;
+  }
+
+  function syncInlineToggleButtons() {
+    qs('ribMatrixLabelRows')?.querySelectorAll('.js-rib-text-inline-toggle').forEach((toggle) => {
+      const active = expandedTextFieldIds.has(toggle.dataset.textField || '');
+      toggle.classList.toggle('active', active);
+      toggle.setAttribute('aria-pressed', active ? 'true' : 'false');
+      toggle.title = active ? 'Collapse text in grid' : 'Fit text height in grid';
+    });
+  }
+
+  function syncExpandedTextareaHeights(fieldIds = null) {
+    const targets = fieldIds ? [...fieldIds] : [...expandedTextFieldIds];
+    if (!targets.length) return;
+    targets.forEach((fieldId) => {
+      if (!expandedTextFieldIds.has(fieldId)) return;
+      const rows = longestMultilineRowsForField(fieldId);
+      textareaValuesForFieldId(fieldId).forEach(({ node }) => {
+        node.rows = rows;
+      });
+    });
+    syncInlineToggleButtons();
+    scheduleMatrixLayout();
+  }
+
+  function scheduleExpandedTextSync(after) {
+    const done = typeof after === 'function' ? after : null;
+    if (!expandedTextFieldIds.size) {
+      if (done) done();
+      return;
+    }
+    if (expandedTextSyncFrame) global.cancelAnimationFrame(expandedTextSyncFrame);
+    expandedTextSyncFrame = global.requestAnimationFrame(() => {
+      expandedTextSyncFrame = global.requestAnimationFrame(() => {
+        expandedTextSyncFrame = 0;
+        syncExpandedTextareaHeights();
+        if (done) {
+          global.requestAnimationFrame(() => {
+            global.requestAnimationFrame(done);
+          });
+        }
+      });
+    });
+  }
+
+  function captureMatrixScroll() {
+    const scroll = qs('ribMatrixScroll');
+    if (!scroll) return null;
+    return { top: scroll.scrollTop, left: scroll.scrollLeft };
+  }
+
+  function restoreMatrixScroll(snapshot) {
+    if (!snapshot) return;
+    const scroll = qs('ribMatrixScroll');
+    if (!scroll) return;
+    scroll.scrollTop = snapshot.top;
+    scroll.scrollLeft = snapshot.left;
+    syncLabelColumnScroll();
+  }
+
+  function toggleTextFieldInlineExpand(fieldId) {
+    const id = String(fieldId || '').trim();
+    if (!id) return;
+    if (expandedTextFieldIds.has(id)) expandedTextFieldIds.delete(id);
+    else expandedTextFieldIds.add(id);
+    renderPageView({ preserveScroll: true });
   }
 
   function periodHeaderHtml(period, status, current = false) {
+    const saveBtn = current
+      ? '<button type="button" class="btn btn-primary btn-sm rib-current-save" id="ribBtnSaveHeader" disabled>Save</button>'
+      : '';
     return [
       `<div class="rib-period-name"${current ? ' id="ribCurrentPeriod"' : ''}>${escape(periodLabel(period) || 'Reporting period')}</div>`,
       '<div class="rib-period-kind">',
       `<span>${current ? 'Current report' : 'Earlier report'}</span>`,
-      status ? `<span class="rib-status-pill ${statusPillClass(status)}">${escape(status)}</span>` : '',
+      `<span class="rib-period-kind-end">${status ? `<span class="rib-status-pill ${statusPillClass(status)}">${escape(status)}</span>` : ''}${saveBtn}</span>`,
       '</div>'
     ].join('');
   }
 
-  function fieldInputHtml(field, value, prefix, current) {
+  async function withSaveWaiting(fn) {
+    let token = null;
+    if (typeof global.showLoading === 'function') {
+      token = global.showLoading({
+        title: 'Review instances',
+        note: 'Saving report…',
+        operation: 'Review instances'
+      });
+    }
+    try {
+      return await fn();
+    } finally {
+      if (token && typeof global.hideLoading === 'function') global.hideLoading(token);
+    }
+  }
+
+  function applySaveResult(payload = {}) {
+    const meta = currentPageMeta();
+    const status = String(payload.reportStatus || '').trim();
+    if (status && pageDetail) {
+      pageDetail.status = status;
+      pageDetail.locked = status === 'locked';
+    }
+    if (payload.instanceId) {
+      const id = String(payload.instanceId);
+      if (pageDetail) {
+        pageDetail.instanceId = id;
+        pageDetail.isPending = false;
+      }
+      if (meta) {
+        meta.instanceId = id;
+        meta.isPending = false;
+        if (status) meta.status = status;
+      }
+    }
+    qs('ribCurrentHeader').innerHTML = periodHeaderHtml(
+      pageDetail?.periodLabel || book?.periodLabel,
+      pageDetail?.status || meta?.status,
+      true
+    );
+    updatePageChrome();
+  }
+
+  function fieldControlHtml(field, value, prefix, current) {
+    const labelId = `ribLabel_${field.id}`;
     const id = escape(`${prefix}_${field.id}`);
-    const label = escape(field.label || field.id);
     const type = String(field.type || 'text').toLowerCase();
     const readonly = !current || field.readOnly || field.calculated || !pageDetail?.canEdit || pageDetail.locked
       || (field.sharedAcrossStudents && (pageDetail.sharedFieldsEditable ?? book?.sharedFieldsEditable) === false);
@@ -161,7 +464,7 @@
       ? ` data-shared="${field.sharedAcrossStudents ? '1' : '0'}"`
       : '';
     const controlClass = current ? ' js-rib-input' : '';
-    const attributes = `id="${id}" data-field-id="${escape(field.id)}"${currentAttrs}`;
+    const attributes = `id="${id}" data-field-id="${escape(field.id)}" aria-labelledby="${labelId}"${currentAttrs}`;
     const textValue = displayValue(value);
     let control;
     if (type === 'checkbox') {
@@ -176,29 +479,215 @@
         options.unshift(`<option value="${escape(textValue)}" selected>${escape(textValue)}</option>`);
       }
       control = `<select class="form-select form-select-sm${controlClass}" ${attributes}${readonly ? ' disabled' : ''}>${options.join('')}</select>`;
-    } else if (type === 'textarea' || (type === 'text' && field.fullPageWidth)) {
-      control = `<textarea class="form-control form-control-sm${controlClass}" ${attributes} rows="3"${readonly ? ' readonly' : ''}>${escape(textValue)}</textarea>`;
+    } else if (isMultilineField(field)) {
+      if (expandedTextFieldIds.has(field.id)) {
+        control = `<textarea class="form-control form-control-sm rib-text-inline${controlClass}" ${attributes} rows="3"${readonly ? ' readonly' : ''}>${escape(textValue)}</textarea>`;
+        return `<div class="rib-field rib-field--value rib-field--textarea rib-field--textarea-expanded">${control}</div>`;
+      }
+      const preview = textPreviewLabel(textValue, !readonly);
+      const expandLabel = escape(field.label || field.id);
+      const expandTitle = readonly ? `View ${expandLabel}` : `Edit ${expandLabel}`;
+      control = [
+        `<button type="button" class="rib-text-preview-btn js-rib-text-expand" data-text-target="${id}" title="${escape(expandTitle)}" aria-label="${escape(expandTitle)}">`,
+        `<span class="rib-text-preview-text">${escape(preview)}</span>`,
+        '<i class="bi bi-arrows-angle-expand" aria-hidden="true"></i>',
+        '</button>',
+        `<textarea class="form-control form-control-sm rib-text-source${controlClass}" ${attributes} rows="3"${readonly ? ' readonly' : ''}>${escape(textValue)}</textarea>`
+      ].join('');
+      return `<div class="rib-field rib-field--value rib-field--textarea">${control}</div>`;
     } else {
       const inputType = type === 'number' || type === 'date' ? type : 'text';
-      // A read-only display conversion can return formatted text for a typed field.
       const displayType = readonly && ((type === 'number' && numeric(value) === null)
         || (type === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(textValue))) ? 'text' : inputType;
       control = `<input type="${displayType}"${displayType === 'number' ? ' step="any"' : ''} class="form-control form-control-sm${controlClass}" ${attributes} value="${escape(textValue)}"${readonly ? ' readonly' : ''}>`;
     }
+    return `<div class="rib-field rib-field--value">${control}</div>`;
+  }
+
+  function labelRowHtml(field) {
+    const labelId = `ribLabel_${field.id}`;
+    const label = escape(field.label || field.id);
+    const type = String(field.type || 'text').toLowerCase();
     const chart = type === 'number'
       ? `<button type="button" class="rib-chart-button js-rib-chart" data-chart-field="${escape(field.id)}" title="Chart ${label}" aria-label="Chart ${label}"><i class="bi bi-graph-up" aria-hidden="true"></i></button>`
       : '';
-    return `<div class="rib-field"><div class="rib-field-heading"><label for="${id}">${label}</label>${chart}</div>${control}</div>`;
+    const inlineExpanded = expandedTextFieldIds.has(field.id);
+    const textResize = isMultilineField(field)
+      ? `<button type="button" class="rib-chart-button js-rib-text-inline-toggle${inlineExpanded ? ' active' : ''}" data-text-field="${escape(field.id)}" title="${inlineExpanded ? 'Collapse text in grid' : 'Fit text height in grid'}" aria-label="${inlineExpanded ? 'Collapse text in grid' : 'Fit text height in grid'}" aria-pressed="${inlineExpanded ? 'true' : 'false'}"><i class="bi bi-textarea-resize" aria-hidden="true"></i></button>`
+      : '';
+    const customizeClass = fieldCustomizeMode ? ' rib-label-row--customize' : '';
+    const visible = !hiddenFieldIds.has(field.id);
+    const checkbox = fieldCustomizeMode
+      ? `<input type="checkbox" class="form-check-input js-rib-field-visible" data-field-id="${escape(field.id)}"${visible ? ' checked' : ''} aria-label="Show ${label}">`
+      : '';
+    return `<div class="rib-label-row${customizeClass}" data-field-id="${escape(field.id)}">${checkbox}<label id="${labelId}" for="ribCurrent_${escape(field.id)}">${label}</label>${textResize}${chart}</div>`;
   }
 
-  function renderFields(host, fields, answers, prefix, current = false) {
+  function clearFieldRowHighlight() {
+    qs('reviewInstanceBookModal')?.querySelectorAll('.rib-field--row-highlight')
+      .forEach((el) => el.classList.remove('rib-field--row-highlight'));
+  }
+
+  function highlightFieldRow(fieldId) {
+    if (!fieldId) return;
+    clearFieldRowHighlight();
+    const modal = qs('reviewInstanceBookModal');
+    if (!modal) return;
+    modal.querySelectorAll('.rib-label-row[data-field-id]').forEach((el) => {
+      if (el.dataset.fieldId === fieldId) el.classList.add('rib-field--row-highlight');
+    });
+    modal.querySelectorAll('.rib-matrix-scroll [data-field-id]').forEach((control) => {
+      if (control.dataset.fieldId !== fieldId) return;
+      control.closest('.rib-field')?.classList.add('rib-field--row-highlight');
+    });
+  }
+
+  function resolveFieldValue(field, answers, current) {
+    if (current && field.sharedAcrossStudents && !field.readOnly && !field.calculated) {
+      return field.value;
+    }
+    return Object.prototype.hasOwnProperty.call(answers, field.id) ? answers[field.id] : field.value;
+  }
+
+  function renderMatrixLabels(fields) {
+    const host = qs('ribMatrixLabelRows');
     if (!host) return;
-    host.innerHTML = fields.map((field) => {
-      const value = current && field.sharedAcrossStudents && !field.readOnly && !field.calculated
-        ? field.value
-        : Object.prototype.hasOwnProperty.call(answers, field.id) ? answers[field.id] : field.value;
-      return fieldInputHtml(field, value, prefix, current);
-    }).join('');
+    host.innerHTML = (Array.isArray(fields) ? fields : []).map((field) => labelRowHtml(field)).join('');
+    scheduleMatrixLayout();
+  }
+
+  function forwardLabelColumnWheel(event) {
+    const scroll = qs('ribMatrixScroll');
+    if (!scroll || !event) return;
+    scroll.scrollTop += event.deltaY;
+    syncLabelColumnScroll();
+    event.preventDefault();
+  }
+
+  let matrixLayoutFrame = 0;
+
+  function syncLabelColumnScroll() {
+    const scroll = qs('ribMatrixScroll');
+    const rows = qs('ribMatrixLabelRows');
+    if (!scroll || !rows) return;
+    const top = scroll.scrollTop || 0;
+    rows.style.transform = top ? `translateY(-${top}px)` : '';
+  }
+
+  function syncMatrixRowHeights() {
+    const labelRows = qs('ribMatrixLabelRows') ? [...qs('ribMatrixLabelRows').children] : [];
+    const scroll = qs('ribMatrixScroll');
+    if (!labelRows.length || !scroll) return;
+
+    labelRows.forEach((row) => { row.style.minHeight = ''; });
+    scroll.querySelectorAll('.rib-field-list > .rib-field').forEach((cell) => { cell.style.minHeight = ''; });
+
+    labelRows.forEach((labelRow, index) => {
+      const cells = [];
+      scroll.querySelectorAll('.rib-field-list').forEach((list) => {
+        const cell = list.children[index];
+        if (cell?.classList?.contains('rib-field')) cells.push(cell);
+      });
+      if (!cells.length) return;
+      const heights = [labelRow.offsetHeight, ...cells.map((cell) => cell.offsetHeight)];
+      const maxHeight = Math.max(...heights);
+      const px = `${Math.ceil(maxHeight)}px`;
+      labelRow.style.minHeight = px;
+      cells.forEach((cell) => { cell.style.minHeight = px; });
+    });
+    syncLabelColumnScroll();
+  }
+
+  function scheduleMatrixLayout() {
+    if (matrixLayoutFrame) global.cancelAnimationFrame(matrixLayoutFrame);
+    matrixLayoutFrame = global.requestAnimationFrame(() => {
+      matrixLayoutFrame = 0;
+      syncMatrixRowHeights();
+    });
+  }
+
+  function matrixScrollGapPx(scroll) {
+    if (!scroll) return 8;
+    const gap = global.getComputedStyle(scroll).columnGap || global.getComputedStyle(scroll).gap;
+    const parsed = parseFloat(gap);
+    return Number.isFinite(parsed) ? parsed : 8;
+  }
+
+  function matrixReportCount() {
+    return qs('ribMatrixScroll')?.querySelectorAll('.rib-report').length || 0;
+  }
+
+  function matrixScrollInnerWidth(scroll) {
+    if (!scroll) return 0;
+    const style = global.getComputedStyle(scroll);
+    const pad = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+    return Math.max(0, scroll.clientWidth - pad);
+  }
+
+  function focusMatrixReportColumn(priorOffset) {
+    const scroll = qs('ribMatrixScroll');
+    if (!scroll || !priorOffset) return;
+    const target = scroll.querySelector(`.rib-report[data-prior-offset="${priorOffset}"]`);
+    if (!target) return;
+    target.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'end' });
+    global.requestAnimationFrame(() => syncLabelColumnScroll());
+  }
+
+  function updateMatrixColumnLayout(options = {}) {
+    const matrix = qs('ribTimeline');
+    const scroll = qs('ribMatrixScroll');
+    if (!matrix || !scroll) return;
+
+    const innerWidth = matrixScrollInnerWidth(scroll);
+    if (innerWidth <= 0) return;
+
+    const gap = matrixScrollGapPx(scroll);
+    const reportCount = matrixReportCount();
+
+    let targetVisible = 1;
+    for (let slots = MATRIX_MAX_VISIBLE_COLUMNS; slots >= 1; slots -= 1) {
+      const widthPer = (innerWidth - (slots - 1) * gap) / slots;
+      if (widthPer >= MATRIX_MIN_COLUMN_WIDTH) {
+        targetVisible = slots;
+        break;
+      }
+    }
+
+    const slotCount = reportCount > targetVisible
+      ? targetVisible
+      : Math.max(1, Math.min(targetVisible, reportCount || 1));
+    const columnWidth = Math.max(
+      MATRIX_MIN_COLUMN_WIDTH,
+      Math.floor((innerWidth - Math.max(0, slotCount - 1) * gap) / slotCount)
+    );
+
+    matrix.style.setProperty('--rib-report-width', `${columnWidth}px`);
+
+    if (options.focusPriorOffset) focusMatrixReportColumn(options.focusPriorOffset);
+  }
+
+  function scheduleMatrixColumnLayout(options = {}) {
+    pendingColumnLayoutOptions = { ...(pendingColumnLayoutOptions || {}), ...(options || {}) };
+    if (matrixColumnLayoutFrame) global.cancelAnimationFrame(matrixColumnLayoutFrame);
+    matrixColumnLayoutFrame = global.requestAnimationFrame(() => {
+      matrixColumnLayoutFrame = 0;
+      const next = pendingColumnLayoutOptions || {};
+      pendingColumnLayoutOptions = null;
+      updateMatrixColumnLayout(next);
+      scheduleMatrixLayout();
+      if (expandedTextFieldIds.size) scheduleExpandedTextSync();
+    });
+  }
+
+  function renderCurrentValueColumn(fields, answers) {
+    const host = qs('ribMainForm');
+    if (!host) return;
+    host.innerHTML = fields.map((field) => fieldControlHtml(
+      field,
+      resolveFieldValue(field, answers, true),
+      'ribCurrent',
+      true
+    )).join('');
   }
 
   function renderStatusBanner() {
@@ -272,7 +761,7 @@
     const comparableIds = new Set(currentFields()
       .filter((field) => field.type === 'number' || (field.type === 'text' && field.conversionRule?.applyOnReadOnlyDisplay))
       .map((field) => field.id));
-    qs('ribPreviousPane').querySelectorAll('[data-prior-offset]').forEach((card) => {
+    qs('ribMatrixScroll')?.querySelectorAll('[data-prior-offset]').forEach((card) => {
       const snapshot = previousByOffset.get(Number(card.dataset.priorOffset));
       const prior = new Map((snapshot?.readOnlyFields || []).map((field) => [field.id, field]));
       card.querySelectorAll('[data-field-id]').forEach((control) => {
@@ -362,7 +851,7 @@
   function renderPreviousPane() {
     const host = qs('ribPreviousPane');
     if (!host) return;
-    const current = currentFields();
+    const current = fieldsForMatrixDisplay();
     const visible = visiblePrevious();
     host.innerHTML = visible.map(({ offset, snapshot }) => {
       const header = `<div class="rib-report-head">${periodHeaderHtml(snapshot?.periodLabel, snapshot?.status)}</div>`;
@@ -374,10 +863,11 @@
           options: priorFields.get(field.id)?.options?.length ? priorFields.get(field.id).options : field.options
         }));
         const answers = Object.fromEntries((snapshot.readOnlyFields || []).map((field) => [field.id, field.value]));
-        fieldsHtml = fields.map((field) => fieldInputHtml(field, answers[field.id], `ribPrior${offset}`, false)).join('');
+        fieldsHtml = fields.map((field) => fieldControlHtml(field, answers[field.id], `ribPrior${offset}`, false)).join('');
       } else {
         const message = snapshot?.error || snapshot?.message || 'Loading report…';
-        fieldsHtml = `<p class="small text-muted p-3 mb-0" role="status">${escape(message)}</p>`;
+        const rowCount = Math.max(1, current.length);
+        fieldsHtml = `<div class="rib-field rib-field--value" style="min-height:${rowCount * 2.85}rem"><p class="small text-muted mb-0 w-100" role="status">${escape(message)}</p></div>`;
       }
       return `<article class="rib-report" data-prior-offset="${offset}" aria-label="${escape(snapshot?.periodLabel || `Earlier report ${offset}`)}">${header}<div class="rib-field-list">${fieldsHtml}</div></article>`;
     }).join('');
@@ -387,7 +877,97 @@
       ? '<i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>Retry'
       : '<i class="bi bi-clock-history me-1" aria-hidden="true"></i>Load one more';
     updateComparisonHighlights();
-    renderFieldChart();
+    if (!qs('ribFieldChartDialog')?.open) renderFieldChart();
+    scheduleMatrixColumnLayout();
+    if (expandedTextFieldIds.size) scheduleExpandedTextSync();
+  }
+
+  function uniqueClassNames() {
+    const names = [];
+    const seen = new Set();
+    if (assignmentQueue.length) {
+      assignmentQueue.forEach((entry) => {
+        const name = String(entry?.className || '').trim() || 'Class';
+        if (!seen.has(name)) {
+          seen.add(name);
+          names.push(name);
+        }
+      });
+      return names;
+    }
+    const single = String(book?.className || activeBookContext?.className || '').trim();
+    return single ? [single] : [];
+  }
+
+  function currentClassName() {
+    return String(
+      book?.className
+      || assignmentQueue[assignmentQueueIndex]?.className
+      || activeBookContext?.className
+      || ''
+    ).trim();
+  }
+
+  function queueIndexForClassName(className) {
+    const target = String(className || '').trim();
+    if (!target) return assignmentQueueIndex;
+    const indices = [];
+    assignmentQueue.forEach((entry, index) => {
+      if (String(entry?.className || '').trim() === target) indices.push(index);
+    });
+    if (!indices.length) return assignmentQueueIndex;
+    if (indices.includes(assignmentQueueIndex)) return assignmentQueueIndex;
+    return indices[0];
+  }
+
+  function syncHeaderReportLabel() {
+    const nameEl = qs('ribHeaderReportName');
+    const wrap = qs('ribHeaderReportWrap');
+    if (!nameEl) return;
+    const title = String(
+      book?.templateTitle
+      || assignmentQueue[assignmentQueueIndex]?.templateTitle
+      || activeBookContext?.templateTitle
+      || ''
+    ).trim();
+    nameEl.textContent = title;
+    if (wrap) wrap.classList.toggle('d-none', !title);
+  }
+
+  function syncClassSelect() {
+    const select = qs('ribClassSelect');
+    if (!select) return;
+    uniqueClassNameList = uniqueClassNames();
+    select.innerHTML = uniqueClassNameList.map((name, index) =>
+      `<option value="${index}">${escape(name)}</option>`
+    ).join('');
+    suppressClassSelectChange = true;
+    const current = currentClassName();
+    const selectedIndex = uniqueClassNameList.indexOf(current);
+    if (selectedIndex >= 0) select.value = String(selectedIndex);
+    else if (uniqueClassNameList.length) select.value = '0';
+    select.disabled = uniqueClassNameList.length <= 1;
+    suppressClassSelectChange = false;
+    syncHeaderReportLabel();
+    fitHeaderSelectWidth(select);
+  }
+
+  function syncStudentSelect() {
+    const select = qs('ribStudentSelect');
+    if (!select) return;
+    const pages = Array.isArray(book?.pages) ? book.pages : [];
+    select.innerHTML = pages.map((page, index) => {
+      const name = escape(page.studentName || page.studentId || `Student ${index + 1}`);
+      const status = String(page.status || '').trim();
+      const statusSuffix = status ? ` (${status})` : '';
+      return `<option value="${index}">${name}${escape(statusSuffix)}</option>`;
+    }).join('');
+    suppressStudentSelectChange = true;
+    select.value = String(pageIndex);
+    select.disabled = pages.length <= 1;
+    qs('ribStudentSelectWrap')?.classList.toggle('d-none', pages.length === 0);
+    suppressStudentSelectChange = false;
+    fitHeaderSelectWidth(select);
   }
 
   function updatePageChrome() {
@@ -395,11 +975,15 @@
     const total = pages.length || 0;
     const meta = currentPageMeta();
     qs('ribPageLabel').textContent = total ? `${pageIndex + 1} of ${total}` : 'No instances';
+    syncClassSelect();
+    syncStudentSelect();
+    syncHeaderAside(activeBookContext);
     qs('ribBtnPrevPage').disabled = pageIndex <= 0;
     const canAdvance = pageIndex < total - 1 || assignmentQueueIndex < assignmentQueue.length - 1;
     qs('ribBtnNextPage').disabled = !canAdvance;
     const canSave = !saving && Boolean(book?.assignmentId) && pageDetail?.canEdit && !pageDetail.locked;
     qs('ribBtnSave').disabled = !canSave;
+    qs('ribBtnSaveHeader') && (qs('ribBtnSaveHeader').disabled = !canSave);
     qs('ribBtnSaveNext').disabled = !canSave || !canAdvance;
     const editor = qs('ribOpenEditorLink');
     if (editor) {
@@ -413,18 +997,36 @@
     }
   }
 
-  function renderPageView() {
+  function renderPageView(options = {}) {
+    const scrollSnapshot = options.preserveScroll ? captureMatrixScroll() : null;
     const meta = currentPageMeta();
-    qs('ribStudentTitle').textContent = pageDetail?.studentName || meta?.studentName || meta?.studentId || '';
+    const fields = pageDetail ? fieldsForMatrixDisplay() : [];
+    const labelFields = pageDetail ? fieldsForLabelRows() : [];
     qs('ribCurrentHeader').innerHTML = periodHeaderHtml(pageDetail?.periodLabel || book?.periodLabel,
       pageDetail?.status || meta?.status, true);
-    renderFields(qs('ribMainForm'), pageDetail ? currentFields() : [], pageDetail?.answers || {}, 'ribCurrent', true);
+    renderMatrixLabels(labelFields);
+    renderCurrentValueColumn(fields, pageDetail?.answers || {});
     renderStatusBanner();
     updatePageChrome();
     renderPreviousPane();
-    const timeline = qs('ribTimeline');
-    timeline.scrollTop = 0;
-    timeline.scrollLeft = 0;
+    const timeline = qs('ribMatrixScroll') || qs('ribTimeline');
+    if (timeline && !options.preserveScroll) {
+      timeline.scrollTop = 0;
+      timeline.scrollLeft = 0;
+    }
+    syncLabelColumnScroll();
+    const restoreScroll = () => {
+      if (!options.preserveScroll) return;
+      restoreMatrixScroll(scrollSnapshot);
+    };
+    scheduleMatrixColumnLayout();
+    if (expandedTextFieldIds.size) scheduleExpandedTextSync(restoreScroll);
+    else {
+      syncInlineToggleButtons();
+      if (options.preserveScroll) {
+        global.requestAnimationFrame(() => global.requestAnimationFrame(restoreScroll));
+      }
+    }
     dirty = false;
   }
 
@@ -448,7 +1050,10 @@
     } finally {
       if (sourceBook === book && meta === currentPageMeta()) setLoading(false);
     }
-    if (sourceBook === book && meta === currentPageMeta()) await loadVisiblePrevious();
+    if (sourceBook === book && meta === currentPageMeta()) {
+      await loadVisiblePrevious();
+      if (expandedTextFieldIds.size) scheduleExpandedTextSync();
+    }
   }
 
   function ensurePreviousLoaded(offset) {
@@ -470,12 +1075,18 @@
     const request = fetchJson(`${API_BASE}${route}?${params}`).then((payload) => {
       const snapshot = payload.previous || { found: false, hasPeriod: false, message: 'No earlier reports are available.' };
       cache.set(offset, snapshot);
-      if (cache === previousByOffset) renderPreviousPane();
+      if (cache === previousByOffset) {
+        renderPreviousPane();
+        scheduleMatrixColumnLayout({ focusPriorOffset: offset });
+      }
       return snapshot;
     }, (error) => {
       const snapshot = { error: error.message || 'Could not load this report.' };
       cache.set(offset, snapshot);
-      if (cache === previousByOffset) renderPreviousPane();
+      if (cache === previousByOffset) {
+        renderPreviousPane();
+        scheduleMatrixColumnLayout({ focusPriorOffset: offset });
+      }
       return snapshot;
     });
     cache.set(offset, { request });
@@ -490,6 +1101,7 @@
       const snapshot = await ensurePreviousLoaded(offset);
       if (snapshot?.hasPeriod === false || snapshot?.error) break;
     }
+    if (expandedTextFieldIds.size) scheduleExpandedTextSync();
   }
 
   function chartSeries(fieldId) {
@@ -509,25 +1121,33 @@
   }
 
   const chartNumber = new Intl.NumberFormat('en-CA', { maximumSignificantDigits: 6 });
+  const CHART_BAR_COLORS = ['#3b82f6', '#8b5cf6', '#06b6d4', '#10b981', '#f59e0b', '#f97316', '#ec4899', '#6366f1'];
+  const CHART_LINE_COLOR = '#2563eb';
+  const CHART_CURRENT_ACCENT = '#0f172a';
 
-  function drawChart(canvas, series) {
+  function setupChartCanvas(canvas) {
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
-    if (!width || !height) return;
+    if (!width || !height) return null;
     const pixelRatio = global.devicePixelRatio || 1;
     canvas.width = Math.round(width * pixelRatio);
     canvas.height = Math.round(height * pixelRatio);
     const context = canvas.getContext('2d');
-    if (!context) return;
-    context.scale(pixelRatio, pixelRatio);
-    context.font = '11px system-ui, sans-serif';
+    if (!context) return null;
+    context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+    context.font = '11px system-ui, -apple-system, Segoe UI, sans-serif';
+    context.clearRect(0, 0, width, height);
+    return { context, width, height };
+  }
 
+  function buildChartGeometry(context, width, height, series) {
     const values = series.map((point) => point.value).filter((value) => value !== null);
+    if (!values.length) return null;
     const largestValue = Math.max(...values.map(Math.abs));
     const scale = largestValue > Number.MAX_VALUE / 4 ? largestValue : 1;
     const low = Math.min(...values) / scale;
     const high = Math.max(...values) / scale;
-    const padding = low === high ? Math.max(Math.abs(low) * 0.1, 1 / scale) : (high - low) * 0.12;
+    const padding = low === high ? Math.max(Math.abs(low) * 0.12, 1 / scale) : (high - low) * 0.14;
     const desiredStep = Math.max((high - low + 2 * padding) / 4, Number.EPSILON);
     const magnitude = 10 ** Math.floor(Math.log10(desiredStep));
     const multiplier = [1, 2, 2.5, 5, 10].find((value) => value * magnitude >= desiredStep) || 10;
@@ -537,17 +1157,36 @@
     const minimum = firstTick * step;
     const maximum = lastTick * step;
     const tickLabel = (value) => chartNumber.format(value * scale);
-    const left = Math.min(width * 0.35, Math.max(45, context.measureText(tickLabel(minimum)).width + 12,
-      context.measureText(tickLabel(maximum)).width + 12));
-    const right = width - 16;
-    const top = 12;
-    const bottom = height - 28;
-    const x = (index) => series.length === 1 ? (left + right) / 2
-      : left + (index * (right - left)) / (series.length - 1);
+    const left = Math.min(width * 0.35, Math.max(48, context.measureText(tickLabel(minimum)).width + 14,
+      context.measureText(tickLabel(maximum)).width + 14));
+    const right = width - 12;
+    const top = 14;
+    const bottom = height - 32;
+    const x = (index) => (series.length === 1 ? (left + right) / 2
+      : left + (index * (right - left)) / (series.length - 1));
     const y = (value) => bottom - ((value - minimum) / (maximum - minimum)) * (bottom - top);
+    return {
+      scale,
+      left,
+      right,
+      top,
+      bottom,
+      minimum,
+      maximum,
+      firstTick,
+      lastTick,
+      step,
+      tickLabel,
+      x,
+      y
+    };
+  }
 
-    context.strokeStyle = '#dce5f0';
-    context.fillStyle = '#526277';
+  function drawChartGrid(context, geom) {
+    const { left, right, top, bottom, firstTick, lastTick, step, tickLabel, y } = geom;
+    context.strokeStyle = '#e8eef5';
+    context.lineWidth = 1;
+    context.fillStyle = '#64748b';
     context.textBaseline = 'middle';
     context.textAlign = 'right';
     for (let tick = firstTick; tick <= lastTick; tick += 1) {
@@ -557,35 +1196,169 @@
       context.moveTo(left, tickY);
       context.lineTo(right, tickY);
       context.stroke();
-      context.fillText(tickLabel(value), left - 8, tickY, left - 8);
+      context.fillText(tickLabel(value), left - 10, tickY, left - 12);
     }
+    context.beginPath();
+    context.moveTo(left, top);
+    context.lineTo(left, bottom);
+    context.stroke();
+  }
 
-    const labelStep = Math.max(1, Math.ceil(series.length / Math.max(2, Math.floor((right - left) / 65))));
+  function drawChartAxisLabels(context, geom, series) {
+    const { left, right, bottom, x } = geom;
+    const labelStep = Math.max(1, Math.ceil(series.length / Math.max(2, Math.floor((right - left) / 72))));
+    context.fillStyle = '#526277';
+    context.font = '10px system-ui, -apple-system, Segoe UI, sans-serif';
     series.forEach((point, index) => {
       const last = index === series.length - 1;
       if (!last && (index % labelStep !== 0 || (index > 0 && series.length - 1 - index < labelStep))) return;
       const label = dateLabel(point.date, { month: 'short', day: 'numeric' }) || String(index + 1);
       context.textAlign = series.length === 1 ? 'center' : index === 0 ? 'left' : last ? 'right' : 'center';
-      context.fillText(label, x(index), bottom + 16);
+      context.fillText(label, x(index), bottom + 18);
     });
+    context.font = '11px system-ui, -apple-system, Segoe UI, sans-serif';
+  }
 
-    context.lineWidth = 2;
-    context.strokeStyle = '#2855a1';
+  function barColorForIndex(index, current) {
+    if (current) return CHART_CURRENT_ACCENT;
+    return CHART_BAR_COLORS[index % CHART_BAR_COLORS.length];
+  }
+
+  function drawLineChart(canvas, series) {
+    const prepared = setupChartCanvas(canvas);
+    if (!prepared) return;
+    const { context, width, height } = prepared;
+    const geom = buildChartGeometry(context, width, height, series);
+    if (!geom) return;
+    drawChartGrid(context, geom);
+    const points = series.map((point, index) => ({
+      index,
+      point,
+      x: geom.x(index),
+      y: point.value === null ? null : geom.y(point.value / geom.scale)
+    })).filter((entry) => entry.y !== null);
+
+    if (points.length >= 2) {
+      const gradient = context.createLinearGradient(0, geom.top, 0, geom.bottom);
+      gradient.addColorStop(0, 'rgba(37, 99, 235, 0.28)');
+      gradient.addColorStop(1, 'rgba(37, 99, 235, 0.02)');
+      context.beginPath();
+      context.moveTo(points[0].x, geom.bottom);
+      points.forEach((entry) => context.lineTo(entry.x, entry.y));
+      context.lineTo(points[points.length - 1].x, geom.bottom);
+      context.closePath();
+      context.fillStyle = gradient;
+      context.fill();
+    }
+
+    context.lineWidth = 2.5;
+    context.lineJoin = 'round';
+    context.lineCap = 'round';
+    context.strokeStyle = CHART_LINE_COLOR;
     context.beginPath();
-    series.forEach((point, index) => {
-      if (point.value === null) return;
-      if (index > 0 && series[index - 1].value !== null) context.lineTo(x(index), y(point.value / scale));
-      else context.moveTo(x(index), y(point.value / scale));
+    points.forEach((entry, index) => {
+      if (index === 0) context.moveTo(entry.x, entry.y);
+      else context.lineTo(entry.x, entry.y);
     });
     context.stroke();
 
-    series.forEach((point, index) => {
-      if (point.value === null) return;
-      context.fillStyle = point.current ? '#172c43' : '#2855a1';
+    points.forEach(({ point, x, y }) => {
+      const radius = point.current ? 6 : 5;
+      context.fillStyle = '#fff';
       context.beginPath();
-      context.arc(x(index), y(point.value / scale), point.current ? 5 : 4, 0, 2 * Math.PI);
+      context.arc(x, y, radius + 1.5, 0, 2 * Math.PI);
+      context.fill();
+      context.fillStyle = point.current ? CHART_CURRENT_ACCENT : CHART_LINE_COLOR;
+      context.beginPath();
+      context.arc(x, y, radius, 0, 2 * Math.PI);
       context.fill();
     });
+
+    drawChartAxisLabels(context, geom, series);
+  }
+
+  function buildBarSeriesLayout(geom, series) {
+    const count = Math.max(1, series.length);
+    const barGap = 8;
+    const plotLeft = geom.left + 12;
+    const plotRight = geom.right - 8;
+    const plotWidth = Math.max(0, plotRight - plotLeft);
+    const barWidth = Math.max(16, Math.floor((plotWidth - barGap * (count - 1)) / count));
+    const clusterWidth = count * barWidth + barGap * (count - 1);
+    const clusterStart = plotLeft + Math.max(0, (plotWidth - clusterWidth) / 2);
+    return {
+      barWidth,
+      barGap,
+      barLeft: (index) => clusterStart + index * (barWidth + barGap),
+      barCenter: (index) => clusterStart + index * (barWidth + barGap) + barWidth / 2
+    };
+  }
+
+  function drawBarAxisLabels(context, geom, series, layout) {
+    context.fillStyle = '#526277';
+    context.font = '10px system-ui, -apple-system, Segoe UI, sans-serif';
+    const labelStep = Math.max(1, Math.ceil(series.length / Math.max(2, Math.floor((geom.right - geom.left) / 72))));
+    series.forEach((point, index) => {
+      const last = index === series.length - 1;
+      if (!last && (index % labelStep !== 0 || (index > 0 && series.length - 1 - index < labelStep))) return;
+      const label = dateLabel(point.date, { month: 'short', day: 'numeric' }) || String(index + 1);
+      context.textAlign = 'center';
+      context.fillText(label, layout.barCenter(index), geom.bottom + 18);
+    });
+    context.font = '11px system-ui, -apple-system, Segoe UI, sans-serif';
+  }
+
+  function drawBarChart(canvas, series) {
+    const prepared = setupChartCanvas(canvas);
+    if (!prepared) return;
+    const { context, width, height } = prepared;
+    const geom = buildChartGeometry(context, width, height, series);
+    if (!geom) return;
+    drawChartGrid(context, geom);
+    const layout = buildBarSeriesLayout(geom, series);
+    const baseline = geom.y(geom.minimum);
+
+    series.forEach((point, index) => {
+      if (point.value === null) return;
+      const left = layout.barLeft(index);
+      const valueY = geom.y(point.value / geom.scale);
+      const barTop = Math.min(valueY, baseline);
+      const barHeight = Math.max(2, Math.abs(baseline - valueY));
+      const radius = Math.min(5, layout.barWidth / 3);
+      const color = barColorForIndex(index, point.current);
+
+      context.fillStyle = color;
+      context.beginPath();
+      if (typeof context.roundRect === 'function') {
+        context.roundRect(left, barTop, layout.barWidth, barHeight, [radius, radius, 0, 0]);
+      } else {
+        context.rect(left, barTop, layout.barWidth, barHeight);
+      }
+      context.fill();
+
+      if (point.current) {
+        context.strokeStyle = '#fbbf24';
+        context.lineWidth = 2;
+        context.stroke();
+      }
+    });
+
+    drawBarAxisLabels(context, geom, series, layout);
+  }
+
+  function drawChart(canvas, series, chartType = 'line') {
+    if (chartType === 'bar') drawBarChart(canvas, series);
+    else drawLineChart(canvas, series);
+  }
+
+  function setChartTypeButtons(chartType) {
+    const lineBtn = qs('ribFieldChartLine');
+    const barBtn = qs('ribFieldChartBar');
+    const isBar = chartType === 'bar';
+    lineBtn?.classList.toggle('active', !isBar);
+    barBtn?.classList.toggle('active', isBar);
+    lineBtn?.setAttribute('aria-pressed', isBar ? 'false' : 'true');
+    barBtn?.setAttribute('aria-pressed', isBar ? 'true' : 'false');
   }
 
   function renderFieldChart() {
@@ -599,14 +1372,115 @@
     qs('ribFieldChartValues').querySelector('tbody').innerHTML = series.map((point) =>
       `<tr><th scope="row">${escape(point.label || 'Reporting period')}${point.current ? ' (current)' : ''}</th><td class="text-end">${point.value === null ? '—' : escape(chartNumber.format(point.value))}</td></tr>`
     ).join('');
-    if (hasValues) drawChart(canvas, series);
+    const chartType = dialog.dataset.chartType === 'bar' ? 'bar' : 'line';
+    setChartTypeButtons(chartType);
+    if (hasValues) drawChart(canvas, series, chartType);
+  }
+
+  function mountTextFieldDialog() {
+    const dialog = qs('ribTextFieldDialog');
+    if (!dialog || textFieldDialogMounted) return;
+    if (dialog.parentElement !== document.body) {
+      document.body.appendChild(dialog);
+    }
+    textFieldDialogMounted = true;
+    const editor = qs('ribTextFieldEditor');
+    const reader = qs('ribTextFieldReader');
+    const closeDialog = () => {
+      if (dialog.open) dialog.close();
+    };
+    dialog.addEventListener('close', () => {
+      activeTextFieldControl = null;
+      delete dialog.dataset.textTarget;
+    });
+    qs('ribTextFieldClose')?.addEventListener('click', closeDialog);
+    qs('ribTextFieldCancel')?.addEventListener('click', closeDialog);
+    qs('ribTextFieldApply')?.addEventListener('click', () => {
+      const source = activeTextFieldControl;
+      if (!source || source.readOnly || source.disabled) {
+        closeDialog();
+        return;
+      }
+      if (editor) {
+        source.value = editor.value;
+        syncTextPreviewButton(source);
+        source.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      closeDialog();
+    });
+    dialog.addEventListener('keydown', (event) => event.stopPropagation());
+    reader?.addEventListener('keydown', (event) => event.stopPropagation());
+    editor?.addEventListener('keydown', (event) => event.stopPropagation());
+  }
+
+  function openTextFieldDialog(controlId) {
+    mountTextFieldDialog();
+    const source = document.getElementById(String(controlId || '').trim());
+    const dialog = qs('ribTextFieldDialog');
+    if (!source || !dialog || source.tagName !== 'TEXTAREA') return;
+    const fieldId = source.dataset.fieldId || '';
+    const labelField = currentFields().find((field) => field.id === fieldId);
+    const label = labelField?.label || fieldId || 'Text field';
+    const readonly = source.readOnly || source.disabled;
+    const editor = qs('ribTextFieldEditor');
+    const reader = qs('ribTextFieldReader');
+    const applyBtn = qs('ribTextFieldApply');
+    const cancelBtn = qs('ribTextFieldCancel');
+    activeTextFieldControl = source;
+    dialog.dataset.textTarget = source.id;
+    qs('ribTextFieldTitle').textContent = label;
+    if (readonly) {
+      editor?.classList.add('d-none');
+      reader?.classList.remove('d-none');
+      if (reader) reader.textContent = source.value || '—';
+      applyBtn?.classList.add('d-none');
+      if (cancelBtn) cancelBtn.textContent = 'Close';
+    } else {
+      editor?.classList.remove('d-none');
+      reader?.classList.add('d-none');
+      if (editor) {
+        editor.value = source.value;
+        editor.readOnly = false;
+        editor.disabled = false;
+      }
+      applyBtn?.classList.remove('d-none');
+      if (cancelBtn) cancelBtn.textContent = 'Cancel';
+    }
+    if (!dialog.open) dialog.showModal();
+    (readonly ? reader : editor)?.focus();
+  }
+
+  function mountChartDialog() {
+    const dialog = qs('ribFieldChartDialog');
+    if (!dialog || chartDialogMounted) return;
+    if (dialog.parentElement !== document.body) {
+      document.body.appendChild(dialog);
+    }
+    chartDialogMounted = true;
+    dialog.addEventListener('close', () => {
+      delete dialog.dataset.fieldId;
+      dialog.dataset.chartType = 'line';
+    });
+    qs('ribFieldChartClose')?.addEventListener('click', () => {
+      if (dialog.open) dialog.close();
+    });
+    qs('ribFieldChartLine')?.addEventListener('click', () => {
+      dialog.dataset.chartType = 'line';
+      renderFieldChart();
+    });
+    qs('ribFieldChartBar')?.addEventListener('click', () => {
+      dialog.dataset.chartType = 'bar';
+      renderFieldChart();
+    });
   }
 
   function openFieldChart(fieldId) {
+    mountChartDialog();
     const field = currentFields().find((item) => item.id === fieldId && item.type === 'number');
     const dialog = qs('ribFieldChartDialog');
     if (!field || !dialog) return;
     dialog.dataset.fieldId = fieldId;
+    dialog.dataset.chartType = 'line';
     qs('ribFieldChartTitle').textContent = field.label || field.id;
     if (!dialog.open) dialog.showModal();
     renderFieldChart();
@@ -649,16 +1523,19 @@
       return;
     }
     if (nextIndex < 0 || nextIndex === pageIndex) return;
-    if (!(await confirmDiscardIfDirty())) return;
+    if (!(await confirmDiscardIfDirty())) {
+      syncStudentSelect();
+      return;
+    }
     pageIndex = nextIndex;
     await loadPageDetail();
   }
 
   async function saveCurrent({ goNext = false } = {}) {
     const meta = currentPageMeta();
-    if (saving || !qs('ribLoading')?.classList.contains('d-none')
-      || !book?.assignmentId || !meta || !pageDetail?.canEdit || pageDetail.locked) return;
+    if (saving || !book?.assignmentId || !meta || !pageDetail?.canEdit || pageDetail.locked) return;
     const sourceBook = book;
+    const scrollSnapshot = captureMatrixScroll();
     const { answers, sharedAnswers } = collectAnswersFromDom();
     const headers = {
       Accept: 'application/json',
@@ -668,68 +1545,73 @@
     };
     const stateId = actionStateId();
     if (stateId) headers['x-action-state-id'] = stateId;
-    const individualInstance = pageDetail.limitedScope && pageDetail.instanceId;
-    const saveUrl = individualInstance
-      ? `/school/reports/instances/edit/${encodeURIComponent(individualInstance)}`
-      : `/school/reports/instances/matrix/${encodeURIComponent(book.assignmentId)}/save-row`;
-    const body = individualInstance ? {
-      ...Object.fromEntries(Object.entries({ ...answers, ...sharedAnswers }).map(([id, value]) => [`field__${id}`, value])),
-      submitAction: 'save',
-      actionStateId: stateId
-    } : {
+    const body = {
+      assignmentId: book.assignmentId,
       assignmentRowId: book.assignmentRowId || '',
       teacherId: book.teacherId || '',
       studentId: meta.studentId || pageDetail?.studentId || '',
       submitAction: 'save',
       answers,
       sharedAnswers,
+      limitedScope: Boolean(pageDetail.limitedScope),
+      instanceId: pageDetail.instanceId || meta.instanceId || '',
       actionStateId: stateId
     };
     saving = true;
     updatePageChrome();
-    setLoading(true);
     try {
-      const res = await fetch(saveUrl, {
-        method: 'POST',
-        headers,
-        credentials: 'same-origin',
-        body: JSON.stringify(body)
+      await withSaveWaiting(async () => {
+        const res = await fetch(`${API_BASE}/save`, {
+          method: 'POST',
+          headers,
+          credentials: 'same-origin',
+          body: JSON.stringify(body)
+        });
+        const payload = await res.json().catch(() => ({}));
+        if (sourceBook !== book) return;
+        if (!res.ok || payload.status === 'error') {
+          const extra = payload.validation ? ` (${Number(payload.validation.errorCount || 0)} error(s))` : '';
+          throw new Error((payload.message || 'Save failed.') + extra);
+        }
+        dirty = false;
+        if (payload.actionStateId && ctx) ctx.actionStateId = String(payload.actionStateId);
+        applySaveResult(payload);
+        const icon = Number(payload.validation?.errorCount || 0) > 0 ? 'warning' : 'success';
+        showMessage({ icon, message: payload.message || 'Report saved.' });
       });
-      const payload = await res.json().catch(() => ({}));
-      if (sourceBook !== book) return;
-      if (!res.ok || payload.status === 'error') {
-        const extra = payload.validation ? ` (${Number(payload.validation.errorCount || 0)} error(s))` : '';
-        throw new Error((payload.message || 'Save failed.') + extra);
-      }
-      dirty = false;
-      if (payload.instanceId) {
-        meta.instanceId = String(payload.instanceId);
-        meta.isPending = false;
-        meta.status = payload.reportStatus || meta.status;
-      }
-      showMessage({ icon: 'success', message: payload.message || 'Report saved.' });
-      await loadPageDetail();
     } finally {
       if (sourceBook === book) {
         saving = false;
-        setLoading(false);
         updatePageChrome();
+        restoreMatrixScroll(scrollSnapshot);
       }
     }
     if (goNext && sourceBook === book) await goToPage(pageIndex + 1);
   }
 
+  function syncHeaderAside(context) {
+    const queueSize = assignmentQueue.length;
+    const assignmentText = queueSize ? `${assignmentQueueIndex + 1} of ${queueSize}` : '';
+    const periodText = periodLabel(
+      pageDetail?.periodLabel || book?.periodLabel || context?.periodLabel || ''
+    );
+    const assignmentEl = qs('ribHeaderAssignment');
+    const periodEl = qs('ribHeaderPeriod');
+    if (assignmentEl) assignmentEl.textContent = assignmentText || '—';
+    if (periodEl) periodEl.textContent = periodText || '—';
+    const teacherText = String(book?.teacherName || '').trim();
+    const teacherEl = qs('ribPageTeacher');
+    if (teacherEl) teacherEl.textContent = teacherText || '—';
+    qs('ribPageTeacherWrap')?.classList.toggle('d-none', !teacherText);
+    qs('ribHeaderAssignmentBlock')?.classList.toggle('d-none', !assignmentText);
+    qs('ribHeaderPeriodBlock')?.classList.toggle('d-none', !periodText);
+  }
+
   function renderHeader(context) {
-    const details = [
-      ['Class', book?.className || context.className],
-      ['Report', book?.templateTitle || context.templateTitle],
-      ['Period', periodLabel(book?.periodLabel || context.periodLabel)],
-      ['Teacher', book?.teacherName],
-      ['Assignment', assignmentQueue.length > 1 ? `${assignmentQueueIndex + 1} of ${assignmentQueue.length}` : '']
-    ];
-    qs('ribHeaderMeta').innerHTML = details.filter(([, value]) => value).map(([label, value]) =>
-      `<div><dt>${label}</dt><dd>${escape(value)}</dd></div>`
-    ).join('');
+    syncClassSelect();
+    syncStudentSelect();
+    syncHeaderAside(context);
+    fitHeaderSelects();
   }
 
   async function openBook(context, options = {}) {
@@ -737,6 +1619,7 @@
     opening = true;
     activeBookContext = context;
     if (!options.internalAdvance) {
+      setFieldCustomizeMode(false, { render: false });
       if (Array.isArray(options.queue) && options.queue.length) {
         assignmentQueue = options.queue;
         assignmentQueueIndex = Number.isFinite(options.queueStartIndex) ? options.queueStartIndex : 0;
@@ -745,6 +1628,11 @@
         assignmentQueueIndex = 0;
       }
       getModal()?.show();
+    } else if (options.keepQueue && Array.isArray(options.queue) && options.queue.length) {
+      assignmentQueue = options.queue;
+      if (Number.isFinite(options.queueStartIndex)) {
+        assignmentQueueIndex = options.queueStartIndex;
+      }
     }
     setLoading(true);
     renderHeader(context);
@@ -760,6 +1648,8 @@
       if (context !== activeBookContext) return;
       book = payload.book || null;
       pageIndex = 0;
+      await loadFieldPreferences(book?.templateId);
+      if (context !== activeBookContext) return;
       renderHeader(context);
       if (!book || !(book.pages || []).length) {
         if (assignmentQueue.length && assignmentQueueIndex < assignmentQueue.length - 1) {
@@ -774,7 +1664,7 @@
         updatePageChrome();
         return;
       }
-      qs('ribPreviousCount').value = '1';
+      qs('ribPreviousCount').value = '3';
       await loadPageDetail();
     } catch (error) {
       if (context === activeBookContext) {
@@ -805,18 +1695,91 @@
       const input = event.target.closest('.js-rib-input');
       if (!input || input.disabled || input.readOnly) return;
       dirty = true;
+      if (input.dataset.fieldId && expandedTextFieldIds.has(input.dataset.fieldId) && input.classList.contains('rib-text-inline')) {
+        syncExpandedTextareaHeights([input.dataset.fieldId]);
+      }
       recalculateCurrent();
       updateComparisonHighlights();
     };
     qs('ribMainForm')?.addEventListener('input', handleInput);
     qs('ribMainForm')?.addEventListener('submit', (event) => event.preventDefault());
-    qs('ribTimeline')?.addEventListener('click', (event) => {
+    document.addEventListener('click', (event) => {
+      const modalEl = qs('reviewInstanceBookModal');
+      if (!modalEl?.classList.contains('show')) return;
+      const textButton = event.target.closest('.js-rib-text-expand');
+      if (textButton && modalEl.contains(textButton)) {
+        openTextFieldDialog(textButton.dataset.textTarget);
+        return;
+      }
       const button = event.target.closest('.js-rib-chart');
-      if (button) openFieldChart(button.dataset.chartField);
+      if (!button || !modalEl.contains(button)) return;
+      openFieldChart(button.dataset.chartField);
     });
     qs('ribFieldChartDialog')?.addEventListener('keydown', (event) => event.stopPropagation());
     global.addEventListener('resize', renderFieldChart);
 
+    qs('ribClassSelect')?.addEventListener('change', () => {
+      if (suppressClassSelectChange) return;
+      const pick = Number(qs('ribClassSelect')?.value);
+      const className = uniqueClassNameList[pick];
+      const index = queueIndexForClassName(className);
+      if (!assignmentQueue.length || index === assignmentQueueIndex) return;
+      confirmDiscardIfDirty().then((ok) => {
+        if (!ok) {
+          syncClassSelect();
+          return;
+        }
+        assignmentQueueIndex = index;
+        openBook(assignmentQueue[index], { internalAdvance: true, keepQueue: true }).catch((error) => {
+          showMessage({ icon: 'error', message: error.message || 'Could not switch class.' });
+        });
+      });
+    });
+    qs('ribMatrixLabelRows')?.addEventListener('mouseover', (event) => {
+      const row = event.target.closest('.rib-label-row[data-field-id]');
+      if (!row) return;
+      highlightFieldRow(row.dataset.fieldId);
+    });
+    qs('ribMatrixLabelRows')?.addEventListener('mouseleave', () => {
+      clearFieldRowHighlight();
+    });
+    qs('ribMatrixLabelRows')?.addEventListener('click', (event) => {
+      const toggle = event.target.closest('.js-rib-text-inline-toggle');
+      if (!toggle) return;
+      event.preventDefault();
+      toggleTextFieldInlineExpand(toggle.dataset.textField);
+    });
+    qs('ribMatrixScroll')?.addEventListener('scroll', () => {
+      syncLabelColumnScroll();
+    }, { passive: true });
+    qs('ribMatrixLabels')?.addEventListener('wheel', forwardLabelColumnWheel, { passive: false });
+    qs('ribMatrixLabelScroll')?.addEventListener('wheel', forwardLabelColumnWheel, { passive: false });
+    qs('ribFieldCustomizeBtn')?.addEventListener('click', () => {
+      setFieldCustomizeMode(!fieldCustomizeMode);
+    });
+    qs('ribMatrixLabelRows')?.addEventListener('change', (event) => {
+      const checkbox = event.target.closest('.js-rib-field-visible');
+      if (!checkbox) return;
+      const fieldId = String(checkbox.dataset.fieldId || '').trim();
+      if (!fieldId) return;
+      if (checkbox.checked) hiddenFieldIds.delete(fieldId);
+      else hiddenFieldIds.add(fieldId);
+      scheduleSaveFieldPreferences();
+      renderPageView();
+    });
+    global.addEventListener('resize', () => {
+      scheduleMatrixColumnLayout();
+      fitHeaderSelects();
+    });
+    qs('ribStudentSelect')?.addEventListener('change', () => {
+      if (suppressStudentSelectChange) return;
+      const nextIndex = Number(qs('ribStudentSelect')?.value);
+      if (!Number.isFinite(nextIndex)) return;
+      goToPage(nextIndex).catch((error) => {
+        showMessage({ icon: 'error', message: error.message || 'Could not change student.' });
+        syncStudentSelect();
+      });
+    });
     qs('ribBtnPrevPage')?.addEventListener('click', () => {
       goToPage(pageIndex - 1).catch((error) => {
         showMessage({ icon: 'error', message: error.message || 'Could not change page.' });
@@ -837,6 +1800,10 @@
       }
       loadVisiblePrevious();
     });
+    qs('ribCurrentHeader')?.addEventListener('click', (event) => {
+      if (!event.target.closest('#ribBtnSaveHeader')) return;
+      saveCurrent().catch((error) => showMessage({ icon: 'error', message: error.message || 'Save failed.' }));
+    });
     qs('ribBtnSave')?.addEventListener('click', () => {
       saveCurrent().catch((error) => showMessage({ icon: 'error', message: error.message || 'Save failed.' }));
     });
@@ -847,7 +1814,7 @@
     document.addEventListener('keydown', (event) => {
       const modalEl = qs('reviewInstanceBookModal');
       if (!modalEl || !modalEl.classList.contains('show')) return;
-      if (event.target.closest('input, textarea, select, #ribTimeline, #ribFieldChartDialog')) return;
+      if (event.target.closest('input, textarea, select, #ribTimeline, #ribFieldChartDialog, #ribTextFieldDialog')) return;
       if (event.key === 'ArrowLeft') {
         event.preventDefault();
         goToPage(pageIndex - 1).catch(() => {});
@@ -861,6 +1828,7 @@
 
   function init(context) {
     ctx = context && typeof context === 'object' ? context : {};
+    mountChartDialog();
     bindEvents();
   }
 

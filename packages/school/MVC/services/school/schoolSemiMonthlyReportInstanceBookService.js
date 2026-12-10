@@ -9,6 +9,7 @@ const reportViewService = require('./reportViewService');
 const reportIntegrityService = require('./reportIntegrityService');
 const reportService = require('./reportService');
 const reportRuleEngineService = require('./reportRuleEngineService');
+const reportInstanceSaveService = require('./reportInstanceSaveService');
 const reportGenerationEngineService = require('./reportGenerationEngineService');
 const schoolSemiMonthlyReportReviewService = require('./schoolSemiMonthlyReportReviewService');
 const { requireCoreModule } = require('./schoolCoreContracts');
@@ -16,7 +17,12 @@ const reportAssignmentSessionUtils = requireCoreModule('MVC/utils/reportAssignme
 const reportAssignmentModel = require('../../models/school/reportAssignmentModel');
 const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 
-const { findMatchingInstance, isVisualField, toFieldDto } = reportMatrixService;
+const {
+  findMatchingInstance,
+  isVisualField,
+  isFieldHiddenFromDisplay,
+  toFieldDto
+} = reportMatrixService;
 
 function normalizeDateOnly(value = '') {
   return schoolSemiMonthlyReportService.normalizeDateOnly(value);
@@ -121,7 +127,7 @@ function applyFieldValuesToDtoList(fields = [], answers = {}) {
 function buildReadOnlyFieldList(template = {}, displayAnswers = {}, calculationAnswers = displayAnswers) {
   const fields = Array.isArray(template?.schema?.fields) ? template.schema.fields : [];
   return fields
-    .filter((field) => field?.id && !isVisualField(field))
+    .filter((field) => field?.id && !isVisualField(field) && !isFieldHiddenFromDisplay(field))
     .map((field) => {
       const { id, label, type, value, options, calculated, fullPageWidth } = toFieldDto(field, { value: displayAnswers[field.id] });
       const rawValue = calculationAnswers[field.id];
@@ -365,7 +371,7 @@ async function buildBookPage({ instanceId, req } = {}) {
         calculationAnswers: prepared.calculationAnswers,
         calculationPrefill: reportMatrixService.buildCalculationPrefill(template, prefill),
         snapshotComputationFieldIds: reportService.resolveSnapshotComputationFieldIds(template),
-        tableFields: (template.schema?.fields || []).filter((field) => field?.id && !isVisualField(field))
+        tableFields: (template.schema?.fields || []).filter((field) => field?.id && !isVisualField(field) && !isFieldHiddenFromDisplay(field))
           .map((field) => toFieldDto(field, { value: prepared.displayAnswers[field.id] })),
         sharedFields: [],
         commonFields: [],
@@ -523,6 +529,75 @@ async function buildPreviousSnapshot({ instanceId, assignmentId, assignmentRowId
   };
 }
 
+async function saveReviewInstanceBookPage({ req, body = {} } = {}) {
+  const limitedScope = body.limitedScope === true
+    || String(body.limitedScope || '').trim().toLowerCase() === 'true';
+  const instanceId = toPublicId(body.instanceId);
+  const submitAction = clean(body.submitAction) || 'save';
+  const answers = body.answers && typeof body.answers === 'object' ? body.answers : {};
+  const sharedAnswers = body.sharedAnswers && typeof body.sharedAnswers === 'object' ? body.sharedAnswers : {};
+
+  if (limitedScope && instanceId) {
+    const instance = await reportIntegrityService.getEditableInstanceOrThrow(instanceId, req.user);
+    await assertPolicyTemplate(req, instance.templateId);
+    const [template, assignment] = await Promise.all([
+      schoolDataService.getDataById('reportTemplates', instance.templateId, req.user),
+      schoolDataService.getDataById('reportAssignments', instance.assignmentId, req.user)
+    ]);
+    if (!template) throw new Error('Template not found.');
+    const effectiveAssignment = reportViewService.applyAssignmentRow(
+      assignment,
+      reportViewService.findAssignmentRow(assignment, instance.assignmentRowId || '')
+    );
+    const saveBody = { submitAction };
+    Object.entries({ ...answers, ...sharedAnswers }).forEach(([id, value]) => {
+      saveBody[`field__${id}`] = value;
+    });
+    const saveResult = await reportInstanceSaveService.persistInstanceAnswers({
+      instance,
+      template,
+      assignment: effectiveAssignment,
+      body: saveBody,
+      submitAction,
+      reqUser: req.user
+    });
+    const validationSummary = saveResult.validationSummary || { errors: [], warnings: [] };
+    const savedAsSubmitted = String(saveResult?.nextStatus || '').toLowerCase() === 'submitted';
+    return {
+      instanceId: instance.id,
+      reportStatus: saveResult.nextStatus,
+      message: savedAsSubmitted ? 'Report submitted successfully.' : 'Report saved successfully.',
+      validation: {
+        errorCount: validationSummary.errors?.length || 0,
+        warningCount: validationSummary.warnings?.length || 0
+      }
+    };
+  }
+
+  const assignmentId = toPublicId(body.assignmentId);
+  if (!assignmentId) throw new Error('Assignment is required.');
+  const assignment = await schoolDataService.getDataById('reportAssignments', assignmentId, req.user);
+  if (!assignment) throw new Error('Assignment not found.');
+  await assertPolicyTemplate(req, assignment.templateId);
+
+  const result = await reportMatrixService.saveMatrixRow({
+    assignmentId,
+    assignmentRowId: body.assignmentRowId || '',
+    teacherId: body.teacherId || '',
+    studentId: body.studentId || '',
+    submitAction,
+    answers,
+    sharedAnswers,
+    reqUser: req.user
+  });
+  return {
+    instanceId: result.instanceId,
+    reportStatus: result.status,
+    message: result.status === 'submitted' ? 'Report submitted successfully.' : 'Report draft saved successfully.',
+    validation: result.validation || null
+  };
+}
+
 module.exports = {
   normalizeDateOnly,
   rowPeriodSortKey,
@@ -533,5 +608,6 @@ module.exports = {
   buildBookIndex,
   buildBookPage,
   buildPreviousSnapshot,
-  buildReadOnlyFieldList
+  buildReadOnlyFieldList,
+  saveReviewInstanceBookPage
 };

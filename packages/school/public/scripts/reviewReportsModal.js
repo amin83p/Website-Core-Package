@@ -320,6 +320,30 @@
     return out;
   }
 
+  function reviewBookQueueStartIndex(queue, context) {
+    if (!Array.isArray(queue) || !queue.length || !context) return 0;
+    const aid = String(context.assignmentId || '').trim();
+    const rowId = String(context.assignmentRowId || '').trim();
+    const tid = String(context.teacherId || '').trim();
+    const found = queue.findIndex((entry) => (
+      String(entry?.assignmentId || '').trim() === aid
+      && String(entry?.assignmentRowId || '').trim() === rowId
+      && String(entry?.teacherId || '').trim() === tid
+    ));
+    return found >= 0 ? found : 0;
+  }
+
+  function openInstanceBookWithQueue(context) {
+    const queue = collectReviewBookQueue(lastReviewPayload);
+    const queueStartIndex = reviewBookQueueStartIndex(queue, context);
+    const options = queue.length ? { queue, queueStartIndex } : {};
+    if (typeof global.ReviewInstanceBookModal?.open === 'function') {
+      global.ReviewInstanceBookModal.open(context, options);
+    } else {
+      showMessage({ icon: 'error', message: 'Instance review is unavailable. Refresh the page and try again.' });
+    }
+  }
+
   function syncReviewAllInstancesButton(payload) {
     const btn = qs('btn_reviewAllInstances');
     if (!btn) return;
@@ -545,18 +569,14 @@
       const bookBtn = event.target.closest('.js-review-open-instance-book');
       if (bookBtn) {
         event.preventDefault();
-        if (typeof global.ReviewInstanceBookModal?.open === 'function') {
-          global.ReviewInstanceBookModal.open({
-            assignmentId: String(bookBtn.getAttribute('data-assignment-id') || '').trim(),
-            assignmentRowId: String(bookBtn.getAttribute('data-assignment-row-id') || '').trim(),
-            teacherId: String(bookBtn.getAttribute('data-teacher-id') || '').trim(),
-            className: String(bookBtn.getAttribute('data-class-name') || '').trim(),
-            templateTitle: String(bookBtn.getAttribute('data-template-title') || '').trim(),
-            periodLabel: String(bookBtn.getAttribute('data-period-label') || '').trim()
-          });
-        } else {
-          showMessage({ icon: 'error', message: 'Instance review is unavailable. Refresh the page and try again.' });
-        }
+        openInstanceBookWithQueue({
+          assignmentId: String(bookBtn.getAttribute('data-assignment-id') || '').trim(),
+          assignmentRowId: String(bookBtn.getAttribute('data-assignment-row-id') || '').trim(),
+          teacherId: String(bookBtn.getAttribute('data-teacher-id') || '').trim(),
+          className: String(bookBtn.getAttribute('data-class-name') || '').trim(),
+          templateTitle: String(bookBtn.getAttribute('data-template-title') || '').trim(),
+          periodLabel: String(bookBtn.getAttribute('data-period-label') || '').trim()
+        });
         return;
       }
       const lockBtn = event.target.closest('.js-review-lock-submitted');

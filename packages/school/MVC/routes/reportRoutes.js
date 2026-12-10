@@ -314,6 +314,24 @@ router.post('/semi-monthly/api/review-assignments/unlock',
   trackActionState(SEMI_MONTHLY_REPORT_SECTION, OPERATIONS.READ, { keepActive: true }),
   semiMonthlyCtrl.unlockReviewAssignmentRow);
 
+router.get('/semi-monthly/api/review-instance-book/field-preferences',
+  requireAccess(SEMI_MONTHLY_REPORT_SECTION, OPERATIONS.READ),
+  trackActionState(SEMI_MONTHLY_REPORT_SECTION, OPERATIONS.READ, { keepActive: true }),
+  semiMonthlyCtrl.getReviewInstanceBookFieldPreferences);
+
+router.put('/semi-monthly/api/review-instance-book/field-preferences',
+  requireAccess(SEMI_MONTHLY_REPORT_SECTION, OPERATIONS.READ),
+  trackActionState(SEMI_MONTHLY_REPORT_SECTION, OPERATIONS.READ),
+  semiMonthlyCtrl.saveReviewInstanceBookFieldPreferences);
+
+router.post('/semi-monthly/api/review-instance-book/save',
+  requireAccess(SEMI_MONTHLY_REPORT_SECTION, OPERATIONS.READ),
+  trackActionState(SEMI_MONTHLY_REPORT_SECTION, OPERATIONS.READ, {
+    requireToken: true,
+    keepActive: true
+  }),
+  semiMonthlyCtrl.saveReviewInstanceBookPage);
+
 router.get('/semi-monthly/api/review-instance-book',
   requireAccess(SEMI_MONTHLY_REPORT_SECTION, OPERATIONS.READ),
   trackActionState(SEMI_MONTHLY_REPORT_SECTION, OPERATIONS.READ, { keepActive: true }),

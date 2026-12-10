@@ -234,6 +234,61 @@ test('semi-monthly report viewer includes Review Reports modal and API', () => {
   assert.match(reviewJs, /js-review-open-instance-book/);
   assert.match(reviewJs, /btn_reviewAllInstances/);
   assert.match(reviewPartial, /btn_reviewAllInstances/);
+  assert.match(reviewJs, /openInstanceBookWithQueue/);
+  assert.match(reviewJs, /reviewBookQueueStartIndex/);
+  const instanceBookPartial = fs.readFileSync(
+    path.join(__dirname, '../packages/school/MVC/views/school/report/partials/reviewInstanceBookModal.ejs'),
+    'utf8'
+  );
+  const instanceBookJs = fs.readFileSync(
+    path.join(__dirname, '../packages/school/public/scripts/reviewInstanceBookModal.js'),
+    'utf8'
+  );
+  assert.match(instanceBookPartial, /id="ribHeaderAside"/);
+  assert.match(instanceBookPartial, /id="ribHeaderAssignment"/);
+  assert.match(instanceBookPartial, /id="ribHeaderPeriod"/);
+  assert.match(instanceBookPartial, /id="ribMatrixLabelScroll"/);
+  assert.match(instanceBookPartial, /id="ribHeaderNav"/);
+  assert.match(instanceBookPartial, /id="ribClassSelect"/);
+  assert.match(instanceBookPartial, /id="ribHeaderReportName"/);
+  assert.match(instanceBookPartial, /id="ribStudentSelect"/);
+  assert.doesNotMatch(instanceBookPartial, /ribClassSelectHost/);
+  assert.doesNotMatch(instanceBookPartial, /id="ribHeaderTeacher"/);
+  assert.match(instanceBookPartial, /rib-matrix-labels/);
+  assert.match(instanceBookPartial, /value="3" selected/);
+  assert.match(instanceBookPartial, /id="ribFieldChartClose"/);
+  assert.match(instanceBookPartial, /z-index: 1075/);
+  assert.match(instanceBookJs, /mountChartDialog/);
+  assert.match(instanceBookJs, /renderMatrixLabels/);
+  assert.match(instanceBookJs, /highlightFieldRow/);
+  assert.match(instanceBookJs, /syncMatrixRowHeights/);
+  assert.match(instanceBookJs, /syncHeaderAside/);
+  assert.match(instanceBookPartial, /id="ribPageTeacher"/);
+  assert.match(instanceBookPartial, /id="ribFieldChartBar"/);
+  assert.match(instanceBookPartial, /id="ribTextFieldDialog"/);
+  assert.match(instanceBookJs, /js-rib-text-expand/);
+  assert.match(instanceBookJs, /openTextFieldDialog/);
+  assert.match(instanceBookJs, /buildBarSeriesLayout/);
+  assert.match(instanceBookJs, /js-rib-text-inline-toggle/);
+  assert.match(instanceBookJs, /isTemplateHiddenField/);
+  assert.match(instanceBookPartial, /rib-chart-type-toggle/);
+  assert.match(instanceBookPartial, /id="ribFieldCustomizeBtn"/);
+  assert.match(instanceBookPartial, /rib-open-editor-btn/);
+  assert.match(instanceBookJs, /field-preferences/);
+  assert.match(instanceBookJs, /fitHeaderSelectWidth/);
+  assert.match(instanceBookJs, /updateMatrixColumnLayout/);
+  assert.match(instanceBookJs, /MATRIX_MAX_VISIBLE_COLUMNS/);
+  const reportRoutes = fs.readFileSync(
+    path.join(__dirname, '../packages/school/MVC/routes/reportRoutes.js'),
+    'utf8'
+  );
+  assert.match(reportRoutes, /review-instance-book\/field-preferences/);
+  assert.match(reportRoutes, /review-instance-book\/save/);
+  assert.match(instanceBookPartial, /rib-current-save/);
+  assert.match(instanceBookJs, /ribBtnSaveHeader/);
+  assert.match(instanceBookJs, /\$\{API_BASE\}\/save/);
+  assert.match(instanceBookJs, /withSaveWaiting/);
+  assert.match(instanceBookJs, /ribPreviousCount'\)\.value = '3'/);
   assert.match(view, /reviewInstanceBookModal/);
   assert.match(view, /reviewInstanceBookModal\.js/);
   assert.match(view, /ReviewInstanceBookModal\.init/);
@@ -282,6 +337,32 @@ test('serializeInstanceRow exposes edit-v2 URL for semi-monthly instance rows', 
   const row = schoolSemiMonthlyReportService.serializeInstanceRow({ id: '362935', templateId: 'TPL-1' }, new Map([['TPL-1', 'Progress']]));
   assert.equal(row.editV2Url, '/school/reports/instances/edit-v2/362935');
   assert.match(row.editUrl, /\/school\/reports\/instances\/edit\/362935/);
+});
+
+test('report matrix classifyMatrixFields excludes template hiddenFromDisplay fields', () => {
+  const { classifyMatrixFields } = require('../packages/school/MVC/services/school/reportMatrixService');
+  const matrix = classifyMatrixFields({
+    schema: {
+      fields: [
+        { id: 'visible_note', label: 'Visible', type: 'text' },
+        { id: 'hidden_note', label: 'Hidden', type: 'text', hiddenFromDisplay: true }
+      ]
+    }
+  }, [{ answers: {} }], {});
+  const ids = (matrix.tableFields || []).map((field) => field.id);
+  assert.deepEqual(ids, ['visible_note']);
+});
+
+test('review instance book field preferences normalize hidden field ids per template', () => {
+  const { createService } = require('../packages/school/MVC/services/school/reviewInstanceBookFieldPreferencesService');
+  const normalized = createService().normalizeHiddenFieldsByTemplate({
+    ' TPL-1 ': ['a', 'a', ' b ', ''],
+    'TPL-2': ['c']
+  });
+  assert.deepEqual(normalized, {
+    'TPL-1': ['a', 'b'],
+    'TPL-2': ['c']
+  });
 });
 
 test('semi-monthly instance list renders Review button for Report Instance V2', () => {

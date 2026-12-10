@@ -6,6 +6,7 @@ const schoolSemiMonthlyReportService = require('../../services/school/schoolSemi
 const schoolSemiMonthlyReportByFunderService = require('../../services/school/schoolSemiMonthlyReportByFunderService');
 const schoolSemiMonthlyReportReviewService = require('../../services/school/schoolSemiMonthlyReportReviewService');
 const schoolSemiMonthlyReportInstanceBookService = require('../../services/school/schoolSemiMonthlyReportInstanceBookService');
+const reviewInstanceBookFieldPreferencesService = require('../../services/school/reviewInstanceBookFieldPreferencesService');
 const schoolSemiMonthlyReportExportService = require('../../services/school/schoolSemiMonthlyReportExportService');
 const schoolSemiMonthlyLowMarkReviewService = require('../../services/school/schoolSemiMonthlyLowMarkReviewService');
 const schoolDataService = require('../../services/school/schoolDataService');
@@ -403,6 +404,76 @@ async function unlockReviewAssignmentRow(req, res) {
   }
 }
 
+async function getReviewInstanceBookFieldPreferences(req, res) {
+  try {
+    const userId = String(req.user?.id || '').trim();
+    if (!userId) {
+      return res.status(401).json({ status: 'error', message: 'Authentication required.' });
+    }
+    const query = req.query && typeof req.query === 'object' ? req.query : {};
+    const templateId = query.templateId || '';
+    const hiddenFieldIds = await reviewInstanceBookFieldPreferencesService.getHiddenFieldIds(userId, templateId, {
+      reqUser: req.user
+    });
+    return res.json({ status: 'success', templateId, hiddenFieldIds });
+  } catch (error) {
+    return res.status(500).json({
+      status: 'error',
+      message: error.message || 'Could not load field preferences.'
+    });
+  }
+}
+
+async function saveReviewInstanceBookFieldPreferences(req, res) {
+  try {
+    const userId = String(req.user?.id || '').trim();
+    if (!userId) {
+      return res.status(401).json({ status: 'error', message: 'Authentication required.' });
+    }
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const templateId = body.templateId || '';
+    const hiddenFieldIds = await reviewInstanceBookFieldPreferencesService.saveHiddenFieldIds(
+      userId,
+      templateId,
+      body.hiddenFieldIds,
+      req.user || userId,
+      { reqUser: req.user }
+    );
+    return res.json({
+      status: 'success',
+      message: 'Field preferences saved.',
+      templateId,
+      hiddenFieldIds
+    });
+  } catch (error) {
+    return res.status(400).json({
+      status: 'error',
+      message: error.message || 'Could not save field preferences.'
+    });
+  }
+}
+
+async function saveReviewInstanceBookPage(req, res) {
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const payload = await schoolSemiMonthlyReportInstanceBookService.saveReviewInstanceBookPage({
+      req,
+      body
+    });
+    return res.json({
+      status: 'success',
+      ...payload,
+      actionStateId: req.actionStateId || ''
+    });
+  } catch (error) {
+    return res.status(Number(error?.statusCode) || 400).json({
+      status: 'error',
+      message: error.message || 'Could not save report.',
+      validation: error.validationSummary || null
+    });
+  }
+}
+
 async function getReviewInstanceBookIndex(req, res) {
   try {
     const query = req.query && typeof req.query === 'object' ? req.query : {};
@@ -468,6 +539,9 @@ module.exports = {
   getReviewAssignments,
   lockReviewAssignmentRow,
   unlockReviewAssignmentRow,
+  getReviewInstanceBookFieldPreferences,
+  saveReviewInstanceBookFieldPreferences,
+  saveReviewInstanceBookPage,
   getReviewInstanceBookIndex,
   getReviewInstanceBookPage,
   getReviewInstanceBookPrevious,
