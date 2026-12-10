@@ -441,6 +441,10 @@ async function getReviewInstanceBookPrevious(req, res) {
     const query = req.query && typeof req.query === 'object' ? req.query : {};
     const payload = await schoolSemiMonthlyReportInstanceBookService.buildPreviousSnapshot({
       instanceId: req.params.instanceId,
+      assignmentId: query.assignmentId,
+      assignmentRowId: query.assignmentRowId,
+      teacherId: query.teacherId,
+      studentId: query.studentId,
       offset: query.offset,
       req
     });

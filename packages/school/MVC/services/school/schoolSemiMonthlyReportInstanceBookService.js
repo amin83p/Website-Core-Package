@@ -8,6 +8,7 @@ const reportMatrixService = require('./reportMatrixService');
 const reportViewService = require('./reportViewService');
 const reportIntegrityService = require('./reportIntegrityService');
 const reportService = require('./reportService');
+const reportRuleEngineService = require('./reportRuleEngineService');
 const reportGenerationEngineService = require('./reportGenerationEngineService');
 const schoolSemiMonthlyReportReviewService = require('./schoolSemiMonthlyReportReviewService');
 const { requireCoreModule } = require('./schoolCoreContracts');
@@ -15,7 +16,7 @@ const reportAssignmentSessionUtils = requireCoreModule('MVC/utils/reportAssignme
 const reportAssignmentModel = require('../../models/school/reportAssignmentModel');
 const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 
-const { findMatchingInstance, isVisualField, isCalculatedField } = reportMatrixService;
+const { findMatchingInstance, isVisualField, toFieldDto } = reportMatrixService;
 
 function normalizeDateOnly(value = '') {
   return schoolSemiMonthlyReportService.normalizeDateOnly(value);
@@ -77,10 +78,10 @@ async function findInstanceForStudentPeriod({
 } = {}) {
   const assignmentId = toPublicId(assignment?.id);
   const priorRowId = clean(priorTargetRow?.rowId);
-  const resolvedTeacherId = clean(teacherId)
-    || clean(priorTargetRow?.teacherId)
-    || toPublicId(assignment?.teacherId);
-  if (!assignmentId || !priorRowId || !studentId) return null;
+  const teacherIds = [...new Set([
+    clean(teacherId), clean(priorTargetRow?.teacherId), toPublicId(assignment?.teacherId)
+  ].filter(Boolean))];
+  if (!assignmentId || !priorRowId || (!studentId && reportService.isStudentTargetedScope(assignment.reportScope))) return null;
 
   let instances = cachedInstances;
   if (!instances) {
@@ -90,12 +91,23 @@ async function findInstanceForStudentPeriod({
       limit: 10000
     }, reqUser);
   }
-  return findMatchingInstance(instances, {
-    assignmentId,
-    assignmentRowId: priorRowId,
-    teacherId: resolvedTeacherId,
-    studentId: clean(studentId)
-  });
+  const rows = Array.isArray(instances) ? instances : [];
+  for (const candidateTeacherId of teacherIds) {
+    const instance = studentId
+      ? findMatchingInstance(rows, {
+          assignmentId,
+          assignmentRowId: priorRowId,
+          teacherId: candidateTeacherId,
+          studentId: clean(studentId)
+        })
+      : rows.find((row) => idsEqual(row?.assignmentId, assignmentId)
+          && clean(row?.assignmentRowId) === priorRowId
+          && idsEqual(row?.teacherId, candidateTeacherId)
+          && (clean(row?.targetKey) || 'class') === 'class'
+          && clean(row?.status).toLowerCase() !== 'archived');
+    if (instance) return instance;
+  }
+  return null;
 }
 
 function applyFieldValuesToDtoList(fields = [], answers = {}) {
@@ -106,20 +118,18 @@ function applyFieldValuesToDtoList(fields = [], answers = {}) {
   }));
 }
 
-function buildReadOnlyFieldList(template = {}, mergedAnswers = {}) {
-  const answers = mergedAnswers && typeof mergedAnswers === 'object' ? mergedAnswers : {};
+function buildReadOnlyFieldList(template = {}, displayAnswers = {}, calculationAnswers = displayAnswers) {
   const fields = Array.isArray(template?.schema?.fields) ? template.schema.fields : [];
   return fields
     .filter((field) => field?.id && !isVisualField(field))
-    .map((field) => ({
-      id: clean(field.id),
-      label: clean(field.label || field.id),
-      type: clean(field.type || 'text').toLowerCase() || 'text',
-      calculated: isCalculatedField(field),
-      fullPageWidth: field.fullPageWidth === true || String(field.fullPageWidth || '').toLowerCase() === 'true',
-      readOnly: true,
-      value: answers[field.id]
-    }));
+    .map((field) => {
+      const { id, label, type, value, options, calculated, fullPageWidth } = toFieldDto(field, { value: displayAnswers[field.id] });
+      const rawValue = calculationAnswers[field.id];
+      return {
+        id, label, type, value, options, calculated, fullPageWidth, readOnly: true,
+        ...(rawValue !== displayAnswers[field.id] && { rawValue })
+      };
+    });
 }
 
 async function resolveMatrixBookContext({
@@ -190,7 +200,12 @@ async function buildBookIndex({
       isPending: Boolean(row.isPending),
       locked: Boolean(row.locked),
       canEdit,
-      editHref: clean(row.editHref)
+      editHref: clean(row.editHref),
+      ...(!instanceId && {
+        answers: row.answers,
+        calculationAnswers: row.calculationAnswers,
+        calculationPrefill: row.calculationPrefill
+      })
     };
   }));
 
@@ -224,6 +239,7 @@ async function buildBookIndex({
     commonFieldsTrailing: matrix.commonFieldsTrailing || [],
     sharedGroups: matrix.sharedGroups || [],
     tableFields: matrix.tableFields || [],
+    snapshotComputationFieldIds: matrix.snapshotComputationFieldIds || [],
     pages,
     progress: matrix.progress || { total: pages.length, submitted: 0, drafts: 0, pending: 0 }
   };
@@ -332,7 +348,9 @@ async function buildBookPage({ instanceId, req } = {}) {
         assignment,
         reportViewService.findAssignmentRow(assignment, assignmentRowId)
       );
-      const mergedAnswers = reportService.mergeTemplateData(template, instance, effectiveAssignment);
+      const prefill = instance.prefillSnapshot || {};
+      const mergedState = reportService.resolveInstanceMergedStateForUI({ template, instance, assignment: effectiveAssignment });
+      const prepared = reportRuleEngineService.prepareReportAnswersForUI({ template, prefill, ...mergedState });
       const canEdit = await reportViewService.canEditReportInstanceAnswers(instance, req.user);
       return {
         instanceId: id,
@@ -343,11 +361,12 @@ async function buildBookPage({ instanceId, req } = {}) {
         locked: clean(instance.status).toLowerCase() === 'locked',
         canEdit,
         editHref: `/school/reports/instances/edit-v2/${encodeURIComponent(id)}`,
-        answers: mergedAnswers,
-        tableFields: buildReadOnlyFieldList(template, mergedAnswers).map((field) => ({
-          ...field,
-          readOnly: !canEdit || field.calculated
-        })),
+        answers: prepared.displayAnswers,
+        calculationAnswers: prepared.calculationAnswers,
+        calculationPrefill: reportMatrixService.buildCalculationPrefill(template, prefill),
+        snapshotComputationFieldIds: reportService.resolveSnapshotComputationFieldIds(template),
+        tableFields: (template.schema?.fields || []).filter((field) => field?.id && !isVisualField(field))
+          .map((field) => toFieldDto(field, { value: prepared.displayAnswers[field.id] })),
         sharedFields: [],
         commonFields: [],
         commonFieldsTrailing: [],
@@ -382,6 +401,8 @@ async function buildBookPage({ instanceId, req } = {}) {
     editHref: clean(row.editHref) || `/school/reports/instances/edit-v2/${encodeURIComponent(id)}`,
     answers,
     calculationAnswers: row.calculationAnswers || {},
+    calculationPrefill: row.calculationPrefill || {},
+    snapshotComputationFieldIds: matrix.snapshotComputationFieldIds || [],
     tableFields,
     sharedFields: matrix.sharedFields || [],
     commonFields: matrix.commonFields || [],
@@ -402,25 +423,47 @@ async function buildBookPage({ instanceId, req } = {}) {
   };
 }
 
-async function buildPreviousSnapshot({ instanceId, offset = 1, req } = {}) {
+async function buildPreviousSnapshot({ instanceId, assignmentId, assignmentRowId, teacherId, studentId, offset = 1, req } = {}) {
   const id = toPublicId(instanceId);
   const index = Math.max(1, Number.parseInt(String(offset || '1'), 10) || 1);
-  if (!id) throw new Error('Report instance is required.');
-
-  const instance = await reportIntegrityService.getAccessibleInstanceOrThrow(id, req.user);
-  await assertPolicyTemplate(req, instance.templateId);
-
-  const [assignment, template] = await Promise.all([
-    schoolDataService.getDataById('reportAssignments', instance.assignmentId, req.user),
-    schoolDataService.getDataById('reportTemplates', instance.templateId, req.user)
-  ]);
+  let assignment;
+  let template;
+  if (id) {
+    const instance = await reportIntegrityService.getAccessibleInstanceOrThrow(id, req.user);
+    await assertPolicyTemplate(req, instance.templateId);
+    [assignment, template] = await Promise.all([
+      schoolDataService.getDataById('reportAssignments', instance.assignmentId, req.user),
+      schoolDataService.getDataById('reportTemplates', instance.templateId, req.user)
+    ]);
+    ({ assignmentRowId, teacherId, studentId } = instance);
+  } else {
+    const resolved = await reportIntegrityService.resolveStartInstanceContext({
+      assignmentId,
+      assignmentRowId,
+      requestedTeacherId: teacherId,
+      fallbackTeacherId: req.user?.personId || '',
+      requestedStudentId: studentId,
+      reqUser: req.user
+    });
+    const allowedStudentId = resolved.targetStudentIds.find((targetId) => idsEqual(targetId, studentId));
+    if (!allowedStudentId || !reportService.isStudentTargetedScope(resolved.assignment?.reportScope)) {
+      throw new Error('The student is not part of the selected assignment row.');
+    }
+    assignment = resolved.assignment;
+    template = resolved.template;
+    await assertPolicyTemplate(req, template.id);
+    assignmentRowId = resolved.assignment.assignmentRowId || resolved.assignmentRow?.rowId;
+    teacherId = resolved.teacherId;
+    studentId = allowedStudentId;
+  }
   if (!assignment || !template) throw new Error('Assignment or template not found.');
 
-  const priorRows = listPriorTargetRows(assignment, instance.assignmentRowId);
+  const priorRows = listPriorTargetRows(assignment, assignmentRowId);
   const priorTargetRow = priorRows[index - 1];
   if (!priorTargetRow) {
     return {
       found: false,
+      hasPeriod: false,
       offset: index,
       message: index === 1
         ? 'No earlier reporting period exists for this assignment.'
@@ -428,17 +471,18 @@ async function buildPreviousSnapshot({ instanceId, offset = 1, req } = {}) {
     };
   }
 
-  const priorInstance = await findInstanceForStudentPeriod({
+  const matchingInstance = await findInstanceForStudentPeriod({
     assignment,
     priorTargetRow,
-    studentId: instance.studentId,
-    teacherId: instance.teacherId,
+    studentId,
+    teacherId,
     reqUser: req.user
   });
 
-  if (!priorInstance) {
+  if (!matchingInstance) {
     return {
       found: false,
+      hasPeriod: true,
       offset: index,
       periodLabel: formatPeriodLabel(priorTargetRow),
       reportStartDate: normalizeDateOnly(priorTargetRow.reportStartDate),
@@ -447,6 +491,7 @@ async function buildPreviousSnapshot({ instanceId, offset = 1, req } = {}) {
     };
   }
 
+  const priorInstance = await reportIntegrityService.getAccessibleInstanceOrThrow(matchingInstance.id, req.user);
   const effectiveAssignment = reportAssignmentModel.applyTargetRowToAssignment(assignment, priorTargetRow);
   const payload = await reportGenerationEngineService.buildStudentPayload({
     template,
@@ -458,16 +503,23 @@ async function buildPreviousSnapshot({ instanceId, offset = 1, req } = {}) {
   const mergedAnswers = payload?.mergedAnswers && typeof payload.mergedAnswers === 'object'
     ? payload.mergedAnswers
     : reportService.mergeTemplateData(template, priorInstance, effectiveAssignment);
+  const prepared = reportRuleEngineService.prepareReportAnswersForUI({
+    template,
+    mergedAnswers,
+    prefill: payload?.prefillSnapshot || priorInstance.prefillSnapshot || {},
+    skipRecalculation: true
+  });
 
   return {
     found: true,
+    hasPeriod: true,
     offset: index,
     instanceId: toPublicId(priorInstance.id),
     status: clean(priorInstance.status || 'draft'),
     periodLabel: formatPeriodLabel(priorTargetRow),
     reportStartDate: normalizeDateOnly(priorTargetRow.reportStartDate),
     reportDueDate: normalizeDateOnly(priorTargetRow.reportDueDate || priorTargetRow.sessionDate),
-    readOnlyFields: buildReadOnlyFieldList(template, mergedAnswers)
+    readOnlyFields: buildReadOnlyFieldList(template, prepared.displayAnswers, prepared.calculationAnswers)
   };
 }
 

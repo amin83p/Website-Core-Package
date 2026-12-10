@@ -6,6 +6,11 @@ const path = require('node:path');
 const reviewService = require('../packages/school/MVC/services/school/schoolSemiMonthlyReportReviewService');
 const instanceBookService = require('../packages/school/MVC/services/school/schoolSemiMonthlyReportInstanceBookService');
 const sessionReportInstanceService = require('../packages/school/MVC/services/school/sessionReportInstanceService');
+const reportIntegrityService = require('../packages/school/MVC/services/school/reportIntegrityService');
+const reportGenerationEngineService = require('../packages/school/MVC/services/school/reportGenerationEngineService');
+const schoolDataService = require('../packages/school/MVC/services/school/schoolDataService');
+const reportMatrixService = require('../packages/school/MVC/services/school/reportMatrixService');
+const semiMonthlyReportPolicyModel = require('../packages/school/MVC/models/school/semiMonthlyReportPolicyModel');
 
 test('periodOverlaps and targetRowOverlapsDateRange respect inclusive ranges', () => {
   assert.equal(reviewService.periodOverlaps('2026-03-01', '2026-03-15', '2026-03-10', '2026-03-31'), true);
@@ -158,6 +163,58 @@ test('findInstanceForStudentPeriod matches assignment row and student', async ()
     cachedInstances: instances
   });
   assert.equal(found?.id, 'INS-1');
+
+  const classInstance = { ...instances[0], id: 'CLASS-INS', studentId: '', targetKey: 'class' };
+  const classReport = await instanceBookService.findInstanceForStudentPeriod({
+    assignment: { ...assignment, reportScope: 'class' },
+    priorTargetRow: { rowId: 'R1', teacherId: 'TEA-1' },
+    cachedInstances: [...instances, classInstance]
+  });
+  assert.equal(classReport?.id, classInstance.id);
+});
+
+test('a pending instance can compare authorized prior reports using the earlier row teacher', async (t) => {
+  const assignment = {
+    id: 'ASN-1', reportScope: 'each_student', assignmentRowId: 'CURRENT',
+    targetRows: [
+      { rowId: 'PRIOR', status: 'active', reportDueDate: '2026-01-15', teacherId: 'EARLIER-TEACHER' },
+      { rowId: 'CURRENT', status: 'active', reportDueDate: '2026-01-31', teacherId: 'CURRENT-TEACHER' }
+    ]
+  };
+  const template = {
+    id: 'TPL-1', schema: { fields: [
+      { id: 'score', type: 'number', label: 'Score' },
+      { id: 'progress', type: 'select', options: [{ value: 'steady', label: 'Steady progress' }] },
+      { id: 'effort', type: 'text', readOnly: true, conversionRule: {
+        enabled: true, applyOnReadOnlyDisplay: true, expression: "ifelse(value >= prefill.threshold, 'S', 'G')"
+      } }
+    ] }
+  };
+  const priorInstance = {
+    id: 'INS-1', assignmentId: 'ASN-1', assignmentRowId: 'PRIOR', teacherId: 'EARLIER-TEACHER',
+    studentId: 'STU-1', targetKey: 'student:STU-1', status: 'submitted'
+  };
+  t.mock.method(semiMonthlyReportPolicyModel, 'getPolicyForOrg', async () => ({ reportTemplateIds: [template.id] }));
+  t.mock.method(reportIntegrityService, 'resolveStartInstanceContext', async () => ({
+    assignment, template, teacherId: 'CURRENT-TEACHER', targetStudentIds: ['STU-1']
+  }));
+  const checkPrior = t.mock.method(reportIntegrityService, 'getAccessibleInstanceOrThrow', async () => priorInstance);
+  t.mock.method(schoolDataService, 'fetchData', async () => [priorInstance]);
+  t.mock.method(reportGenerationEngineService, 'buildStudentPayload', async () => ({
+    mergedAnswers: { score: 0, progress: 'steady', effort: 94 },
+    prefillSnapshot: { threshold: 90 }
+  }));
+
+  const options = { assignmentId: assignment.id, studentId: 'STU-1', req: { user: { activeOrgId: 'ORG-1' } } };
+  const snapshot = await instanceBookService.buildPreviousSnapshot(options);
+  assert.equal(snapshot.found, true);
+  assert.equal(snapshot.readOnlyFields[0].value, 0);
+  assert.deepEqual(snapshot.readOnlyFields[1].options, [{ value: 'steady', label: 'Steady progress' }]);
+  assert.equal(snapshot.readOnlyFields[2].value, 'S');
+  assert.equal(snapshot.readOnlyFields[2].rawValue, 94);
+  assert.deepEqual(reportMatrixService.buildCalculationPrefill(template, { threshold: 90, other: 10 }), { threshold: 90 });
+  assert.equal(checkPrior.mock.calls[0].arguments[0], priorInstance.id);
+  await assert.rejects(instanceBookService.buildPreviousSnapshot({ ...options, studentId: 'STU-2' }), /not part of the selected/);
 });
 
 test('mapRowToDto builds matrix href for each-student assignments', () => {

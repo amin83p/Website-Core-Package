@@ -72,6 +72,8 @@ test('Average Class Mark formula returns 54 for report instance 542136 values', 
 test('report pages load and wire the shared live calculation runtime', () => {
   const instanceEditor = fs.readFileSync(path.join(ROOT_DIR, 'packages/school/MVC/views/school/report/instanceEditor.ejs'), 'utf8');
   const matrixEditor = fs.readFileSync(path.join(ROOT_DIR, 'packages/school/MVC/views/school/report/instanceMatrix.ejs'), 'utf8');
+  const reviewViewer = fs.readFileSync(path.join(ROOT_DIR, 'packages/school/MVC/views/school/report/semiMonthlyReportViewer.ejs'), 'utf8');
+  const reviewModal = fs.readFileSync(path.join(ROOT_DIR, 'packages/school/public/scripts/reviewInstanceBookModal.js'), 'utf8');
   const controller = fs.readFileSync(path.join(ROOT_DIR, 'packages/school/MVC/controllers/school/reportController.js'), 'utf8');
   const templateModel = fs.readFileSync(path.join(ROOT_DIR, 'packages/school/MVC/models/school/reportTemplateModel.js'), 'utf8');
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'packages/school/package.manifest.json'), 'utf8'));
@@ -85,8 +87,12 @@ test('report pages load and wire the shared live calculation runtime', () => {
   assert.match(matrixEditor, /prepareReportAnswersForUI/);
   assert.match(matrixEditor, /mergeEditableAnswersIntoCalculation/);
   assert.match(matrixEditor, /function recalculateAllRows\(\)/);
-  assert.match(matrixEditor, /control\.addEventListener\('input',[\s\S]*recalculateRow\(row\)/);
+  assert.match(matrixEditor, /control\.addEventListener\('input', \(\) => onMatrixRowFieldEdited\(control\)\)/);
+  assert.match(matrixEditor, /function onMatrixRowFieldEdited\(control\)[\s\S]*recalculateRow\(row\)/);
   assert.match(matrixEditor, /js-matrix-shared-field'[\s\S]*recalculateAllRows\(\)/);
+  assert.match(reviewViewer, /include\('school\/report\/partials\/calculatedFieldsRuntime'\)[\s\S]*reviewInstanceBookModal\.js/);
+  assert.match(reviewModal, /function recalculateCurrent\(\)[\s\S]*calculationPrefill/);
+  assert.match(reviewModal, /addEventListener\('input', handleInput\)/);
   assert.match(controller, /prepareReportAnswersForUI/);
   assert.match(controller, /mergedData = preparedForRender\.displayAnswers/);
   assert.match(controller, /validateCalculatedFieldExpressions\(payload,\s*\{ strict: true \}\)/);

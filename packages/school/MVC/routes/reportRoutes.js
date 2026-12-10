@@ -329,6 +329,11 @@ router.get('/semi-monthly/api/review-instance-book/pages/:instanceId/previous',
   trackActionState(SEMI_MONTHLY_REPORT_SECTION, OPERATIONS.READ, { keepActive: true }),
   semiMonthlyCtrl.getReviewInstanceBookPrevious);
 
+router.get('/semi-monthly/api/review-instance-book/previous',
+  requireAccess(SEMI_MONTHLY_REPORT_SECTION, OPERATIONS.READ),
+  trackActionState(SEMI_MONTHLY_REPORT_SECTION, OPERATIONS.READ, { keepActive: true }),
+  semiMonthlyCtrl.getReviewInstanceBookPrevious);
+
 router.get('/semi-monthly/api/report-plan',
   requireAccess(SEMI_MONTHLY_REPORT_SECTION, OPERATIONS.READ),
   trackActionState(SEMI_MONTHLY_REPORT_SECTION, OPERATIONS.READ, { keepActive: true }),

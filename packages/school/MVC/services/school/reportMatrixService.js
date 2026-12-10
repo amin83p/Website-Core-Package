@@ -245,17 +245,16 @@ function buildCalculationPrefill(template, prefill = {}) {
   const keys = new Set();
   const fields = Array.isArray(template?.schema?.fields) ? template.schema.fields : [];
   const scopeCtx = reportService.resolveSnapshotScopeContext(template);
-  fields.filter(isCalculatedField).forEach((field) => {
+  fields.forEach((field) => {
     if (scopeCtx.active
       && !reportService.fieldIsInSnapshotScope(field, scopeCtx.baseLowerSet, scopeCtx.placeholderMap)) {
       return;
     }
-    const expression = clean(field?.calculationRule?.expression);
-    const pattern = /\bprefill\.([A-Za-z_][A-Za-z0-9_]*)\b/g;
-    let match = pattern.exec(expression);
-    while (match) {
-      keys.add(match[1]);
-      match = pattern.exec(expression);
+    const expressions = [];
+    if (isCalculatedField(field)) expressions.push(clean(field?.calculationRule?.expression));
+    if (reportRuleEngineService.shouldApplyReadOnlyDisplayConversion(field)) expressions.push(clean(field.conversionRule.expression));
+    for (const expression of expressions) {
+      for (const match of expression.matchAll(/\bprefill\.([A-Za-z_][A-Za-z0-9_]*)\b/g)) keys.add(match[1]);
     }
   });
   const out = {};
@@ -1441,6 +1440,7 @@ async function deleteMatrixReportInstance({
 module.exports = {
   isVisualField,
   isCalculatedField,
+  toFieldDto,
   isReadOnlyField,
   isStudentNameField,
   isCommonContextPrefillField,

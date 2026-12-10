@@ -9,9 +9,9 @@
   let pageIndex = 0;
   let pageDetail = null;
   let previousByOffset = new Map();
-  let loadedPreviousMax = 0;
   let dirty = false;
   let opening = false;
+  let saving = false;
   let assignmentQueue = [];
   let assignmentQueueIndex = 0;
   let activeBookContext = null;
@@ -21,7 +21,9 @@
   }
 
   function escape(value) {
-    return typeof ctx?.escapeHtml === 'function' ? ctx.escapeHtml(value) : String(value ?? '');
+    return typeof ctx?.escapeHtml === 'function' ? ctx.escapeHtml(value) : String(value ?? '').replace(/[&<>"']/g, (character) => (
+      { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]
+    ));
   }
 
   function showMessage(options) {
@@ -41,11 +43,15 @@
       modalInstance = global.bootstrap.Modal.getOrCreateInstance(el);
       el.addEventListener('show.bs.modal', () => {
         document.body.classList.add('review-instance-book-open');
+      });
+      el.addEventListener('shown.bs.modal', () => {
         const backdrops = document.querySelectorAll('.modal-backdrop');
         const last = backdrops[backdrops.length - 1];
         if (last) last.classList.add('review-instance-book-backdrop');
       });
       el.addEventListener('hidden.bs.modal', () => {
+        const chart = qs('ribFieldChartDialog');
+        if (chart?.open) chart.close();
         document.body.classList.remove('review-instance-book-open');
         resetState();
       });
@@ -58,9 +64,9 @@
     pageIndex = 0;
     pageDetail = null;
     previousByOffset = new Map();
-    loadedPreviousMax = 0;
     dirty = false;
     opening = false;
+    saving = false;
   }
 
   function resetState() {
@@ -96,33 +102,16 @@
     return payload;
   }
 
+  function displayValue(value) {
+    if (value === null || value === undefined) return '';
+    return typeof value === 'object' ? JSON.stringify(value) : String(value);
+  }
+
   function numeric(value) {
+    if (typeof value !== 'number' && typeof value !== 'string') return null;
+    if (typeof value === 'string' && !value.trim()) return null;
     const n = Number(value);
     return Number.isFinite(n) ? n : null;
-  }
-
-  function formatFieldValue(value) {
-    if (value === null || value === undefined || value === '') return '—';
-    if (typeof value === 'object') return JSON.stringify(value);
-    return String(value);
-  }
-
-  function normalizeFieldLabel(value = '') {
-    return String(value || '').trim().toLowerCase();
-  }
-
-  function isPriorNarrativeField(field = {}) {
-    const type = String(field.type || 'text').toLowerCase();
-    const label = normalizeFieldLabel(field.label);
-    if (type === 'textarea' || field.fullPageWidth) return true;
-    if (label.startsWith('future goal:')) return true;
-    const raw = formatFieldValue(field.value);
-    if (raw !== '—' && raw.length > 72) return true;
-    return false;
-  }
-
-  function valuesDiffer(current, prior) {
-    return String(current ?? '').trim() !== String(prior ?? '').trim();
   }
 
   function statusPillClass(status = '') {
@@ -133,109 +122,83 @@
     return 'rib-status-pill--draft';
   }
 
-  function buildPriorCardFieldsHtml(readOnlyFields = []) {
-    const fields = (Array.isArray(readOnlyFields) ? readOnlyFields : []).filter((field) => {
-      const display = formatFieldValue(field.value);
-      const current = pageDetail?.answers?.[field.id];
-      return display !== '—' || (current !== undefined && current !== null && String(current).trim() !== '');
-    });
-    const compact = [];
-    const narrative = [];
-    fields.forEach((field) => {
-      if (isPriorNarrativeField(field)) narrative.push(field);
-      else compact.push(field);
-    });
-
-    const parts = [];
-    if (compact.length) {
-      const rows = compact.map((field) => {
-        const currentVal = pageDetail?.answers?.[field.id];
-        const delta = deltaHtml(currentVal, field.value);
-        return [
-          '<tr>',
-          `<th scope="row">${escape(field.label || field.id)}</th>`,
-          `<td class="rib-prior-value">${escape(formatFieldValue(field.value))}</td>`,
-          `<td class="rib-prior-delta">${delta || ''}</td>`,
-          '</tr>'
-        ].join('');
-      }).join('');
-      parts.push(
-        '<div class="rib-prior-section-title">Scores &amp; metrics</div>',
-        '<table class="rib-prior-table"><tbody>',
-        rows,
-        '</tbody></table>'
-      );
-    }
-    if (narrative.length) {
-      const blocks = narrative.map((field) => {
-        const currentVal = pageDetail?.answers?.[field.id];
-        const changed = valuesDiffer(currentVal, field.value);
-        const meta = changed
-          ? '<span class="rib-prior-changed">Changed vs current</span>'
-          : '<span class="rib-prior-unchanged">Matches current</span>';
-        const numericDelta = deltaHtml(currentVal, field.value);
-        const deltaLine = numericDelta
-          ? `<span class="ms-2">${numericDelta}</span>`
-          : '';
-        return [
-          '<div class="rib-prior-narrative">',
-          `<div class="rib-prior-narrative-label">${escape(field.label || field.id)}</div>`,
-          `<div class="rib-prior-narrative-value">${escape(formatFieldValue(field.value))}</div>`,
-          `<div class="rib-prior-narrative-meta">${meta}${deltaLine}</div>`,
-          '</div>'
-        ].join('');
-      }).join('');
-      parts.push(
-        '<div class="rib-prior-section-title">Comments &amp; goals</div>',
-        `<div class="rib-prior-narrative-list">${blocks}</div>`
-      );
-    }
-    return parts.join('') || '<div class="small text-muted">No field values recorded.</div>';
+  function dateLabel(iso, options = { month: 'short', day: 'numeric', year: 'numeric' }) {
+    const date = new Date(`${iso}T00:00:00Z`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || '') || !Number.isFinite(date.getTime())) return iso || '';
+    return new Intl.DateTimeFormat('en-CA', { ...options, timeZone: 'UTC' }).format(date);
   }
 
-  function deltaHtml(current, prior) {
-    const c = numeric(current);
-    const p = numeric(prior);
-    if (c === null || p === null) return '';
-    const diff = Math.round((c - p) * 100) / 100;
-    if (diff === 0) return '<span class="rib-delta-flat">±0</span>';
-    if (diff > 0) return `<span class="rib-delta-up">+${escape(diff)}</span>`;
-    return `<span class="rib-delta-down">${escape(diff)}</span>`;
+  function periodLabel(value) {
+    return String(value || '').split(' → ').map((part) => dateLabel(part)).join(' – ');
   }
 
-  function fieldInputHtml(field, prefix) {
-    const id = `${prefix}_${escape(field.id)}`;
+  function currentFields() {
+    return [
+      ...(pageDetail?.commonFields || book?.commonFields || []),
+      ...(pageDetail?.sharedFields || book?.sharedFields || []),
+      ...(pageDetail?.tableFields || book?.tableFields || []),
+      ...(pageDetail?.commonFieldsTrailing || book?.commonFieldsTrailing || [])
+    ];
+  }
+
+  function periodHeaderHtml(period, status, current = false) {
+    return [
+      `<div class="rib-period-name"${current ? ' id="ribCurrentPeriod"' : ''}>${escape(periodLabel(period) || 'Reporting period')}</div>`,
+      '<div class="rib-period-kind">',
+      `<span>${current ? 'Current report' : 'Earlier report'}</span>`,
+      status ? `<span class="rib-status-pill ${statusPillClass(status)}">${escape(status)}</span>` : '',
+      '</div>'
+    ].join('');
+  }
+
+  function fieldInputHtml(field, value, prefix, current) {
+    const id = escape(`${prefix}_${field.id}`);
     const label = escape(field.label || field.id);
-    const disabled = field.readOnly || field.calculated || pageDetail?.canEdit === false;
-    const value = field.value !== undefined && field.value !== null ? field.value : '';
-    const help = field.helpText ? `<div class="form-text">${escape(field.helpText)}</div>` : '';
     const type = String(field.type || 'text').toLowerCase();
-    let control = '';
-    if (type === 'textarea' || field.fullPageWidth) {
-      control = `<textarea class="form-control form-control-sm js-rib-input" data-field-id="${escape(field.id)}" data-shared="${field.sharedAcrossStudents ? '1' : '0'}" rows="3" ${disabled ? 'disabled' : ''}>${escape(value)}</textarea>`;
-    } else if (type === 'select' && Array.isArray(field.options) && field.options.length) {
-      const opts = field.options.map((opt) => {
-        const v = String(opt.value ?? '');
-        const selected = String(value) === v ? ' selected' : '';
-        return `<option value="${escape(v)}"${selected}>${escape(opt.label || v)}</option>`;
-      }).join('');
-      control = `<select class="form-select form-select-sm js-rib-input" data-field-id="${escape(field.id)}" data-shared="${field.sharedAcrossStudents ? '1' : '0'}" ${disabled ? 'disabled' : ''}>${opts}</select>`;
-    } else if (type === 'number') {
-      control = `<input type="number" step="any" class="form-control form-control-sm js-rib-input" data-field-id="${escape(field.id)}" data-shared="${field.sharedAcrossStudents ? '1' : '0'}" value="${escape(value)}" ${disabled ? 'disabled' : ''}>`;
-    } else if (type === 'date') {
-      control = `<input type="date" class="form-control form-control-sm js-rib-input" data-field-id="${escape(field.id)}" data-shared="${field.sharedAcrossStudents ? '1' : '0'}" value="${escape(value)}" ${disabled ? 'disabled' : ''}>`;
+    const readonly = !current || field.readOnly || field.calculated || !pageDetail?.canEdit || pageDetail.locked
+      || (field.sharedAcrossStudents && (pageDetail.sharedFieldsEditable ?? book?.sharedFieldsEditable) === false);
+    const currentAttrs = current
+      ? ` data-shared="${field.sharedAcrossStudents ? '1' : '0'}"`
+      : '';
+    const controlClass = current ? ' js-rib-input' : '';
+    const attributes = `id="${id}" data-field-id="${escape(field.id)}"${currentAttrs}`;
+    const textValue = displayValue(value);
+    let control;
+    if (type === 'checkbox') {
+      const checked = value === true || String(value).toLowerCase() === 'true';
+      control = `<input type="checkbox" class="form-check-input${controlClass}" ${attributes}${checked ? ' checked' : ''}${readonly ? ' disabled' : ''}>`;
+    } else if ((type === 'select' || type === 'radio') && field.options?.length) {
+      const options = field.options.map((option) => {
+        const token = String(option.value ?? '');
+        return `<option value="${escape(token)}"${textValue === token ? ' selected' : ''}>${escape(option.label || token)}</option>`;
+      });
+      if (!field.options.some((option) => String(option.value ?? '') === textValue)) {
+        options.unshift(`<option value="${escape(textValue)}" selected>${escape(textValue)}</option>`);
+      }
+      control = `<select class="form-select form-select-sm${controlClass}" ${attributes}${readonly ? ' disabled' : ''}>${options.join('')}</select>`;
+    } else if (type === 'textarea' || (type === 'text' && field.fullPageWidth)) {
+      control = `<textarea class="form-control form-control-sm${controlClass}" ${attributes} rows="3"${readonly ? ' readonly' : ''}>${escape(textValue)}</textarea>`;
     } else {
-      control = `<input type="text" class="form-control form-control-sm js-rib-input" data-field-id="${escape(field.id)}" data-shared="${field.sharedAcrossStudents ? '1' : '0'}" value="${escape(value)}" ${disabled ? 'disabled' : ''}>`;
+      const inputType = type === 'number' || type === 'date' ? type : 'text';
+      // A read-only display conversion can return formatted text for a typed field.
+      const displayType = readonly && ((type === 'number' && numeric(value) === null)
+        || (type === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(textValue))) ? 'text' : inputType;
+      control = `<input type="${displayType}"${displayType === 'number' ? ' step="any"' : ''} class="form-control form-control-sm${controlClass}" ${attributes} value="${escape(textValue)}"${readonly ? ' readonly' : ''}>`;
     }
-    const calcNote = field.calculated ? '<span class="badge bg-light text-dark border ms-1">Calculated</span>' : '';
-    const fullClass = (type === 'textarea' || field.fullPageWidth) ? ' rib-field--full' : '';
-    return `<div class="rib-field${fullClass}" data-field-id="${escape(field.id)}"><label for="${id}">${label}${calcNote}</label>${control}${help}</div>`;
+    const chart = type === 'number'
+      ? `<button type="button" class="rib-chart-button js-rib-chart" data-chart-field="${escape(field.id)}" title="Chart ${label}" aria-label="Chart ${label}"><i class="bi bi-graph-up" aria-hidden="true"></i></button>`
+      : '';
+    return `<div class="rib-field"><div class="rib-field-heading"><label for="${id}">${label}</label>${chart}</div>${control}</div>`;
   }
 
-  function renderFields(host, fields, prefix) {
+  function renderFields(host, fields, answers, prefix, current = false) {
     if (!host) return;
-    const list = Array.isArray(fields) ? fields : [];
-    host.innerHTML = list.map((field) => fieldInputHtml(field, prefix)).join('');
+    host.innerHTML = fields.map((field) => {
+      const value = current && field.sharedAcrossStudents && !field.readOnly && !field.calculated
+        ? field.value
+        : Object.prototype.hasOwnProperty.call(answers, field.id) ? answers[field.id] : field.value;
+      return fieldInputHtml(field, value, prefix, current);
+    }).join('');
   }
 
   function renderStatusBanner() {
@@ -254,8 +217,9 @@
     } else if (pageDetail.status === 'submitted' && pageDetail.canEdit === false) {
       parts.push('Submitted — only administrators can edit without reopening.');
     }
-    if (book?.sharedFieldsEditable === false && book?.sharedFieldsLockReason) {
-      parts.push(book.sharedFieldsLockReason);
+    const lockReason = pageDetail.sharedFieldsLockReason || book?.sharedFieldsLockReason;
+    if ((pageDetail.sharedFieldsEditable ?? book?.sharedFieldsEditable) === false && lockReason) {
+      parts.push(lockReason);
     }
     if (!parts.length) {
       el.classList.add('d-none');
@@ -267,76 +231,176 @@
     el.classList.remove('d-none');
   }
 
-  function wireDirtyTracking() {
-    const root = qs('ribContent');
-    if (!root || root.dataset.ribDirtyWired === '1') return;
-    root.dataset.ribDirtyWired = '1';
-    root.addEventListener('input', (event) => {
-      if (event.target.closest('.js-rib-input')) dirty = true;
-    });
-    root.addEventListener('change', (event) => {
-      if (event.target.closest('.js-rib-input')) dirty = true;
+  function readControl(input) {
+    if (input.type === 'checkbox') return input.checked;
+    if (input.type === 'number') return numeric(input.value) ?? input.value;
+    return input.value;
+  }
+
+  function readCurrentValues() {
+    const rawAnswers = pageDetail?.calculationAnswers || {};
+    return new Map(Array.from(qs('ribMainForm').querySelectorAll('.js-rib-input'), (input) => {
+      const { fieldId } = input.dataset;
+      const value = readControl(input);
+      const rawValue = (input.readOnly || input.disabled) && Object.hasOwn(rawAnswers, fieldId)
+        ? rawAnswers[fieldId]
+        : value;
+      return [fieldId, { value, rawValue }];
+    }));
+  }
+
+  function numericValues(fieldValue) {
+    return {
+      displayed: numeric(fieldValue?.value),
+      raw: numeric(fieldValue && Object.hasOwn(fieldValue, 'rawValue') ? fieldValue.rawValue : fieldValue?.value)
+    };
+  }
+
+  function compareWithCurrent(current, earlier) {
+    if (!displayValue(current?.value).trim() || !displayValue(earlier?.value).trim()) return '';
+    const currentNumbers = numericValues(current);
+    const earlierNumbers = numericValues(earlier);
+    const basis = currentNumbers.displayed !== null && earlierNumbers.displayed !== null ? 'displayed' : 'raw';
+    const reference = currentNumbers[basis];
+    const comparison = earlierNumbers[basis];
+    if (reference === null || comparison === null || comparison === reference) return '';
+    return comparison > reference ? 'higher' : 'lower';
+  }
+
+  function updateComparisonHighlights() {
+    const current = readCurrentValues();
+    const comparableIds = new Set(currentFields()
+      .filter((field) => field.type === 'number' || (field.type === 'text' && field.conversionRule?.applyOnReadOnlyDisplay))
+      .map((field) => field.id));
+    qs('ribPreviousPane').querySelectorAll('[data-prior-offset]').forEach((card) => {
+      const snapshot = previousByOffset.get(Number(card.dataset.priorOffset));
+      const prior = new Map((snapshot?.readOnlyFields || []).map((field) => [field.id, field]));
+      card.querySelectorAll('[data-field-id]').forEach((control) => {
+        const { fieldId } = control.dataset;
+        if (!comparableIds.has(fieldId)) return;
+        const comparison = compareWithCurrent(current.get(fieldId), prior.get(fieldId));
+        if (comparison) {
+          control.dataset.comparison = comparison;
+          const description = comparison === 'higher' ? 'Higher than current report' : 'Lower than current report';
+          control.title = description;
+          control.setAttribute('aria-description', description);
+        } else {
+          delete control.dataset.comparison;
+          control.removeAttribute('title');
+          control.removeAttribute('aria-description');
+        }
+      });
     });
   }
 
   function collectAnswersFromDom() {
-    const answers = {};
-    const sharedAnswers = {};
-    qs('ribContent')?.querySelectorAll('.js-rib-input').forEach((input) => {
-      const fieldId = String(input.getAttribute('data-field-id') || '').trim();
-      if (!fieldId || input.disabled) return;
-      const isShared = input.getAttribute('data-shared') === '1';
-      let value = input.value;
-      if (input.type === 'number' && value !== '') {
-        const n = Number(value);
-        value = Number.isFinite(n) ? n : value;
-      }
-      if (isShared) sharedAnswers[fieldId] = value;
-      else answers[fieldId] = value;
+    const answers = Object.create(null);
+    const sharedAnswers = Object.create(null);
+    qs('ribMainForm')?.querySelectorAll('.js-rib-input').forEach((input) => {
+      if (input.disabled || input.readOnly) return;
+      const target = input.dataset.shared === '1' ? sharedAnswers : answers;
+      target[input.dataset.fieldId] = readControl(input);
     });
     return { answers, sharedAnswers };
+  }
+
+  function recalculateCurrent() {
+    const api = global.SchoolReportCalculatedFields;
+    if (!pageDetail?.canEdit || !api?.prepareReportAnswersForUI) return;
+    const scope = pageDetail.snapshotComputationFieldIds || book?.snapshotComputationFieldIds || [];
+    const fields = currentFields().filter((field) => !scope.length || scope.includes(field.id));
+    const { answers, sharedAnswers } = collectAnswersFromDom();
+    const mergedAnswers = api.mergeEditableAnswersIntoCalculation({
+      fields,
+      calculationAnswers: pageDetail.calculationAnswers || pageDetail.answers,
+      editableAnswers: { ...answers, ...sharedAnswers }
+    });
+    const prepared = api.prepareReportAnswersForUI({
+      fields,
+      answers: mergedAnswers,
+      prefill: pageDetail.calculationPrefill || {}
+    });
+    pageDetail.calculationAnswers = prepared.calculationAnswers;
+    pageDetail.answers = { ...pageDetail.answers, ...prepared.displayAnswers };
+    const calculatedFields = new Map(fields.filter((field) => field.calculated
+      || api.shouldApplyReadOnlyDisplayConversion(field)).map((field) => [field.id, field]));
+    qs('ribMainForm')?.querySelectorAll('.js-rib-input').forEach((input) => {
+      const field = calculatedFields.get(input.dataset.fieldId);
+      if (!field) return;
+      const value = prepared.displayAnswers[field.id];
+      if (input.type === 'checkbox') {
+        input.checked = value === true || String(value).toLowerCase() === 'true';
+        return;
+      }
+      // Keep formatted calculated output readable if it is not valid for a typed input.
+      if (input.tagName === 'INPUT' && (field.type === 'number' || field.type === 'date')) {
+        const valid = field.type === 'number' ? numeric(value) !== null : /^\d{4}-\d{2}-\d{2}$/.test(displayValue(value));
+        input.type = valid ? field.type : 'text';
+      }
+      if (input.tagName === 'SELECT' && !Array.from(input.options).some((option) => option.value === displayValue(value))) {
+        input.add(new Option(displayValue(value), displayValue(value)));
+      }
+      input.value = displayValue(value);
+    });
+  }
+
+  function visiblePreviousCount() {
+    return Math.max(1, Number(qs('ribPreviousCount')?.value) || 1);
+  }
+
+  function visiblePrevious() {
+    const periods = [];
+    for (let offset = 1; offset <= visiblePreviousCount(); offset += 1) {
+      const snapshot = previousByOffset.get(offset);
+      if (snapshot?.hasPeriod === false && offset > 1) break;
+      periods.push({ offset, snapshot });
+      if (snapshot?.hasPeriod === false || snapshot?.error) break;
+    }
+    return periods;
   }
 
   function renderPreviousPane() {
     const host = qs('ribPreviousPane');
     if (!host) return;
-    const desired = Math.max(1, Number(qs('ribPreviousCount')?.value || 1) || 1);
-    const cards = [];
-    for (let offset = 1; offset <= Math.max(desired, loadedPreviousMax); offset += 1) {
-      if (offset > desired && offset > loadedPreviousMax) continue;
-      const snap = previousByOffset.get(offset);
-      if (!snap) {
-        cards.push(`<div class="text-muted small">Loading prior period ${offset}…</div>`);
-        continue;
+    const current = currentFields();
+    const visible = visiblePrevious();
+    host.innerHTML = visible.map(({ offset, snapshot }) => {
+      const header = `<div class="rib-report-head">${periodHeaderHtml(snapshot?.periodLabel, snapshot?.status)}</div>`;
+      let fieldsHtml;
+      if (snapshot?.found) {
+        const priorFields = new Map((snapshot.readOnlyFields || []).map((field) => [field.id, field]));
+        const fields = current.map((field) => ({
+          ...field,
+          options: priorFields.get(field.id)?.options?.length ? priorFields.get(field.id).options : field.options
+        }));
+        const answers = Object.fromEntries((snapshot.readOnlyFields || []).map((field) => [field.id, field.value]));
+        fieldsHtml = fields.map((field) => fieldInputHtml(field, answers[field.id], `ribPrior${offset}`, false)).join('');
+      } else {
+        const message = snapshot?.error || snapshot?.message || 'Loading report…';
+        fieldsHtml = `<p class="small text-muted p-3 mb-0" role="status">${escape(message)}</p>`;
       }
-      if (!snap.found) {
-        cards.push(`<div class="rib-previous-card"><div class="rib-previous-card-head"><strong>Prior #${offset}</strong><span class="text-muted">${escape(snap.periodLabel || '')}</span></div><div class="small text-muted">${escape(snap.message || 'Not available')}</div></div>`);
-        continue;
-      }
-      const bodyHtml = buildPriorCardFieldsHtml(snap.readOnlyFields);
-      cards.push([
-        `<div class="rib-previous-card">`,
-        `<div class="rib-previous-card-head"><strong>${escape(snap.periodLabel || `Prior #${offset}`)}</strong>`,
-        `<span class="rib-status-pill ${statusPillClass(snap.status)}">${escape(snap.status || 'prior')}</span></div>`,
-        bodyHtml,
-        '</div>'
-      ].join(''));
-    }
-    host.innerHTML = cards.length ? cards.join('') : '<div class="text-muted small">No earlier periods loaded.</div>';
+      return `<article class="rib-report" data-prior-offset="${offset}" aria-label="${escape(snapshot?.periodLabel || `Earlier report ${offset}`)}">${header}<div class="rib-field-list">${fieldsHtml}</div></article>`;
+    }).join('');
+    const more = qs('ribBtnLoadMorePrevious');
+    more.disabled = visible.some(({ snapshot }) => snapshot?.hasPeriod === false || !snapshot || snapshot.request);
+    more.innerHTML = visible.some(({ snapshot }) => snapshot?.error)
+      ? '<i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>Retry'
+      : '<i class="bi bi-clock-history me-1" aria-hidden="true"></i>Load one more';
+    updateComparisonHighlights();
+    renderFieldChart();
   }
 
   function updatePageChrome() {
     const pages = Array.isArray(book?.pages) ? book.pages : [];
     const total = pages.length || 0;
     const meta = currentPageMeta();
-    qs('ribPageLabel').textContent = total
-      ? `Student ${pageIndex + 1} of ${total}${meta?.studentName ? ` — ${meta.studentName}` : ''}`
-      : 'No instances';
+    qs('ribPageLabel').textContent = total ? `${pageIndex + 1} of ${total}` : 'No instances';
     qs('ribBtnPrevPage').disabled = pageIndex <= 0;
-    qs('ribBtnNextPage').disabled = pageIndex >= total - 1;
-    const canSave = Boolean(book?.assignmentId) && pageDetail?.canEdit !== false && !pageDetail?.locked;
+    const canAdvance = pageIndex < total - 1 || assignmentQueueIndex < assignmentQueue.length - 1;
+    qs('ribBtnNextPage').disabled = !canAdvance;
+    const canSave = !saving && Boolean(book?.assignmentId) && pageDetail?.canEdit && !pageDetail.locked;
     qs('ribBtnSave').disabled = !canSave;
-    qs('ribBtnSaveNext').disabled = !canSave || pageIndex >= total - 1;
+    qs('ribBtnSaveNext').disabled = !canSave || !canAdvance;
     const editor = qs('ribOpenEditorLink');
     if (editor) {
       const href = String(pageDetail?.editHref || meta?.editHref || '').trim();
@@ -351,84 +415,201 @@
 
   function renderPageView() {
     const meta = currentPageMeta();
-    const studentEl = qs('ribStudentTitle');
-    if (studentEl) {
-      const name = escape(meta?.studentName || meta?.studentId || pageDetail?.studentName || 'Student');
-      const status = escape(pageDetail?.status || meta?.status || 'draft');
-      studentEl.innerHTML = meta || pageDetail
-        ? `<span class="rib-student-head-name">${name}</span><span class="rib-status-pill ${statusPillClass(status)}">${status}</span>`
-        : '';
-    }
-    const sharedWrap = qs('ribSharedFieldsWrap');
-    const sharedFields = [
-      ...(Array.isArray(book?.sharedFields) ? book.sharedFields : []),
-      ...(Array.isArray(book?.commonFields) ? book.commonFields : []),
-      ...(Array.isArray(book?.commonFieldsTrailing) ? book.commonFieldsTrailing : [])
-    ];
-    if (sharedWrap) {
-      const showShared = sharedFields.length > 0;
-      sharedWrap.classList.toggle('d-none', !showShared);
-      if (showShared) renderFields(qs('ribSharedFields'), sharedFields, 'ribShared');
-    }
-    const tableFields = Array.isArray(pageDetail?.tableFields) && pageDetail.tableFields.length
-      ? pageDetail.tableFields
-      : (Array.isArray(book?.tableFields) ? book.tableFields : []);
-    renderFields(qs('ribMainForm'), tableFields, 'ribMain');
+    qs('ribStudentTitle').textContent = pageDetail?.studentName || meta?.studentName || meta?.studentId || '';
+    qs('ribCurrentHeader').innerHTML = periodHeaderHtml(pageDetail?.periodLabel || book?.periodLabel,
+      pageDetail?.status || meta?.status, true);
+    renderFields(qs('ribMainForm'), pageDetail ? currentFields() : [], pageDetail?.answers || {}, 'ribCurrent', true);
     renderStatusBanner();
     updatePageChrome();
     renderPreviousPane();
+    const timeline = qs('ribTimeline');
+    timeline.scrollTop = 0;
+    timeline.scrollLeft = 0;
     dirty = false;
   }
 
   async function loadPageDetail() {
     const meta = currentPageMeta();
-    if (!meta) {
-      pageDetail = null;
-      renderPageView();
-      return;
-    }
-    if (!meta.instanceId) {
-      pageDetail = {
-        instanceId: '',
-        studentId: meta.studentId,
-        studentName: meta.studentName,
-        status: 'pending',
-        isPending: true,
-        locked: false,
-        canEdit: meta.canEdit !== false,
-        editHref: '',
-        answers: {},
-        tableFields: book?.tableFields || []
-      };
+    const sourceBook = book;
+    setLoading(true);
+    try {
+      const payload = meta?.instanceId ? await fetchJson(`${API_BASE}/pages/${encodeURIComponent(meta.instanceId)}`) : null;
+      if (sourceBook !== book || meta !== currentPageMeta()) return;
+      pageDetail = payload?.page || (meta ? { ...meta, isPending: true, status: 'pending' } : null);
       previousByOffset = new Map();
-      loadedPreviousMax = 0;
       renderPageView();
-      await ensurePreviousLoaded(1);
-      return;
+    } catch (error) {
+      if (sourceBook === book && meta === currentPageMeta()) {
+        pageDetail = null;
+        previousByOffset = new Map([[1, { hasPeriod: false, message: 'This report could not be loaded.' }]]);
+        renderPageView();
+      }
+      throw error;
+    } finally {
+      if (sourceBook === book && meta === currentPageMeta()) setLoading(false);
     }
-    const payload = await fetchJson(`${API_BASE}/pages/${encodeURIComponent(meta.instanceId)}`);
-    pageDetail = payload.page || null;
-    previousByOffset = new Map();
-    loadedPreviousMax = 0;
-    renderPageView();
-    const desired = Math.max(1, Number(qs('ribPreviousCount')?.value || 1) || 1);
-    for (let offset = 1; offset <= desired; offset += 1) {
-      // eslint-disable-next-line no-await-in-loop
-      await ensurePreviousLoaded(offset);
+    if (sourceBook === book && meta === currentPageMeta()) await loadVisiblePrevious();
+  }
+
+  function ensurePreviousLoaded(offset) {
+    const cache = previousByOffset;
+    const entry = cache.get(offset);
+    if (entry?.request) return entry.request;
+    if (entry && !entry.error) return Promise.resolve(entry);
+
+    const meta = currentPageMeta();
+    const instanceId = String(pageDetail?.instanceId || meta?.instanceId || '').trim();
+    const params = new URLSearchParams({ offset: String(offset) });
+    if (!instanceId) {
+      params.set('assignmentId', book?.assignmentId || '');
+      params.set('assignmentRowId', book?.assignmentRowId || '');
+      params.set('teacherId', book?.teacherId || '');
+      params.set('studentId', meta?.studentId || '');
+    }
+    const route = instanceId ? `/pages/${encodeURIComponent(instanceId)}/previous` : '/previous';
+    const request = fetchJson(`${API_BASE}${route}?${params}`).then((payload) => {
+      const snapshot = payload.previous || { found: false, hasPeriod: false, message: 'No earlier reports are available.' };
+      cache.set(offset, snapshot);
+      if (cache === previousByOffset) renderPreviousPane();
+      return snapshot;
+    }, (error) => {
+      const snapshot = { error: error.message || 'Could not load this report.' };
+      cache.set(offset, snapshot);
+      if (cache === previousByOffset) renderPreviousPane();
+      return snapshot;
+    });
+    cache.set(offset, { request });
+    return request;
+  }
+
+  async function loadVisiblePrevious() {
+    const cache = previousByOffset;
+    if (!currentPageMeta()) return;
+    renderPreviousPane();
+    for (let offset = 1; cache === previousByOffset && offset <= visiblePreviousCount(); offset += 1) {
+      const snapshot = await ensurePreviousLoaded(offset);
+      if (snapshot?.hasPeriod === false || snapshot?.error) break;
     }
   }
 
-  async function ensurePreviousLoaded(offset) {
-    const meta = currentPageMeta();
-    const instanceId = String(pageDetail?.instanceId || meta?.instanceId || '').trim();
-    if (!instanceId || offset < 1) return;
-    if (previousByOffset.has(offset)) return;
-    const payload = await fetchJson(
-      `${API_BASE}/pages/${encodeURIComponent(instanceId)}/previous?offset=${encodeURIComponent(offset)}`
-    );
-    previousByOffset.set(offset, payload.previous || { found: false });
-    loadedPreviousMax = Math.max(loadedPreviousMax, offset);
-    renderPreviousPane();
+  function chartSeries(fieldId) {
+    const values = visiblePrevious().filter(({ snapshot }) => snapshot?.found).reverse().map(({ snapshot }) => ({
+      label: periodLabel(snapshot.periodLabel),
+      date: snapshot.reportDueDate,
+      numbers: numericValues(snapshot.readOnlyFields?.find((field) => field.id === fieldId))
+    }));
+    values.push({
+      label: periodLabel(pageDetail?.periodLabel || book?.periodLabel),
+      date: book?.reportDueDate,
+      current: true,
+      numbers: numericValues(readCurrentValues().get(fieldId))
+    });
+    const basis = values.some(({ numbers }) => numbers.displayed === null && numbers.raw !== null) ? 'raw' : 'displayed';
+    return values.map(({ numbers, ...point }) => ({ ...point, value: numbers[basis] }));
+  }
+
+  const chartNumber = new Intl.NumberFormat('en-CA', { maximumSignificantDigits: 6 });
+
+  function drawChart(canvas, series) {
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    if (!width || !height) return;
+    const pixelRatio = global.devicePixelRatio || 1;
+    canvas.width = Math.round(width * pixelRatio);
+    canvas.height = Math.round(height * pixelRatio);
+    const context = canvas.getContext('2d');
+    if (!context) return;
+    context.scale(pixelRatio, pixelRatio);
+    context.font = '11px system-ui, sans-serif';
+
+    const values = series.map((point) => point.value).filter((value) => value !== null);
+    const largestValue = Math.max(...values.map(Math.abs));
+    const scale = largestValue > Number.MAX_VALUE / 4 ? largestValue : 1;
+    const low = Math.min(...values) / scale;
+    const high = Math.max(...values) / scale;
+    const padding = low === high ? Math.max(Math.abs(low) * 0.1, 1 / scale) : (high - low) * 0.12;
+    const desiredStep = Math.max((high - low + 2 * padding) / 4, Number.EPSILON);
+    const magnitude = 10 ** Math.floor(Math.log10(desiredStep));
+    const multiplier = [1, 2, 2.5, 5, 10].find((value) => value * magnitude >= desiredStep) || 10;
+    const step = multiplier * magnitude;
+    const firstTick = Math.floor((low - padding) / step);
+    const lastTick = Math.ceil((high + padding) / step);
+    const minimum = firstTick * step;
+    const maximum = lastTick * step;
+    const tickLabel = (value) => chartNumber.format(value * scale);
+    const left = Math.min(width * 0.35, Math.max(45, context.measureText(tickLabel(minimum)).width + 12,
+      context.measureText(tickLabel(maximum)).width + 12));
+    const right = width - 16;
+    const top = 12;
+    const bottom = height - 28;
+    const x = (index) => series.length === 1 ? (left + right) / 2
+      : left + (index * (right - left)) / (series.length - 1);
+    const y = (value) => bottom - ((value - minimum) / (maximum - minimum)) * (bottom - top);
+
+    context.strokeStyle = '#dce5f0';
+    context.fillStyle = '#526277';
+    context.textBaseline = 'middle';
+    context.textAlign = 'right';
+    for (let tick = firstTick; tick <= lastTick; tick += 1) {
+      const value = tick * step;
+      const tickY = y(value);
+      context.beginPath();
+      context.moveTo(left, tickY);
+      context.lineTo(right, tickY);
+      context.stroke();
+      context.fillText(tickLabel(value), left - 8, tickY, left - 8);
+    }
+
+    const labelStep = Math.max(1, Math.ceil(series.length / Math.max(2, Math.floor((right - left) / 65))));
+    series.forEach((point, index) => {
+      const last = index === series.length - 1;
+      if (!last && (index % labelStep !== 0 || (index > 0 && series.length - 1 - index < labelStep))) return;
+      const label = dateLabel(point.date, { month: 'short', day: 'numeric' }) || String(index + 1);
+      context.textAlign = series.length === 1 ? 'center' : index === 0 ? 'left' : last ? 'right' : 'center';
+      context.fillText(label, x(index), bottom + 16);
+    });
+
+    context.lineWidth = 2;
+    context.strokeStyle = '#2855a1';
+    context.beginPath();
+    series.forEach((point, index) => {
+      if (point.value === null) return;
+      if (index > 0 && series[index - 1].value !== null) context.lineTo(x(index), y(point.value / scale));
+      else context.moveTo(x(index), y(point.value / scale));
+    });
+    context.stroke();
+
+    series.forEach((point, index) => {
+      if (point.value === null) return;
+      context.fillStyle = point.current ? '#172c43' : '#2855a1';
+      context.beginPath();
+      context.arc(x(index), y(point.value / scale), point.current ? 5 : 4, 0, 2 * Math.PI);
+      context.fill();
+    });
+  }
+
+  function renderFieldChart() {
+    const dialog = qs('ribFieldChartDialog');
+    if (!dialog?.open || !dialog.dataset.fieldId) return;
+    const series = chartSeries(dialog.dataset.fieldId);
+    const canvas = qs('ribFieldChartCanvas');
+    const hasValues = series.some((point) => point.value !== null);
+    canvas.classList.toggle('d-none', !hasValues);
+    qs('ribFieldChartEmpty').classList.toggle('d-none', hasValues);
+    qs('ribFieldChartValues').querySelector('tbody').innerHTML = series.map((point) =>
+      `<tr><th scope="row">${escape(point.label || 'Reporting period')}${point.current ? ' (current)' : ''}</th><td class="text-end">${point.value === null ? '—' : escape(chartNumber.format(point.value))}</td></tr>`
+    ).join('');
+    if (hasValues) drawChart(canvas, series);
+  }
+
+  function openFieldChart(fieldId) {
+    const field = currentFields().find((item) => item.id === fieldId && item.type === 'number');
+    const dialog = qs('ribFieldChartDialog');
+    if (!field || !dialog) return;
+    dialog.dataset.fieldId = fieldId;
+    qs('ribFieldChartTitle').textContent = field.label || field.id;
+    if (!dialog.open) dialog.showModal();
+    renderFieldChart();
   }
 
   async function confirmDiscardIfDirty() {
@@ -457,6 +638,7 @@
   }
 
   async function goToPage(nextIndex) {
+    if (saving || opening || !qs('ribLoading')?.classList.contains('d-none')) return;
     const pageTotal = Array.isArray(book?.pages) ? book.pages.length : 0;
     if (nextIndex >= pageTotal && pageTotal > 0) {
       if (!(await confirmDiscardIfDirty())) return;
@@ -474,7 +656,9 @@
 
   async function saveCurrent({ goNext = false } = {}) {
     const meta = currentPageMeta();
-    if (!book?.assignmentId || !meta) return;
+    if (saving || !qs('ribLoading')?.classList.contains('d-none')
+      || !book?.assignmentId || !meta || !pageDetail?.canEdit || pageDetail.locked) return;
+    const sourceBook = book;
     const { answers, sharedAnswers } = collectAnswersFromDom();
     const headers = {
       Accept: 'application/json',
@@ -484,7 +668,15 @@
     };
     const stateId = actionStateId();
     if (stateId) headers['x-action-state-id'] = stateId;
-    const body = {
+    const individualInstance = pageDetail.limitedScope && pageDetail.instanceId;
+    const saveUrl = individualInstance
+      ? `/school/reports/instances/edit/${encodeURIComponent(individualInstance)}`
+      : `/school/reports/instances/matrix/${encodeURIComponent(book.assignmentId)}/save-row`;
+    const body = individualInstance ? {
+      ...Object.fromEntries(Object.entries({ ...answers, ...sharedAnswers }).map(([id, value]) => [`field__${id}`, value])),
+      submitAction: 'save',
+      actionStateId: stateId
+    } : {
       assignmentRowId: book.assignmentRowId || '',
       teacherId: book.teacherId || '',
       studentId: meta.studentId || pageDetail?.studentId || '',
@@ -493,42 +685,51 @@
       sharedAnswers,
       actionStateId: stateId
     };
-    const res = await fetch(`/school/reports/instances/matrix/${encodeURIComponent(book.assignmentId)}/save-row`, {
-      method: 'POST',
-      headers,
-      credentials: 'same-origin',
-      body: JSON.stringify(body)
-    });
-    const payload = await res.json().catch(() => ({}));
-    if (!res.ok || payload.status === 'error') {
-      const validation = payload.validation;
-      const extra = validation
-        ? ` (${Number(validation.errorCount || 0)} error(s))`
-        : '';
-      throw new Error((payload.message || 'Save failed.') + extra);
+    saving = true;
+    updatePageChrome();
+    setLoading(true);
+    try {
+      const res = await fetch(saveUrl, {
+        method: 'POST',
+        headers,
+        credentials: 'same-origin',
+        body: JSON.stringify(body)
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (sourceBook !== book) return;
+      if (!res.ok || payload.status === 'error') {
+        const extra = payload.validation ? ` (${Number(payload.validation.errorCount || 0)} error(s))` : '';
+        throw new Error((payload.message || 'Save failed.') + extra);
+      }
+      dirty = false;
+      if (payload.instanceId) {
+        meta.instanceId = String(payload.instanceId);
+        meta.isPending = false;
+        meta.status = payload.reportStatus || meta.status;
+      }
+      showMessage({ icon: 'success', message: payload.message || 'Report saved.' });
+      await loadPageDetail();
+    } finally {
+      if (sourceBook === book) {
+        saving = false;
+        setLoading(false);
+        updatePageChrome();
+      }
     }
-    dirty = false;
-    if (payload.instanceId && meta) {
-      meta.instanceId = String(payload.instanceId);
-      meta.isPending = false;
-      meta.status = payload.reportStatus || meta.status;
-    }
-    showMessage({ icon: 'success', message: payload.message || 'Report saved.' });
-    await loadPageDetail();
-    if (goNext) await goToPage(pageIndex + 1);
+    if (goNext && sourceBook === book) await goToPage(pageIndex + 1);
   }
 
   function renderHeader(context) {
-    const parts = [];
-    if (assignmentQueue.length > 1) {
-      parts.push(`Assignment ${assignmentQueueIndex + 1} of ${assignmentQueue.length}`);
-    }
-    parts.push(
-      escape(context.className || book?.className || ''),
-      escape(context.templateTitle || book?.templateTitle || ''),
-      escape(context.periodLabel || book?.periodLabel || '')
-    );
-    qs('ribHeaderMeta').textContent = parts.filter(Boolean).join(' · ') || '—';
+    const details = [
+      ['Class', book?.className || context.className],
+      ['Report', book?.templateTitle || context.templateTitle],
+      ['Period', periodLabel(book?.periodLabel || context.periodLabel)],
+      ['Teacher', book?.teacherName],
+      ['Assignment', assignmentQueue.length > 1 ? `${assignmentQueueIndex + 1} of ${assignmentQueue.length}` : '']
+    ];
+    qs('ribHeaderMeta').innerHTML = details.filter(([, value]) => value).map(([label, value]) =>
+      `<div><dt>${label}</dt><dd>${escape(value)}</dd></div>`
+    ).join('');
   }
 
   async function openBook(context, options = {}) {
@@ -546,6 +747,7 @@
       getModal()?.show();
     }
     setLoading(true);
+    renderHeader(context);
     resetPageState();
     opening = true;
     try {
@@ -555,6 +757,7 @@
         teacherId: String(context.teacherId || '').trim()
       });
       const payload = await fetchJson(`${API_BASE}?${params.toString()}`);
+      if (context !== activeBookContext) return;
       book = payload.book || null;
       pageIndex = 0;
       renderHeader(context);
@@ -567,17 +770,21 @@
         }
         showMessage({ icon: 'info', message: 'No instances found for this assignment row.' });
         setLoading(false);
+        qs('ribContent').classList.add('d-none');
+        updatePageChrome();
         return;
       }
-      setLoading(false);
-      wireDirtyTracking();
       qs('ribPreviousCount').value = '1';
       await loadPageDetail();
     } catch (error) {
-      setLoading(false);
-      showMessage({ icon: 'error', message: error.message || 'Could not open instance review.' });
+      if (context === activeBookContext) {
+        setLoading(false);
+        if (!pageDetail) qs('ribContent').classList.add('d-none');
+        updatePageChrome();
+        showMessage({ icon: 'error', message: error.message || 'Could not open instance review.' });
+      }
     } finally {
-      opening = false;
+      if (context === activeBookContext) opening = false;
     }
   }
 
@@ -594,6 +801,22 @@
     if (document.body.dataset.ribBound === '1') return;
     document.body.dataset.ribBound = '1';
 
+    const handleInput = (event) => {
+      const input = event.target.closest('.js-rib-input');
+      if (!input || input.disabled || input.readOnly) return;
+      dirty = true;
+      recalculateCurrent();
+      updateComparisonHighlights();
+    };
+    qs('ribMainForm')?.addEventListener('input', handleInput);
+    qs('ribMainForm')?.addEventListener('submit', (event) => event.preventDefault());
+    qs('ribTimeline')?.addEventListener('click', (event) => {
+      const button = event.target.closest('.js-rib-chart');
+      if (button) openFieldChart(button.dataset.chartField);
+    });
+    qs('ribFieldChartDialog')?.addEventListener('keydown', (event) => event.stopPropagation());
+    global.addEventListener('resize', renderFieldChart);
+
     qs('ribBtnPrevPage')?.addEventListener('click', () => {
       goToPage(pageIndex - 1).catch((error) => {
         showMessage({ icon: 'error', message: error.message || 'Could not change page.' });
@@ -604,23 +827,15 @@
         showMessage({ icon: 'error', message: error.message || 'Could not change page.' });
       });
     });
-    qs('ribPreviousCount')?.addEventListener('change', () => {
-      const desired = Math.max(1, Number(qs('ribPreviousCount')?.value || 1) || 1);
-      const load = [];
-      for (let offset = 1; offset <= desired; offset += 1) {
-        if (!previousByOffset.has(offset)) load.push(ensurePreviousLoaded(offset));
-      }
-      Promise.all(load).then(() => renderPreviousPane()).catch(() => renderPreviousPane());
-    });
+    qs('ribPreviousCount')?.addEventListener('change', loadVisiblePrevious);
     qs('ribBtnLoadMorePrevious')?.addEventListener('click', () => {
-      const nextOffset = loadedPreviousMax + 1;
-      ensurePreviousLoaded(nextOffset)
-        .then(() => {
-          const select = qs('ribPreviousCount');
-          if (select && Number(select.value) < nextOffset) select.value = String(Math.min(5, nextOffset));
-          renderPreviousPane();
-        })
-        .catch((error) => showMessage({ icon: 'error', message: error.message || 'Could not load prior report.' }));
+      if (!visiblePrevious().some(({ snapshot }) => snapshot?.error)) {
+        const select = qs('ribPreviousCount');
+        const count = String(visiblePreviousCount() + 1);
+        if (!Array.from(select.options).some((option) => option.value === count)) select.add(new Option(count, count));
+        select.value = count;
+      }
+      loadVisiblePrevious();
     });
     qs('ribBtnSave')?.addEventListener('click', () => {
       saveCurrent().catch((error) => showMessage({ icon: 'error', message: error.message || 'Save failed.' }));
@@ -632,7 +847,7 @@
     document.addEventListener('keydown', (event) => {
       const modalEl = qs('reviewInstanceBookModal');
       if (!modalEl || !modalEl.classList.contains('show')) return;
-      if (event.target.closest('input, textarea, select')) return;
+      if (event.target.closest('input, textarea, select, #ribTimeline, #ribFieldChartDialog')) return;
       if (event.key === 'ArrowLeft') {
         event.preventDefault();
         goToPage(pageIndex - 1).catch(() => {});
