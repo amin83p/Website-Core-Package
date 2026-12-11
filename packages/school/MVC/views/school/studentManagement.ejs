@@ -46,6 +46,10 @@
       ? hubStudentsWaitSymbol
       : null
   );
+  const hubEnrollmentCloseReasonsJson = hubJsonForScript(
+    Array.isArray(typeof enrollmentCloseReasons !== 'undefined' ? enrollmentCloseReasons : null) ? enrollmentCloseReasons : []
+  );
+  const hubStudentsActionStateIdJson = hubJsonForScript(String(typeof actionStateId !== 'undefined' ? actionStateId : '').trim());
 %>
 <script>
   window.__HUB_STUDENTS_CAN_EDIT_CLB__ = <%= canEditStudentClb ? 'true' : 'false' %>;
@@ -54,6 +58,9 @@
   window.__HUB_STUDENTS_CAN_CREATE_PROGRAM_REG__ = <%= (typeof canCreateProgramRegistrations !== 'undefined' && canCreateProgramRegistrations) ? 'true' : 'false' %>;
   window.__HUB_PROGRAM_CHOICES__ = <%- hubProgramChoicesJson %>;
   window.__HUB_STUDENTS_WAIT_SYMBOL__ = <%- hubStudentsWaitSymbolJson %>;
+  window.__HUB_ENROLLMENT_CLOSE_REASONS__ = <%- hubEnrollmentCloseReasonsJson %>;
+  window.__HUB_CAN_MANAGE_ENROLLMENT_CLOSE_REASONS__ = <%= (typeof canManageEnrollmentCloseReasons !== 'undefined' && canManageEnrollmentCloseReasons) ? 'true' : 'false' %>;
+  window.__HUB_STUDENTS_ACTION_STATE_ID__ = <%- hubStudentsActionStateIdJson %>;
   window.__HUB_PROGRAM_REG_ORG_TODAY__ = <%- hubJsonForScript(String(typeof orgToday !== 'undefined' ? orgToday : '').trim()) %>;
   window.__HUB_PROGRAM_REG_CYCLE__ = {
     startDate: <%- hubJsonForScript(String(typeof cycleStartDate !== 'undefined' ? cycleStartDate : '').trim()) %>,
@@ -71,6 +78,7 @@
 <script src="/scripts/rollingStudentClbManager.js"></script>
 <script src="/scripts/enrollmentCloseReasonPickerClient.js"></script>
 <script src="/scripts/schoolStudentManagementEnrollmentClose.js"></script>
+<script src="/scripts/hubStudentsEnrollmentPeriodEdit.js"></script>
 <script src="/scripts/schoolDateRangeShortcuts.js"></script>
 <script src="/scripts/hubStudentTimelineLayoutBalance.js"></script>
 <script src="/scripts/studentFileTimelineClient.js"></script>

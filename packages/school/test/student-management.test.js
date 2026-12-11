@@ -52,6 +52,9 @@ test('student management view and client expose workspace', () => {
   assert.match(studentManagementView, /__HUB_STUDENTS_CAN_CREATE_PROGRAM_REG__/);
   assert.match(studentManagementView, /__HUB_PROGRAM_CHOICES__/);
   assert.match(studentManagementView, /__HUB_STUDENTS_WAIT_SYMBOL__/);
+  assert.match(studentManagementView, /__HUB_ENROLLMENT_CLOSE_REASONS__/);
+  assert.match(studentManagementView, /__HUB_STUDENTS_ACTION_STATE_ID__/);
+  assert.match(studentManagementView, /hubStudentsEnrollmentPeriodEdit\.js/);
   assert.match(studentManagementView, /studentClaimNumbersManager\.js/);
   assert.match(studentManagementView, /studentReferralLinksManager\.js/);
   assert.match(studentManagementView, /rollingStudentClbManager\.js/);
@@ -108,6 +111,33 @@ test('student management view and client expose workspace', () => {
   assert.match(studentManagementScript, /data-hub-students-open-on-hold/);
   assert.match(studentManagementScript, /hubStudentsEmptyHero/);
   assert.match(studentManagementScript, /SchoolStudentManagementEnrollmentClose/);
+  assert.match(studentManagementScript, /data-hub-students-edit-enrollment/);
+  assert.match(studentManagementScript, /HubStudentsEnrollmentPeriodEdit/);
+  assert.match(studentManagementScript, /__HUB_ENROLLMENT_CLOSE_REASONS__/);
+  assert.match(studentManagementScript, /btnPickEditCloseReasonEnd/);
+  assert.match(studentManagementScript, /X-Action-State-Id/);
+  assert.match(studentManagementScript, /hubStudentsEnrollmentActionStateId/);
+  assert.match(studentManagementScript, /hubStudentsIsRollingEnrollmentAncillaryUrl/);
+  assert.match(studentManagementScript, /applyHubStudentProfile/);
+  assert.match(studentManagementScript, /hubStudentsRefreshProfileSections/);
+  assert.match(studentManagementScript, /mode:\s*'refresh'/);
+  assert.match(studentManagementScript, /hubStudentsShowBusy/);
+  assert.match(studentManagementScript, /hub-students-referral-chip-meta/);
+  assert.match(studentManagementScript, /programLabel/);
+  const enrollmentCloseScript = fs.readFileSync(
+    path.join(ROOT, '..', '..', 'public', 'scripts', 'schoolStudentManagementEnrollmentClose.js'),
+    'utf8'
+  );
+  const enrollmentEditScript = fs.readFileSync(
+    path.join(ROOT, 'public', 'scripts', 'hubStudentsEnrollmentPeriodEdit.js'),
+    'utf8'
+  );
+  assert.match(enrollmentCloseScript, /showBusy/);
+  assert.match(enrollmentEditScript, /Loading enrollment/);
+  assert.match(managementModals, /enrollmentPeriodEditModal/);
+  assert.match(managementRoutes, /SCHOOL_ROLLING_ENROLLMENT[\s\S]*?OPERATIONS\.UPDATE/);
+  assert.match(managementController, /enrollmentCloseReasonPolicyModel/);
+  assert.match(managementController, /actionStateId:\s*req\.actionStateId/);
   assert.match(studentManagementScript, /\/school\/student-management\/api/);
   assert.match(studentManagementScript, /mountStudentManagementWorkspace/);
   assert.match(studentManagementScript, /hub-students-quick-actions/);
@@ -178,6 +208,7 @@ test('student management view and client expose workspace', () => {
     path.join(ROOT, 'MVC', 'views', 'school', 'partials', 'studentManagementStyles.ejs'),
     'utf8'
   );
+  assert.match(managementStyles, /hub-students-referral-chip-line/);
   assert.match(managementStyles, /studentFileTimeline\/partials\/styles/);
   assert.match(timelineStylesPartial, /hub-students-timeline-month-marker/);
   assert.match(timelineStylesPartial, /hub-students-timeline-elbow-corner/);

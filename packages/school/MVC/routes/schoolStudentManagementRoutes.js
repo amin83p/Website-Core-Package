@@ -14,7 +14,9 @@ router.use(requireAuth);
 
 router.get('/',
   requireAccess(SECTIONS.SCHOOL_STUDENT_MANAGEMENT, OPERATIONS.READ_ALL),
-  trackActionState(SECTIONS.SCHOOL_STUDENT_MANAGEMENT, OPERATIONS.READ_ALL),
+  // Single tracker only (stacking trackActionState wraps res.send twice and overflows).
+  // Same pattern as class rolling-enrollment page: UPDATE token for enrollment APIs.
+  trackActionState(SECTIONS.SCHOOL_ROLLING_ENROLLMENT, OPERATIONS.UPDATE, { keepActive: true }),
   ctrl.showStudentManagementPage);
 
 router.get('/api/students/search',

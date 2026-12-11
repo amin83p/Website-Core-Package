@@ -490,6 +490,9 @@
         const closeBtn = (canEdit && hubStudentsCanCloseEnrollment(row?.status))
           ? hubStudentsSideBtnAction('Close', 'data-hub-students-close-enrollment="' + escapeHtml(periodId) + '"', 'secondary')
           : '';
+        const editBtn = canEdit && periodId
+          ? hubStudentsSideBtnAction('Edit', 'data-hub-students-edit-enrollment="' + escapeHtml(periodId) + '"', 'primary')
+          : '';
         const openLink = row?.editUrl
           ? hubStudentsSideBtnLink(row.editUrl, 'Open', 'bi-box-arrow-up-right')
           : '';
@@ -513,6 +516,7 @@
             : '',
           '</div>',
           '<div class="hub-students-side-card-actions hub-students-enrollment-actions">',
+          editBtn,
           closeBtn,
           openLink,
           '</div>',
@@ -1707,7 +1711,7 @@
           studentId: profile.id,
           studentLabel: label,
           onSaved: function () {
-            return loadHubStudentProfile(profile.id);
+            return hubStudentsRefreshProfileSections(profile.id, [HUB_STUDENTS_PROFILE_SECTIONS.referrals]);
           }
         });
       }
@@ -1887,6 +1891,23 @@
     ].join('');
   }
 
+  function hubStudentsReferralMetaLine(label, valueHtml, muted) {
+    if (!valueHtml) return '';
+    const cls = muted ? ' hub-students-referral-chip-line--muted' : '';
+    return [
+      '<div class="hub-students-referral-chip-line' + cls + '">',
+      label ? '<span class="hub-students-referral-chip-line-key">' + escapeHtml(label) + '</span>' : '',
+      '<span class="hub-students-referral-chip-line-val">' + valueHtml + '</span>',
+      '</div>'
+    ].join('');
+  }
+
+  function hubStudentsReferralEmailHtml(email) {
+    const value = String(email || '').trim();
+    if (!value) return '';
+    return '<a href="mailto:' + escapeHtml(value) + '">' + escapeHtml(value) + '</a>';
+  }
+
   function renderHubStudentsReferralsListHtml(referralLinks) {
     const rows = Array.isArray(referralLinks) ? referralLinks : [];
     if (!rows.length) {
@@ -1896,20 +1917,29 @@
       '<div class="hub-students-claims-strip">',
       rows.map(function (link) {
         const referralLabel = String(link?.referralLabel || link?.referralId || 'Referral').trim();
-        const orgLabel = String(link?.organizationLabel || link?.organizationId || '').trim();
+        const orgLabel = String(link?.organizationLabel || link?.organizationId || '').trim() || '—';
+        const programLabel = String(link?.programLabel || link?.programId || '').trim();
         const email = String(link?.referralEmail || '').trim();
         const phone = String(link?.referralPhone || '').trim();
-        const linkDate = String(link?.linkDate || '').trim();
-        const contactMeta = [email, phone].filter(Boolean).join(' · ');
-        const meta = [orgLabel, linkDate, contactMeta].filter(Boolean).join(' · ');
+        const linkDateRaw = String(link?.linkDate || '').trim();
+        const linkDate = linkDateRaw ? formatHubDateKey(linkDateRaw) : '';
+        const comment = String(link?.comment || '').trim();
         const linkId = String(link?.id || '').trim();
+        const metaLines = [
+          hubStudentsReferralMetaLine('Org', escapeHtml(orgLabel), true),
+          programLabel ? hubStudentsReferralMetaLine('Program', escapeHtml(programLabel), true) : '',
+          linkDate ? hubStudentsReferralMetaLine('Date', escapeHtml(linkDate), true) : '',
+          email ? hubStudentsReferralMetaLine('Email', hubStudentsReferralEmailHtml(email), false) : '',
+          phone ? hubStudentsReferralMetaLine('Phone', escapeHtml(phone), false) : '',
+          comment ? hubStudentsReferralMetaLine('', escapeHtml(comment), true) : ''
+        ].filter(Boolean).join('');
         const chipAttrs = linkId
           ? ' class="hub-students-claim-chip hub-students-referral-chip--clickable" data-hub-students-referral-link-id="' + escapeHtml(linkId) + '" role="button" tabindex="0"'
           : ' class="hub-students-claim-chip"';
         return [
           '<div' + chipAttrs + '>',
           '<div class="hub-students-claim-chip-label">' + escapeHtml(referralLabel) + '</div>',
-          meta ? '<div class="hub-students-claim-chip-number">' + escapeHtml(meta) + '</div>' : '',
+          metaLines ? '<div class="hub-students-referral-chip-meta">' + metaLines + '</div>' : '',
           '</div>'
         ].join('');
       }).join(''),
@@ -2059,7 +2089,81 @@
     );
   }
 
-  async function loadHubStudentProfile(studentId) {
+  const HUB_STUDENTS_PROFILE_SECTIONS = Object.freeze({
+    personal: 'personal',
+    claims: 'claims',
+    clb: 'clb',
+    referrals: 'referrals',
+    programRegs: 'programRegs',
+    enrollments: 'enrollments',
+    onHolds: 'onHolds'
+  });
+
+  function hubStudentsNormalizeProfileSections(sections) {
+    if (sections == null) {
+      return Object.keys(HUB_STUDENTS_PROFILE_SECTIONS);
+    }
+    const list = Array.isArray(sections) ? sections : [sections];
+    return list.map(function (key) { return String(key || '').trim(); }).filter(Boolean);
+  }
+
+  function applyHubStudentProfile(profile, sections) {
+    const keys = hubStudentsNormalizeProfileSections(sections);
+    const set = new Set(keys);
+    const active = profile && profile.id ? profile : null;
+    hubStudentsActiveProfile = active;
+    if (set.has(HUB_STUDENTS_PROFILE_SECTIONS.personal)) renderHubStudentsPersonalCard(active);
+    if (set.has(HUB_STUDENTS_PROFILE_SECTIONS.claims)) renderHubStudentsClaimsCard(active);
+    if (set.has(HUB_STUDENTS_PROFILE_SECTIONS.clb)) renderHubStudentsClbCard(active);
+    if (set.has(HUB_STUDENTS_PROFILE_SECTIONS.referrals)) renderHubStudentsReferralsCard(active);
+    if (set.has(HUB_STUDENTS_PROFILE_SECTIONS.programRegs)) renderHubStudentsProgramRegsCard(active);
+    if (set.has(HUB_STUDENTS_PROFILE_SECTIONS.enrollments)) renderHubStudentsEnrollmentsCard(active);
+    if (set.has(HUB_STUDENTS_PROFILE_SECTIONS.onHolds)) renderHubStudentsOnHoldsCard(active);
+    const hasStudent = Boolean(active && active.id);
+    hubStudentsUpdateQuickActionsState(hasStudent);
+    hubStudentsUpdateAddProgramButtonState(hasStudent);
+    requestAnimationFrame(function () {
+      hubStudentsMeasurePairedSideCardHeights();
+    });
+  }
+
+  function hubStudentsRefreshProfileSections(studentId, sections) {
+    return loadHubStudentProfile(studentId, { mode: 'refresh', sections: sections });
+  }
+
+  let hubStudentsBusyToken = null;
+  let hubStudentsBusyDepth = 0;
+
+  function hubStudentsShowBusy(note) {
+    hubStudentsBusyDepth += 1;
+    if (typeof global.showLoading !== 'function') return;
+    if (!hubStudentsBusyToken) {
+      hubStudentsBusyToken = global.showLoading({
+        title: 'Please wait',
+        note: String(note || 'Processing…'),
+        operation: 'Student File Management'
+      });
+    } else if (typeof global.updateLoading === 'function') {
+      global.updateLoading({
+        note: String(note || 'Processing…'),
+        operation: 'Student File Management'
+      });
+    }
+  }
+
+  function hubStudentsHideBusy() {
+    hubStudentsBusyDepth = Math.max(0, hubStudentsBusyDepth - 1);
+    if (hubStudentsBusyDepth > 0) return;
+    if (hubStudentsBusyToken && typeof global.hideLoading === 'function') {
+      global.hideLoading(hubStudentsBusyToken);
+    }
+    hubStudentsBusyToken = null;
+  }
+
+  async function loadHubStudentProfile(studentId, options) {
+    const opts = options && typeof options === 'object' ? options : {};
+    const mode = String(opts.mode || 'initial').trim() === 'refresh' ? 'refresh' : 'initial';
+    const sectionKeys = hubStudentsNormalizeProfileSections(opts.sections);
     const id = String(studentId || '').trim();
     hubStudentsSelectedId = id;
     const hidden = document.getElementById('hubStudentsSelectedId');
@@ -2072,26 +2176,20 @@
       hubStudentsActiveProfile = null;
       renderHubStudentsEmptyHero();
       setHubStudentsWorkspaceView('logo');
-      renderHubStudentsPersonalCard(null);
-      renderHubStudentsClaimsCard(null);
-      renderHubStudentsClbCard(null);
-      renderHubStudentsReferralsCard(null);
-      renderHubStudentsProgramRegsCard(null);
-      renderHubStudentsEnrollmentsCard(null);
-      renderHubStudentsOnHoldsCard(null);
-      hubStudentsUpdateQuickActionsState(false);
-      hubStudentsUpdateAddProgramButtonState(false);
+      applyHubStudentProfile(null, null);
       return;
     }
     if (hubStudentsProfileAbort) {
       try { hubStudentsProfileAbort.abort(); } catch (error) { /* ignore */ }
     }
     hubStudentsProfileAbort = new AbortController();
-    setHubStudentsWorkspaceView('logo-loading');
-    setHubStudentsPersonalCardLoading();
-    setHubStudentsProgramRegsCardLoading();
-    setHubStudentsEnrollmentsCardLoading();
-    setHubStudentsOnHoldsCardLoading();
+    if (mode === 'initial') {
+      setHubStudentsWorkspaceView('logo-loading');
+      setHubStudentsPersonalCardLoading();
+      setHubStudentsProgramRegsCardLoading();
+      setHubStudentsEnrollmentsCardLoading();
+      setHubStudentsOnHoldsCardLoading();
+    }
     try {
       const response = await fetch('' + API_BASE + '/students/' + encodeURIComponent(id) + '/profile', {
         headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
@@ -2104,20 +2202,19 @@
       if (!response.ok || payload.status !== 'success') {
         throw new Error(payload.message || 'Unable to load student profile.');
       }
-      hubStudentsActiveProfile = payload.profile || null;
-      setHubStudentsWorkspaceView(hubStudentsActiveProfile && hubStudentsActiveProfile.id ? 'student' : 'logo');
-      renderHubStudentsPersonalCard(hubStudentsActiveProfile);
-      renderHubStudentsClaimsCard(hubStudentsActiveProfile);
-      renderHubStudentsClbCard(hubStudentsActiveProfile);
-      renderHubStudentsReferralsCard(hubStudentsActiveProfile);
-      renderHubStudentsProgramRegsCard(hubStudentsActiveProfile);
-      renderHubStudentsEnrollmentsCard(hubStudentsActiveProfile);
-      renderHubStudentsOnHoldsCard(hubStudentsActiveProfile);
-      const hasStudent = Boolean(hubStudentsActiveProfile && hubStudentsActiveProfile.id);
-      hubStudentsUpdateQuickActionsState(hasStudent);
-      hubStudentsUpdateAddProgramButtonState(hasStudent);
+      const profile = payload.profile || null;
+      if (mode === 'initial') {
+        setHubStudentsWorkspaceView(profile && profile.id ? 'student' : 'logo');
+        applyHubStudentProfile(profile, null);
+      } else {
+        applyHubStudentProfile(profile, sectionKeys);
+      }
     } catch (error) {
       if (error && error.name === 'AbortError') return;
+      if (mode === 'refresh') {
+        void hubStudentsShowSimpleMsg('Update', 'warning', error.message || 'Unable to refresh student data.');
+        return;
+      }
       hubStudentsActiveProfile = null;
       renderHubStudentsEmptyHero();
       setHubStudentsWorkspaceView('logo');
@@ -2519,20 +2616,69 @@
     });
   }
 
+  let hubStudentsEnrollmentActionStateId = '';
+
+  function hubStudentsIsRollingEnrollmentAncillaryUrl(url) {
+    const u = String(url || '');
+    return /\/school\/classes\/api\/(?:[^/]+\/)?enrollment-periods\b/i.test(u)
+      || /\/school\/classes\/api\/enrollment-close-reasons\b/i.test(u)
+      || /\/school\/schedules\/api\/manage-enrollments\b/i.test(u);
+  }
+
+  function hubStudentsSeedEnrollmentActionStateId() {
+    const seed = String(global.__HUB_STUDENTS_ACTION_STATE_ID__ || '').trim();
+    if (seed) hubStudentsEnrollmentActionStateId = seed;
+  }
+
+  function hubStudentsResolveActionStateId() {
+    return hubStudentsEnrollmentActionStateId
+      || String(global.__HUB_STUDENTS_ACTION_STATE_ID__ || '').trim();
+  }
+
+  function hubStudentsResolveActionStateIdForUrl(url) {
+    return hubStudentsIsRollingEnrollmentAncillaryUrl(url) ? hubStudentsResolveActionStateId() : '';
+  }
+
+  function hubStudentsRememberEnrollmentActionStateId(value, requestUrl) {
+    const id = String(value || '').trim();
+    if (!id || !hubStudentsIsRollingEnrollmentAncillaryUrl(requestUrl)) return;
+    hubStudentsEnrollmentActionStateId = id;
+    global.__HUB_STUDENTS_ACTION_STATE_ID__ = id;
+  }
+
   async function hubStudentsAncillaryRequestJson(url, method, payload, options) {
-    const response = await fetch(url, {
-      method: method || 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-AJAX-Request': 'true',
-        'X-Requested-With': 'XMLHttpRequest'
-      },
+    const upperMethod = String(method || 'GET').toUpperCase();
+    const isMutating = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(upperMethod);
+    let requestUrl = String(url || '').trim();
+    const actionStateId = hubStudentsResolveActionStateIdForUrl(requestUrl);
+    const headers = {
+      'X-AJAX-Request': 'true',
+      'X-Requested-With': 'XMLHttpRequest',
+      Accept: 'application/json'
+    };
+    let bodyPayload = payload;
+    if (isMutating && payload && typeof payload === 'object' && actionStateId && !payload.actionStateId) {
+      bodyPayload = { ...payload, actionStateId: actionStateId };
+    }
+    if (!isMutating && actionStateId) {
+      const sep = requestUrl.indexOf('?') >= 0 ? '&' : '?';
+      requestUrl += sep + 'actionStateId=' + encodeURIComponent(actionStateId);
+    }
+    if (actionStateId) headers['X-Action-State-Id'] = actionStateId;
+    if (isMutating && bodyPayload) headers['Content-Type'] = 'application/json';
+    const response = await fetch(requestUrl, {
+      method: upperMethod,
+      headers: headers,
       credentials: 'same-origin',
-      body: payload ? JSON.stringify(payload) : undefined
+      body: bodyPayload ? JSON.stringify(bodyPayload) : undefined
     });
     const result = await response.json().catch(function () {
       return {};
     });
+    hubStudentsRememberEnrollmentActionStateId(
+      result.actionStateId || response.headers.get('x-action-state-id'),
+      requestUrl
+    );
     if (!response.ok || String(result.status || '').toLowerCase() === 'error') {
       if (options && options.allowErrorResult) return result;
       throw new Error(result.message || 'Request failed.');
@@ -2569,7 +2715,9 @@
       },
       onAfterOneShotSuccess: async function () {
         const profile = hubStudentsActiveProfile;
-        if (profile && profile.id) await loadHubStudentProfile(profile.id);
+        if (profile && profile.id) {
+          await hubStudentsRefreshProfileSections(profile.id, [HUB_STUDENTS_PROFILE_SECTIONS.programRegs]);
+        }
       }
     });
     global.ProgramRegistrationShortcut.install();
@@ -2650,7 +2798,7 @@
       linkId: studentId,
       focus: String(focus || 'full').trim() || 'full',
       onSaved: function () {
-        return loadHubStudentProfile(studentId);
+        return hubStudentsRefreshProfileSections(studentId, [HUB_STUDENTS_PROFILE_SECTIONS.personal]);
       }
     });
   }
@@ -2658,6 +2806,7 @@
   function configureHubStudentsAncillaryManagers() {
     if (hubStudentsManagersConfigured) return;
     hubStudentsManagersConfigured = true;
+    hubStudentsSeedEnrollmentActionStateId();
     const canEdit = hubStudentsCanEditClb();
     const shared = {
       requestJson: hubStudentsAncillaryRequestJson,
@@ -2733,14 +2882,55 @@
         showMsg: hubStudentsShowSimpleMsg,
         onClosed: function () {
           const profile = hubStudentsActiveProfile;
-          if (profile && profile.id) return loadHubStudentProfile(profile.id);
-        }
+          if (profile && profile.id) {
+            return hubStudentsRefreshProfileSections(profile.id, [
+              HUB_STUDENTS_PROFILE_SECTIONS.enrollments,
+              HUB_STUDENTS_PROFILE_SECTIONS.onHolds
+            ]);
+          }
+        },
+        showBusy: hubStudentsShowBusy,
+        hideBusy: hubStudentsHideBusy
       });
     }
     if (typeof global.installEnrollmentCloseReasonPicker === 'function') {
-      global.installEnrollmentCloseReasonPicker({
+      const hubCloseReasonPicker = global.installEnrollmentCloseReasonPicker({
         textareaId: 'close_reasonEnd',
-        pickButtonId: 'btnPickCloseReasonEnd'
+        pickButtonId: 'btnPickCloseReasonEnd',
+        initialReasons: global.__HUB_ENROLLMENT_CLOSE_REASONS__ || [],
+        canManageCatalog: global.__HUB_CAN_MANAGE_ENROLLMENT_CLOSE_REASONS__ === true,
+        getActionStateId: hubStudentsResolveActionStateId,
+        messageBox: async function (opts) {
+          if (typeof global.showMessageModal === 'function') {
+            return global.showMessageModal({
+              title: opts?.title,
+              icon: opts?.icon,
+              message: opts?.message,
+              html: Boolean(opts?.html),
+              buttons: opts?.buttons
+            });
+          }
+          await hubStudentsShowSimpleMsg(String(opts?.title || 'Notice'), String(opts?.icon || 'info'), String(opts?.message || ''));
+          return opts?.buttons?.[0]?.text || 'OK';
+        }
+      });
+      hubCloseReasonPicker.bindPickButton('btnPickEditCloseReasonEnd', 'edit_closeReasonEnd');
+    }
+    if (global.HubStudentsEnrollmentPeriodEdit) {
+      global.HubStudentsEnrollmentPeriodEdit.configure({
+        requestJson: hubStudentsAncillaryRequestJson,
+        showMsg: hubStudentsShowSimpleMsg,
+        showBusy: hubStudentsShowBusy,
+        hideBusy: hubStudentsHideBusy,
+        onSaved: function () {
+          const profile = hubStudentsActiveProfile;
+          if (profile && profile.id) {
+            return hubStudentsRefreshProfileSections(profile.id, [
+              HUB_STUDENTS_PROFILE_SECTIONS.enrollments,
+              HUB_STUDENTS_PROFILE_SECTIONS.onHolds
+            ]);
+          }
+        }
       });
     }
   }
@@ -2754,6 +2944,22 @@
       if (personFocusBtn) {
         event.preventDefault();
         openHubStudentsPersonProfileModal(personFocusBtn.getAttribute('data-hub-students-person-focus') || 'full');
+        return;
+      }
+      const editEnrollmentBtn = event.target.closest('[data-hub-students-edit-enrollment]');
+      if (editEnrollmentBtn) {
+        event.preventDefault();
+        if (!hubStudentsCanEditClb()) return;
+        const profile = hubStudentsActiveProfile;
+        const periodId = String(editEnrollmentBtn.getAttribute('data-hub-students-edit-enrollment') || '').trim();
+        if (!profile || !profile.id || !periodId) return;
+        const row = (Array.isArray(profile.classEnrollments) ? profile.classEnrollments : [])
+          .find(function (item) { return String(item?.id || '') === periodId; });
+        if (row && global.HubStudentsEnrollmentPeriodEdit) {
+          void global.HubStudentsEnrollmentPeriodEdit.openForEnrollmentRow(row, profile.id).catch(function (error) {
+            void hubStudentsShowSimpleMsg('Edit enrollment', 'warning', error && error.message ? error.message : 'Unable to open enrollment editor.');
+          });
+        }
         return;
       }
       const closeEnrollmentBtn = event.target.closest('[data-hub-students-close-enrollment]');
@@ -2796,7 +3002,7 @@
           studentLabel: label,
           editEntryId: editEntryId,
           onSaved: function () {
-            return loadHubStudentProfile(profile.id);
+            return hubStudentsRefreshProfileSections(profile.id, [HUB_STUDENTS_PROFILE_SECTIONS.clb]);
           }
         });
         return;
@@ -2822,7 +3028,7 @@
           studentLabel: label,
           editLinkId: editLinkId,
           onSaved: function () {
-            return loadHubStudentProfile(profile.id);
+            return hubStudentsRefreshProfileSections(profile.id, [HUB_STUDENTS_PROFILE_SECTIONS.referrals]);
           }
         });
         return;
@@ -2839,15 +3045,17 @@
       ).trim();
       const isAdd = Boolean(addBtn);
       const label = String(profile.name || profile.id).trim();
-      const onSaved = function () {
-        return loadHubStudentProfile(profile.id);
-      };
       if (cardKey === 'claims' && global.StudentClaimNumbersManager) {
         global.StudentClaimNumbersManager.open({
           studentId: profile.id,
           studentLabel: label,
           openEditorOnShow: isAdd,
-          onSaved: onSaved
+          onSaved: function () {
+            return hubStudentsRefreshProfileSections(profile.id, [
+              HUB_STUDENTS_PROFILE_SECTIONS.claims,
+              HUB_STUDENTS_PROFILE_SECTIONS.personal
+            ]);
+          }
         });
       }
       if (cardKey === 'referrals' && global.StudentReferralLinksManager) {
@@ -2855,7 +3063,9 @@
           studentId: profile.id,
           studentLabel: label,
           openEditorOnShow: isAdd,
-          onSaved: onSaved
+          onSaved: function () {
+            return hubStudentsRefreshProfileSections(profile.id, [HUB_STUDENTS_PROFILE_SECTIONS.referrals]);
+          }
         });
       }
       if (cardKey === 'clb' && global.RollingStudentClbManager) {
@@ -2863,7 +3073,9 @@
           studentId: profile.id,
           studentLabel: label,
           openEditorOnShow: isAdd,
-          onSaved: onSaved
+          onSaved: function () {
+            return hubStudentsRefreshProfileSections(profile.id, [HUB_STUDENTS_PROFILE_SECTIONS.clb]);
+          }
         });
       }
     });

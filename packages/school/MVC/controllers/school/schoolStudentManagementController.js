@@ -12,6 +12,7 @@ const { resolveOrgTodayFromRequest } = requireCoreModule('MVC/utils/timezoneUtil
 const { getActiveOrgIdOrThrow, canCreateOrgScopedItem } = requireCoreModule('MVC/utils/orgContextUtils');
 const { buildHubProgramChoicesFromPrograms } = require('../../services/school/programRegistrationChoiceUtils');
 const schoolSectionSymbolService = require('../../services/school/schoolSectionSymbolService');
+const enrollmentCloseReasonPolicyModel = require('../../models/school/enrollmentCloseReasonPolicyModel');
 
 async function canEditStudentClbForUser(reqUser) {
   return Boolean(await adminAuthorityService.isAdminForRequestAsync(
@@ -41,6 +42,19 @@ exports.showStudentManagementPage = async (req, res) => {
     const programs = await dataService.fetchAllData('programs', {}, req.user);
     const hubProgramChoices = buildHubProgramChoicesFromPrograms(programs, activeOrgId);
     const hubStudentsWaitSymbol = await schoolSectionSymbolService.resolveSearchWaitSymbol(req.user);
+    const enrollmentCloseReasonPolicy = await enrollmentCloseReasonPolicyModel.getPolicyForOrg(activeOrgId);
+    const enrollmentCloseReasons = Array.isArray(enrollmentCloseReasonPolicy?.reasons)
+      ? enrollmentCloseReasonPolicy.reasons
+      : [];
+    const canManageEnrollmentCloseReasons = Boolean(await adminAuthorityService.isAdminForRequestAsync(
+      req.user,
+      SECTIONS.SCHOOL_CLASSES,
+      OPERATIONS.UPDATE,
+      {
+        orgId: activeOrgId,
+        section: { id: SECTIONS.SCHOOL_CLASSES, category: 'SCHOOL' }
+      }
+    ));
     const orgToday = String(resolveOrgTodayFromRequest(req) || req.user?.orgToday || '').trim();
     res.render('school/studentManagement', {
       title: 'School Student Management',
@@ -54,6 +68,9 @@ exports.showStudentManagementPage = async (req, res) => {
       canCreateProgramRegistrations,
       hubProgramChoices,
       hubStudentsWaitSymbol,
+      enrollmentCloseReasons,
+      canManageEnrollmentCloseReasons,
+      actionStateId: req.actionStateId,
       orgToday,
       cycleStartDate: '',
       cycleEndDate: '',

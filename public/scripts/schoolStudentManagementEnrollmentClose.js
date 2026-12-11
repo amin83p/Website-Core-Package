@@ -4,7 +4,9 @@
   let deps = {
     requestJson: null,
     showMsg: null,
-    onClosed: null
+    onClosed: null,
+    showBusy: null,
+    hideBusy: null
   };
   let approvedCloseStatusPayload = null;
   let wired = false;
@@ -110,6 +112,7 @@
   async function submitClosePeriod() {
     const periodId = clean(qs('close_periodId')?.value);
     const payload = readCloseStatusPayload();
+    if (typeof deps.showBusy === 'function') deps.showBusy('Updating enrollment…');
     try {
       if (payload.targetStatus === 'withdrawn') {
         if (!periodId || !payload.effectiveDate || !payload.reason) {
@@ -141,6 +144,8 @@
       }
     } catch (error) {
       if (deps.showMsg) await deps.showMsg('Close Enrollment', 'warning', error.message || 'Unable to update enrollment status.');
+    } finally {
+      if (typeof deps.hideBusy === 'function') deps.hideBusy();
     }
   }
 

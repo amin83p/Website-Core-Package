@@ -567,4 +567,5 @@
 <%- include('studentClbModal') %>
 <%- include('personProfileEditModal') %>
 <%- include('enrollmentPeriodCloseModal') %>
+<%- include('enrollmentPeriodEditModal', { cycleStartDate: typeof cycleStartDate !== 'undefined' ? cycleStartDate : '', cycleEndDate: typeof cycleEndDate !== 'undefined' ? cycleEndDate : '', funderOptions: [] }) %>
 <%- include('enrollmentCloseReasonPickerModal') %>
