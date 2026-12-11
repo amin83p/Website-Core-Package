@@ -83,6 +83,7 @@ const attendanceMatrixPolicyModel = require('../../models/school/attendanceMatri
 const attendanceMatrixMetricsService = require('../../services/school/attendanceMatrixMetricsService');
 const attendanceAccessService = require('../../services/school/attendanceAccessService');
 const enrollmentCloseReasonPolicyModel = require('../../models/school/enrollmentCloseReasonPolicyModel');
+const { enrichProgramChoices, buildProgramLookup } = require('../../services/school/programRegistrationChoiceUtils');
 const PERSON_QUERY_OPTIONS = Object.freeze({ enrichment: { includeSchoolRoles: false } });
 
 function roundMoney(value) {
@@ -1546,6 +1547,10 @@ async function showRollingEnrollmentPage(req, res) {
       OPERATIONS.UPDATE
     );
 
+    const rollingProgramChoicesBase = buildRollingEnrollmentProgramChoices(classData);
+    const orgPrograms = await schoolDataService.fetchAllData('programs', {}, req.user);
+    const enrollmentProgramChoices = enrichProgramChoices(rollingProgramChoicesBase, buildProgramLookup(orgPrograms));
+
     res.render('school/class/rollingEnrollment', {
       title: `Rolling Enrollment: ${classData?.title || classData?.id || ''}`,
       classData,
@@ -1553,7 +1558,7 @@ async function showRollingEnrollmentPage(req, res) {
       studentOptions,
       funderOptions,
       periodRows,
-      enrollmentProgramChoices: buildRollingEnrollmentProgramChoices(classData),
+      enrollmentProgramChoices,
       canCreateProgramRegistrations: await canCreateOrgScopedItem(req.user, { scopeLabel: 'program registrations' }),
       canCreatePriorSubjectCredits: await canAccessSchoolOperation(req.user, SECTIONS.SCHOOL_PRIOR_SUBJECT_CREDITS, OPERATIONS.CREATE),
       tableName: ROLLING_ENROLLMENT_TABLE_NAME,

@@ -7,6 +7,11 @@ const { evaluateCanCreateSurvey } = require('./postTrainingSurveyController');
 const { SECTIONS, OPERATIONS } = require('../../../config/accessConstants');
 const attendanceAccessService = require('../../services/school/attendanceAccessService');
 const { getAttendanceAccessForRequest } = require('../../services/school/attendanceMatrixAccessService');
+const dataService = require('../../services/school/schoolDataService');
+const { resolveOrgTodayFromRequest } = requireCoreModule('MVC/utils/timezoneUtils');
+const { getActiveOrgIdOrThrow, canCreateOrgScopedItem } = requireCoreModule('MVC/utils/orgContextUtils');
+const { buildHubProgramChoicesFromPrograms } = require('../../services/school/programRegistrationChoiceUtils');
+const schoolSectionSymbolService = require('../../services/school/schoolSectionSymbolService');
 
 async function canEditStudentClbForUser(reqUser) {
   return Boolean(await adminAuthorityService.isAdminForRequestAsync(
@@ -31,6 +36,12 @@ exports.showStudentManagementPage = async (req, res) => {
     const canEditStudentClb = await canEditStudentClbForUser(req.user);
     const canUsePostTrainingSurveys = await evaluateCanCreateSurvey(req.user, req.ip);
     const canExportStudentAttendanceExcel = await canExportStudentAttendanceExcelForUser(req);
+    const activeOrgId = getActiveOrgIdOrThrow(req.user);
+    const canCreateProgramRegistrations = await canCreateOrgScopedItem(req.user, { scopeLabel: 'program registrations' });
+    const programs = await dataService.fetchAllData('programs', {}, req.user);
+    const hubProgramChoices = buildHubProgramChoicesFromPrograms(programs, activeOrgId);
+    const hubStudentsWaitSymbol = await schoolSectionSymbolService.resolveSearchWaitSymbol(req.user);
+    const orgToday = String(resolveOrgTodayFromRequest(req) || req.user?.orgToday || '').trim();
     res.render('school/studentManagement', {
       title: 'School Student Management',
       bodyClass: 'school-student-management-page',
@@ -40,6 +51,12 @@ exports.showStudentManagementPage = async (req, res) => {
       canEditStudentClb,
       canUsePostTrainingSurveys,
       canExportStudentAttendanceExcel,
+      canCreateProgramRegistrations,
+      hubProgramChoices,
+      hubStudentsWaitSymbol,
+      orgToday,
+      cycleStartDate: '',
+      cycleEndDate: '',
       user: req.user
     });
   } catch (error) {

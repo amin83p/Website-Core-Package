@@ -42,13 +42,150 @@
   ];
   let hubStudentsActiveProfile = null;
   let hubStudentsManagersConfigured = false;
+  let hubStudentsSearchPending = 0;
+  let hubStudentsProgramShortcutConfigured = false;
+  let hubStudentsCollapsibleBound = false;
 
   function hubStudentsCanEditClb() {
     return global.__HUB_STUDENTS_CAN_EDIT_CLB__ === true;
   }
 
+  function hubStudentsCanCreateProgramReg() {
+    return global.__HUB_STUDENTS_CAN_CREATE_PROGRAM_REG__ === true;
+  }
+
   function hubStudentsCanExportAttendanceExcel() {
     return global.__HUB_STUDENTS_CAN_EXPORT_ATTENDANCE_EXCEL__ === true;
+  }
+
+  function hubStudentsResolveWaitSymbol() {
+    const sym = global.__HUB_STUDENTS_WAIT_SYMBOL__;
+    if (!sym || typeof sym !== 'object') return null;
+    const type = String(sym.type || '').trim().toLowerCase();
+    const value = String(sym.value || '').trim();
+    if (!type || !value) return null;
+    return { type: type, value: value };
+  }
+
+  function hubStudentsWaitSymbolMarkup(variant) {
+    const isHero = variant === 'hero';
+    const sym = hubStudentsResolveWaitSymbol();
+    if (sym) {
+      if (sym.type === 'image') {
+        if (isHero) {
+          return '<div class="hub-students-hero-wait-symbol" style="background-image:url('
+            + JSON.stringify(sym.value)
+            + ')" role="presentation" aria-hidden="true"></div>';
+        }
+        return '<span class="hub-students-wait-scene-symbol-surface"><img class="hub-students-wait-symbol-media hub-students-wait-symbol-media--seamless" src="' + escapeHtml(sym.value) + '" alt="" aria-hidden="true"></span>';
+      }
+      if (sym.type === 'class') {
+        const heroClass = isHero ? ' hub-students-hero-wait-symbol-icon' : ' hub-students-wait-symbol-icon';
+        return '<i class="' + escapeHtml(sym.value) + ' hub-students-wait-symbol-media' + heroClass + '" aria-hidden="true"></i>';
+      }
+    }
+    const spinnerClass = isHero
+      ? 'spinner-border text-primary hub-students-hero-wait-fallback-spinner'
+      : 'spinner-border text-primary hub-students-wait-fallback-spinner';
+    return [
+      '<div class="' + spinnerClass + '" role="status" aria-hidden="true">',
+      '<span class="visually-hidden">Loading...</span>',
+      '</div>'
+    ].join('');
+  }
+
+  function hubStudentsSearchSceneHtml(caption) {
+    const text = String(caption || 'Searching students…');
+    return [
+      '<div class="hub-students-wait-scene-wrap hub-students-wait-scene-wrap--inline" aria-live="polite" role="status">',
+      hubStudentsWaitSymbolMarkup('inline'),
+      '<div class="hub-students-wait-scene-caption">' + escapeHtml(text) + '</div>',
+      '</div>'
+    ].join('');
+  }
+
+  function hubStudentsHeroUsesIntegratedWaitImage() {
+    const sym = hubStudentsResolveWaitSymbol();
+    return !!(sym && sym.type === 'image');
+  }
+
+  function hubStudentsSyncHeroLoadingVisual(isLoading) {
+    const emptyHero = document.getElementById('hubStudentsEmptyHero');
+    if (!emptyHero) return;
+    const core = emptyHero.querySelector('.hub-students-empty-hero-logo-core');
+    if (!core) return;
+    if (!isLoading || !hubStudentsHeroUsesIntegratedWaitImage()) {
+      core.classList.remove('hub-students-empty-hero-logo-core--wait-image');
+      core.style.removeProperty('--hub-hero-wait-image');
+      return;
+    }
+    const sym = hubStudentsResolveWaitSymbol();
+    core.classList.add('hub-students-empty-hero-logo-core--wait-image');
+    core.style.setProperty('--hub-hero-wait-image', 'url(' + JSON.stringify(sym.value) + ')');
+  }
+
+  function hubStudentsHeroLoadingSceneHtml(caption) {
+    const text = String(caption || 'Loading student…');
+    if (hubStudentsHeroUsesIntegratedWaitImage()) {
+      return [
+        '<div class="hub-students-wait-scene-wrap hub-students-wait-scene-wrap--hero hub-students-wait-scene-wrap--integrated" aria-live="polite" role="status">',
+        '<div class="hub-students-wait-scene-caption hub-students-hero-wait-caption">' + escapeHtml(text) + '</div>',
+        '</div>'
+      ].join('');
+    }
+    return [
+      '<div class="hub-students-wait-scene-wrap hub-students-wait-scene-wrap--hero" aria-live="polite" role="status">',
+      hubStudentsWaitSymbolMarkup('hero'),
+      '<div class="hub-students-wait-scene-caption hub-students-hero-wait-caption">' + escapeHtml(text) + '</div>',
+      '</div>'
+    ].join('');
+  }
+
+  function hubStudentsCollapsibleCardHeader(cardKey, iconClass, title, actionsHtml) {
+    return [
+      '<div class="hub-students-card-header hub-students-card-header--split">',
+      '<button type="button" class="hub-students-card-toggle hub-students-panel-toggle" data-hub-students-card-toggle="',
+      escapeHtml(cardKey),
+      '" aria-expanded="true">',
+      '<span class="hub-students-panel-chevron" aria-hidden="true">▸</span>',
+      '<span class="hub-students-card-toggle-title"><i class="bi ' + iconClass + ' me-2"></i>' + escapeHtml(title) + '</span>',
+      '</button>',
+      actionsHtml || '',
+      '</div>'
+    ].join('');
+  }
+
+  function hubStudentsCollapsibleCardWrap(cardKey, headerHtml, bodyHtml, extraSectionAttrs) {
+    return [
+      '<section class="hub-students-card hub-students-collapsible-panel is-open" data-hub-students-card="',
+      escapeHtml(cardKey),
+      '" data-hub-students-collapsible="',
+      escapeHtml(cardKey),
+      '"',
+      extraSectionAttrs ? ' ' + extraSectionAttrs : '',
+      '>',
+      headerHtml,
+      '<div class="hub-students-card-collapsible-body">',
+      bodyHtml,
+      '</div>',
+      '</section>'
+    ].join('');
+  }
+
+  function hubStudentsSideCardToggleHeader(collapsibleKey, iconClass, title, actionsHtml) {
+    return [
+      '<div class="hub-students-side-card-header hub-students-card-header--split">',
+      '<button type="button" class="hub-students-side-card-toggle hub-students-panel-toggle" data-hub-students-card-toggle="',
+      escapeHtml(collapsibleKey),
+      '" aria-expanded="true">',
+      '<span class="hub-students-panel-chevron" aria-hidden="true">▸</span>',
+      '<span class="hub-students-card-toggle-title"><i class="bi ' + iconClass + ' me-2"></i>' + escapeHtml(title) + '</span>',
+      '</button>',
+      '<div class="hub-students-side-card-header-actions d-flex flex-wrap gap-1 justify-content-end">',
+      actionsHtml || '',
+      '</div>',
+      '</div>'
+    ].join('');
   }
 
   let hubStudentsWcbSummarySelection = null;
@@ -704,12 +841,8 @@
       hubStudentsStopBorderLights();
       return;
     }
-    if (emptyHero.classList.contains('hub-students-empty-hero-page--loading')) {
-      hubStudentsStopBorderLights();
-      return;
-    }
     const wrap = emptyHero.querySelector('.hub-students-empty-hero-logo-wrap');
-    if (wrap && !wrap.classList.contains('is-loading')) {
+    if (wrap) {
       hubStudentsStartBorderLights(wrap);
     }
   }
@@ -722,15 +855,16 @@
       '<div class="hub-students-empty-hero-logo-wrap" aria-hidden="true">',
       '<span class="hub-students-empty-hero-logo-core">',
       '<div class="hub-students-empty-hero-border-lights" aria-hidden="true"></div>',
+      '<div class="hub-students-empty-hero-brand">',
       logoUrl
         ? '<img class="hub-students-empty-hero-logo" src="' + escapeHtml(logoUrl) + '" alt="" onerror="this.style.display=\'none\';this.nextElementSibling?.classList.remove(\'d-none\');">'
         : '',
       '<i class="bi bi-mortarboard hub-students-empty-hero-fallback' + (logoUrl ? ' d-none' : '') + '"></i>',
-      '</span>',
-      '<div class="hub-students-empty-hero-loading d-none" aria-live="polite">',
-      '<span class="spinner-border spinner-border-sm text-primary hub-students-empty-hero-loading-spinner" role="status" aria-hidden="true"></span>',
-      '<span class="hub-students-empty-hero-loading-text">Loading student…</span>',
       '</div>',
+      '<div class="hub-students-empty-hero-loading d-none" aria-live="polite">',
+      hubStudentsHeroLoadingSceneHtml('Loading student…'),
+      '</div>',
+      '</span>',
       '</div>'
     ].join('');
     hubStudentsSyncEmptyHeroBorderLights();
@@ -752,6 +886,7 @@
       if (loadingEl) loadingEl.classList.toggle('d-none', mode !== 'logo-loading');
       const logoWrap = emptyHero.querySelector('.hub-students-empty-hero-logo-wrap');
       if (logoWrap) logoWrap.classList.toggle('is-loading', mode === 'logo-loading');
+      hubStudentsSyncHeroLoadingVisual(mode === 'logo-loading');
       hubStudentsSyncEmptyHeroBorderLights();
     } else {
       hubStudentsStopBorderLights();
@@ -765,9 +900,22 @@
     });
   }
 
+  function hubStudentsUpdateAddProgramButtonState(hasStudent) {
+    const btn = document.getElementById('hubStudentsAddProgramBtn');
+    if (!btn) return;
+    const canCreate = hubStudentsCanCreateProgramReg();
+    if (!canCreate) {
+      btn.classList.add('d-none');
+      return;
+    }
+    btn.classList.remove('d-none');
+    btn.disabled = !hasStudent;
+  }
+
   function setHubStudentsWorkspaceSelectionState(hasStudent) {
     setHubStudentsWorkspaceView(hasStudent ? 'student' : 'logo');
     hubStudentsUpdateQuickActionsState(hasStudent);
+    hubStudentsUpdateAddProgramButtonState(hasStudent);
   }
 
   let hubStudentsPendingDateRangeTool = '';
@@ -1670,7 +1818,7 @@
   function hubStudentsCardHeaderHtml(iconClass, title, cardKey) {
     const actions = hubStudentsCanEditClb()
       ? [
-        '<div class="hub-students-card-actions d-flex flex-wrap gap-1">',
+        '<div class="hub-students-card-actions d-flex flex-wrap gap-1" data-hub-students-stop-toggle="1">',
         '<button type="button" class="btn btn-sm btn-outline-secondary" data-hub-students-manage="' + escapeHtml(cardKey) + '">',
         '<i class="bi bi-pencil-square me-1"></i>Manage</button>',
         '<button type="button" class="btn btn-sm btn-outline-primary" data-hub-students-add="' + escapeHtml(cardKey) + '">',
@@ -1678,12 +1826,7 @@
         '</div>'
       ].join('')
       : '';
-    return [
-      '<div class="hub-students-card-header hub-students-card-header--split">',
-      '<span><i class="bi ' + iconClass + ' me-2"></i>' + escapeHtml(title) + '</span>',
-      actions,
-      '</div>'
-    ].join('');
+    return hubStudentsCollapsibleCardHeader(cardKey, iconClass, title, actions);
   }
 
   function renderHubStudentsClaimsListHtml(claimNumbers) {
@@ -1700,8 +1843,12 @@
         const primary = claim?.isPrimary === true
           ? '<span class="hub-students-claim-chip-primary">Primary</span>'
           : '';
+        const claimId = String(claim?.id || '').trim();
+        const chipAttrs = claimId
+          ? ' class="hub-students-claim-chip hub-students-claim-chip--clickable" data-hub-students-claim-id="' + escapeHtml(claimId) + '" role="button" tabindex="0"'
+          : ' class="hub-students-claim-chip"';
         return [
-          '<div class="hub-students-claim-chip">',
+          '<div' + chipAttrs + '>',
           '<div class="hub-students-claim-chip-label">' + escapeHtml(label || 'Claim') + '</div>',
           '<div class="hub-students-claim-chip-number">' + escapeHtml(number || '—') + '</div>',
           notes ? '<div class="hub-students-claim-chip-notes">' + escapeHtml(notes) + '</div>' : '',
@@ -1774,20 +1921,20 @@
     const card = document.querySelector('[data-hub-students-card="referrals"]');
     if (!card) return;
     if (!profile || !profile.id) {
-      card.innerHTML = [
+      card.outerHTML = hubStudentsCollapsibleCardWrap(
+        'referrals',
         hubStudentsCardHeaderHtml('bi-people', 'Referrals', 'referrals'),
         '<div class="hub-students-card-empty">Select a student to view referrals.</div>'
-      ].join('');
+      );
       return;
     }
     const linkCount = Array.isArray(profile.referralLinks) ? profile.referralLinks.length : 0;
     const title = 'Referrals' + (linkCount ? ' (' + linkCount + ')' : '');
-    card.innerHTML = [
+    card.outerHTML = hubStudentsCollapsibleCardWrap(
+      'referrals',
       hubStudentsCardHeaderHtml('bi-people', title, 'referrals'),
-      '<div class="hub-students-card-body">',
-      renderHubStudentsReferralsListHtml(profile.referralLinks),
-      '</div>'
-    ].join('');
+      '<div class="hub-students-card-body">' + renderHubStudentsReferralsListHtml(profile.referralLinks) + '</div>'
+    );
     requestAnimationFrame(function () {
       hubStudentsSyncCardHeights();
     });
@@ -1797,20 +1944,20 @@
     const card = document.querySelector('[data-hub-students-card="claims"]');
     if (!card) return;
     if (!profile || !profile.id) {
-      card.innerHTML = [
+      card.outerHTML = hubStudentsCollapsibleCardWrap(
+        'claims',
         hubStudentsCardHeaderHtml('bi-card-checklist', 'Claim numbers', 'claims'),
         '<div class="hub-students-card-empty">Select a student to view claim numbers.</div>'
-      ].join('');
+      );
       return;
     }
     const claimCount = Array.isArray(profile.claimNumbers) ? profile.claimNumbers.length : 0;
     const title = 'Claim numbers' + (claimCount ? ' (' + claimCount + ')' : '');
-    card.innerHTML = [
+    card.outerHTML = hubStudentsCollapsibleCardWrap(
+      'claims',
       hubStudentsCardHeaderHtml('bi-card-checklist', title, 'claims'),
-      '<div class="hub-students-card-body">',
-      renderHubStudentsClaimsListHtml(profile.claimNumbers),
-      '</div>'
-    ].join('');
+      '<div class="hub-students-card-body">' + renderHubStudentsClaimsListHtml(profile.claimNumbers) + '</div>'
+    );
     requestAnimationFrame(function () {
       hubStudentsSyncCardHeights();
     });
@@ -1820,30 +1967,31 @@
     const card = document.querySelector('[data-hub-students-card="clb"]');
     if (!card) return;
     if (!profile || !profile.id) {
-      card.innerHTML = [
+      card.outerHTML = hubStudentsCollapsibleCardWrap(
+        'clb',
         hubStudentsCardHeaderHtml('bi-bar-chart-steps', 'CLB entries', 'clb'),
         '<div class="hub-students-card-empty">Select a student to view CLB entries.</div>'
-      ].join('');
+      );
       return;
     }
     const entryCount = Array.isArray(profile.clbLevelHistory) ? profile.clbLevelHistory.length : 0;
     const title = 'CLB entries' + (entryCount ? ' (' + entryCount + ')' : '');
-    card.innerHTML = [
+    card.outerHTML = hubStudentsCollapsibleCardWrap(
+      'clb',
       hubStudentsCardHeaderHtml('bi-bar-chart-steps', title, 'clb'),
-      '<div class="hub-students-card-body">',
-      renderHubStudentsClbListHtml(profile.clbLevelHistory),
-      '</div>'
-    ].join('');
+      '<div class="hub-students-card-body">' + renderHubStudentsClbListHtml(profile.clbLevelHistory) + '</div>'
+    );
   }
 
   function renderHubStudentsPersonalCard(profile) {
     const card = document.querySelector('[data-hub-students-card="personal"]');
     if (!card) return;
     if (!profile || !profile.id) {
-      card.innerHTML = [
-        '<div class="hub-students-card-header"><i class="bi bi-person-vcard me-2"></i>Personal information</div>',
+      card.outerHTML = hubStudentsCollapsibleCardWrap(
+        'personal',
+        hubStudentsCollapsibleCardHeader('personal', 'bi-person-vcard', 'Personal information', ''),
         '<div class="hub-students-card-empty" style="color:#000;">Select a student to view personal information.</div>'
-      ].join('');
+      );
       return;
     }
     const nameHtml = hubStudentsNameLinkHtml(profile);
@@ -1854,8 +2002,7 @@
       customId ? '<div class="hub-students-hero-id-meta">' + escapeHtml(customId) + '</div>' : '',
       studentNumber && studentNumber !== customId ? '<div class="hub-students-hero-id-meta">' + escapeHtml(studentNumber) + '</div>' : ''
     ].join('');
-    card.innerHTML = [
-      '<div class="hub-students-card-header"><i class="bi bi-person-vcard me-2"></i>Personal information</div>',
+    const personalBody = [
       '<div class="hub-students-card-body">',
       '<div class="hub-students-hero">',
       '<div class="hub-students-hero-main">',
@@ -1877,6 +2024,11 @@
       '</div>',
       '</div>'
     ].join('');
+    card.outerHTML = hubStudentsCollapsibleCardWrap(
+      'personal',
+      hubStudentsCollapsibleCardHeader('personal', 'bi-person-vcard', 'Personal information', ''),
+      personalBody
+    );
     requestAnimationFrame(function () {
       hubStudentsSyncCardHeights();
     });
@@ -1885,19 +2037,26 @@
   function setHubStudentsPersonalCardLoading() {
     const card = document.querySelector('[data-hub-students-card="personal"]');
     if (!card) return;
-    card.innerHTML = [
-      '<div class="hub-students-card-header"><i class="bi bi-person-vcard me-2"></i>Personal information</div>',
-      '<div class="hub-students-card-empty"><div class="spinner-border spinner-border-sm text-primary me-2" role="status"></div>Loading student...</div>'
-    ].join('');
+    card.outerHTML = hubStudentsCollapsibleCardWrap(
+      'personal',
+      hubStudentsCollapsibleCardHeader('personal', 'bi-person-vcard', 'Personal information', ''),
+      [
+        '<div class="hub-students-card-empty text-muted small d-flex align-items-center justify-content-center gap-2">',
+        '<span class="spinner-border spinner-border-sm text-primary" role="status" aria-hidden="true"></span>',
+        '<span>Loading student…</span>',
+        '</div>'
+      ].join('')
+    );
   }
 
   function setHubStudentsPersonalCardError(message) {
     const card = document.querySelector('[data-hub-students-card="personal"]');
     if (!card) return;
-    card.innerHTML = [
-      '<div class="hub-students-card-header"><i class="bi bi-person-vcard me-2"></i>Personal information</div>',
+    card.outerHTML = hubStudentsCollapsibleCardWrap(
+      'personal',
+      hubStudentsCollapsibleCardHeader('personal', 'bi-person-vcard', 'Personal information', ''),
       '<div class="hub-students-card-empty text-danger">' + escapeHtml(message || 'Unable to load profile.') + '</div>'
-    ].join('');
+    );
   }
 
   async function loadHubStudentProfile(studentId) {
@@ -1921,6 +2080,7 @@
       renderHubStudentsEnrollmentsCard(null);
       renderHubStudentsOnHoldsCard(null);
       hubStudentsUpdateQuickActionsState(false);
+      hubStudentsUpdateAddProgramButtonState(false);
       return;
     }
     if (hubStudentsProfileAbort) {
@@ -1953,7 +2113,9 @@
       renderHubStudentsProgramRegsCard(hubStudentsActiveProfile);
       renderHubStudentsEnrollmentsCard(hubStudentsActiveProfile);
       renderHubStudentsOnHoldsCard(hubStudentsActiveProfile);
-      hubStudentsUpdateQuickActionsState(Boolean(hubStudentsActiveProfile && hubStudentsActiveProfile.id));
+      const hasStudent = Boolean(hubStudentsActiveProfile && hubStudentsActiveProfile.id);
+      hubStudentsUpdateQuickActionsState(hasStudent);
+      hubStudentsUpdateAddProgramButtonState(hasStudent);
     } catch (error) {
       if (error && error.name === 'AbortError') return;
       hubStudentsActiveProfile = null;
@@ -1967,6 +2129,7 @@
       renderHubStudentsEnrollmentsCard(null);
       renderHubStudentsOnHoldsCard(null);
       hubStudentsUpdateQuickActionsState(false);
+      hubStudentsUpdateAddProgramButtonState(false);
     }
   }
 
@@ -1975,6 +2138,13 @@
     if (!list) return;
     list.innerHTML = '';
     hubStudentsSuggestActiveIndex = -1;
+  }
+
+  function renderHubStudentsSuggestLoading() {
+    const list = document.getElementById('hubStudentsSuggestList');
+    if (!list) return;
+    hubStudentsSuggestActiveIndex = -1;
+    list.innerHTML = '<li class="hub-students-suggest-loading">' + hubStudentsSearchSceneHtml('Searching students…') + '</li>';
   }
 
   function renderHubStudentsSuggestList(results) {
@@ -2080,12 +2250,12 @@
 
   function hubStudentsRenderCollapsiblePanel(panelKey, title, bodyHtml) {
     return [
-      '<div class="hub-students-panel hub-students-collapsible-panel" data-hub-students-panel="' + escapeHtml(panelKey) + '">',
-      '<button type="button" class="hub-students-panel-title hub-students-panel-toggle" data-hub-students-panel-toggle="' + escapeHtml(panelKey) + '" aria-expanded="false">',
+      '<div class="hub-students-panel hub-students-collapsible-panel is-open" data-hub-students-panel="' + escapeHtml(panelKey) + '">',
+      '<button type="button" class="hub-students-panel-title hub-students-panel-toggle" data-hub-students-panel-toggle="' + escapeHtml(panelKey) + '" aria-expanded="true">',
       '<span class="hub-students-panel-chevron" aria-hidden="true">▸</span>',
       '<span class="flex-grow-1">' + escapeHtml(title) + '</span>',
       '</button>',
-      '<div class="hub-students-panel-body is-collapsed" data-hub-students-panel-body="' + escapeHtml(panelKey) + '">',
+      '<div class="hub-students-panel-body" data-hub-students-panel-body="' + escapeHtml(panelKey) + '">',
       bodyHtml,
       '</div>',
       '</div>'
@@ -2093,22 +2263,31 @@
   }
 
   function bindHubStudentsCollapsiblePanels() {
-    const card = document.querySelector('[data-hub-students-card="personal"]');
-    if (!card) return;
-    card.querySelectorAll('[data-hub-students-panel-toggle]').forEach(function (button) {
-      if (button.dataset.hubStudentsPanelBound === '1') return;
-      button.dataset.hubStudentsPanelBound = '1';
-      button.addEventListener('click', function (event) {
-        event.preventDefault();
-        event.stopPropagation();
-        const key = button.getAttribute('data-hub-students-panel-toggle') || '';
-        const panel = card.querySelector('[data-hub-students-panel="' + key + '"]');
-        const body = card.querySelector('[data-hub-students-panel-body="' + key + '"]');
-        if (!panel || !body) return;
-        const willOpen = !panel.classList.contains('is-open');
-        panel.classList.toggle('is-open', willOpen);
-        body.classList.toggle('is-collapsed', !willOpen);
-        button.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    const root = document.querySelector('[data-student-management-root]');
+    if (!root || hubStudentsCollapsibleBound) return;
+    hubStudentsCollapsibleBound = true;
+    root.addEventListener('click', function (event) {
+      if (event.target.closest('[data-hub-students-stop-toggle]')) return;
+      const toggle = event.target.closest('[data-hub-students-card-toggle], [data-hub-students-panel-toggle]');
+      if (!toggle) return;
+      event.preventDefault();
+      const key = toggle.getAttribute('data-hub-students-card-toggle')
+        || toggle.getAttribute('data-hub-students-panel-toggle')
+        || '';
+      if (!key) return;
+      const panel = root.querySelector('[data-hub-students-collapsible="' + key + '"]')
+        || root.querySelector('[data-hub-students-panel="' + key + '"]');
+      if (!panel) return;
+      const body = panel.querySelector(':scope > .hub-students-card-collapsible-body')
+        || panel.querySelector('[data-hub-students-panel-body="' + key + '"]');
+      if (!body) return;
+      const willOpen = !panel.classList.contains('is-open');
+      panel.classList.toggle('is-open', willOpen);
+      panel.classList.toggle('is-collapsed', !willOpen);
+      body.classList.toggle('is-collapsed', !willOpen);
+      toggle.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      requestAnimationFrame(function () {
+        hubStudentsSyncCardHeights();
       });
     });
   }
@@ -2133,6 +2312,8 @@
     if (hubStudentsSearchAbort) {
       try { hubStudentsSearchAbort.abort(); } catch (error) { /* ignore */ }
     }
+    hubStudentsSearchPending += 1;
+    renderHubStudentsSuggestLoading();
     hubStudentsSearchAbort = new AbortController();
     try {
       const params = new URLSearchParams();
@@ -2153,6 +2334,8 @@
     } catch (error) {
       if (error && error.name === 'AbortError') return;
       renderHubStudentsSuggestList([]);
+    } finally {
+      hubStudentsSearchPending = Math.max(0, hubStudentsSearchPending - 1);
     }
   }
 
@@ -2274,6 +2457,10 @@
 
   let hubStudentsCardHeightResizeBound = false;
 
+  function hubStudentsCollapsiblePanelOpen(panel) {
+    return !!(panel && panel.classList.contains('is-open') && !panel.classList.contains('is-collapsed'));
+  }
+
   function hubStudentsResetPairedSideCardHeights() {
     ['hubStudentsProgramRegsCard', 'hubStudentsEnrollmentsCard', 'hubStudentsOnHoldsCard'].forEach(function (id) {
       const el = document.getElementById(id);
@@ -2283,26 +2470,32 @@
     });
   }
 
+  function hubStudentsPairSideCardMinHeight(sideCard, referenceEl) {
+    if (!sideCard || sideCard.classList.contains('d-none')) return;
+    if (!hubStudentsCollapsiblePanelOpen(sideCard)) {
+      sideCard.style.minHeight = '';
+      return;
+    }
+    if (!referenceEl || !hubStudentsCollapsiblePanelOpen(referenceEl)) {
+      sideCard.style.minHeight = '';
+      return;
+    }
+    const refHeight = referenceEl.offsetHeight;
+    if (refHeight > 0) sideCard.style.minHeight = refHeight + 'px';
+    else sideCard.style.minHeight = '';
+  }
+
   function hubStudentsMeasurePairedSideCardHeights() {
     const programCard = document.getElementById('hubStudentsProgramRegsCard');
     const enrollmentsCard = document.getElementById('hubStudentsEnrollmentsCard');
     const personalCard = document.querySelector('[data-hub-students-card="personal"]');
     const claimsClbPair = document.getElementById('hubStudentsClaimsClbPair');
-    if (programCard && personalCard && !programCard.classList.contains('d-none')) {
-      const personalHeight = personalCard.offsetHeight;
-      if (personalHeight > 0) programCard.style.minHeight = personalHeight + 'px';
-    }
+    hubStudentsPairSideCardMinHeight(programCard, personalCard);
     if (programCard) void programCard.offsetHeight;
-    if (enrollmentsCard && claimsClbPair && !enrollmentsCard.classList.contains('d-none')) {
-      const pairHeight = claimsClbPair.offsetHeight;
-      if (pairHeight > 0) enrollmentsCard.style.minHeight = pairHeight + 'px';
-    }
+    hubStudentsPairSideCardMinHeight(enrollmentsCard, claimsClbPair);
     const onHoldsCard = document.getElementById('hubStudentsOnHoldsCard');
     const referralsCard = document.querySelector('[data-hub-students-card="referrals"]');
-    if (onHoldsCard && referralsCard && !onHoldsCard.classList.contains('d-none')) {
-      const referralsHeight = referralsCard.offsetHeight;
-      if (referralsHeight > 0) onHoldsCard.style.minHeight = referralsHeight + 'px';
-    }
+    hubStudentsPairSideCardMinHeight(onHoldsCard, referralsCard);
   }
 
   function hubStudentsSyncCardHeights() {
@@ -2326,7 +2519,7 @@
     });
   }
 
-  async function hubStudentsAncillaryRequestJson(url, method, payload) {
+  async function hubStudentsAncillaryRequestJson(url, method, payload, options) {
     const response = await fetch(url, {
       method: method || 'GET',
       headers: {
@@ -2341,9 +2534,61 @@
       return {};
     });
     if (!response.ok || String(result.status || '').toLowerCase() === 'error') {
+      if (options && options.allowErrorResult) return result;
       throw new Error(result.message || 'Request failed.');
     }
     return result;
+  }
+
+  function configureHubStudentsProgramShortcut() {
+    if (hubStudentsProgramShortcutConfigured || !global.ProgramRegistrationShortcut) return;
+    hubStudentsProgramShortcutConfigured = true;
+    const cycle = global.__HUB_PROGRAM_REG_CYCLE__ || {};
+    global.ProgramRegistrationShortcut.configure({
+      canCreate: hubStudentsCanCreateProgramReg(),
+      programChoices: global.__HUB_PROGRAM_CHOICES__ || [],
+      cycleWindow: { startDate: String(cycle.startDate || '').trim(), endDate: String(cycle.endDate || '').trim() },
+      orgToday: String(global.__HUB_PROGRAM_REG_ORG_TODAY__ || '').trim(),
+      defaultNote: '',
+      approveNoteFallback: 'Approved from Student File Management',
+      endpoints: {
+        preview: '/school/programs/register-students/preview',
+        apply: '/school/programs/register-students/apply',
+        approvePrefix: '/school/programs/register-students/approve/'
+      },
+      requestJson: hubStudentsAncillaryRequestJson,
+      showMsg: hubStudentsShowSimpleMsg,
+      htmlEscape: escapeHtml,
+      getStudent: function () {
+        const profile = hubStudentsActiveProfile;
+        if (!profile || !profile.id) return { id: '', label: '' };
+        return { id: String(profile.id).trim(), label: String(profile.name || profile.id).trim() };
+      },
+      getRegistrationDate: function () {
+        return String(global.__HUB_PROGRAM_REG_ORG_TODAY__ || '').trim();
+      },
+      onAfterOneShotSuccess: async function () {
+        const profile = hubStudentsActiveProfile;
+        if (profile && profile.id) await loadHubStudentProfile(profile.id);
+      }
+    });
+    global.ProgramRegistrationShortcut.install();
+  }
+
+  function openHubStudentsClaimDetailModal(claimId) {
+    const profile = hubStudentsActiveProfile;
+    const rows = profile && Array.isArray(profile.claimNumbers) ? profile.claimNumbers : [];
+    const claim = rows.find(function (row) { return String(row?.id || '') === String(claimId || ''); });
+    if (!claim) return;
+    const labelEl = document.getElementById('hubStudentsClaimDetailLabel');
+    const numberEl = document.getElementById('hubStudentsClaimDetailNumber');
+    const notesEl = document.getElementById('hubStudentsClaimDetailNotes');
+    const primaryEl = document.getElementById('hubStudentsClaimDetailPrimary');
+    if (labelEl) labelEl.textContent = String(claim.label || 'Claim').trim() || '—';
+    if (numberEl) numberEl.textContent = String(claim.number || '').trim() || '—';
+    if (notesEl) notesEl.textContent = String(claim.notes || '').trim() || '—';
+    if (primaryEl) primaryEl.textContent = claim.isPrimary === true ? 'Yes' : 'No';
+    hubStudentsShowModal(document.getElementById('hubStudentsClaimDetailModal'));
   }
 
   function hubStudentsMountModalToBody(el) {
@@ -2556,6 +2801,13 @@
         });
         return;
       }
+      const claimChip = event.target.closest('[data-hub-students-claim-id]');
+      if (claimChip) {
+        event.preventDefault();
+        const claimId = String(claimChip.getAttribute('data-hub-students-claim-id') || '').trim();
+        if (claimId) openHubStudentsClaimDetailModal(claimId);
+        return;
+      }
       const referralChip = event.target.closest('[data-hub-students-referral-link-id]');
       if (referralChip) {
         event.preventDefault();
@@ -2699,43 +2951,78 @@
       (global.__HUB_STUDENTS_SURVEY_ENABLED__
         ? '<button type="button" class="btn btn-sm btn-outline-primary" id="hubStudentsPostTrainingSurveyQuickBtn" disabled><i class="bi bi-ui-checks me-1"></i>Survey</button>'
         : ''),
-      '<span class="hub-students-quick-actions-row-break" aria-hidden="true"></span>',
       '<button type="button" class="btn btn-sm btn-outline-success" data-hub-students-open="wcb-summary-attendance" disabled',
       (hubStudentsCanExportAttendanceExcel() ? '' : ' title="You do not have permission to export attendance Excel."'),
       '>Summary Attendance Report</button>',
       '</div>',
       '</div>',
-      '<div class="hub-students-workspace-body">',
-      '<div class="hub-students-side-pair-column">',
+      '<div class="hub-students-workspace-body" id="hubStudentsWorkspaceBody">',
+      '<div class="hub-students-side-pair-column" id="hubStudentsSideColumn">',
       '<div class="hub-students-side-pair" id="hubStudentsSidePair">',
-      '<section class="hub-students-side-card hub-students-program-regs-card d-none" id="hubStudentsProgramRegsCard">',
-      '<div class="hub-students-side-card-header"><i class="bi bi-journal-bookmark me-2"></i>Program registrations</div>',
-      '<div class="hub-students-side-card-body" id="hubStudentsProgramRegsBody"></div>',
+      '<section class="hub-students-side-card hub-students-program-regs-card hub-students-collapsible-panel is-open d-none" id="hubStudentsProgramRegsCard" data-hub-students-collapsible="program-regs">',
+      hubStudentsSideCardToggleHeader(
+        'program-regs',
+        'bi-journal-bookmark',
+        'Program registrations',
+        (hubStudentsCanCreateProgramReg()
+          ? '<button type="button" class="btn btn-sm btn-outline-primary" id="hubStudentsAddProgramBtn" disabled data-hub-students-stop-toggle="1"><i class="bi bi-journal-plus me-1"></i>Add program</button>'
+          : '')
+      ),
+      '<div class="hub-students-side-card-body hub-students-card-collapsible-body" id="hubStudentsProgramRegsBody"></div>',
       '</section>',
-      '<section class="hub-students-side-card hub-students-enrollments-card d-none" id="hubStudentsEnrollmentsCard">',
-      '<div class="hub-students-side-card-header"><i class="bi bi-collection me-2"></i>Enrollments</div>',
-      '<div class="hub-students-side-card-body" id="hubStudentsEnrollmentsBody"></div>',
+      '<section class="hub-students-side-card hub-students-enrollments-card hub-students-collapsible-panel is-open d-none" id="hubStudentsEnrollmentsCard" data-hub-students-collapsible="enrollments">',
+      hubStudentsSideCardToggleHeader('enrollments', 'bi-collection', 'Enrollments', ''),
+      '<div class="hub-students-side-card-body hub-students-card-collapsible-body" id="hubStudentsEnrollmentsBody"></div>',
       '</section>',
-      '<section class="hub-students-side-card hub-students-onholds-card d-none" id="hubStudentsOnHoldsCard">',
-      '<div class="hub-students-side-card-header"><i class="bi bi-pause-circle me-2"></i>On hold</div>',
-      '<div class="hub-students-side-card-body" id="hubStudentsOnHoldsBody"></div>',
+      '<section class="hub-students-side-card hub-students-onholds-card hub-students-collapsible-panel is-open d-none" id="hubStudentsOnHoldsCard" data-hub-students-collapsible="on-hold">',
+      hubStudentsSideCardToggleHeader('on-hold', 'bi-pause-circle', 'On hold', ''),
+      '<div class="hub-students-side-card-body hub-students-card-collapsible-body" id="hubStudentsOnHoldsBody"></div>',
       '</section>',
       '</div>',
       '</div>',
       '<div class="hub-students-main-panel" id="hubStudentsMainPanel">',
       '<div class="hub-students-card-stack d-none" id="hubStudentsCardStack">',
-      '<section class="hub-students-card" data-hub-students-card="personal"></section>',
+      hubStudentsCollapsibleCardWrap(
+        'personal',
+        hubStudentsCollapsibleCardHeader('personal', 'bi-person-vcard', 'Personal information', ''),
+        '<div class="hub-students-card-empty" style="color:#000;">Select a student to view personal information.</div>'
+      ),
       '<div class="hub-students-claims-clb-pair" id="hubStudentsClaimsClbPair">',
-      '<section class="hub-students-card" data-hub-students-card="claims"></section>',
-      '<section class="hub-students-card" data-hub-students-card="clb"></section>',
+      hubStudentsCollapsibleCardWrap(
+        'claims',
+        hubStudentsCardHeaderHtml('bi-card-checklist', 'Claim numbers', 'claims'),
+        '<div class="hub-students-card-empty">Select a student to view claim numbers.</div>'
+      ),
+      hubStudentsCollapsibleCardWrap(
+        'clb',
+        hubStudentsCardHeaderHtml('bi-bar-chart-steps', 'CLB entries', 'clb'),
+        '<div class="hub-students-card-empty">Select a student to view CLB entries.</div>'
+      ),
       '</div>',
-      '<section class="hub-students-card" data-hub-students-card="referrals"></section>',
+      hubStudentsCollapsibleCardWrap(
+        'referrals',
+        hubStudentsCardHeaderHtml('bi-people', 'Referrals', 'referrals'),
+        '<div class="hub-students-card-empty">Select a student to view referrals.</div>'
+      ),
       '</div>',
       '</div>',
       '</div>',
       '</div>'
     ].join('');
     bindHubStudentsWorkspaceControls();
+    bindHubStudentsCollapsiblePanels();
+    configureHubStudentsProgramShortcut();
+    const addProgramBtn = document.getElementById('hubStudentsAddProgramBtn');
+    if (addProgramBtn) {
+      addProgramBtn.addEventListener('click', function (event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!hubStudentsCanCreateProgramReg()) return;
+        const profile = hubStudentsActiveProfile;
+        if (!profile || !profile.id) return;
+        if (global.ProgramRegistrationShortcut) void global.ProgramRegistrationShortcut.open();
+      });
+    }
     bindHubStudentsWcbSummaryModal();
     bindHubStudentsPostTrainingSurvey();
     bindHubStudentsQuickActions();

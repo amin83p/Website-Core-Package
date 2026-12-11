@@ -305,7 +305,7 @@ test('enrollment completion print uses attendance matrix html preview with 10mm 
   assert.match(reportHubView, /view: 'enrollment-completion'/);
   assert.doesNotMatch(reportHubView, /runEnrollmentCompletionsPrintJob/);
   assert.doesNotMatch(reportHubView, /hub-print-enrollment-completions/);
-  assert.match(reportHubView, /CLB Goal\/Current\/Updated/);
+  assert.match(reportHubView, /CLB Goal\/Current/);
   assert.match(reportHubView, /table-striped/);
   assert.match(reportHubView, /table\.matrix tbody tr:nth-child\(even\) td/);
 });
@@ -313,7 +313,14 @@ test('enrollment completion print uses attendance matrix html preview with 10mm 
 test('reportHub enrollment completions optional columns and print page breaks', () => {
   assert.match(reportHubView, /hubEnrollmentCompletionsColNewEnrollment/);
   assert.match(reportHubView, /hubEnrollmentCompletionsColClb/);
+  assert.match(reportHubView, /hubEnrollmentCompletionsColClbGoal/);
+  assert.match(reportHubView, /hubEnrollmentCompletionsColClbCurrent/);
+  assert.match(reportHubView, /includeClbGoal/);
+  assert.match(reportHubView, /includeClbCurrent/);
   assert.match(reportHubView, /HUB_ENROLLMENT_COMPLETIONS_COMMENT_COLUMN_LABEL/);
+  assert.match(reportHubView, /commentHeader/);
+  assert.match(reportHubView, /buildEnrollmentCompletionsClbColumnLabel/);
+  assert.match(reportHubView, /syncEnrollmentCompletionsClbSubOptionsVisibility/);
   assert.match(reportHubView, /enrollment-completions-funder-print-page/);
   assert.match(reportHubView, /readEnrollmentCompletionsColumnPrefs/);
 });

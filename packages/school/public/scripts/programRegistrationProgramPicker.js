@@ -1,0 +1,257 @@
+(function (global) {
+  'use strict';
+
+  const UNASSIGNED_DEPARTMENT_ID = '__unassigned__';
+  const UNASSIGNED_DEPARTMENT_NAME = 'Unassigned';
+
+  const deps = {
+    programChoices: []
+  };
+
+  const state = {
+    step: 'departments',
+    departmentId: '',
+    departmentName: '',
+    selectedIds: new Set(),
+    onDone: null,
+    modal: null,
+    wired: false
+  };
+
+  function qs(id) {
+    return document.getElementById(id);
+  }
+
+  function escapeHtml(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function compareAlpha(a, b) {
+    return String(a || '').localeCompare(String(b || ''), undefined, { sensitivity: 'base' });
+  }
+
+  function normalizeChoice(row) {
+    const programId = String(row?.programId || row?.id || '').trim();
+    if (!programId) return null;
+    const label = String(row?.label || programId).trim();
+    const departmentId = String(row?.departmentId || UNASSIGNED_DEPARTMENT_ID).trim() || UNASSIGNED_DEPARTMENT_ID;
+    const departmentName = String(row?.departmentName || UNASSIGNED_DEPARTMENT_NAME).trim() || UNASSIGNED_DEPARTMENT_NAME;
+    const departmentCode = String(row?.departmentCode || '').trim();
+    return {
+      programId,
+      label,
+      departmentId,
+      departmentName,
+      departmentCode,
+      sortLabel: String(row?.sortLabel || label).trim()
+    };
+  }
+
+  function groupChoicesByDepartment(choices) {
+    const groups = new Map();
+    (Array.isArray(choices) ? choices : []).forEach(function (raw) {
+      const row = normalizeChoice(raw);
+      if (!row) return;
+      const key = row.departmentId;
+      if (!groups.has(key)) {
+        groups.set(key, {
+          departmentId: key,
+          departmentName: row.departmentName,
+          departmentCode: row.departmentCode,
+          programs: []
+        });
+      }
+      groups.get(key).programs.push(row);
+    });
+    const list = Array.from(groups.values());
+    list.forEach(function (group) {
+      group.programs.sort(function (a, b) {
+        return compareAlpha(a.sortLabel || a.label, b.sortLabel || b.label);
+      });
+    });
+    list.sort(function (a, b) {
+      return compareAlpha(a.departmentName, b.departmentName);
+    });
+    return list;
+  }
+
+  function choiceLabelMap(choices) {
+    const map = {};
+    (Array.isArray(choices) ? choices : []).forEach(function (raw) {
+      const row = normalizeChoice(raw);
+      if (row) map[row.programId] = row.label;
+    });
+    return map;
+  }
+
+  function updateSummary() {
+    const countEl = qs('prgRegPickerSelectedCount');
+    if (countEl) countEl.textContent = String(state.selectedIds.size);
+  }
+
+  function updateChrome() {
+    const backRail = qs('prgRegPickerBackRail');
+    const breadcrumb = qs('prgRegPickerBreadcrumb');
+    if (backRail) backRail.classList.toggle('d-none', state.step !== 'programs');
+    if (breadcrumb) {
+      breadcrumb.textContent = state.step === 'departments'
+        ? 'Departments'
+        : (state.departmentName || 'Programs');
+    }
+    updateSummary();
+  }
+
+  function renderDepartments() {
+    const grid = qs('prgRegPickerGrid');
+    const empty = qs('prgRegPickerEmpty');
+    const groups = groupChoicesByDepartment(deps.programChoices);
+    if (!grid) return;
+    if (!groups.length) {
+      grid.innerHTML = '';
+      empty?.classList.remove('d-none');
+      return;
+    }
+    empty?.classList.add('d-none');
+    grid.innerHTML = groups.map(function (group) {
+      const pickedInDept = group.programs.filter(function (p) {
+        return state.selectedIds.has(p.programId);
+      }).length;
+      const sub = group.departmentCode
+        ? group.departmentCode + ' · ' + group.programs.length + ' program' + (group.programs.length === 1 ? '' : 's')
+        : group.programs.length + ' program' + (group.programs.length === 1 ? '' : 's');
+      return ''
+        + '<button type="button" class="prg-reg-picker-tile" data-prg-reg-picker-action="department" data-department-id="'
+        + escapeHtml(group.departmentId) + '" data-department-name="' + escapeHtml(group.departmentName) + '">'
+        + '<div class="d-flex justify-content-between align-items-start gap-2">'
+        + '<div class="prg-reg-picker-tile-title">' + escapeHtml(group.departmentName) + '</div>'
+        + '<i class="bi bi-chevron-right text-muted" aria-hidden="true"></i>'
+        + '</div>'
+        + '<div class="prg-reg-picker-tile-sub">' + escapeHtml(sub)
+        + (pickedInDept ? ' · <span class="text-primary fw-semibold">' + pickedInDept + ' picked</span>' : '')
+        + '</div>'
+        + '</button>';
+    }).join('');
+  }
+
+  function renderPrograms() {
+    const grid = qs('prgRegPickerGrid');
+    const empty = qs('prgRegPickerEmpty');
+    const groups = groupChoicesByDepartment(deps.programChoices);
+    const group = groups.find(function (g) { return g.departmentId === state.departmentId; });
+    const programs = group ? group.programs : [];
+    if (!grid) return;
+    if (!programs.length) {
+      grid.innerHTML = '';
+      empty?.classList.remove('d-none');
+      return;
+    }
+    empty?.classList.add('d-none');
+    grid.innerHTML = programs.map(function (program) {
+      const selected = state.selectedIds.has(program.programId);
+      return ''
+        + '<button type="button" class="prg-reg-picker-tile' + (selected ? ' is-selected' : '') + '"'
+        + ' data-prg-reg-picker-action="program" data-program-id="' + escapeHtml(program.programId) + '">'
+        + '<div class="d-flex justify-content-between align-items-start gap-2">'
+        + '<div class="prg-reg-picker-tile-title">' + escapeHtml(program.label) + '</div>'
+        + (selected ? '<i class="bi bi-check-circle-fill text-primary" aria-hidden="true"></i>' : '<i class="bi bi-circle text-muted opacity-50" aria-hidden="true"></i>')
+        + '</div>'
+        + '</button>';
+    }).join('');
+  }
+
+  function render() {
+    updateChrome();
+    if (state.step === 'departments') renderDepartments();
+    else renderPrograms();
+  }
+
+  function getModal() {
+    if (state.modal) return state.modal;
+    const el = qs('programRegistrationProgramPickerModal');
+    if (el && global.bootstrap?.Modal) {
+      state.modal = global.bootstrap.Modal.getOrCreateInstance(el);
+    }
+    return state.modal;
+  }
+
+  function wireOnce() {
+    if (state.wired) return;
+    state.wired = true;
+    const grid = qs('prgRegPickerGrid');
+    grid?.addEventListener('click', function (event) {
+      const btn = event.target.closest('[data-prg-reg-picker-action]');
+      if (!btn) return;
+      const action = btn.getAttribute('data-prg-reg-picker-action');
+      if (action === 'department') {
+        state.step = 'programs';
+        state.departmentId = String(btn.getAttribute('data-department-id') || '').trim();
+        state.departmentName = String(btn.getAttribute('data-department-name') || '').trim();
+        render();
+        return;
+      }
+      if (action === 'program') {
+        const programId = String(btn.getAttribute('data-program-id') || '').trim();
+        if (!programId) return;
+        if (state.selectedIds.has(programId)) state.selectedIds.delete(programId);
+        else state.selectedIds.add(programId);
+        renderPrograms();
+        updateSummary();
+      }
+    });
+    function goBackToDepartments() {
+      state.step = 'departments';
+      state.departmentId = '';
+      state.departmentName = '';
+      render();
+    }
+    qs('prgRegPickerBackRail')?.addEventListener('click', goBackToDepartments);
+    qs('prgRegPickerDoneBtn')?.addEventListener('click', function () {
+      const ids = Array.from(state.selectedIds);
+      const labels = choiceLabelMap(deps.programChoices);
+      const callback = state.onDone;
+      getModal()?.hide?.();
+      if (typeof callback === 'function') {
+        callback({
+          programIds: ids,
+          labels: ids.map(function (id) { return labels[id] || id; })
+        });
+      }
+    });
+    qs('programRegistrationProgramPickerModal')?.addEventListener('hidden.bs.modal', function () {
+      state.onDone = null;
+    });
+  }
+
+  function configure(options) {
+    if (!options || typeof options !== 'object') return;
+    if (Array.isArray(options.programChoices)) deps.programChoices = options.programChoices.slice();
+  }
+
+  function open(options) {
+    options = options || {};
+    wireOnce();
+    state.step = 'departments';
+    state.departmentId = '';
+    state.departmentName = '';
+    state.selectedIds = new Set(
+      (Array.isArray(options.selectedIds) ? options.selectedIds : [])
+        .map(function (id) { return String(id || '').trim(); })
+        .filter(Boolean)
+    );
+    state.onDone = typeof options.onDone === 'function' ? options.onDone : null;
+    render();
+    getModal()?.show?.();
+  }
+
+  global.ProgramRegistrationProgramPicker = {
+    configure: configure,
+    open: open,
+    groupChoicesByDepartment: groupChoicesByDepartment,
+    compareAlpha: compareAlpha
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

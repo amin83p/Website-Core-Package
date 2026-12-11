@@ -2202,12 +2202,18 @@
     width: 100%;
   }
 
-  .school-master-hub .hub-enrollment-completions-data-table .col-ec-student { width: 19%; }
-  .school-master-hub .hub-enrollment-completions-data-table .col-ec-finish { width: 11%; }
-  .school-master-hub .hub-enrollment-completions-data-table .col-ec-teacher { width: 13%; }
-  .school-master-hub .hub-enrollment-completions-data-table .col-ec-follow-on,
-  .school-master-hub .hub-enrollment-completions-data-table .col-ec-comment { width: 24%; }
-  .school-master-hub .hub-enrollment-completions-data-table .col-ec-clb { width: 14%; }
+  .school-master-hub .hub-enrollment-completions-data-table .col-ec-student { width: 17%; }
+  .school-master-hub .hub-enrollment-completions-data-table .col-ec-finish { width: 10%; }
+  .school-master-hub .hub-enrollment-completions-data-table .col-ec-teacher { width: 12%; }
+  .school-master-hub .hub-enrollment-completions-data-table .col-ec-follow-on { width: 16%; }
+  .school-master-hub .hub-enrollment-completions-data-table .col-ec-clb { width: 12%; }
+  .school-master-hub .hub-enrollment-completions-data-table .col-ec-comment { width: 18%; }
+
+  .school-master-hub .hub-enrollment-completions-clb-suboptions {
+    margin-left: 1.35rem;
+    padding-left: 0.35rem;
+    border-left: 2px solid #e9ecef;
+  }
 
   .school-master-hub .hub-enrollment-completions-column-toggles {
     border-top: 1px solid #e9ecef;
@@ -14385,17 +14391,48 @@
   }
 
   const HUB_ENROLLMENT_COMPLETION_LABEL = 'Enrollment Completion';
-  const HUB_ENROLLMENT_COMPLETIONS_CLB_COLUMN_LABEL = 'CLB Goal/Current/Updated';
+  const HUB_ENROLLMENT_COMPLETIONS_CLB_COLUMN_LABEL = 'CLB';
+  const HUB_ENROLLMENT_COMPLETIONS_CLB_COLUMN_LABEL_BOTH = 'CLB Goal/Current';
+  const HUB_ENROLLMENT_COMPLETIONS_CLB_COLUMN_LABEL_GOAL = 'CLB Goal';
+  const HUB_ENROLLMENT_COMPLETIONS_CLB_COLUMN_LABEL_CURRENT = 'CLB Current';
   const HUB_ENROLLMENT_COMPLETIONS_NEW_ENROLLMENT_COLUMN_LABEL = 'New enrollment';
   const HUB_ENROLLMENT_COMPLETIONS_COMMENT_COLUMN_LABEL = 'Comment';
 
   function readEnrollmentCompletionsColumnPrefs() {
     const newEl = document.getElementById('hubEnrollmentCompletionsColNewEnrollment');
     const clbEl = document.getElementById('hubEnrollmentCompletionsColClb');
+    const clbGoalEl = document.getElementById('hubEnrollmentCompletionsColClbGoal');
+    const clbCurrentEl = document.getElementById('hubEnrollmentCompletionsColClbCurrent');
+    const includeClb = clbEl ? clbEl.checked !== false : true;
     return {
       includeNewEnrollment: Boolean(newEl && newEl.checked),
-      includeClb: clbEl ? clbEl.checked !== false : true
+      includeClb: includeClb,
+      includeClbGoal: includeClb && (clbGoalEl ? clbGoalEl.checked !== false : true),
+      includeClbCurrent: includeClb && (clbCurrentEl ? clbCurrentEl.checked !== false : true)
     };
+  }
+
+  function syncEnrollmentCompletionsClbSubOptionsVisibility() {
+    const clbEl = document.getElementById('hubEnrollmentCompletionsColClb');
+    const subWrap = document.getElementById('hubEnrollmentCompletionsClbSubOptions');
+    const goalEl = document.getElementById('hubEnrollmentCompletionsColClbGoal');
+    const currentEl = document.getElementById('hubEnrollmentCompletionsColClbCurrent');
+    const show = Boolean(clbEl && clbEl.checked);
+    if (subWrap) subWrap.classList.toggle('d-none', !show);
+    [goalEl, currentEl].forEach(function (el) {
+      if (!el) return;
+      el.disabled = !show;
+    });
+  }
+
+  function buildEnrollmentCompletionsClbColumnLabel(columns) {
+    const cols = columns || readEnrollmentCompletionsColumnPrefs();
+    if (cols.includeClbGoal && cols.includeClbCurrent) {
+      return HUB_ENROLLMENT_COMPLETIONS_CLB_COLUMN_LABEL_BOTH;
+    }
+    if (cols.includeClbGoal) return HUB_ENROLLMENT_COMPLETIONS_CLB_COLUMN_LABEL_GOAL;
+    if (cols.includeClbCurrent) return HUB_ENROLLMENT_COMPLETIONS_CLB_COLUMN_LABEL_CURRENT;
+    return HUB_ENROLLMENT_COMPLETIONS_CLB_COLUMN_LABEL;
   }
 
   function buildEnrollmentCompletionsTableColgroup(prefs) {
@@ -14406,12 +14443,9 @@
       '<col class="col-ec-teacher">',
       '<col class="col-ec-teacher">'
     ];
-    if (columns.includeNewEnrollment) {
-      cols.push('<col class="col-ec-follow-on">');
-    } else {
-      cols.push('<col class="col-ec-comment">');
-    }
+    if (columns.includeNewEnrollment) cols.push('<col class="col-ec-follow-on">');
     if (columns.includeClb) cols.push('<col class="col-ec-clb">');
+    cols.push('<col class="col-ec-comment">');
     return '<colgroup>' + cols.join('') + '</colgroup>';
   }
 
@@ -14624,7 +14658,13 @@
     if (key === 'finishDate') return enrollmentCompletionsSortFinishKey(row);
     if (key === 'teacherAm') return String(row.teacherAmNames || row.firstClassTeacherNames || row.teacherNames || '');
     if (key === 'teacherPm') return String(row.teacherPmNames || row.secondEnrollmentTeacherNames || '');
-    if (key === 'clb') return String(row.clbGoalLabel || '') + '\t' + String(row.clbCurrentLabel || '');
+    if (key === 'clb') {
+      const columns = readEnrollmentCompletionsColumnPrefs();
+      const parts = [];
+      if (columns.includeClbGoal) parts.push(String(row.clbGoalLabel || ''));
+      if (columns.includeClbCurrent) parts.push(String(row.clbCurrentLabel || ''));
+      return parts.join('\t');
+    }
     if (key === 'followOn') return String(row.enrollmentFollowOnNotes || '');
     return '';
   }
@@ -14687,11 +14727,17 @@
     resultsEl.innerHTML = renderEnrollmentCompletionsResults(hubEnrollmentCompletionsPayload);
   }
 
-  function renderEnrollmentCompletionsClbCell(row) {
-    return [
-      '<div>', escapeHtml(row.clbGoalLabel || '—'), '</div>',
-      '<div class="text-muted">', escapeHtml(row.clbCurrentLabel || '—'), '</div>'
-    ].join('');
+  function renderEnrollmentCompletionsClbCell(row, columnPrefs) {
+    const columns = columnPrefs || readEnrollmentCompletionsColumnPrefs();
+    const lines = [];
+    if (columns.includeClbGoal) {
+      lines.push('<div>' + escapeHtml(row.clbGoalLabel || '—') + '</div>');
+    }
+    if (columns.includeClbCurrent) {
+      lines.push('<div class="text-muted">' + escapeHtml(row.clbCurrentLabel || '—') + '</div>');
+    }
+    if (!lines.length) return '<span class="text-muted">—</span>';
+    return lines.join('');
   }
 
   function renderEnrollmentCompletionsTable(rows, monthLabel, columnPrefs) {
@@ -14709,29 +14755,32 @@
       ].join('');
     }
     const body = list.map(function (row) {
-      const optionalCells = columns.includeNewEnrollment
+      const newEnrollmentCell = columns.includeNewEnrollment
         ? ['<td class="small align-middle">', renderEnrollmentCompletionsFollowOnCell(row), '</td>']
-        : ['<td class="small align-middle">', renderEnrollmentCompletionsCommentCell(), '</td>'];
-      const clbCell = columns.includeClb
-        ? ['<td class="small align-middle pe-3">', renderEnrollmentCompletionsClbCell(row), '</td>']
         : [];
+      const clbCell = columns.includeClb
+        ? ['<td class="small align-middle">', renderEnrollmentCompletionsClbCell(row, columns), '</td>']
+        : [];
+      const commentCell = ['<td class="small align-middle pe-3">', renderEnrollmentCompletionsCommentCell(), '</td>'];
       return [
         '<tr>',
         '<td class="ps-3 align-middle">', renderEnrollmentCompletionsStudentCell(row), '</td>',
         '<td class="align-middle">' + renderEnrollmentCompletionsFinishDates(row) + '</td>',
         '<td class="small align-middle">' + escapeHtml(row.teacherAmNames || row.firstClassTeacherNames || row.teacherNames || '—') + '</td>',
         '<td class="small align-middle">' + escapeHtml(row.teacherPmNames || row.secondEnrollmentTeacherNames || '—') + '</td>',
-        optionalCells.join(''),
+        newEnrollmentCell.join(''),
         clbCell.join(''),
+        commentCell.join(''),
         '</tr>'
       ].join('');
     }).join('');
-    const optionalHeader = columns.includeNewEnrollment
+    const newEnrollmentHeader = columns.includeNewEnrollment
       ? '<th class="hub-weekly-reports-list-sort" data-hub-enrollment-completions-sort="followOn">' + escapeHtml(HUB_ENROLLMENT_COMPLETIONS_NEW_ENROLLMENT_COLUMN_LABEL) + enrollmentCompletionsSortIndicator('followOn') + '</th>'
-      : '<th>' + escapeHtml(HUB_ENROLLMENT_COMPLETIONS_COMMENT_COLUMN_LABEL) + '</th>';
-    const clbHeader = columns.includeClb
-      ? '<th class="pe-3 hub-weekly-reports-list-sort" data-hub-enrollment-completions-sort="clb">' + escapeHtml(HUB_ENROLLMENT_COMPLETIONS_CLB_COLUMN_LABEL) + enrollmentCompletionsSortIndicator('clb') + '</th>'
       : '';
+    const clbHeader = columns.includeClb
+      ? '<th class="hub-weekly-reports-list-sort" data-hub-enrollment-completions-sort="clb">' + escapeHtml(buildEnrollmentCompletionsClbColumnLabel(columns)) + enrollmentCompletionsSortIndicator('clb') + '</th>'
+      : '';
+    const commentHeader = '<th class="pe-3">' + escapeHtml(HUB_ENROLLMENT_COMPLETIONS_COMMENT_COLUMN_LABEL) + '</th>';
     const summary = '<div class="hub-weekly-reports-drilldown-summary px-3 pt-3">' + escapeHtml(String(list.length)) + ' student' + (list.length === 1 ? '' : 's') + '</div>';
     return [
       summary,
@@ -14743,8 +14792,9 @@
       '<th class="hub-weekly-reports-list-sort" data-hub-enrollment-completions-sort="finishDate">Finishing date' + enrollmentCompletionsSortIndicator('finishDate') + '</th>',
       '<th class="hub-weekly-reports-list-sort" data-hub-enrollment-completions-sort="teacherAm">Teacher AM' + enrollmentCompletionsSortIndicator('teacherAm') + '</th>',
       '<th class="hub-weekly-reports-list-sort" data-hub-enrollment-completions-sort="teacherPm">Teacher PM' + enrollmentCompletionsSortIndicator('teacherPm') + '</th>',
-      optionalHeader,
+      newEnrollmentHeader,
       clbHeader,
+      commentHeader,
       '</tr></thead>',
       '<tbody>', body, '</tbody>',
       '</table></div>'
@@ -14824,34 +14874,40 @@
       return '<div class="text-muted small">No enrollments with an effective finish in ' + escapeHtml(monthLabel || 'the selected month') + '.</div>';
     }
     const body = list.map(function (row) {
-      const optionalCells = columns.includeNewEnrollment
+      const newEnrollmentCell = columns.includeNewEnrollment
         ? ['<td class="align-middle follow-on-col">', renderEnrollmentCompletionsFollowOnCell(row), '</td>']
-        : ['<td class="align-middle comment-col">', renderEnrollmentCompletionsCommentCell(), '</td>'];
-      const clbCell = columns.includeClb
-        ? ['<td class="align-middle pe-2">', renderEnrollmentCompletionsClbCell(row), '</td>']
         : [];
+      const clbCell = columns.includeClb
+        ? ['<td class="align-middle pe-2">', renderEnrollmentCompletionsClbCell(row, columns), '</td>']
+        : [];
+      const commentCell = ['<td class="align-middle comment-col pe-2">', renderEnrollmentCompletionsCommentCell(), '</td>'];
       return [
         '<tr>',
         '<td class="ps-2 align-middle">', renderEnrollmentCompletionsPrintStudentCell(row), '</td>',
         '<td class="align-middle">' + renderEnrollmentCompletionsFinishDates(row) + '</td>',
         '<td class="align-middle">' + escapeHtml(row.teacherAmNames || row.firstClassTeacherNames || row.teacherNames || '—') + '</td>',
         '<td class="align-middle">' + escapeHtml(row.teacherPmNames || row.secondEnrollmentTeacherNames || '—') + '</td>',
-        optionalCells.join(''),
+        newEnrollmentCell.join(''),
         clbCell.join(''),
+        commentCell.join(''),
         '</tr>'
       ].join('');
     }).join('');
-    const optionalHeader = columns.includeNewEnrollment
+    const newEnrollmentHeader = columns.includeNewEnrollment
       ? '<th>' + escapeHtml(HUB_ENROLLMENT_COMPLETIONS_NEW_ENROLLMENT_COLUMN_LABEL) + '</th>'
-      : '<th>' + escapeHtml(HUB_ENROLLMENT_COMPLETIONS_COMMENT_COLUMN_LABEL) + '</th>';
-    const clbHeader = columns.includeClb ? '<th>' + escapeHtml(HUB_ENROLLMENT_COMPLETIONS_CLB_COLUMN_LABEL) + '</th>' : '';
+      : '';
+    const clbHeader = columns.includeClb
+      ? '<th>' + escapeHtml(buildEnrollmentCompletionsClbColumnLabel(columns)) + '</th>'
+      : '';
+    const commentHeader = '<th>' + escapeHtml(HUB_ENROLLMENT_COMPLETIONS_COMMENT_COLUMN_LABEL) + '</th>';
     return [
       '<table class="matrix hub-enrollment-completions-print-matrix">',
       buildEnrollmentCompletionsTableColgroup(columns),
       '<thead><tr>',
       '<th>Student</th><th>Finishing date</th><th>Teacher AM</th><th>Teacher PM</th>',
-      optionalHeader,
+      newEnrollmentHeader,
       clbHeader,
+      commentHeader,
       '</tr></thead>',
       '<tbody>', body, '</tbody>',
       '</table>'
@@ -15005,11 +15061,12 @@
       '.summary .stat { white-space: nowrap; }',
       '.summary .stat b { font-weight: 700; }',
       'table.matrix { width: 100%; border-collapse: collapse; table-layout: fixed; }',
-      'table.matrix .col-ec-student { width: 19%; }',
-      'table.matrix .col-ec-finish { width: 11%; }',
-      'table.matrix .col-ec-teacher { width: 13%; }',
-      'table.matrix .col-ec-follow-on, table.matrix .col-ec-comment { width: 24%; }',
-      'table.matrix .col-ec-clb { width: 14%; }',
+      'table.matrix .col-ec-student { width: 17%; }',
+      'table.matrix .col-ec-finish { width: 10%; }',
+      'table.matrix .col-ec-teacher { width: 12%; }',
+      'table.matrix .col-ec-follow-on { width: 16%; }',
+      'table.matrix .col-ec-clb { width: 12%; }',
+      'table.matrix .col-ec-comment { width: 18%; }',
       '.comment-col { min-height: 1.1em; }',
       '.enrollment-completions-funder-print-sheet { page-break-inside: avoid; break-inside: avoid-page; }',
       '.enrollment-completions-funder-print-page { page-break-before: always; break-before: page; }',
@@ -15191,10 +15248,19 @@
     }
     bindEnrollmentCompletionsFilterCollapse();
     bindEnrollmentCompletionsColumnCollapse();
-    ['hubEnrollmentCompletionsColNewEnrollment', 'hubEnrollmentCompletionsColClb'].forEach(function (checkboxId) {
+    syncEnrollmentCompletionsClbSubOptionsVisibility();
+    [
+      'hubEnrollmentCompletionsColNewEnrollment',
+      'hubEnrollmentCompletionsColClb',
+      'hubEnrollmentCompletionsColClbGoal',
+      'hubEnrollmentCompletionsColClbCurrent'
+    ].forEach(function (checkboxId) {
       const checkboxEl = document.getElementById(checkboxId);
       if (!checkboxEl) return;
       checkboxEl.addEventListener('change', function () {
+        if (checkboxId === 'hubEnrollmentCompletionsColClb') {
+          syncEnrollmentCompletionsClbSubOptionsVisibility();
+        }
         const columnPrefs = readEnrollmentCompletionsColumnPrefs();
         normalizeEnrollmentCompletionsSortForColumns(columnPrefs);
         if (hubEnrollmentCompletionsPayload) refreshEnrollmentCompletionsResultsView();
@@ -15215,8 +15281,13 @@
       renderEnrollmentCompletionsFunderSelect();
       const newColEl = document.getElementById('hubEnrollmentCompletionsColNewEnrollment');
       const clbColEl = document.getElementById('hubEnrollmentCompletionsColClb');
+      const clbGoalEl = document.getElementById('hubEnrollmentCompletionsColClbGoal');
+      const clbCurrentEl = document.getElementById('hubEnrollmentCompletionsColClbCurrent');
       if (newColEl) newColEl.checked = false;
       if (clbColEl) clbColEl.checked = true;
+      if (clbGoalEl) clbGoalEl.checked = true;
+      if (clbCurrentEl) clbCurrentEl.checked = true;
+      syncEnrollmentCompletionsClbSubOptionsVisibility();
       hubEnrollmentCompletionsPayload = null;
       hubEnrollmentCompletionsSortState = { key: 'finishDate', dir: 'asc' };
       const target = enrollmentCompletionsResultsEl();
@@ -15361,10 +15432,22 @@
       '</div>',
       '<div class="form-check form-check-inline mb-0">',
       '<input class="form-check-input" type="checkbox" id="hubEnrollmentCompletionsColClb" value="1" checked>',
-      '<label class="form-check-label small" for="hubEnrollmentCompletionsColClb">', escapeHtml(HUB_ENROLLMENT_COMPLETIONS_CLB_COLUMN_LABEL), '</label>',
+      '<label class="form-check-label small" for="hubEnrollmentCompletionsColClb">', escapeHtml(HUB_ENROLLMENT_COMPLETIONS_CLB_COLUMN_LABEL_BOTH), '</label>',
       '</div>',
       '</nav>',
-      '<div class="form-text mt-1 mb-0">When New enrollment is off, a blank Comment column is added for handwritten notes.</div>',
+      '<div id="hubEnrollmentCompletionsClbSubOptions" class="hub-enrollment-completions-clb-suboptions mt-2">',
+      '<nav class="d-flex flex-wrap align-items-center gap-3">',
+      '<div class="form-check form-check-inline mb-0">',
+      '<input class="form-check-input" type="checkbox" id="hubEnrollmentCompletionsColClbGoal" value="1" checked>',
+      '<label class="form-check-label small" for="hubEnrollmentCompletionsColClbGoal">Include Goal</label>',
+      '</div>',
+      '<div class="form-check form-check-inline mb-0">',
+      '<input class="form-check-input" type="checkbox" id="hubEnrollmentCompletionsColClbCurrent" value="1" checked>',
+      '<label class="form-check-label small" for="hubEnrollmentCompletionsColClbCurrent">Include Current</label>',
+      '</div>',
+      '</nav>',
+      '</div>',
+      '<div class="form-text mt-1 mb-0">Comment stays on the right for handwritten notes. New enrollment is an extra column. CLB sub-options control Goal and Current lines inside the CLB column.</div>',
       '</div>',
       '</div>',
       '<div class="row g-3 align-items-end">',

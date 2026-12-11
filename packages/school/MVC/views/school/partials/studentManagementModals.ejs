@@ -532,6 +532,34 @@
   </div>
 </div>
 
+<%- include('programRegistrationShortcutModal', { cycleStartDate: typeof cycleStartDate !== 'undefined' ? cycleStartDate : '', cycleEndDate: typeof cycleEndDate !== 'undefined' ? cycleEndDate : '', programShortcutContext: 'hub' }) %>
+
+<div class="modal fade" id="hubStudentsClaimDetailModal" tabindex="-1" aria-labelledby="hubStudentsClaimDetailModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header py-2">
+        <h5 class="modal-title fw-bold" id="hubStudentsClaimDetailModalLabel">Claim number</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <dl class="row small mb-0">
+          <dt class="col-sm-4 text-muted">Label</dt>
+          <dd class="col-sm-8 mb-2" id="hubStudentsClaimDetailLabel">—</dd>
+          <dt class="col-sm-4 text-muted">Number</dt>
+          <dd class="col-sm-8 mb-2 font-monospace" id="hubStudentsClaimDetailNumber">—</dd>
+          <dt class="col-sm-4 text-muted">Notes</dt>
+          <dd class="col-sm-8 mb-2" id="hubStudentsClaimDetailNotes">—</dd>
+          <dt class="col-sm-4 text-muted">Primary</dt>
+          <dd class="col-sm-8 mb-0" id="hubStudentsClaimDetailPrimary">—</dd>
+        </dl>
+      </div>
+      <div class="modal-footer py-2">
+        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <%- include('partials/modal_GenericPicker') %>
 <%- include('studentClaimNumbersModal') %>
 <%- include('studentReferralLinksModal') %>

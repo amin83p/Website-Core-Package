@@ -1,4 +1,11 @@
 <style>
+  .school-student-management-root {
+    --hub-wait-surface-fill: linear-gradient(145deg, #ffffff 0%, #f1f5f9 100%);
+    --hub-wait-symbol-blend: multiply;
+    --hub-wait-symbol-hero-width: min(86%, 26rem);
+    --hub-wait-symbol-hero-height: min(70%, 20rem);
+  }
+
   body.school-student-management-page main.school-student-management-main {
     width: 80vw;
     max-width: 80vw;
@@ -114,13 +121,6 @@
     align-items: center;
     gap: 0.4rem;
     min-width: 0;
-  }
-
-  .school-student-management-root .hub-students-quick-actions-row-break {
-    flex-basis: 100%;
-    height: 0;
-    margin: 0;
-    padding: 0;
   }
 
   @media (max-width: 991.98px) {
@@ -334,10 +334,20 @@
     border-radius: 1.1rem;
     display: grid;
     place-items: center;
-    background: linear-gradient(145deg, #ffffff 0%, #f1f5f9 100%);
+    background: var(--hub-wait-surface-fill);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95);
     overflow: hidden;
     isolation: isolate;
+  }
+
+  .school-student-management-root .hub-students-empty-hero-brand {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    transition: opacity 0.25s ease;
   }
 
   .school-student-management-root .hub-students-empty-hero-logo {
@@ -362,15 +372,13 @@
   .school-student-management-root .hub-students-empty-hero-loading {
     position: absolute;
     inset: 0;
-    z-index: 6;
-    display: flex;
-    flex-direction: column;
+    z-index: 3;
+    display: none;
     align-items: center;
     justify-content: center;
-    gap: 0.85rem;
     border-radius: inherit;
-    background: rgba(255, 255, 255, 0.82);
-    backdrop-filter: blur(3px);
+    background: transparent;
+    pointer-events: none;
   }
 
   .school-student-management-root .hub-students-empty-hero-loading-spinner {
@@ -387,12 +395,107 @@
     text-shadow: 0 1px 0 rgba(255, 255, 255, 0.85);
   }
 
-  .school-student-management-root .hub-students-empty-hero-logo-wrap.is-loading .hub-students-empty-hero-logo-core {
-    opacity: 0.42;
+  .school-student-management-root .hub-students-empty-hero-logo-wrap.is-loading .hub-students-empty-hero-brand {
+    opacity: 0;
+    visibility: hidden;
+  }
+
+  .school-student-management-root .hub-students-empty-hero-logo-wrap.is-loading .hub-students-empty-hero-loading {
+    display: flex;
   }
 
   .school-student-management-root .hub-students-empty-hero-logo-wrap.is-loading .hub-students-empty-hero-border-lights {
-    opacity: 0.22;
+    opacity: 0.72;
+  }
+
+  .school-student-management-root .hub-students-empty-hero-logo-wrap.is-loading .hub-students-empty-hero-logo-core--wait-image::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    z-index: 0;
+    pointer-events: none;
+    background-image: var(--hub-hero-wait-image), var(--hub-wait-surface-fill);
+    background-size: var(--hub-wait-symbol-hero-width) var(--hub-wait-symbol-hero-height), 100% 100%;
+    background-position: center 44%, center;
+    background-repeat: no-repeat, no-repeat;
+    background-blend-mode: var(--hub-wait-symbol-blend), normal;
+  }
+
+  .school-student-management-root .hub-students-empty-hero-logo-wrap.is-loading .hub-students-empty-hero-loading {
+    align-items: flex-end;
+    justify-content: center;
+    padding: 0 1.25rem 1.35rem;
+  }
+
+  .school-student-management-root .hub-students-wait-scene-wrap--hero.hub-students-wait-scene-wrap--integrated {
+    width: 100%;
+    height: auto;
+    padding: 0;
+    gap: 0;
+    position: relative;
+    z-index: 1;
+  }
+
+  .school-student-management-root .hub-students-wait-scene-wrap--hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    width: 100%;
+    height: 100%;
+    padding: 1.25rem 1.5rem 1.5rem;
+    box-sizing: border-box;
+  }
+
+  .school-student-management-root .hub-students-hero-wait-symbol {
+    flex: 1 1 auto;
+    width: min(72%, 15rem);
+    max-height: min(68%, 13.5rem);
+    border-radius: 0.65rem;
+    background-image: var(--hub-hero-wait-image), var(--hub-wait-surface-fill);
+    background-size: contain, 100% 100%;
+    background-repeat: no-repeat, no-repeat;
+    background-position: center, center;
+    background-blend-mode: var(--hub-wait-symbol-blend), normal;
+  }
+
+  .school-student-management-root .hub-students-wait-symbol-media--seamless {
+    mix-blend-mode: var(--hub-wait-symbol-blend);
+  }
+
+  .school-student-management-root .hub-students-wait-scene-wrap--inline .hub-students-wait-scene-symbol-surface {
+    display: grid;
+    place-items: center;
+    padding: 0.15rem 0.35rem;
+    border-radius: 0.55rem;
+    background: var(--hub-wait-surface-fill);
+  }
+
+  .school-student-management-root .hub-students-hero-wait-symbol-icon {
+    font-size: clamp(5.5rem, 22vw, 8.5rem);
+    line-height: 1;
+    width: auto;
+    height: auto;
+    color: #0284c7;
+    filter: drop-shadow(0 10px 22px rgba(2, 132, 199, 0.22));
+  }
+
+  .school-student-management-root .hub-students-hero-wait-fallback-spinner {
+    width: 3.25rem;
+    height: 3.25rem;
+    border-width: 0.28rem;
+  }
+
+  .school-student-management-root .hub-students-hero-wait-caption {
+    flex: 0 0 auto;
+    font-size: clamp(1.05rem, 2.2vw, 1.28rem);
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: #0f172a;
+    text-align: center;
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.85);
   }
 
   .school-student-management-root .hub-students-enrollment-list {
@@ -956,8 +1059,31 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 0.5rem 0.75rem;
+  }
+
+  .school-student-management-root .hub-students-card-header--split .hub-students-card-toggle,
+  .school-student-management-root .hub-students-card-header--split .hub-students-side-card-toggle {
+    width: auto;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .school-student-management-root .hub-students-card-header--split .hub-students-card-toggle-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .school-student-management-root .hub-students-card-header--split .hub-students-card-actions,
+  .school-student-management-root .hub-students-card-header--split .hub-students-side-card-header-actions {
+    flex: 0 0 auto;
+    margin-left: auto;
+    align-self: center;
+    flex-wrap: wrap;
+    justify-content: flex-end;
   }
 
   .school-student-management-root .hub-students-card-actions .btn {
@@ -1073,8 +1199,103 @@
     border-bottom: 1px solid rgba(0, 0, 0, 0.08);
   }
 
-  .school-student-management-root .hub-students-panel-body.is-collapsed {
+  .school-student-management-root .hub-students-panel-body.is-collapsed,
+  .school-student-management-root .hub-students-card-collapsible-body.is-collapsed {
     display: none;
+  }
+
+  .school-student-management-root .hub-students-card-toggle,
+  .school-student-management-root .hub-students-side-card-toggle {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    font: inherit;
+    font-weight: 700;
+    color: inherit;
+    text-align: left;
+    flex: 1 1 auto;
+    min-width: 0;
+    cursor: pointer;
+  }
+
+  .school-student-management-root .hub-students-side-card-header.hub-students-card-header--split {
+    flex-wrap: nowrap;
+  }
+
+  .school-student-management-root .hub-students-side-card.hub-students-collapsible-panel.is-open .hub-students-panel-chevron,
+  .school-student-management-root .hub-students-card.hub-students-collapsible-panel.is-open .hub-students-panel-chevron {
+    transform: rotate(90deg);
+  }
+
+  .school-student-management-root .hub-students-claim-chip--clickable {
+    cursor: pointer;
+  }
+
+  .school-student-management-root .hub-students-claim-chip--clickable:hover {
+    border-color: rgba(2, 132, 199, 0.35);
+    box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.08);
+  }
+
+  .school-student-management-root .hub-students-wait-scene-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.35rem 0.5rem;
+  }
+
+  .school-student-management-root .hub-students-wait-symbol-media {
+    width: 4.5rem;
+    height: 4.5rem;
+    object-fit: contain;
+    flex: 0 0 auto;
+  }
+
+  .school-student-management-root .hub-students-wait-symbol-icon {
+    font-size: 3rem;
+    line-height: 1;
+    color: #0d6efd;
+    width: auto;
+    height: auto;
+  }
+
+  .school-student-management-root .hub-students-wait-fallback-spinner {
+    width: 2.35rem;
+    height: 2.35rem;
+    border-width: 0.22rem;
+  }
+
+  .school-student-management-root .hub-students-wait-scene-caption,
+  .school-student-management-root .hub-students-empty-hero-loading .hub-students-wait-scene-caption {
+    font-size: 0.82rem;
+    color: rgba(15, 23, 42, 0.62);
+    font-weight: 600;
+    text-align: center;
+  }
+
+  .school-student-management-root .hub-students-suggest-loading {
+    list-style: none;
+    padding: 0.5rem 0.35rem;
+  }
+
+  .school-student-management-root .hub-students-card.hub-students-collapsible-panel.is-collapsed,
+  .school-student-management-root .hub-students-side-card.hub-students-collapsible-panel.is-collapsed {
+    background: transparent;
+    box-shadow: none;
+    border-color: transparent;
+    overflow: visible;
+  }
+
+  .school-student-management-root .hub-students-card.hub-students-collapsible-panel.is-collapsed > .hub-students-card-header,
+  .school-student-management-root .hub-students-side-card.hub-students-collapsible-panel.is-collapsed > .hub-students-side-card-header {
+    border-bottom: 0;
+    border-radius: 0.65rem;
+    border: 1px solid rgba(15, 23, 42, 0.12);
+    background: rgba(248, 250, 252, 0.92);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
   }
 
   @media (max-width: 767.98px) {

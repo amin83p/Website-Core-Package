@@ -1,0 +1,123 @@
+<%
+  const shortcutCtx = typeof programShortcutContext !== 'undefined' ? String(programShortcutContext || 'rolling').trim() : 'rolling';
+  const cStart = typeof cycleStartDate !== 'undefined' ? String(cycleStartDate || '').trim() : '';
+  const cEnd = typeof cycleEndDate !== 'undefined' ? String(cycleEndDate || '').trim() : '';
+  const hubFinalized = shortcutCtx === 'hub';
+%>
+<style>
+  .shortcut-program-dropdown {
+    border: 1px solid rgba(15, 23, 42, 0.12);
+    border-radius: 0.5rem;
+    background: #fff;
+    max-height: 11rem;
+    overflow-y: auto;
+  }
+  .shortcut-program-dropdown__empty {
+    padding: 0.65rem 0.75rem;
+    font-size: 0.875rem;
+    color: rgba(15, 23, 42, 0.5);
+  }
+  .shortcut-program-dropdown__row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.45rem 0.65rem;
+    border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+    font-size: 0.875rem;
+  }
+  .shortcut-program-dropdown__row:last-child {
+    border-bottom: 0;
+  }
+  .shortcut-program-dropdown__label {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+</style>
+<div class="modal fade" id="programRegistrationShortcutModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <div class="flex-grow-1 min-w-0">
+          <h5 class="modal-title mb-0"><i class="bi bi-journal-plus me-1"></i>Register Student In Program</h5>
+          <div class="small text-muted d-none mt-1" id="shortcut_stepMeta">
+            <span class="fw-semibold" id="shortcut_stepNumber">Step 2 of 4</span>
+            <span id="shortcut_stepLabel">Review preview</span>
+          </div>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="shortcut_registrationId">
+        <div id="shortcut_stepFeedback" class="alert alert-light border small text-muted d-none" role="status"></div>
+        <section id="shortcut_stepDetails">
+          <div id="shortcut_detailsToolbar" class="mb-3">
+            <label class="form-label" for="shortcut_registrationDate">Registration Date *</label>
+            <input type="date" id="shortcut_registrationDate" class="form-control" style="max-width: 14rem;"<% if (cStart) { %> min="<%= cStart %>"<% } %><% if (cEnd) { %> max="<%= cEnd %>"<% } %>>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Student</label>
+            <input type="text" id="shortcut_studentLabel" class="form-control bg-light" readonly>
+          </div>
+          <div class="mb-3">
+            <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+              <label class="form-label mb-0">Allowed Program(s) *</label>
+              <button type="button" class="btn btn-outline-primary btn-sm flex-shrink-0" id="btn_shortcutPickProgram">Pick the program</button>
+            </div>
+            <input type="hidden" id="shortcut_programIds" value="[]">
+            <div class="shortcut-program-dropdown" id="shortcut_selectedProgramsDropdown" aria-label="Selected programs">
+              <div class="shortcut-program-dropdown__empty" id="shortcut_selectedProgramsEmpty">No programs selected</div>
+              <div id="shortcut_selectedProgramsList"></div>
+            </div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="shortcut_externalReference">External Reference</label>
+            <input type="text" id="shortcut_externalReference" class="form-control" placeholder="Optional">
+          </div>
+          <div class="mb-0">
+            <label class="form-label" for="shortcut_note">Note</label>
+            <textarea id="shortcut_note" class="form-control" rows="3" placeholder="Optional"></textarea>
+          </div>
+        </section>
+        <section id="shortcut_stepPreview" class="d-none" aria-live="polite">
+          <div class="alert alert-light border small mb-3">Review the preview below before creating the draft. Use Back to change registration details.</div>
+          <dl class="row small mb-3">
+            <dt class="col-sm-4 text-muted">Student</dt>
+            <dd class="col-sm-8 mb-2" id="shortcut_reviewStudent">-</dd>
+            <dt class="col-sm-4 text-muted">Program</dt>
+            <dd class="col-sm-8 mb-2" id="shortcut_reviewProgram">-</dd>
+            <dt class="col-sm-4 text-muted">Registration Date</dt>
+            <dd class="col-sm-8 mb-0" id="shortcut_reviewDate">-</dd>
+          </dl>
+          <div class="fw-semibold small mb-1">Fee and validation preview</div>
+          <div id="shortcut_previewPanel" class="border rounded bg-light p-2 small text-muted">Choose a program and preview the registration.</div>
+        </section>
+        <section id="shortcut_stepDraft" class="d-none" aria-live="polite">
+          <div class="alert alert-info mb-3">The registration draft has been saved. Review it, then approve and finalize the registration.</div>
+          <div class="fw-semibold small mb-1">Draft registration</div>
+          <div id="shortcut_draftPanel" class="border rounded bg-light p-2 small text-muted">No draft registration has been saved.</div>
+        </section>
+        <section id="shortcut_stepFinalized" class="d-none" aria-live="polite">
+          <% if (hubFinalized) { %>
+          <div class="alert alert-success mb-3">Program registration finalized. Close this window to return to the student file.</div>
+          <% } else { %>
+          <div class="alert alert-light border small text-muted mb-3">Registration finalized. Use <strong>Retry Enrollment Eligibility</strong> when you are ready to continue Rolling Enrollment.</div>
+          <% } %>
+          <div id="shortcut_finalizePanel" class="border rounded bg-light p-2 small text-muted">Program registration finalized.</div>
+        </section>
+      </div>
+      <div class="modal-footer flex-wrap gap-2">
+        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm d-none" id="btn_shortcutBack"><i class="bi bi-arrow-left me-1"></i>Back to Details</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn_shortcutPreview"><i class="bi bi-journal-plus me-1"></i>Add Registration</button>
+        <button type="button" class="btn btn-primary btn-sm d-none" id="btn_shortcutSaveDraft"><i class="bi bi-save me-1"></i>Save Draft &amp; Continue</button>
+        <button type="button" class="btn btn-success btn-sm d-none" id="btn_shortcutApprove" disabled><i class="bi bi-check2-circle me-1"></i>Approve &amp; Finalize</button>
+        <% if (!hubFinalized) { %>
+        <button type="button" class="btn btn-outline-success btn-sm d-none" id="btn_shortcutRetry"><i class="bi bi-arrow-clockwise me-1"></i>Retry Enrollment Eligibility</button>
+        <% } %>
+      </div>
+    </div>
+  </div>
+</div>
+<%- include('programRegistrationProgramPickerModal') %>

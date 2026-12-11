@@ -47,6 +47,11 @@ test('student management view and client expose workspace', () => {
   assert.match(studentManagementView, /schoolStudentManagementWorkspace/);
   assert.match(studentManagementView, /Student File Management/);
   assert.match(studentManagementView, /schoolStudentManagement\.js/);
+  assert.match(studentManagementView, /programRegistrationProgramPicker\.js/);
+  assert.match(studentManagementView, /programRegistrationShortcutClient\.js/);
+  assert.match(studentManagementView, /__HUB_STUDENTS_CAN_CREATE_PROGRAM_REG__/);
+  assert.match(studentManagementView, /__HUB_PROGRAM_CHOICES__/);
+  assert.match(studentManagementView, /__HUB_STUDENTS_WAIT_SYMBOL__/);
   assert.match(studentManagementView, /studentClaimNumbersManager\.js/);
   assert.match(studentManagementView, /studentReferralLinksManager\.js/);
   assert.match(studentManagementView, /rollingStudentClbManager\.js/);
@@ -55,6 +60,35 @@ test('student management view and client expose workspace', () => {
   assert.match(studentManagementScript, /data-hub-students-card="referrals"/);
   const managementModals = fs.readFileSync(path.join(ROOT, 'MVC', 'views', 'school', 'partials', 'studentManagementModals.ejs'), 'utf8');
   assert.match(managementModals, /personProfileEditModal/);
+  assert.match(managementModals, /programRegistrationShortcutModal/);
+  const shortcutModal = fs.readFileSync(
+    path.join(ROOT, 'MVC', 'views', 'school', 'partials', 'programRegistrationShortcutModal.ejs'),
+    'utf8'
+  );
+  assert.match(shortcutModal, /btn_shortcutPickProgram/);
+  assert.match(shortcutModal, /shortcut_programIds/);
+  assert.match(shortcutModal, /programRegistrationProgramPickerModal/);
+  const shortcutClient = fs.readFileSync(
+    path.join(ROOT, 'public', 'scripts', 'programRegistrationShortcutClient.js'),
+    'utf8'
+  );
+  assert.match(shortcutClient, /ProgramRegistrationProgramPicker/);
+  assert.match(shortcutClient, /registerOneProgram/);
+  assert.match(managementModals, /hubStudentsClaimDetailModal/);
+  assert.match(studentManagementScript, /data-hub-students-claim-id/);
+  assert.match(studentManagementScript, /hubStudentsAddProgramBtn/);
+  assert.match(studentManagementScript, /hub-students-collapsible-panel is-open/);
+  assert.match(studentManagementScript, /aria-expanded="true"/);
+  assert.doesNotMatch(studentManagementScript, /hub-students-quick-actions-row-break/);
+  assert.match(studentManagementScript, /\/school\/programs\/register-students\/preview/);
+  assert.match(studentManagementScript, /ProgramRegistrationShortcut/);
+  assert.match(managementController, /hubProgramChoices/);
+  assert.match(managementController, /buildHubProgramChoicesFromPrograms/);
+  assert.match(managementController, /resolveSearchWaitSymbol/);
+  assert.match(studentManagementScript, /hub-students-wait-scene-wrap/);
+  assert.match(studentManagementScript, /hubStudentsHeroLoadingSceneHtml/);
+  assert.match(studentManagementScript, /__HUB_STUDENTS_WAIT_SYMBOL__/);
+  assert.match(managementController, /canCreateProgramRegistrations/);
   assert.match(studentManagementScript, /data-hub-students-person-focus/);
   assert.match(studentManagementScript, /SchoolPersonProfileModal/);
   assert.match(studentManagementScript, /hubStudentsProgramRegsCard/);

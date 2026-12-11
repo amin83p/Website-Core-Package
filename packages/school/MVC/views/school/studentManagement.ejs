@@ -33,13 +33,37 @@
   <%- include('school/survey/partials/postTrainingSurveyViewerModal') %>
 <% } %>
 
+<%
+  function hubJsonForScript(value) {
+    return JSON.stringify(value)
+      .replace(/</g, '\\u003c')
+      .replace(/\u2028/g, '\\u2028')
+      .replace(/\u2029/g, '\\u2029');
+  }
+  const hubProgramChoicesJson = hubJsonForScript(Array.isArray(hubProgramChoices) ? hubProgramChoices : []);
+  const hubStudentsWaitSymbolJson = hubJsonForScript(
+    (typeof hubStudentsWaitSymbol !== 'undefined' && hubStudentsWaitSymbol && hubStudentsWaitSymbol.type && hubStudentsWaitSymbol.value)
+      ? hubStudentsWaitSymbol
+      : null
+  );
+%>
 <script>
   window.__HUB_STUDENTS_CAN_EDIT_CLB__ = <%= canEditStudentClb ? 'true' : 'false' %>;
   window.__HUB_STUDENTS_CAN_EXPORT_ATTENDANCE_EXCEL__ = <%= (typeof canExportStudentAttendanceExcel !== 'undefined' && canExportStudentAttendanceExcel) ? 'true' : 'false' %>;
   window.__HUB_STUDENTS_SURVEY_ENABLED__ = <%= (typeof canUsePostTrainingSurveys !== 'undefined' && canUsePostTrainingSurveys) ? 'true' : 'false' %>;
+  window.__HUB_STUDENTS_CAN_CREATE_PROGRAM_REG__ = <%= (typeof canCreateProgramRegistrations !== 'undefined' && canCreateProgramRegistrations) ? 'true' : 'false' %>;
+  window.__HUB_PROGRAM_CHOICES__ = <%- hubProgramChoicesJson %>;
+  window.__HUB_STUDENTS_WAIT_SYMBOL__ = <%- hubStudentsWaitSymbolJson %>;
+  window.__HUB_PROGRAM_REG_ORG_TODAY__ = <%- hubJsonForScript(String(typeof orgToday !== 'undefined' ? orgToday : '').trim()) %>;
+  window.__HUB_PROGRAM_REG_CYCLE__ = {
+    startDate: <%- hubJsonForScript(String(typeof cycleStartDate !== 'undefined' ? cycleStartDate : '').trim()) %>,
+    endDate: <%- hubJsonForScript(String(typeof cycleEndDate !== 'undefined' ? cycleEndDate : '').trim()) %>
+  };
 </script>
 <script src="/scripts/clbLevelValueParser.js"></script>
 <script src="/scripts/schoolMessageUi.js"></script>
+<script src="/scripts/programRegistrationProgramPicker.js"></script>
+<script src="/scripts/programRegistrationShortcutClient.js"></script>
 <script src="/scripts/studentClaimNumbersManager.js"></script>
 <script src="/scripts/schoolModalStack.js"></script>
 <script src="/scripts/studentReferralLinksManager.js"></script>
