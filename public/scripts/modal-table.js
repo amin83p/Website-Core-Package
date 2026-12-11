@@ -613,7 +613,7 @@ function extractTableHeaderLabel(headerCell, index) {
 
 function isExcludedTableSettingsHeader(headerCell) {
   if (!headerCell) return true;
-  if (headerCell.classList.contains('table-actions')) return true;
+  if (headerCell.classList.contains('table-actions') || headerCell.classList.contains('table-selection')) return true;
   const label = String(headerCell.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
   if (label === 'actions') return true;
   if (headerCell.querySelector('input[type="checkbox"]') && !String(headerCell.dataset?.column || '').trim()) {
@@ -765,8 +765,9 @@ function buildBodyCellMap(table, row, headerCells) {
   const defaultKeys = getDefaultSettings(table).columns
     .map((col) => String(col.key || '').trim())
     .filter(Boolean);
+  const dataCells = cells.filter((cell) => !cell.classList.contains('table-selection'));
   defaultKeys.forEach((key, index) => {
-    if (key && cells[index] && !map.has(key)) map.set(key, cells[index]);
+    if (key && dataCells[index] && !map.has(key)) map.set(key, dataCells[index]);
   });
 
   return map;
@@ -824,24 +825,23 @@ function applySettings(table, settings) {
     });
   });
 
-  pinActionsColumnLast(table);
+  pinTableUtilityColumns(table);
   updateSearchDropdown(columns);
 }
 
-function pinActionsColumnLast(table) {
+function pinTableUtilityColumns(table) {
   if (!table) return;
   const headerRow = table.querySelector('thead tr');
   if (headerRow) {
-    [...headerRow.children]
-      .filter((cell) => !cell.classList.contains('draggable'))
-      .forEach((cell) => headerRow.appendChild(cell));
+    const cells = [...headerRow.children];
+    headerRow.prepend(...cells.filter((cell) => cell.classList.contains('table-selection')));
+    headerRow.append(...cells.filter((cell) => !cell.classList.contains('draggable') && !cell.classList.contains('table-selection')));
   }
   [...table.querySelectorAll('tbody tr')].forEach((row) => {
     const cells = [...row.children];
     if (cells.length === 1 && Number(cells[0].colSpan || 1) > 1) return;
-    cells
-      .filter((cell) => cell.classList.contains('table-actions'))
-      .forEach((cell) => row.appendChild(cell));
+    row.prepend(...cells.filter((cell) => cell.classList.contains('table-selection')));
+    row.append(...cells.filter((cell) => cell.classList.contains('table-actions')));
   });
 }
 

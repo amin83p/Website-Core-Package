@@ -8,7 +8,7 @@ const ALLOWED_TAGS = new Set([
 const VOID_TAGS = new Set(['br', 'hr', 'img']);
 const ALLOWED_ATTRIBUTES = new Set([
   'align', 'alt', 'border', 'cellpadding', 'cellspacing', 'class', 'colspan', 'height', 'href', 'id',
-  'rel', 'role', 'rowspan', 'src', 'style', 'target', 'title', 'valign', 'width'
+  'rel', 'role', 'rowspan', 'scope', 'src', 'style', 'target', 'title', 'valign', 'width'
 ]);
 
 function isTemplateToken(value) {
@@ -56,7 +56,8 @@ function sanitizeStyle(value) {
 }
 
 function sanitizeAttributes(rawAttributes) {
-  return String(rawAttributes || '').replace(/([^\s=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g, (full, rawName, doubleValue, singleValue, bareValue) => {
+  const attributes = String(rawAttributes || '').matchAll(/([^\s=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g);
+  return Array.from(attributes, ([, rawName, doubleValue, singleValue, bareValue]) => {
     const name = String(rawName || '').toLowerCase();
     if (!ALLOWED_ATTRIBUTES.has(name) || name.startsWith('on') || name === 'srcdoc') return '';
     let value = doubleValue ?? singleValue ?? bareValue ?? '';
@@ -68,8 +69,8 @@ function sanitizeAttributes(rawAttributes) {
       value = sanitizeStyle(value);
       if (!value) return '';
     }
-    return ` ${name}="${String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}"`;
-  });
+    return ` ${name}="${String(value).replace(/&(?!(?:amp|quot|apos|lt|gt|#\d+|#x[\da-f]+);)/gi, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}"`;
+  }).join('');
 }
 
 function sanitizeEmailHtml(value) {
@@ -78,7 +79,9 @@ function sanitizeEmailHtml(value) {
   html = html.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style\s*>)/gi, (_full, open, css, close) => `${open}${sanitizeStyle(css)}${close}`);
   html = html.replace(/<(script|iframe|form|object|embed|svg|math|link|meta|base|input|button|textarea|select|option|video|audio|canvas)\b[\s\S]*?<\/\1\s*>/gi, '');
   html = html.replace(/<(script|iframe|form|object|embed|svg|math|link|meta|base|input|button|textarea|select|option|video|audio|canvas)\b[^>]*\/?>/gi, '');
-  return html.replace(/<\/?([A-Za-z][A-Za-z0-9-]*)([^>]*)>/g, (full, rawTag, attrs) => {
+  return html.replace(/<!doctype\s+html\s*>|<\/?([A-Za-z][A-Za-z0-9-]*)((?:"[^"]*"|'[^']*'|[^'"<>])*)>|</gi, (full, rawTag, attrs) => {
+    if (full === '<') return '&lt;';
+    if (!rawTag) return '<!doctype html>';
     const tag = String(rawTag || '').toLowerCase();
     if (!ALLOWED_TAGS.has(tag)) return '';
     if (full.startsWith('</')) return VOID_TAGS.has(tag) ? '' : `</${tag}>`;

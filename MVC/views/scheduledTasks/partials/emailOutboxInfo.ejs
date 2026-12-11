@@ -1,0 +1,62 @@
+<%
+  const statusStyle = {
+    queued: 'bg-primary-subtle text-primary', sending: 'bg-info-subtle text-info-emphasis',
+    sent: 'bg-success-subtle text-success', failed: 'bg-danger-subtle text-danger', cancelled: 'bg-secondary-subtle text-secondary'
+  }[email.status] || 'bg-secondary-subtle text-secondary';
+  const recipients = email.meta?.source === 'post_training_survey' && !(email.eventKey && email.templateId)
+    && Array.isArray(email.meta.recipients) && email.meta.recipients.length ? email.meta.recipients.join(', ') : email.to;
+%>
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+  <div class="d-flex align-items-center gap-2 flex-wrap">
+    <span class="badge rounded-pill border text-capitalize <%= statusStyle %>"><%= email.status || 'Unknown' %></span>
+    <% if (email.status === 'queued' && email.sendNowRequested) { %><span class="small text-muted">Prioritized for dispatch</span><% } %>
+  </div>
+  <% if (canSendNow) { %>
+    <button type="button" class="btn btn-primary btn-sm email-outbox-send-now-btn" data-id="<%= email.id %>">
+      <i class="bi bi-send me-1" aria-hidden="true"></i>Send Now
+    </button>
+  <% } %>
+</div>
+
+<section class="border rounded-3 p-3 mt-3">
+  <h3 class="h6 fw-semibold mb-3"><i class="bi bi-clock me-2 text-primary" aria-hidden="true"></i>Delivery</h3>
+  <dl class="row g-3 mb-0">
+    <% [
+      ['Send at', email.sendAt], ['Sent at', email.sentAt], ['Prepared at', email.preparedAt],
+      ['Created at', email.createdAt], ['Last updated', email.updatedAt]
+    ].forEach(([label, timestamp]) => { %>
+      <div class="col-sm-6">
+        <dt class="small text-muted fw-semibold"><%= label %></dt>
+        <dd class="mb-0"><% if (timestamp) { %><time datetime="<%= timestamp %>" title="<%= timestamp %>"><%= formatTimestamp(timestamp) %></time><% } else { %>—<% } %></dd>
+      </div>
+    <% }); %>
+    <div class="col-sm-6">
+      <dt class="small text-muted fw-semibold">Delivery attempts</dt>
+      <dd class="mb-0"><%= email.attemptCount ?? 0 %></dd>
+    </div>
+  </dl>
+  <p class="form-text mb-0 mt-3">Times are shown in <%= viewerTimezone %>.</p>
+</section>
+
+<section class="border rounded-3 p-3 mt-3">
+  <h3 class="h6 fw-semibold mb-3"><i class="bi bi-envelope me-2 text-primary" aria-hidden="true"></i>Message details</h3>
+  <dl class="row g-3 mb-0">
+    <% [
+      ['Recipient', recipients], ['From', email.from || 'Configured sender'], ['Reply to', email.replyTo],
+      ['Organization', email.orgId || 'System'], ['Event', email.eventKey], ['Outbox ID', email.id],
+      ['Template ID', email.templateId], ['Provider profile', email.providerProfileId]
+    ].forEach(([label, value]) => { %>
+      <div class="col-sm-6">
+        <dt class="small text-muted fw-semibold"><%= label %></dt>
+        <dd class="mb-0 text-break"><%= value || '—' %></dd>
+      </div>
+    <% }); %>
+  </dl>
+</section>
+
+<% if (email.lastError) { %>
+  <section class="alert alert-danger mt-3 mb-0">
+    <h3 class="h6 alert-heading">Last delivery error</h3>
+    <p class="mb-0 text-break" style="white-space:pre-wrap"><%= email.lastError %></p>
+  </section>
+<% } %>

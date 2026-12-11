@@ -5,6 +5,7 @@ const personDisplayNameService = require('./personDisplayNameService');
 const notificationSendLedgerModel = require('../../models/school/notificationSendLedgerModel');
 const notificationCenterComposeService = require('./notificationCenterComposeService');
 const notificationCenterEmailComposeService = require('./notificationCenterEmailComposeService');
+const attendanceMonitoringService = require('./notificationCenterAttendanceMonitoringService');
 const { NC_META_SOURCE } = require('./notificationCenterComposeService');
 const { requireCoreModule } = require('./schoolCoreContracts');
 const {
@@ -24,6 +25,8 @@ const {
 const emailOutboxService = requireCoreModule('MVC/services/emailOutboxService');
 const appPublicUrlService = requireCoreModule('MVC/services/appPublicUrlService');
 const notificationRuleModel = require('../../models/school/notificationRuleModel');
+const { ATTENDANCE_MONITORING_RULE_TYPE } = notificationRuleModel;
+const pendingMonitoringReports = new Map();
 const DEFAULT_SUBJECT = '{{RULE_LABEL}} — manager summary ({{TEACHER_COUNT}} teachers, {{TOTAL_ITEM_COUNT}} items)';
 const DEFAULT_BODY_TEXT = [
   'Hi {{MANAGER_NAME}},',
@@ -128,9 +131,19 @@ function buildManagerSummaryContext({
   rule = {},
   orgName = '',
   managerName = 'Manager',
-  rows = []
+  baseUrl = '',
+  rows
 } = {}) {
-  const teacherRows = rows.length ? rows : buildManagerSummaryRows(run);
+  if (run.attendanceMonitoring) {
+    return {
+      MANAGER_NAME: managerName,
+      ORG_NAME: orgName || 'School',
+      RULE_LABEL: cleanText(run.ruleLabel) || cleanText(rule.label) || 'Attendance Monitoring',
+      RUN_DATE: cleanText(run.asOfDate),
+      ...attendanceMonitoringService.buildReportContext(run.attendanceMonitoring, run.asOfDate, baseUrl, rows)
+    };
+  }
+  const teacherRows = rows?.length ? rows : buildManagerSummaryRows(run);
   const totalItemCount = teacherRows.reduce((sum, row) => sum + Number(row.itemCount || 0), 0);
   return {
     MANAGER_NAME: managerName,
@@ -153,36 +166,46 @@ async function buildManagerSummaryPreview({
   orgId = '',
   managerPersonId = '',
   managerName = '',
-  baseUrl = ''
+  baseUrl = '',
+  orgName: suppliedOrgName = ''
 } = {}) {
   const orgKey = cleanText(orgId);
-  const orgName = orgKey ? await resolveOrgDisplayName(orgKey) : '';
+  const orgName = suppliedOrgName || (orgKey ? await resolveOrgDisplayName(orgKey) : '');
   const managerId = cleanText(managerPersonId);
   const resolvedManagerName = cleanText(managerName)
     || (managerId ? await personDisplayNameService.resolvePersonDisplayName(managerId, { fallback: managerId }) : 'Manager');
-  const rows = buildManagerSummaryRows(run);
+  const monitoring = run.attendanceMonitoring;
+  const rows = monitoring ? attendanceMonitoringService.selectMatchedStudents(monitoring) : buildManagerSummaryRows(run);
+  const resolvedBaseUrl = cleanText(baseUrl) || appPublicUrlService.resolvePublicSiteUrl();
   const context = buildManagerSummaryContext({
     run,
     rule,
     orgName,
     managerName: resolvedManagerName,
+    baseUrl: resolvedBaseUrl,
     rows
   });
   const custom = rule?.managerSummary && typeof rule.managerSummary === 'object' ? rule.managerSummary : {};
-  const subjectTemplate = cleanText(custom.subjectTemplate) || DEFAULT_SUBJECT;
-  const bodyTextTemplate = cleanText(custom.bodyTextTemplate) || DEFAULT_BODY_TEXT;
-  const bodyHtmlTemplate = cleanText(custom.bodyHtmlTemplate) || DEFAULT_BODY_HTML;
+  const defaults = monitoring ? attendanceMonitoringService.DEFAULT_TEMPLATES
+    : { subject: DEFAULT_SUBJECT, bodyText: DEFAULT_BODY_TEXT, bodyHtml: DEFAULT_BODY_HTML };
+  const subjectTemplate = cleanText(custom.subjectTemplate) || defaults.subject;
+  const bodyTextTemplate = monitoring
+    ? attendanceMonitoringService.resolveBodyTemplate(custom.bodyTextTemplate, 'bodyText')
+    : cleanText(custom.bodyTextTemplate) || defaults.bodyText;
+  const bodyHtmlTemplate = monitoring
+    ? attendanceMonitoringService.resolveBodyTemplate(custom.bodyHtmlTemplate, 'bodyHtml')
+    : cleanText(custom.bodyHtmlTemplate) || defaults.bodyHtml;
   const subjectRendered = notificationCenterEmailComposeService.renderTemplate(subjectTemplate, context);
   const subject = cleanText(subjectRendered)
-    || `${context.RULE_LABEL} — manager summary (${context.TEACHER_COUNT} teachers, ${context.TOTAL_ITEM_COUNT} items)`;
+    || notificationCenterEmailComposeService.renderTemplate(defaults.subject, context);
   const plainText = notificationCenterEmailComposeService.renderTemplate(bodyTextTemplate, context);
-  const bodyInner = notificationCenterEmailComposeService.renderTemplate(bodyHtmlTemplate, context);
-  const resolvedBaseUrl = cleanText(baseUrl) || appPublicUrlService.resolvePublicSiteUrl();
+  const bodyInner = notificationCenterEmailComposeService.renderHtmlTemplate(bodyHtmlTemplate, context);
   const htmlBody = buildBrandedEmailLayout({
     baseUrl: resolvedBaseUrl,
-    eyebrow: 'Manager summary',
+    eyebrow: monitoring ? 'Manager report' : 'Manager summary',
     title: context.RULE_LABEL,
-    preheader: `Manager summary — ${context.TEACHER_COUNT} teachers, ${context.TOTAL_ITEM_COUNT} items`,
+    preheader: monitoring ? `Attendance for ${context.PERIOD_LABEL} · ${context.FLAGGED_STUDENT_COUNT} matched`
+      : `Manager summary — ${context.TEACHER_COUNT} teachers, ${context.TOTAL_ITEM_COUNT} items`,
     bodyHtml: bodyInner
   });
   return {
@@ -206,13 +229,19 @@ async function queueManagerSummaryForRun({
   logger = null
 } = {}) {
   const orgKey = cleanText(orgId);
+  const isMonitoring = run?.ruleType === ATTENDANCE_MONITORING_RULE_TYPE;
+  if (isMonitoring !== (rule?.ruleType === ATTENDANCE_MONITORING_RULE_TYPE)
+    || (isMonitoring && !run.attendanceMonitoring)) {
+    return { queued: 0, skipped: 0, reason: 'no_report' };
+  }
   const summaryConfig = rule?.managerSummary;
   if (!summaryConfig?.enabled) return { queued: 0, skipped: 0, reason: 'disabled' };
-  const recipientIds = Array.isArray(summaryConfig.recipientPersonIds)
+  const configuredIds = Array.isArray(summaryConfig.recipientPersonIds)
     ? summaryConfig.recipientPersonIds.map((id) => cleanText(id)).filter(Boolean)
     : [];
+  const recipientIds = [...new Set(configuredIds)];
   const batches = Array.isArray(run?.batches) ? run.batches : [];
-  if (!recipientIds.length || !batches.length) {
+  if (!recipientIds.length || (!isMonitoring && !batches.length)) {
     return { queued: 0, skipped: recipientIds.length, reason: 'no_recipients_or_batches' };
   }
 
@@ -225,11 +254,11 @@ async function queueManagerSummaryForRun({
   } else if (!resolvedSendAt) {
     resolvedSendAt = buildSendAtIso(cycleDate, emailSendTime, timeZone);
   }
-  const cycleKey = resolvedSendAt.slice(0, 10);
+  const cycleKey = isMonitoring ? cleanText(run.asOfDate) : resolvedSendAt.slice(0, 10);
 
   let queued = 0;
   let skipped = 0;
-  const reqUser = user || { activeOrgId: orgKey };
+  const reqUser = { ...user, activeOrgId: orgKey };
 
   for (const managerId of recipientIds) {
     const preview = await buildManagerSummaryPreview({
@@ -279,6 +308,10 @@ async function queueManagerSummaryForRun({
         runId: run.id,
         recipientPersonId: managerId
       }
+    }).catch(async (error) => {
+      // The outbox has a unique org/dedupe index when another worker wins the enqueue.
+      if (isMonitoring && error.code === 11000 && await emailOutboxService.hasActiveEntry(orgKey, dedupeKey)) return null;
+      throw error;
     });
     if (!created) {
       skipped += 1;
@@ -296,7 +329,7 @@ async function queueManagerSummaryForRun({
       cycleDate: cycleKey,
       status: 'queued',
       recipient: to,
-      message: `${preview.rows.length} teacher(s)`
+      message: isMonitoring ? `${preview.rows.length} matched student(s)` : `${preview.rows.length} teacher(s)`
     });
     if (logger) logger.info(`Queued manager summary for ${managerId} rule ${rule.id} run ${run.id}`);
     queued += 1;
@@ -305,11 +338,24 @@ async function queueManagerSummaryForRun({
   return { queued, skipped };
 }
 
+function queueMonitoringOrManagerSummary(options = {}) {
+  if (options.run?.ruleType !== ATTENDANCE_MONITORING_RULE_TYPE) return queueManagerSummaryForRun(options);
+  const key = JSON.stringify([options.orgId, options.run.id]);
+  const previous = pendingMonitoringReports.get(key);
+  const pending = previous
+    ? previous.catch(() => {}).then(() => queueManagerSummaryForRun(options))
+    : queueManagerSummaryForRun(options);
+  pendingMonitoringReports.set(key, pending);
+  return pending.finally(() => {
+    if (pendingMonitoringReports.get(key) === pending) pendingMonitoringReports.delete(key);
+  });
+}
+
 module.exports = {
   buildManagerSummaryRows,
   buildManagerSummaryPreview,
   buildManagerSummaryContext,
   buildTeacherSummaryListText,
   buildTeacherSummaryListHtml,
-  queueManagerSummaryForRun
+  queueManagerSummaryForRun: queueMonitoringOrManagerSummary
 };

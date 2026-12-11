@@ -18,7 +18,11 @@
   const emailCh = row.channels?.email && typeof row.channels.email === 'object' ? row.channels.email : {};
   const smsCh = row.channels?.sms && typeof row.channels.sms === 'object' ? row.channels.sms : {};
   const emailBodyMode = String(emailCh.emailBodyMode || 'html').toLowerCase() === 'plain' ? 'plain' : 'html';
-  const placeholderRows = Array.isArray(emailComposePlaceholders) ? emailComposePlaceholders : [];
+  const monitoring = row.ruleType === 'student_attendance_monitoring';
+  const monitorRange = monitoring ? (row.criteria?.sessionDateRange || {}) : {};
+  const monitorRows = monitoring && Array.isArray(row.criteria?.statusConditions) ? row.criteria.statusConditions : [];
+  const monitorStatusOptions = typeof monitoringStatuses === 'undefined' ? {} : monitoringStatuses;
+  const monitorPeriodOptions = typeof monitoringPeriods === 'undefined' ? {} : monitoringPeriods;
   const deliveryTz = typeof orgTimeZone !== 'undefined' && orgTimeZone ? orgTimeZone : 'UTC';
   const timingModes = Array.isArray(notificationTimingModes) && notificationTimingModes.length
     ? notificationTimingModes
@@ -34,6 +38,7 @@
   const managerSummaryCfg = row.managerSummary && typeof row.managerSummary === 'object' ? row.managerSummary : {};
   const criteriaThresholds = row.criteria?.thresholds && typeof row.criteria.thresholds === 'object' ? row.criteria.thresholds : {};
   const thresholdConditionLogic = String(row.criteria?.conditionLogic || 'any').toLowerCase() === 'all' ? 'all' : 'any';
+  const defaultIncomingOperator = thresholdConditionLogic === 'all' ? 'and' : 'or';
   const thrMinAbsence = criteriaThresholds.minAbsenceCount && typeof criteriaThresholds.minAbsenceCount === 'object' ? criteriaThresholds.minAbsenceCount : {};
   const thrMinConsecutiveAbsence = criteriaThresholds.minConsecutiveAbsenceSessions && typeof criteriaThresholds.minConsecutiveAbsenceSessions === 'object' ? criteriaThresholds.minConsecutiveAbsenceSessions : {};
   const thrMaxAttPct = criteriaThresholds.maxAttendancePercent && typeof criteriaThresholds.maxAttendancePercent === 'object' ? criteriaThresholds.maxAttendancePercent : {};
@@ -56,17 +61,26 @@
   const sessionStatuses = row.criteria?.sessionStatuses && typeof row.criteria.sessionStatuses === 'object'
     ? row.criteria.sessionStatuses
     : {};
-  let metricConditionRows = Array.isArray(row.criteria?.metricConditions) ? row.criteria.metricConditions : [];
-  if (!metricConditionRows.length && evaluationMode === 'daily_session_status') {
-    metricConditionRows = ['absent', 'late', 'leftEarly', 'present']
-      .filter((key) => sessionStatuses[key]?.enabled === true)
-      .map((status) => ({ status, minOccurrences: 1, enabled: true }));
-  }
+  const metricConditionRows = Array.isArray(row.criteria?.metricConditions) ? row.criteria.metricConditions : [];
   const metricStatusOptions = ['absent', 'late', 'leftEarly', 'present'];
   const studentRecipientRows = Array.isArray(studentRecipients) && studentRecipients.length
     ? studentRecipients
     : selectedStudentIds.map((id) => ({ studentId: id, name: id, displayName: id, publicIdLabel: id }));
 %>
+
+<style>
+  #tab-nc-criteria .nc-criteria-row,
+  #tab-nc-criteria .nc-metric-condition-row,
+  #tab-nc-criteria .nc-rollup-threshold-row {
+    background: var(--bs-tertiary-bg, #f8f9fa);
+    border: 1px solid var(--bs-border-color);
+    border-radius: .625rem;
+    margin-inline: 0;
+    padding: .75rem;
+  }
+  #tab-nc-criteria .nc-legacy-next { width: auto; }
+  #tab-nc-criteria .nc-monitor-condition input[type="number"] { max-width: 10rem; }
+</style>
 
 <div class="sections-page">
   <div class="d-flex align-items-center justify-content-between mb-4">
@@ -97,9 +111,11 @@
   </div>
 
   <div class="form-container wide" style="max-width: 1400px;">
-    <form id="notificationRuleForm" method="post" action="/school/notification-center/rules/save">
+    <form id="notificationRuleForm" method="post" action="/school/notification-center/rules/save" data-original-rule-type="<%= row.ruleType %>">
       <input type="hidden" name="actionStateId" value="<%= asid %>">
       <input type="hidden" name="rule[id]" value="<%= row.id || '' %>">
+      <div id="ncTemplateEditorConfig" hidden data-tokens="<%= JSON.stringify(typeof emailTokenCatalog === 'undefined' ? {} : emailTokenCatalog) %>"
+        data-monitoring-templates="<%= JSON.stringify(typeof monitoringTemplates === 'undefined' ? {} : monitoringTemplates) %>"></div>
 
       <ul class="nav nav-tabs mb-4" id="notificationRuleTabs" role="tablist">
         <li class="nav-item" role="presentation">
@@ -121,7 +137,7 @@
 
       <div class="tab-content">
         <div class="tab-pane fade show active" id="tab-nc-general" role="tabpanel">
-          <p class="small text-muted mb-3">Define the rule label and type. Use the <strong>Delivery</strong> tab for outbound channels and send times; use <strong>Email templates</strong> below for optional message copy.</p>
+          <p class="small text-muted mb-3">Choose the rule type, then use <strong>Criteria</strong> to configure what it evaluates.</p>
           <div class="row">
             <div class="col-md-6 mb-3">
               <label class="form-label" for="ruleLabel">Label *</label>
@@ -152,41 +168,23 @@
             </div>
           </div>
 
-          <div class="card border-0 shadow-sm mb-3">
+          <div class="card border-0 shadow-sm mb-3<%= monitoring ? ' d-none' : '' %>" id="ncRecipientEmailTemplate">
             <div class="card-body">
               <h6 class="fw-bold text-primary m-0 mb-3"><i class="bi bi-envelope-paper me-1"></i>Email templates</h6>
-              <p class="small text-muted mb-2">Optional templates use <code>{{TOKEN}}</code> placeholders. Leave blank to use built-in copy for the selected rule type (for example, book coverage wording for sessions without a submitted book report).</p>
-              <div class="mb-3">
-                <label class="form-label" for="emailSubjectTemplate">Subject template</label>
-                <input class="form-control font-monospace size-md" type="text" id="emailSubjectTemplate" name="rule[channels][email][subjectTemplate]" value="<%= emailCh.subjectTemplate || '' %>" maxlength="500" placeholder="{{RULE_LABEL}} ({{ITEM_COUNT}} item(s))">
-              </div>
-              <div class="mb-3">
-                <label class="form-label" for="emailBodyTextTemplate">Plain body template</label>
-                <textarea class="form-control font-monospace size-md" id="emailBodyTextTemplate" name="rule[channels][email][bodyTextTemplate]" rows="8" maxlength="20000" placeholder="Hi {{TEACHER_NAME}},&#10;&#10;{{SESSION_LIST}}"><%= emailCh.bodyTextTemplate || '' %></textarea>
-              </div>
-              <div class="mb-3">
-                <label class="form-label" for="emailBodyHtmlTemplate">HTML body template</label>
-                <textarea class="form-control font-monospace size-md" id="emailBodyHtmlTemplate" name="rule[channels][email][bodyHtmlTemplate]" rows="8" maxlength="20000" placeholder="<p>Hi {{TEACHER_NAME}},</p>&#10;{{SESSION_LIST_HTML}}"><%= emailCh.bodyHtmlTemplate || '' %></textarea>
-                <div class="form-text small">Inner HTML only; branded wrapper is applied when emails are composed.</div>
-              </div>
-              <% if (placeholderRows.length) { %>
-                <details class="small">
-                  <summary class="fw-semibold text-primary mb-2">Placeholders</summary>
-                  <table class="table table-sm table-bordered mb-0">
-                    <thead><tr><th>Token</th><th>Description</th></tr></thead>
-                    <tbody>
-                      <% placeholderRows.forEach((ph) => { %>
-                        <tr>
-                          <td class="font-monospace text-nowrap"><code>{{<%= ph.token %>}}</code></td>
-                          <td><%= ph.description %></td>
-                        </tr>
-                      <% }); %>
-                    </tbody>
-                  </table>
-                </details>
-              <% } %>
+              <%
+                const legacyBody = String(emailCh.bodyTemplate || '');
+                const legacyIsHtml = /<[a-z][\s\S]*>/i.test(legacyBody);
+              %>
+              <%- include('partials/ruleEmailEditor', {
+                audience: 'recipient', namePrefix: 'rule[channels][email]', template: {
+                  ...emailCh,
+                  bodyHtmlTemplate: emailCh.bodyHtmlTemplate || (legacyIsHtml ? legacyBody : ''),
+                  bodyTextTemplate: emailCh.bodyTextTemplate || (legacyIsHtml ? '' : legacyBody)
+                }
+              }) %>
             </div>
           </div>
+          <p id="ncMonitoringEmailLink" class="small text-muted <%= monitoring ? '' : 'd-none' %>">Configure the report recipients and email template on the <strong>Managers</strong> tab.</p>
         </div>
 
         <div class="tab-pane fade" id="tab-nc-delivery" role="tabpanel">
@@ -199,13 +197,14 @@
                 <input class="form-check-input" type="checkbox" role="switch" id="autoQueueOnSchedule" name="rule[schedule][autoQueueOnSchedule]" value="true" <%= row.schedule?.autoQueueOnSchedule === true ? 'checked' : '' %>>
                 <label class="form-check-label" for="autoQueueOnSchedule">Queue messages automatically after scheduled evaluation</label>
               </div>
-              <div class="form-text small">When enabled, a scheduled run queues email and/or SMS using the settings below. Manual runs are not auto-queued. Requires scheduled evaluation on the <strong>Schedule</strong> tab.</div>
+              <div class="form-text small">Queue delivery after an evaluation configured on the <strong>Schedule</strong> tab.</div>
             </div>
           </div>
 
           <div class="card border-0 shadow-sm mb-3">
             <div class="card-body">
-              <h6 class="fw-bold text-primary m-0 mb-3"><i class="bi bi-envelope me-1"></i>Email delivery</h6>
+              <h6 class="fw-bold text-primary m-0 mb-3" id="ncEmailDeliveryHeading">Email delivery</h6>
+              <div id="ncRecipientEmailDelivery" class="<%= monitoring ? 'd-none' : '' %>">
               <div class="form-check form-switch mb-3">
                 <input class="form-check-input" type="checkbox" role="switch" id="emailChannelEnabled" name="rule[channels][email][enabled]" value="true" <%= row.channels?.email?.enabled !== false ? 'checked' : '' %>>
                 <label class="form-check-label" for="emailChannelEnabled">Enable email</label>
@@ -222,6 +221,7 @@
                   <label class="form-check-label" for="emailBodyModePlain">Plain text only</label>
                 </div>
               </div>
+              </div>
               <div class="col-md-4">
                 <label class="form-label" for="emailSendAtTime">Send at time</label>
                 <input class="form-control size-md" type="time" id="emailSendAtTime" name="rule[channels][email][sendAtTime]" value="<%= emailCh.sendAtTime || '18:00' %>">
@@ -229,7 +229,7 @@
             </div>
           </div>
 
-          <div class="card border-0 shadow-sm mb-3">
+          <div class="card border-0 shadow-sm mb-3 <%= monitoring ? 'd-none' : '' %>" id="ncSmsDelivery">
             <div class="card-body">
               <h6 class="fw-bold text-primary m-0 mb-3"><i class="bi bi-chat-dots me-1"></i>SMS delivery</h6>
               <div class="form-check form-switch mb-3">
@@ -302,9 +302,41 @@
         <div class="tab-pane fade" id="tab-nc-criteria" role="tabpanel">
           <p class="small text-muted mb-3" id="ncCriteriaIntroSession">Limit which sessions are included and when reminders align relative to session dates. Send clock times are on the <strong>Delivery</strong> tab.</p>
           <p class="small text-muted mb-3 d-none" id="ncCriteriaIntroStudent">Evaluate student metrics across classes for the period below. Manager recipients on the <strong>Managers</strong> tab receive findings.</p>
+          <div class="card border-0 shadow-sm mb-3 d-none" id="ncAttendanceMonitoringPeriod">
+            <div class="card-body">
+              <h6 class="fw-bold text-primary mb-3"><i class="bi bi-calendar-range me-1"></i>Reporting period</h6>
+              <div class="row g-3">
+                <div class="col-md-4">
+                  <label class="form-label" for="ncMonitorRange">Period</label>
+                  <select class="form-select" id="ncMonitorRange" name="rule[criteria][sessionDateRange][type]">
+                    <% Object.entries(monitorPeriodOptions).forEach(([key, label]) => { %>
+                      <option value="<%= key %>" <%= (monitorRange.type || 'this_week') === key ? 'selected' : '' %>><%= label %></option>
+                    <% }); %>
+                  </select>
+                </div>
+                <div class="col-md-4 d-none" id="ncMonitorDaysGroup">
+                  <label class="form-label" for="ncMonitorDays">Number of days</label>
+                  <input class="form-control" id="ncMonitorDays" type="number" min="1" max="365" name="rule[criteria][sessionDateRange][daysBeforeToday]" value="<%= monitorRange.daysBeforeToday ?? 7 %>" required disabled>
+                </div>
+                <div class="col-md-8 d-none" id="ncMonitorCustomGroup">
+                  <div class="row g-3">
+                    <div class="col-sm-6">
+                      <label class="form-label" for="ncMonitorStart">Start date</label>
+                      <input class="form-control" id="ncMonitorStart" type="date" name="rule[criteria][sessionDateRange][startDate]" value="<%= monitorRange.startDate || '' %>" disabled>
+                    </div>
+                    <div class="col-sm-6">
+                      <label class="form-label" for="ncMonitorEnd">End date</label>
+                      <input class="form-control" id="ncMonitorEnd" type="date" name="rule[criteria][sessionDateRange][endDate]" value="<%= monitorRange.endDate || '' %>" disabled>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <p class="form-text mb-0">Dates are inclusive and use <%= deliveryTz %>. Runs check attendance through the evaluation date.</p>
+            </div>
+          </div>
           <div class="card border-0 shadow-sm mb-3 d-none" id="ncStudentMetricsPeriodCard">
             <div class="card-body">
-              <h6 class="fw-bold text-primary m-0 mb-3"><i class="bi bi-calendar-range me-1"></i>Student evaluation scope</h6>
+              <h6 class="fw-bold text-primary m-0 mb-3"><i class="bi bi-calendar-range me-1"></i>Evaluation period</h6>
               <div class="row g-3" id="ncStudentPeriodRollupFields">
                 <div class="col-md-6">
                   <label class="form-label" for="ncStudentSessionDateRange" id="ncStudentPeriodLabel">Evaluation period (through run date)</label>
@@ -318,7 +350,15 @@
                   <label class="form-label" for="ncStudentDaysBeforeToday">Days before run date</label>
                   <input class="form-control size-md" type="number" min="1" max="365" id="ncStudentDaysBeforeToday" name="rule[criteria][sessionDateRange][daysBeforeToday]" value="<%= daysBeforeToday %>">
                 </div>
-                <div class="col-12">
+              </div>
+              <p class="form-text mb-0" id="ncStudentPeriodHelp">Bounds are resolved when the rule runs using the organization calendar.</p>
+            </div>
+          </div>
+          <div class="card border-0 shadow-sm mb-3 d-none" id="ncStudentScopeCard">
+            <div class="card-body">
+              <h6 class="fw-bold text-primary mb-3"><i class="bi bi-people me-1"></i>Students</h6>
+              <div class="row g-3">
+                <div class="col-12" id="ncStudentDepartmentsGroup">
                   <label class="form-label" for="ncStudentTargetDepartments">Target departments (optional)</label>
                   <select class="form-select size-md" id="ncStudentTargetDepartments" name="rule[criteria][departmentIds][]" multiple size="<%= Math.min(8, Math.max(3, departmentOptionsList.length || 3)) %>">
                     <% departmentOptionsList.forEach((dept) => { %>
@@ -328,8 +368,7 @@
                   <div class="form-text small">Limit evaluation to classes in the selected delivery department(s). Leave empty to include all departments. Hold Ctrl (Windows) or Command (Mac) to select multiple.</div>
                 </div>
                 <div class="col-12">
-                  <label class="form-label d-block">Student scope</label>
-                  <div class="d-flex flex-wrap gap-3 mb-2">
+                  <div class="d-flex flex-wrap gap-3 mb-2" id="ncStudentScopeOptions">
                     <div class="form-check">
                       <input class="form-check-input" type="radio" name="rule[criteria][studentScopeMode]" id="ncStudentScopeAll" value="all" <%= studentScopeMode === 'all' ? 'checked' : '' %>>
                       <label class="form-check-label" for="ncStudentScopeAll">All students in departments above</label>
@@ -345,9 +384,7 @@
                       <button type="button" class="btn btn-outline-primary btn-sm" id="btnNcAddStudent"><i class="bi bi-person-plus me-1"></i>Add students</button>
                     </div>
                     <ul class="list-group list-group-flush border rounded" id="ncStudentRecipientList">
-                      <% if (!studentRecipientRows.length) { %>
-                        <li class="list-group-item text-muted small py-3" id="ncStudentRecipientEmpty">No students selected.</li>
-                      <% } %>
+                      <li class="list-group-item text-muted small py-3 <%= studentRecipientRows.length ? 'd-none' : '' %>" id="ncStudentRecipientEmpty">No students selected.</li>
                       <% studentRecipientRows.forEach((recipient) => { %>
                         <li class="list-group-item d-flex align-items-center justify-content-between gap-2 nc-student-recipient-row" data-student-id="<%= recipient.studentId %>" data-student-public-id="<%= recipient.publicIdLabel || recipient.studentId %>">
                           <div>
@@ -362,38 +399,63 @@
                   </div>
                 </div>
               </div>
-              <p class="small text-muted mb-0 mt-2" id="ncStudentPeriodHelp">Bounds are resolved when the rule runs using the organization calendar. Choose <strong>Today</strong> to evaluate only the run date (for daily monitoring).</p>
             </div>
           </div>
+          <div class="card border-0 shadow-sm mb-3 d-none" id="ncAttendanceMonitoringConditions">
+            <div class="card-body">
+              <h6 class="fw-bold text-primary mb-2"><i class="bi bi-sliders me-1"></i>Flagging conditions <span class="fw-normal text-muted">(optional)</span></h6>
+              <p class="small text-muted mb-3">Flag students using counts for the selected period. Status totals include excused occurrences. Choose an excused variant to flag on that subset.</p>
+              <div class="d-grid gap-2 mb-3" id="ncMonitorConditionList">
+                <p class="small text-muted mb-0" id="ncMonitorConditionEmpty">No flagging conditions configured.</p>
+                <% monitorRows.forEach((condition) => { %>
+                  <%- include('partials/attendanceMonitoringCondition', { condition, statusOptions: monitorStatusOptions, legacyMonitoringExcuseLabel }) %>
+                <% }); %>
+              </div>
+              <button type="button" class="btn btn-outline-primary btn-sm" id="ncAddMonitorCondition"><i class="bi bi-plus-lg me-1"></i>Add condition</button>
+              <template id="ncMonitorConditionTemplate"><%- include('partials/attendanceMonitoringCondition', { condition: {}, statusOptions: monitorStatusOptions }) %></template>
+            </div>
+          </div>
+          <% if (evaluationMode === 'daily_session_status') { %>
+            <div class="card border-0 shadow-sm mb-3 d-none" id="ncLegacyDailyCriteria">
+              <div class="card-body">
+                <h6 class="fw-bold text-primary mb-3">Run-date attendance statuses</h6>
+                <input type="hidden" name="rule[criteria][evaluationMode]" value="daily_session_status" disabled>
+                <% metricStatusOptions.forEach((key) => { %>
+                  <label class="form-check form-check-inline">
+                    <input type="checkbox" class="form-check-input" name="rule[criteria][sessionStatuses][<%= key %>][enabled]" value="true" <%= sessionStatuses[key]?.enabled ? 'checked' : '' %> disabled>
+                    <%= key === 'leftEarly' ? 'Left early' : formatLabel(key) %>
+                  </label>
+                <% }); %>
+              </div>
+            </div>
+          <% } %>
           <div class="card border-0 shadow-sm mb-3 d-none" id="ncStudentMetricConditionsCard">
             <div class="card-body">
               <h6 class="fw-bold text-primary m-0 mb-2"><i class="bi bi-sliders me-1"></i>Session status conditions</h6>
-              <p class="small text-muted mb-3">Count how many sessions in the evaluation period match each status. Use <strong>And</strong> / <strong>Or</strong> on each row after the first to chain with the previous enabled condition (rollup thresholds chain the same way below).</p>
+              <p class="small text-muted mb-3">Count sessions with each status. Use <strong>AND</strong> or <strong>OR</strong> to combine a condition with the next enabled row.</p>
               <div id="ncMetricConditionsList" class="d-flex flex-column gap-2 mb-3">
                 <% metricConditionRows.forEach((cond, idx) => {
                   const rowStatus = metricStatusOptions.includes(String(cond?.status || '')) ? String(cond.status) : 'absent';
                   const rowMin = cond?.minOccurrences != null ? cond.minOccurrences : 1;
                   const rowEnabled = cond?.enabled !== false;
-                  const rowCombine = String(cond?.combineWithPrevious || 'or').toLowerCase() === 'and' ? 'and' : 'or';
+                  const rowCombine = String(cond?.combineWithPrevious || defaultIncomingOperator).toLowerCase() === 'and' ? 'and' : 'or';
                 %>
                   <div class="row g-2 align-items-center nc-metric-condition-row" data-index="<%= idx %>">
-                    <% if (idx > 0) { %>
-                    <div class="col-auto">
+                    <div hidden>
                       <select class="form-select form-select-sm nc-metric-condition-combine" name="rule[criteria][metricConditions][<%= idx %>][combineWithPrevious]" aria-label="Combine with previous row">
                         <option value="or" <%= rowCombine === 'or' ? 'selected' : '' %>>Or</option>
                         <option value="and" <%= rowCombine === 'and' ? 'selected' : '' %>>And</option>
                       </select>
                     </div>
-                    <% } %>
                     <div class="col-auto">
                       <div class="form-check mb-0">
-                        <input class="form-check-input nc-metric-condition-enabled" type="checkbox" name="rule[criteria][metricConditions][<%= idx %>][enabled]" value="true" <%= rowEnabled ? 'checked' : '' %>>
+                        <input class="form-check-input nc-metric-condition-enabled" aria-label="Enable condition" type="checkbox" name="rule[criteria][metricConditions][<%= idx %>][enabled]" value="true" <%= rowEnabled ? 'checked' : '' %>>
                       </div>
                     </div>
                     <div class="col-md-4">
-                      <select class="form-select form-select-sm nc-metric-condition-status" name="rule[criteria][metricConditions][<%= idx %>][status]">
+                      <select class="form-select form-select-sm nc-metric-condition-status" aria-label="Attendance status" name="rule[criteria][metricConditions][<%= idx %>][status]">
                         <% metricStatusOptions.forEach((opt) => { %>
-                          <option value="<%= opt %>" <%= rowStatus === opt ? 'selected' : '' %>><%= formatLabel(opt) %></option>
+                            <option value="<%= opt %>" <%= rowStatus === opt ? 'selected' : '' %>><%= opt === 'leftEarly' ? 'Left early' : formatLabel(opt) %></option>
                         <% }); %>
                       </select>
                     </div>
@@ -421,9 +483,9 @@
                 <label class="form-check-label" for="ncIncludeExcusedAbsences">Include excused absences</label>
                 <div class="form-text small">When on, total and consecutive absence counts include excused absences and excused ACF. When off, only unexcused absence sessions count.</div>
               </div>
-              <% const thrMinAbsenceCombine = String(thrMinAbsence.combineWithPrevious || 'or').toLowerCase() === 'and' ? 'and' : 'or'; %>
-              <% const thrMinConsecutiveCombine = String(thrMinConsecutiveAbsence.combineWithPrevious || 'or').toLowerCase() === 'and' ? 'and' : 'or'; %>
-              <% const thrMaxAttPctCombine = String(thrMaxAttPct.combineWithPrevious || 'or').toLowerCase() === 'and' ? 'and' : 'or'; %>
+              <% const thrMinAbsenceCombine = String(thrMinAbsence.combineWithPrevious || defaultIncomingOperator).toLowerCase() === 'and' ? 'and' : 'or'; %>
+              <% const thrMinConsecutiveCombine = String(thrMinConsecutiveAbsence.combineWithPrevious || defaultIncomingOperator).toLowerCase() === 'and' ? 'and' : 'or'; %>
+              <% const thrMaxAttPctCombine = String(thrMaxAttPct.combineWithPrevious || defaultIncomingOperator).toLowerCase() === 'and' ? 'and' : 'or'; %>
               <div class="mb-3">
                 <div class="d-flex flex-column gap-2">
                   <div class="d-flex flex-wrap align-items-center gap-2 nc-rollup-threshold-row">
@@ -464,9 +526,9 @@
             <div class="card-body">
               <h6 class="fw-bold text-primary m-0 mb-3"><i class="bi bi-clock me-1"></i>Period rollup thresholds (punctuality)</h6>
               <p class="small text-muted mb-3">Optional rollups across the same evaluation period.</p>
-              <% const thrMinLateCombine = String(thrMinLate.combineWithPrevious || 'or').toLowerCase() === 'and' ? 'and' : 'or'; %>
-              <% const thrMinEarlyCombine = String(thrMinEarly.combineWithPrevious || 'or').toLowerCase() === 'and' ? 'and' : 'or'; %>
-              <% const thrMaxPunctPctCombine = String(thrMaxPunctPct.combineWithPrevious || 'or').toLowerCase() === 'and' ? 'and' : 'or'; %>
+              <% const thrMinLateCombine = String(thrMinLate.combineWithPrevious || defaultIncomingOperator).toLowerCase() === 'and' ? 'and' : 'or'; %>
+              <% const thrMinEarlyCombine = String(thrMinEarly.combineWithPrevious || defaultIncomingOperator).toLowerCase() === 'and' ? 'and' : 'or'; %>
+              <% const thrMaxPunctPctCombine = String(thrMaxPunctPct.combineWithPrevious || defaultIncomingOperator).toLowerCase() === 'and' ? 'and' : 'or'; %>
               <div class="mb-3">
                 <div class="d-flex flex-wrap align-items-center gap-2 mb-2 nc-rollup-threshold-row">
                   <select class="form-select form-select-sm nc-rollup-combine" style="width:4.5rem;" name="rule[criteria][thresholds][minLateSessions][combineWithPrevious]" aria-label="Combine late sessions with previous">
@@ -539,11 +601,11 @@
         </div>
 
         <div class="tab-pane fade" id="tab-nc-managers" role="tabpanel">
-          <p class="small text-muted mb-3">Managers receive a compact email with each teacher’s name and item count only. Teacher emails remain detailed. After <strong>scheduled auto-queue</strong> dispatches teacher messages, manager summaries are queued automatically. For manual runs, expand <strong>Manager summary email</strong> on run review and schedule from there.</p>
+          <p class="small text-muted mb-3" id="ncManagerSummaryIntro">Review and schedule the manager email after a manual run, or enable automatic delivery on the Delivery tab.</p>
           <div class="card border-0 shadow-sm mb-3">
             <div class="card-body">
-              <h6 class="fw-bold text-primary m-0 mb-3"><i class="bi bi-people me-1"></i>Manager summary email</h6>
-              <div class="form-check form-switch mb-3">
+              <h6 class="fw-bold text-primary m-0 mb-3"><i class="bi bi-people me-1"></i><span id="ncManagerHeading">Manager summary email</span></h6>
+              <div class="form-check form-switch mb-3" id="ncManagerSummarySwitch">
                 <input class="form-check-input" type="checkbox" role="switch" id="managerSummaryEnabled" name="rule[managerSummary][enabled]" value="true" <%= managerSummaryCfg.enabled === true ? 'checked' : '' %>>
                 <label class="form-check-label" for="managerSummaryEnabled">Enable manager summary for this rule</label>
               </div>
@@ -558,9 +620,7 @@
                     : (Array.isArray(managerSummaryCfg.recipientPersonIds)
                       ? managerSummaryCfg.recipientPersonIds.map((id) => ({ personId: String(id || ''), name: String(id || '') }))
                       : []); %>
-                  <% if (!managerRecipientRows.length) { %>
-                    <li class="list-group-item text-muted small py-3" id="ncManagerRecipientEmpty">No managers selected.</li>
-                  <% } %>
+                  <li class="list-group-item text-muted small py-3 <%= managerRecipientRows.length ? 'd-none' : '' %>" id="ncManagerRecipientEmpty">No managers selected.</li>
                   <% managerRecipientRows.forEach((recipient) => { %>
                     <li class="list-group-item d-flex align-items-center justify-content-between gap-2 nc-manager-recipient-row" data-person-id="<%= recipient.personId %>">
                       <div>
@@ -573,19 +633,7 @@
                   <% }); %>
                 </ul>
               </div>
-              <div class="mb-3">
-                <label class="form-label" for="managerSummarySubjectTemplate">Subject template (optional)</label>
-                <input class="form-control font-monospace size-md" type="text" id="managerSummarySubjectTemplate" name="rule[managerSummary][subjectTemplate]" value="<%= managerSummaryCfg.subjectTemplate || '' %>" maxlength="500" placeholder="{{RULE_LABEL}} — manager summary ({{TEACHER_COUNT}} teachers, {{TOTAL_ITEM_COUNT}} items)">
-              </div>
-              <div class="mb-3">
-                <label class="form-label" for="managerSummaryBodyTextTemplate">Plain body template (optional)</label>
-                <textarea class="form-control font-monospace size-md" id="managerSummaryBodyTextTemplate" name="rule[managerSummary][bodyTextTemplate]" rows="6" maxlength="20000" placeholder="Hi {{MANAGER_NAME}},&#10;&#10;{{TEACHER_SUMMARY_LIST}}"><%= managerSummaryCfg.bodyTextTemplate || '' %></textarea>
-              </div>
-              <div class="mb-0">
-                <label class="form-label" for="managerSummaryBodyHtmlTemplate">HTML body template (optional)</label>
-                <textarea class="form-control font-monospace size-md" id="managerSummaryBodyHtmlTemplate" name="rule[managerSummary][bodyHtmlTemplate]" rows="6" maxlength="20000" placeholder="{{TEACHER_SUMMARY_LIST_HTML}}"><%= managerSummaryCfg.bodyHtmlTemplate || '' %></textarea>
-                <div class="form-text small">Use manager summary placeholders listed under Email templates on the General tab.</div>
-              </div>
+              <%- include('partials/ruleEmailEditor', { audience: 'manager', namePrefix: 'rule[managerSummary]', template: managerSummaryCfg }) %>
             </div>
           </div>
         </div>
@@ -610,6 +658,7 @@
 </div>
 
 <%- include('partials/modal_GenericPicker', { user }) %>
+<script defer src="<%= typeof staticAssetUrl === 'function' ? staticAssetUrl('/scripts/notificationCenterRuleEmailEditor.js') : '/scripts/notificationCenterRuleEmailEditor.js' %>"></script>
 
 <script>
 (function () {
@@ -788,15 +837,26 @@
   const studentRecipientList = document.getElementById('ncStudentRecipientList');
   const studentRecipientEmpty = document.getElementById('ncStudentRecipientEmpty');
   const btnAddStudent = document.getElementById('btnNcAddStudent');
-  const studentPeriodHelp = document.getElementById('ncStudentPeriodHelp');
+  const studentScopeCard = document.getElementById('ncStudentScopeCard');
+  const studentDepartmentsGroup = document.getElementById('ncStudentDepartmentsGroup');
+  const studentScopeOptions = document.getElementById('ncStudentScopeOptions');
   const studentScopeAll = document.getElementById('ncStudentScopeAll');
   const studentScopeSelected = document.getElementById('ncStudentScopeSelected');
   const studentMetricConditionsCard = document.getElementById('ncStudentMetricConditionsCard');
   const metricConditionsList = document.getElementById('ncMetricConditionsList');
   const btnAddMetricCondition = document.getElementById('btnNcAddMetricCondition');
+  const legacyDailyCriteria = document.getElementById('ncLegacyDailyCriteria');
+  const monitoringPeriod = document.getElementById('ncAttendanceMonitoringPeriod');
+  const monitoringConditions = document.getElementById('ncAttendanceMonitoringConditions');
+  const monitorRange = document.getElementById('ncMonitorRange');
+  const monitorList = document.getElementById('ncMonitorConditionList');
+  const monitorTemplate = document.getElementById('ncMonitorConditionTemplate');
+  const criteriaTab = document.getElementById('tab-nc-criteria');
+  const ruleLabel = document.getElementById('ruleLabel');
   const METRIC_STATUS_OPTIONS = ['absent', 'late', 'leftEarly', 'present'];
 
   const STUDENT_METRIC_RULE_TYPES = new Set(['student_poor_attendance', 'student_poor_punctuality']);
+  const MONITORING_TYPE = 'student_attendance_monitoring';
 
   function refreshAbsenceCriteriaLabels() {
     const includeExcused = Boolean(includeExcusedAbsencesInput?.checked);
@@ -814,6 +874,11 @@
         el.removeAttribute('disabled');
       }
     });
+  }
+
+  function showSection(container, visible) {
+    container?.classList.toggle('d-none', !visible);
+    setContainerInputsDisabled(container, !visible);
   }
 
   function selectedTimingMode() {
@@ -856,14 +921,29 @@
       row.querySelectorAll('[name]').forEach((input) => {
         input.name = input.name.replace(/metricConditions\]\[\d+\]/, `metricConditions][${index}]`);
       });
-      const combineCol = row.querySelector('.nc-metric-condition-combine')?.closest('.col-auto');
-      if (index === 0 && combineCol) combineCol.remove();
-      if (index > 0 && !row.querySelector('.nc-metric-condition-combine')) {
-        const comboWrap = document.createElement('div');
-        comboWrap.className = 'col-auto';
-        comboWrap.innerHTML = `<select class="form-select form-select-sm nc-metric-condition-combine" name="rule[criteria][metricConditions][${index}][combineWithPrevious]" aria-label="Combine with previous row"><option value="or" selected>Or</option><option value="and">And</option></select>`;
-        row.insertBefore(comboWrap, row.firstChild);
+    });
+  }
+
+  function refreshLegacyConnectors() {
+    const rows = [...criteriaTab.querySelectorAll('.nc-metric-condition-row, .nc-rollup-threshold-row')];
+    const active = rows.filter((row) => row.querySelector('input[type="checkbox"]:checked:not(:disabled)'));
+    rows.forEach((row) => {
+      row.querySelector('.nc-metric-condition-combine, .nc-rollup-combine')?.classList.add('d-none');
+      row.querySelector('.nc-legacy-next')?.classList.add('d-none');
+    });
+    active.slice(0, -1).forEach((row, index) => {
+      const nextIncoming = active[index + 1].querySelector('.nc-metric-condition-combine, .nc-rollup-combine');
+      let control = row.querySelector('.nc-legacy-next');
+      if (!control) {
+        control = document.createElement('select');
+        control.className = 'form-select form-select-sm nc-legacy-next ms-auto';
+        control.setAttribute('aria-label', 'Combine with next enabled condition');
+        control.append(new Option('OR', 'or'), new Option('AND', 'and'));
+        row.appendChild(control);
       }
+      control.classList.remove('d-none');
+      control.value = nextIncoming.value;
+      control.onchange = () => { nextIncoming.value = control.value; };
     });
   }
 
@@ -885,22 +965,22 @@
       const selected = opt === status ? ' selected' : '';
       return `<option value="${opt}"${selected}>${escapeManagerHtml(formatMetricStatusLabel(opt))}</option>`;
     }).join('');
-    const combineHtml = index > 0
-      ? `<div class="col-auto"><select class="form-select form-select-sm nc-metric-condition-combine" name="rule[criteria][metricConditions][${index}][combineWithPrevious]" aria-label="Combine with previous row"><option value="or"${combineWithPrevious === 'or' ? ' selected' : ''}>Or</option><option value="and"${combineWithPrevious === 'and' ? ' selected' : ''}>And</option></select></div>`
-      : '';
+    const combineHtml = `<div hidden><select class="nc-metric-condition-combine" name="rule[criteria][metricConditions][${index}][combineWithPrevious]"><option value="or"${combineWithPrevious === 'or' ? ' selected' : ''}>OR</option><option value="and"${combineWithPrevious === 'and' ? ' selected' : ''}>AND</option></select></div>`;
     const row = document.createElement('div');
     row.className = 'row g-2 align-items-center nc-metric-condition-row';
     row.dataset.index = String(index);
     row.innerHTML = combineHtml
-      + `<div class="col-auto"><div class="form-check mb-0"><input class="form-check-input nc-metric-condition-enabled" type="checkbox" name="rule[criteria][metricConditions][${index}][enabled]" value="true"${enabled ? ' checked' : ''}></div></div>`
-      + `<div class="col-md-4"><select class="form-select form-select-sm nc-metric-condition-status" name="rule[criteria][metricConditions][${index}][status]">${statusOpts}</select></div>`
-      + `<div class="col-md-5"><label class="small text-muted mb-0">At least <input class="form-control form-control-sm d-inline-block mx-1 nc-metric-condition-min" style="width:4.5rem;" type="number" min="1" max="9999" name="rule[criteria][metricConditions][${index}][minOccurrences]" value="${minOccurrences}"> occurrence(s) in period</label></div>`
+      + `<div class="col-auto"><div class="form-check mb-0"><input class="form-check-input nc-metric-condition-enabled" aria-label="Enable condition" type="checkbox" name="rule[criteria][metricConditions][${index}][enabled]" value="true"${enabled ? ' checked' : ''}></div></div>`
+      + `<div class="col-md-4"><select class="form-select form-select-sm nc-metric-condition-status" aria-label="Attendance status" name="rule[criteria][metricConditions][${index}][status]">${statusOpts}</select></div>`
+      + `<div class="col-md-4"><label class="small text-muted mb-0">At least <input class="form-control form-control-sm d-inline-block mx-1 nc-metric-condition-min" style="width:4.5rem;" type="number" min="1" max="9999" name="rule[criteria][metricConditions][${index}][minOccurrences]" value="${minOccurrences}"> occurrence(s) in period</label></div>`
       + `<div class="col-auto"><button type="button" class="btn btn-outline-danger btn-sm py-0 px-2 nc-metric-condition-remove" title="Remove condition" aria-label="Remove condition"><i class="bi bi-trash"></i></button></div>`;
     metricConditionsList.appendChild(row);
+    refreshLegacyConnectors();
+    row.querySelector('.nc-metric-condition-status')?.focus();
   }
 
   function isStudentScopeSelected() {
-    return Boolean(studentScopeSelected?.checked);
+    return ruleTypeSelect.value === MONITORING_TYPE || Boolean(studentScopeSelected?.checked);
   }
 
   function syncStudentRecipientEmptyState() {
@@ -931,35 +1011,65 @@
     studentDaysBeforeRow?.classList.toggle('d-none', rangeType !== 'days_before_today');
   }
 
+  function refreshMonitoringPeriod() {
+    const active = ruleTypeSelect.value === MONITORING_TYPE;
+    showSection(document.getElementById('ncMonitorCustomGroup'), active && monitorRange.value === 'custom');
+    showSection(document.getElementById('ncMonitorDaysGroup'), active && monitorRange.value === 'days_before_today');
+  }
+
+  function refreshMonitoringConditions() {
+    const rows = [...monitorList.querySelectorAll('.nc-monitor-condition')];
+    const active = ruleTypeSelect.value === MONITORING_TYPE;
+    document.getElementById('ncMonitorConditionEmpty').classList.toggle('d-none', rows.length > 0);
+    rows.forEach((row, index) => {
+      row.querySelectorAll('[data-monitor-field]').forEach((field) => {
+        field.name = `rule[criteria][statusConditions][${index}][${field.dataset.monitorField}]`;
+        field.disabled = !active;
+      });
+      showSection(row.querySelector('[data-monitor-connector]'), active && index < rows.length - 1);
+    });
+  }
+
   function refreshCriteriaTimingUi() {
     const ruleType = String(ruleTypeSelect?.value || '').trim();
     const isTimesheet = ruleType === 'timesheet_not_submitted';
     const isStudentMetric = isStudentMetricRuleType(ruleType);
+    const isMonitoring = ruleType === MONITORING_TYPE;
+    const isStudentRule = isStudentMetric || isMonitoring;
 
-    introSession?.classList.toggle('d-none', isStudentMetric);
+    introSession?.classList.toggle('d-none', isStudentRule);
     introStudent?.classList.toggle('d-none', !isStudentMetric);
 
-    timingCard?.classList.toggle('d-none', isTimesheet || isStudentMetric);
-    studentPeriodCard?.classList.toggle('d-none', !isStudentMetric);
-    studentMetricConditionsCard?.classList.toggle('d-none', !isStudentMetric);
-    studentAttendanceCard?.classList.toggle('d-none', ruleType !== 'student_poor_attendance');
-    studentPunctualityCard?.classList.toggle('d-none', ruleType !== 'student_poor_punctuality');
-
-    studentScopePickerBlock?.classList.toggle('d-none', !isStudentScopeSelected());
+    showSection(timingCard, !isTimesheet && !isStudentRule);
+    showSection(studentPeriodCard, isStudentMetric);
+    showSection(studentScopeCard, isStudentRule);
+    showSection(studentScopeOptions, isStudentMetric);
+    showSection(studentDepartmentsGroup, isStudentMetric);
+    showSection(studentScopePickerBlock, isStudentRule && isStudentScopeSelected());
+    showSection(studentMetricConditionsCard, isStudentMetric);
+    showSection(studentAttendanceCard, ruleType === 'student_poor_attendance');
+    showSection(studentPunctualityCard, ruleType === 'student_poor_punctuality');
+    showSection(legacyDailyCriteria, isStudentMetric && ruleType === form.dataset.originalRuleType);
+    showSection(monitoringPeriod, isMonitoring);
+    showSection(monitoringConditions, isMonitoring);
     refreshStudentDaysBeforeRow();
+    refreshMonitoringPeriod();
+    refreshMonitoringConditions();
+    refreshLegacyConnectors();
 
-    setContainerInputsDisabled(timingCard, isTimesheet || isStudentMetric);
-    setContainerInputsDisabled(studentPeriodCard, !isStudentMetric);
-    setContainerInputsDisabled(studentMetricConditionsCard, !isStudentMetric);
-    setContainerInputsDisabled(studentAttendanceCard, ruleType !== 'student_poor_attendance');
-    setContainerInputsDisabled(studentPunctualityCard, ruleType !== 'student_poor_punctuality');
-    setContainerInputsDisabled(studentScopePickerBlock, !isStudentScopeSelected());
+    showSection(document.getElementById('ncRecipientEmailTemplate'), !isMonitoring);
+    showSection(document.getElementById('ncRecipientEmailDelivery'), !isMonitoring);
+    showSection(document.getElementById('ncSmsDelivery'), !isMonitoring);
+    document.getElementById('ncMonitoringEmailLink').classList.toggle('d-none', !isMonitoring);
+    document.getElementById('ncManagerSummarySwitch').classList.toggle('d-none', isMonitoring);
+    document.getElementById('ncManagerHeading').textContent = isMonitoring ? 'Attendance Monitoring email' : 'Manager summary email';
+    document.getElementById('ncEmailDeliveryHeading').textContent = isMonitoring ? 'Manager report delivery' : 'Email delivery';
 
-    if (isStudentMetric && managerEnabled && !managerEnabled.checked) {
+    if (isStudentRule && managerEnabled && !managerEnabled.checked) {
       managerEnabled.checked = true;
     }
 
-    if (isTimesheet || isStudentMetric) return;
+    if (isTimesheet || isStudentRule) return;
 
     const mode = selectedTimingMode();
     const isDigest = mode === 'daily_digest';
@@ -972,7 +1082,23 @@
   document.querySelectorAll('input[name="rule[criteria][notificationTiming][mode]"]').forEach((input) => {
     input.addEventListener('change', refreshCriteriaTimingUi);
   });
-  ruleTypeSelect?.addEventListener('change', refreshCriteriaTimingUi);
+  ruleTypeSelect?.addEventListener('change', () => {
+    if (ruleTypeSelect.value === MONITORING_TYPE && !ruleLabel.value.trim()) ruleLabel.value = 'Attendance Monitoring';
+    refreshCriteriaTimingUi();
+  });
+  monitorRange.addEventListener('change', refreshMonitoringPeriod);
+  document.getElementById('ncAddMonitorCondition').addEventListener('click', () => {
+    const row = monitorTemplate.content.firstElementChild.cloneNode(true);
+    monitorList.appendChild(row);
+    refreshMonitoringConditions();
+    row.querySelector('select').focus();
+  });
+  monitorList.addEventListener('click', (event) => {
+    const row = event.target.closest('[data-monitor-remove]')?.closest('.nc-monitor-condition');
+    if (!row) return;
+    row.remove();
+    refreshMonitoringConditions();
+  });
   sessionRangeSelect?.addEventListener('change', refreshCriteriaTimingUi);
   studentRangeSelect?.addEventListener('change', refreshStudentDaysBeforeRow);
   includeExcusedAbsencesInput?.addEventListener('change', refreshAbsenceCriteriaLabels);
@@ -982,6 +1108,10 @@
     if (!removeBtn) return;
     removeBtn.closest('.nc-metric-condition-row')?.remove();
     reindexMetricConditionRows();
+    refreshLegacyConnectors();
+  });
+  criteriaTab.addEventListener('change', (event) => {
+    if (event.target.matches('.nc-metric-condition-enabled, .nc-rollup-threshold-row input[type="checkbox"]')) refreshLegacyConnectors();
   });
   btnAddMetricCondition?.addEventListener('click', () => addMetricConditionRow({ enabled: true }));
   studentScopeSelected?.addEventListener('change', refreshCriteriaTimingUi);
@@ -1023,15 +1153,24 @@
   syncStudentRecipientEmptyState();
   refreshCriteriaTimingUi();
 
+  function focusRuleTab(name) {
+    const tab = document.querySelector(`#notificationRuleTabs [data-bs-target="#tab-nc-${name}"]`);
+    if (tab && typeof bootstrap !== 'undefined') bootstrap.Tab.getOrCreateInstance(tab).show();
+  }
+
+  form?.addEventListener('invalid', (event) => {
+    if (criteriaTab.contains(event.target)) focusRuleTab('criteria');
+  }, true);
+
   form?.addEventListener('submit', (event) => {
     const ruleType = String(ruleTypeSelect?.value || '').trim();
-    if (!isStudentMetricRuleType(ruleType)) return;
+    const isMonitoring = ruleType === MONITORING_TYPE;
+    if (!isMonitoring && !isStudentMetricRuleType(ruleType)) return;
 
     const managerRows = managerList?.querySelectorAll('.nc-manager-recipient-row') || [];
     if (!managerRows.length) {
       event.preventDefault();
-      const managersTab = document.querySelector('#notificationRuleTabs [data-bs-target="#tab-nc-managers"]');
-      if (managersTab && typeof bootstrap !== 'undefined') bootstrap.Tab.getOrCreateInstance(managersTab).show();
+      focusRuleTab('managers');
       showMessageModal({
         title: 'Managers required',
         message: 'Add at least one manager recipient. Student metric rules deliver findings to managers only.',
@@ -1041,17 +1180,14 @@
       return;
     }
 
-    if (!isStudentScopeSelected()) {
-      studentRecipientList?.querySelectorAll('input[name="rule[criteria][studentIds][]"]').forEach((input) => input.remove());
-    } else {
+    if (isStudentScopeSelected()) {
       const studentRows = studentRecipientList?.querySelectorAll('.nc-student-recipient-row') || [];
       if (!studentRows.length) {
         event.preventDefault();
-        const criteriaTab = document.querySelector('#notificationRuleTabs [data-bs-target="#tab-nc-criteria"]');
-        if (criteriaTab && typeof bootstrap !== 'undefined') bootstrap.Tab.getOrCreateInstance(criteriaTab).show();
+        focusRuleTab('criteria');
         showMessageModal({
           title: 'Students required',
-          message: 'Add at least one student, or choose all students in departments.',
+          message: isMonitoring ? 'Add at least one student for this report.' : 'Add at least one student, or choose all students in departments.',
           icon: 'warning',
           size: 'md'
         });
@@ -1059,10 +1195,21 @@
       }
     }
 
-    if (!studentMetricHasEnabledMetricCondition() && !studentMetricHasEnabledThreshold(ruleType)) {
+    if (isMonitoring) {
+      const start = document.getElementById('ncMonitorStart').value;
+      const end = document.getElementById('ncMonitorEnd').value;
+      if (monitorRange.value === 'custom' && (!start || !end || start > end)) {
+        event.preventDefault();
+        focusRuleTab('criteria');
+        showMessageModal({ title: 'Select valid reporting dates', message: 'Enter a start date and an end date on or after it.', icon: 'warning', size: 'md' });
+      }
+      return;
+    }
+
+    const hasDailyStatuses = Boolean(legacyDailyCriteria?.querySelector('input[type="checkbox"]:checked:not(:disabled)'));
+    if (!studentMetricHasEnabledMetricCondition() && !studentMetricHasEnabledThreshold(ruleType) && !hasDailyStatuses) {
       event.preventDefault();
-      const criteriaTab = document.querySelector('#notificationRuleTabs [data-bs-target="#tab-nc-criteria"]');
-      if (criteriaTab && typeof bootstrap !== 'undefined') bootstrap.Tab.getOrCreateInstance(criteriaTab).show();
+      focusRuleTab('criteria');
       showMessageModal({
         title: 'Criteria required',
         message: 'Enable at least one session status condition or period rollup threshold on the Criteria tab.',

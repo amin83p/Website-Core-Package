@@ -103,6 +103,22 @@ test('custom subject only still uses uncompleted builder for session_not_final',
   assert.equal(composeService.countUnrenderedTemplateTokens(preview.htmlBody), 0);
 });
 
+test('HTML source uses the pasted layout even with the session list token', async () => {
+  const preview = await composeService.buildEmailPreview({
+    rule: {
+      ruleType: 'session_not_final',
+      channels: { email: { useHtmlSource: true, bodyHtmlTemplate: '<h2>My reminder</h2>{{SESSION_LIST_HTML}}' } }
+    },
+    items: [sampleSessionItem],
+    recipientPersonId: 'T1',
+    orgName: 'Demo School',
+    baseUrl: 'https://school.example'
+  });
+  assert.match(preview.htmlBody, /<h2>My reminder<\/h2>/);
+  assert.match(preview.htmlBody, /Open session/);
+  assert.match(preview.plainText, /Hi Teacher T1/);
+});
+
 test('session_without_book_report default mentions book coverage not session completion', async () => {
   const preview = await composeService.buildEmailPreview({
     rule: { ruleType: 'session_without_book_report', label: 'Book reports' },
@@ -216,8 +232,11 @@ test('session_class_conduct_not_completed default mentions save class conduct', 
 test('rule form includes email template fields', () => {
   const ruleFormPath = path.join(__dirname, '../MVC/views/school/notificationCenter/ruleForm.ejs');
   const html = fs.readFileSync(ruleFormPath, 'utf8');
-  assert.match(html, /subjectTemplate/);
-  assert.match(html, /bodyTextTemplate/);
-  assert.match(html, /bodyHtmlTemplate/);
-  assert.match(html, /emailComposePlaceholders/);
+  const editor = fs.readFileSync(path.join(path.dirname(ruleFormPath), 'partials/ruleEmailEditor.ejs'), 'utf8');
+  assert.match(html, /emailTokenCatalog/);
+  assert.match(html, /partials\/ruleEmailEditor/);
+  assert.match(editor, /subjectTemplate/);
+  assert.match(editor, /bodyTextTemplate/);
+  assert.match(editor, /bodyHtmlTemplate/);
+  assert.match(editor, /iframe[^>]*sandbox/);
 });

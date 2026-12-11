@@ -249,6 +249,10 @@ const EVALUATORS = Object.freeze({
   student_poor_punctuality: {
     evaluate: notificationCenterStudentMetricsRuleService.evaluateStudentPoorPunctuality,
     groupFindings: groupFindingsByRecipient
+  },
+  student_attendance_monitoring: {
+    evaluate: require('./notificationCenterAttendanceMonitoringService').evaluateAttendanceMonitoring,
+    groupFindings: groupFindingsByRecipient
   }
 });
 

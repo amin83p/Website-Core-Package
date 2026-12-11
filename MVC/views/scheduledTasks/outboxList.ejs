@@ -15,6 +15,8 @@
   const canCancel = access.canCancel === true;
   const canDelete = access.canDelete === true;
   const showBulkActions = canCancel || canDelete;
+  const viewerTimezone = typeof schedulingTimezone === 'undefined' ? 'UTC' : schedulingTimezone;
+  const formatTimestamp = typeof formatTaskTimestamp === 'function' ? formatTaskTimestamp : (value) => value || '—';
   const stateFilters = (filters && typeof filters === 'object') ? filters : {};
   const selectedStatusFilter = String(stateFilters?.status__eq || '').toLowerCase();
   const selectedOrgFilter = String(stateFilters?.orgId__eq || '').trim();
@@ -99,18 +101,18 @@
     <thead>
       <tr>
         <% if (showBulkActions) { %>
-          <th class="ps-4 text-center" style="width: 92px;" data-column="select" data-default-label="Select all" title="Select all / Deselect all">
+          <th class="table-selection ps-4 text-center" style="width: 92px;" title="Select all / Deselect all" scope="col">
             <label class="d-flex flex-column align-items-center gap-0 mb-0" for="emailOutboxSelectAll" style="cursor: pointer;">
               <input type="checkbox" class="form-check-input" id="emailOutboxSelectAll" aria-label="Select all rows">
               <span class="small text-muted header-label">Select all</span>
             </label>
           </th>
         <% } %>
-        <th class="draggable ps-4" data-column="to">Recipient <span class="sort-icon"></span></th>
+        <th class="draggable<%= showBulkActions ? '' : ' ps-4' %>" data-column="to">Recipient <span class="sort-icon"></span></th>
         <th class="draggable" data-column="subject">Subject <span class="sort-icon"></span></th>
         <th class="draggable" data-column="orgId">Organization <span class="sort-icon"></span></th>
         <th class="draggable" data-column="eventKey">Event <span class="sort-icon"></span></th>
-        <th class="draggable" data-column="sendAt">Send At <span class="sort-icon"></span></th>
+        <th class="draggable" data-column="sendAt">Send At <span class="sort-icon"></span><div class="x-small text-muted fw-normal"><%= viewerTimezone %></div></th>
         <th class="draggable" data-column="status">Status <span class="sort-icon"></span></th>
         <th class="text-end pe-4">Actions</th>
       </tr>
@@ -121,10 +123,15 @@
           <td colspan="<%= showBulkActions ? 8 : 7 %>" class="text-center text-muted py-4">No outbox emails found.</td>
         </tr>
       <% } %>
-      <% (data || []).forEach((row) => { %>
+      <% (data || []).forEach((row, index) => {
+        const infoTemplateId = `emailOutboxInfo-${index}`;
+        const label = row.subject || 'Email information';
+        const sendAtLabel = formatTimestamp(row.sendAt);
+        const canSendNow = canCancel && row.status === 'queued';
+      %>
         <tr data-entity-row-id="<%= row.id %>" data-outbox-status="<%= row.status || '' %>">
           <% if (showBulkActions) { %>
-            <td class="ps-4 text-center" data-column="select">
+            <td class="table-selection ps-4 text-center">
               <input
                 type="checkbox"
                 class="form-check-input email-outbox-row-checkbox"
@@ -133,14 +140,21 @@
                 aria-label="Select outbox email <%= row.id %>">
             </td>
           <% } %>
-          <td class="<%= showBulkActions ? '' : 'ps-4' %> small"><%= row.to %></td>
-          <td class="text-truncate" style="max-width: 280px;" title="<%= row.subject || '' %>"><%= row.subject || '—' %></td>
-          <td><%= row.orgId || '—' %></td>
-          <td class="font-monospace small"><%= row.eventKey || '—' %></td>
-          <td class="small" data-sort-value="<%= row.sendAt || '' %>">
-            <%= row.sendAt ? (typeof formatOrgDateTime === 'function' ? formatOrgDateTime(row.sendAt) : row.sendAt) : '—' %>
+          <td class="<%= showBulkActions ? '' : 'ps-4' %> small" data-column="to"><%= row.to %></td>
+          <td class="text-truncate" data-column="subject" style="max-width: 280px;" title="<%= row.subject || '' %>"><%= row.subject || '—' %></td>
+          <td data-column="orgId"><%= row.orgId || '—' %></td>
+          <td class="font-monospace small" data-column="eventKey"><%= row.eventKey || '—' %></td>
+          <td class="small" data-column="sendAt" data-sort-value="<%= row.sendAt || '' %>" data-print-value="<%= sendAtLabel %>">
+            <button type="button" class="btn btn-link btn-sm p-0 text-start align-baseline text-nowrap email-outbox-send-at"
+              data-bs-toggle="modal" data-bs-target="#emailOutboxInfoModal" data-task-info-template="<%= infoTemplateId %>"
+              data-task-label="<%= label %>" aria-label="Email information for <%= row.to || label %>. Send at <%= sendAtLabel %>.">
+              <% if (row.sendAt) { %><time datetime="<%= row.sendAt %>"><%= sendAtLabel %></time><% } else { %><%= sendAtLabel %><% } %>
+            </button>
+            <template id="<%= infoTemplateId %>">
+              <%- include('./partials/emailOutboxInfo', { email: row, canSendNow, viewerTimezone, formatTimestamp }) %>
+            </template>
           </td>
-          <td data-sort-value="<%= row.status || '' %>">
+          <td data-column="status" data-sort-value="<%= row.status || '' %>">
             <% if (row.status === 'sent') { %>
               <span class="badge bg-success-subtle text-success border"><%= row.status %></span>
             <% } else if (row.status === 'failed') { %>
@@ -152,32 +166,30 @@
             <% } %>
           </td>
           <td class="table-actions text-end pe-4">
-            <% if (row.status === 'queued' || row.status === 'sending') { %>
-              <div class="row-actions-wrap">
-                <button
-                  type="button"
-                  class="btn btn-secondary btn-sm btn-row-actions-toggle"
-                  data-row-actions-id="<%= row.id %>"
-                  title="Outbox actions">
-                  <i class="bi bi-three-dots-vertical"></i>
+            <div class="row-actions-wrap">
+              <button type="button" class="btn btn-secondary btn-sm btn-row-actions-toggle"
+                data-row-actions-id="<%= row.id %>" title="Outbox actions">
+                <i class="bi bi-three-dots-vertical" aria-hidden="true"></i>
+              </button>
+              <div class="row-actions-menu d-none" data-row-actions-id="<%= row.id %>">
+                <button type="button" class="btn btn-outline-secondary btn-sm email-outbox-info-menu-btn"
+                  data-bs-toggle="modal" data-bs-target="#emailOutboxInfoModal" data-task-info-template="<%= infoTemplateId %>"
+                  data-task-label="<%= label %>">
+                  <i class="bi bi-info-circle me-2" aria-hidden="true"></i>Info
                 </button>
-                <div class="row-actions-menu d-none" data-row-actions-id="<%= row.id %>">
-                  <% if (canCancel) { %>
-                    <button
-                      type="button"
-                      class="btn btn-outline-danger btn-sm email-outbox-cancel-btn"
-                      data-id="<%= row.id %>"
-                      data-subject="<%= row.subject || row.to || row.id %>">
-                      <i class="bi bi-x-circle me-2"></i>Cancel
-                    </button>
-                  <% } else { %>
-                    <span class="text-muted small px-2 py-1">No actions available</span>
-                  <% } %>
-                </div>
+                <% if (canSendNow) { %>
+                  <button type="button" class="btn btn-outline-primary btn-sm mt-1 email-outbox-send-now-btn" data-id="<%= row.id %>">
+                    <i class="bi bi-send me-2" aria-hidden="true"></i>Send Now
+                  </button>
+                <% } %>
+                <% if (canCancel && (row.status === 'queued' || row.status === 'sending')) { %>
+                  <button type="button" class="btn btn-outline-danger btn-sm mt-1 email-outbox-cancel-btn"
+                    data-id="<%= row.id %>" data-subject="<%= row.subject || row.to || row.id %>">
+                    <i class="bi bi-x-circle me-2"></i>Cancel
+                  </button>
+                <% } %>
               </div>
-            <% } else { %>
-              <span class="text-muted small">—</span>
-            <% } %>
+            </div>
           </td>
         </tr>
       <% }) %>
@@ -193,10 +205,30 @@
 
 <%- include('../partials/tablePages-end') %>
 <%- include('./partials/scheduledTaskClientActions') %>
+<%- include('./partials/scheduledTaskInfoModal', { modalPrefix: 'emailOutboxInfo', animate: false }) %>
 
 <script>
   (function () {
     const actions = window.ScheduledTaskClientActions || {};
+    const infoModal = actions.bindRowInfoModal('emailOutboxInfo', 'Email information');
+
+    document.addEventListener('click', async (event) => {
+      const button = event.target.closest('.email-outbox-send-now-btn');
+      const id = button?.dataset.id;
+      if (!id || button.disabled) return;
+      button.disabled = true;
+      if (infoModal.contains(button)) window.bootstrap?.Modal?.getInstance(infoModal)?.hide();
+      try {
+        await actions.runScheduledTaskMutation({
+          url: `/scheduled-tasks/outbox/${encodeURIComponent(id)}/send-now`,
+          loadingNote: 'Prioritizing email...',
+          successTitle: 'Email Prioritized',
+          successMessage: 'Email prioritized for the next dispatch pass.'
+        });
+      } finally {
+        button.disabled = false;
+      }
+    });
 
     function initCollapseToggleIcon(options = {}) {
       const collapseEl = document.getElementById(String(options.collapseId || ''));

@@ -3,6 +3,7 @@
 const schoolRecordAccessService = require('./schoolRecordAccessService');
 const sessionDeliveryTeamService = require('./sessionDeliveryTeamService');
 const notificationCenterOperationPolicyService = require('./notificationCenterOperationPolicyService');
+const { ATTENDANCE_MONITORING_RULE_TYPE } = require('../../models/school/notificationRuleModel');
 const { requireCoreModule } = require('./schoolCoreContracts');
 
 const { toPublicId } = requireCoreModule('MVC/utils/idAdapter');
@@ -87,6 +88,12 @@ function filterBatchForViewer(batch = {}, user, access = {}) {
 function filterRunForViewer(run = {}, user, access = {}) {
   if (!run || typeof run !== 'object') return run;
   if (isOrgWideReadAll(access)) return run;
+  if (run.ruleType === ATTENDANCE_MONITORING_RULE_TYPE) {
+    const personId = getViewerPersonId(user);
+    if (isOwnerReadAll(access) && personId && run.attendanceMonitoring?.recipientPersonIds?.includes(personId)) return run;
+    const { attendanceMonitoring, ...safeRun } = run;
+    return { ...safeRun, findingCount: 0, batchCount: 0, batches: [] };
+  }
   const batches = (Array.isArray(run.batches) ? run.batches : [])
     .map((batch) => filterBatchForViewer(batch, user, access))
     .filter(Boolean);
@@ -97,14 +104,19 @@ function filterRunForViewer(run = {}, user, access = {}) {
   };
 }
 
+function canViewFilteredRun(run, access) {
+  return isOrgWideReadAll(access) || Boolean(run?.attendanceMonitoring) || (Array.isArray(run?.batches) && run.batches.length > 0);
+}
+
 function filterRunsForViewer(runs = [], user, access = {}) {
   return (Array.isArray(runs) ? runs : [])
     .map((run) => filterRunForViewer(run, user, access))
-    .filter((run) => isOrgWideReadAll(access) || (Array.isArray(run.batches) && run.batches.length > 0));
+    .filter((run) => canViewFilteredRun(run, access));
 }
 
 module.exports = {
   filterRunForViewer,
   filterRunsForViewer,
+  canViewFilteredRun,
   isOrgWideReadAll
 };

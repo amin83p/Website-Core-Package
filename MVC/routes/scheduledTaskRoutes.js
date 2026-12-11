@@ -146,4 +146,11 @@ router.post(
   ctrl.cancelOutboxEntry
 );
 
+router.post(
+  '/outbox/:id/send-now',
+  requireAccess(SECTIONS.EMAIL_OUTBOX, OPERATIONS.UPDATE),
+  trackActionState(SECTIONS.EMAIL_OUTBOX, OPERATIONS.UPDATE, scheduledTaskMutationActionState),
+  ctrl.sendOutboxEntryNow
+);
+
 module.exports = router;

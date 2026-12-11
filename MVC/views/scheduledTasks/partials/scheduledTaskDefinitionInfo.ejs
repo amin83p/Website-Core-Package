@@ -1,0 +1,66 @@
+<%
+  const state = task.paused ? 'Paused' : task.enabled === false ? 'Disabled' : 'Active';
+  const stateStyle = { Paused: 'bg-warning-subtle text-warning-emphasis', Disabled: 'bg-secondary-subtle text-secondary', Active: 'bg-success-subtle text-success' }[state];
+%>
+<section>
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+    <span class="badge rounded-pill border <%= stateStyle %>"><%= state %></span>
+    <span class="small text-muted"><%= task.packageName || 'CORE' %></span>
+  </div>
+  <% if (task.description) { %>
+    <p class="mb-0 text-break" style="white-space: pre-wrap;"><%= task.description %></p>
+  <% } %>
+</section>
+
+<section class="border rounded-3 p-3 mt-3">
+  <h3 class="h6 fw-semibold mb-3"><i class="bi bi-clock me-2 text-primary" aria-hidden="true"></i>Schedule and execution</h3>
+  <dl class="row g-3 mb-0">
+    <div class="col-sm-6">
+      <dt class="small text-muted fw-semibold">Schedule</dt>
+      <dd class="mb-0"><%= schedule %><% if (weekdays.length) { %> · <%= weekdays.join(', ') %><% } %></dd>
+    </div>
+    <div class="col-sm-6">
+      <dt class="small text-muted fw-semibold">Schedule time zone</dt>
+      <dd class="mb-0"><%= recurrenceTimezone %></dd>
+    </div>
+    <% [['Next run', task.nextRunAt], ['Last recorded execution', task.lastRunAt]].forEach(([label, timestamp]) => { %>
+      <div class="col-sm-6">
+        <dt class="small text-muted fw-semibold"><%= label %></dt>
+        <dd class="mb-0"><% if (timestamp) { %><time datetime="<%= timestamp %>" title="<%= timestamp %>"><%= formatTimestamp(timestamp) %></time><% } else { %>—<% } %></dd>
+      </div>
+    <% }); %>
+  </dl>
+  <p class="form-text mb-0 mt-3">Timestamps are displayed in <%= viewerTimezone %>.</p>
+</section>
+
+<section class="border rounded-3 p-3 mt-3">
+  <h3 class="h6 fw-semibold mb-3"><i class="bi bi-list-task me-2 text-primary" aria-hidden="true"></i>Definition</h3>
+  <dl class="row g-3 mb-0">
+    <% [
+      ['Task key', task.taskKey], ['Definition ID', task.id], ['Organization', task.orgId || 'System'],
+      ['Source', task.source || 'Manual'], ['Source reference', task.sourceRef],
+      ['Enabled', task.enabled === false ? 'No' : 'Yes'], ['Paused', task.paused ? 'Yes' : 'No'],
+      ['Created by', task.createdByDisplayName], ['Creator ID', task.createdByUserId]
+    ].forEach(([label, value]) => { %>
+      <div class="col-sm-6">
+        <dt class="small text-muted fw-semibold"><%= label %></dt>
+        <dd class="mb-0 text-break"><%= value || '—' %></dd>
+      </div>
+    <% }); %>
+    <% [['Created', task.createdAt], ['Updated', task.updatedAt]].forEach(([label, timestamp]) => { %>
+      <div class="col-sm-6">
+        <dt class="small text-muted fw-semibold"><%= label %></dt>
+        <dd class="mb-0"><% if (timestamp) { %><time datetime="<%= timestamp %>" title="<%= timestamp %>"><%= formatTimestamp(timestamp) %></time><% } else { %>—<% } %></dd>
+      </div>
+    <% }); %>
+  </dl>
+</section>
+
+<section class="mt-3">
+  <h3 class="h6 fw-semibold mb-2"><i class="bi bi-braces me-2 text-primary" aria-hidden="true"></i>Task input</h3>
+  <% if (task.input && Object.keys(task.input).length) { %>
+    <pre class="bg-body-tertiary rounded-3 border p-3 small mb-0" style="white-space: pre-wrap; overflow-wrap: anywhere;"><%= JSON.stringify(task.input, null, 2) %></pre>
+  <% } else { %>
+    <p class="small text-muted mb-0">No input configured.</p>
+  <% } %>
+</section>

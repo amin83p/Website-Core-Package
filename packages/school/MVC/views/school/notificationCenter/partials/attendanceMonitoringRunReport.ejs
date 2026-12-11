@@ -1,0 +1,67 @@
+<% const statusEntries = Object.entries(statuses).filter(([key]) => !key.endsWith('Excused')); %>
+<section class="card shadow-sm border-0 mb-3">
+  <div class="card-body">
+    <div class="d-flex justify-content-between align-items-center gap-3 flex-wrap mb-3">
+      <div>
+        <h2 class="h5 mb-1">Attendance Monitoring</h2>
+        <p class="small text-muted mb-0"><%= report.period.fromDate %> to <%= report.period.throughDate %></p>
+      </div>
+      <% if (canSchedule) { %>
+        <button type="button" class="btn btn-primary btn-sm" id="ncOpenManagerSummaryModalBtn">
+          <i class="bi bi-envelope-plus me-1"></i> Preview and schedule report
+        </button>
+      <% } %>
+    </div>
+    <div class="bg-body-tertiary rounded border px-3 py-2 mb-3">
+      <h3 class="h6 mb-1">Criteria</h3>
+      <p class="mb-0"><%= criteriaLabel %></p>
+      <% if (asOfDate < report.period.throughDate) { %>
+        <p class="small mb-0 text-muted">Attendance checked through <%= asOfDate %>.</p>
+      <% } %>
+    </div>
+    <% if (report.rows.length) { %>
+      <div class="table-responsive border rounded">
+        <table class="table table-hover align-middle mb-0">
+          <caption class="visually-hidden">Student attendance and period totals</caption>
+          <thead class="table-light">
+            <tr>
+              <th scope="col">Student</th>
+              <% statusEntries.forEach(([, label]) => { %><th scope="col" class="text-end"><%= label %></th><% }); %>
+              <th scope="col" class="text-end">Attendance</th>
+              <th scope="col">Result</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% report.rows.forEach((student) => { %>
+              <tr>
+                <th scope="row"><%= student.name %>
+                  <% if (student.counts.excused > 0) { %>
+                    <span class="d-block small text-muted fw-normal"><%= legacyExcuseLabel %> <%= student.counts.excused %></span>
+                  <% } %>
+                </th>
+                <% statusEntries.forEach(([key]) => { %><td class="text-end"><%= formatStatusCount(student.counts, key) %></td><% }); %>
+                <td class="text-end"><%= student.attendancePercent == null ? 'N/A' : `${student.attendancePercent}%` %></td>
+                <td><%= student.result %></td>
+              </tr>
+            <% }); %>
+          </tbody>
+          <tfoot class="table-light">
+            <tr>
+              <th scope="row">Period total
+                <% if (report.rollup.counts.excused > 0) { %>
+                  <span class="d-block small text-muted fw-normal"><%= legacyExcuseLabel %> <%= report.rollup.counts.excused %></span>
+                <% } %>
+              </th>
+              <% statusEntries.forEach(([key]) => { %><td class="text-end fw-semibold"><%= formatStatusCount(report.rollup.counts, key) %></td><% }); %>
+              <td class="text-end fw-semibold"><%= report.rollup.attendancePercent == null ? 'N/A' : `${report.rollup.attendancePercent}%` %></td>
+              <td><%= report.rollup.flaggedCount %> flagged</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      <p class="form-text mb-0">Excused counts shown beside a status are included in its total. A session can count as both Late and Left early.</p>
+    <% } else { %>
+      <p class="small mb-0">No attendance data is available for this period.</p>
+    <% } %>
+  </div>
+</section>

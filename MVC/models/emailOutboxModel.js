@@ -64,6 +64,7 @@ function normalizeEmailOutboxRecord(record = {}, existing = null, { strict = fal
     templateId: cleanText(input.templateId || base.templateId, { max: 120, allowEmpty: true }),
     injectedValues: input.injectedValues !== undefined ? input.injectedValues : (base.injectedValues || {}),
     sendAt: cleanIso(input.sendAt || base.sendAt) || nowIso,
+    sendNowRequested: (input.sendNowRequested ?? base.sendNowRequested) === true,
     status,
     dedupeKey: cleanText(input.dedupeKey || base.dedupeKey, { max: 500, allowEmpty: true }),
     taskRunId: cleanText(input.taskRunId || base.taskRunId, { max: 120, allowEmpty: true }),

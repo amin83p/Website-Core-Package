@@ -5,7 +5,7 @@ const attendanceMatrixMetricsService = require('./attendanceMatrixMetricsService
 const matrixRollupService = require('./matrixRollupService');
 const attendanceMatrixPolicyModel = require('../../models/school/attendanceMatrixPolicyModel');
 const schoolStudentProfileLinkService = require('./schoolStudentProfileLinkService');
-const { buildAttendanceMatrixPayload } = require('../../controllers/school/attendanceController');
+const attendanceController = require('../../controllers/school/attendanceController');
 const classEnrollmentSessionApplicabilityService = require('./classEnrollmentSessionApplicabilityService');
 const studentClaimNumberService = require('./studentClaimNumberService');
 const { requireCoreModule } = require('./schoolCoreContracts');
@@ -87,6 +87,7 @@ function recordHasNotes(record = {}) {
 }
 
 function countStatusBreakdown(records = []) {
+  const { ATTENDANCE_STATUS, isAbsenceExcused, normalizeStatus } = attendanceMatrixMetricsService;
   const counts = {
     present: 0,
     late: 0,
@@ -97,20 +98,64 @@ function countStatusBreakdown(records = []) {
     unmarked: 0
   };
   (Array.isArray(records) ? records : []).forEach((record) => {
-    const status = attendanceMatrixMetricsService.normalizeStatus(record?.status, '');
-    const absenceExcused = attendanceMatrixMetricsService.isAbsenceExcused(record)
-      || status === attendanceMatrixMetricsService.ATTENDANCE_STATUS.EXCUSED;
+    const status = normalizeStatus(record?.status, '');
     if (!status) {
       counts.unmarked += 1;
       return;
     }
-    if (status === attendanceMatrixMetricsService.ATTENDANCE_STATUS.PRESENT) counts.present += 1;
-    else if (status === attendanceMatrixMetricsService.ATTENDANCE_STATUS.LATE) counts.late += 1;
-    else if (status === attendanceMatrixMetricsService.ATTENDANCE_STATUS.EXCUSED || absenceExcused) counts.excused += 1;
-    else if (status === attendanceMatrixMetricsService.ATTENDANCE_STATUS.ABSENT) counts.absent += 1;
-    else if (status === attendanceMatrixMetricsService.ATTENDANCE_STATUS.ACF) counts.acf += 1;
-    else if (status === attendanceMatrixMetricsService.ATTENDANCE_STATUS.NOT_APPLICABLE) counts.notApplicable += 1;
+    if (status === ATTENDANCE_STATUS.PRESENT) counts.present += 1;
+    else if (status === ATTENDANCE_STATUS.LATE) counts.late += 1;
+    else if (status === ATTENDANCE_STATUS.EXCUSED || isAbsenceExcused(record)) counts.excused += 1;
+    else if (status === ATTENDANCE_STATUS.ABSENT) counts.absent += 1;
+    else if (status === ATTENDANCE_STATUS.ACF) counts.acf += 1;
+    else if (status === ATTENDANCE_STATUS.NOT_APPLICABLE) counts.notApplicable += 1;
   });
+  return counts;
+}
+
+function countMonitoringAttendance(records, excuseMarksVisible) {
+  const { ATTENDANCE_STATUS, isAbsenceExcused, normalizeAttendanceTimingFields, normalizeStatus } = attendanceMatrixMetricsService;
+  const counts = {
+    present: 0, late: 0, lateExcused: 0, leftEarly: 0, leftEarlyExcused: 0,
+    absent: 0, absentExcused: 0, acf: 0, acfExcused: 0, notApplicable: 0, unmarked: 0
+  };
+  for (const record of records) {
+    const status = normalizeStatus(record?.status, '');
+    switch (status) {
+      case ATTENDANCE_STATUS.PRESENT:
+      case ATTENDANCE_STATUS.LATE: {
+        const timing = normalizeAttendanceTimingFields(record);
+        if (status === ATTENDANCE_STATUS.PRESENT) counts.present += 1;
+        if (record.expectedForSession !== true) break;
+        if (timing.lateMinutes > 0 || (status === ATTENDANCE_STATUS.LATE && timing.earlyLeaveMinutes === 0)) counts.late += 1;
+        if (timing.lateExcused) counts.lateExcused += 1;
+        if (timing.earlyLeaveMinutes > 0) counts.leftEarly += 1;
+        if (timing.earlyLeaveExcused) counts.leftEarlyExcused += 1;
+        break;
+      }
+      case ATTENDANCE_STATUS.EXCUSED:
+      case ATTENDANCE_STATUS.ABSENT:
+        counts.absent += 1;
+        if (status === ATTENDANCE_STATUS.EXCUSED || isAbsenceExcused(record)) counts.absentExcused += 1;
+        break;
+      case ATTENDANCE_STATUS.ACF:
+        counts.acf += 1;
+        if (isAbsenceExcused(record)) counts.acfExcused += 1;
+        break;
+      case ATTENDANCE_STATUS.NOT_APPLICABLE:
+        counts.notApplicable += 1;
+        break;
+      case '':
+        counts.unmarked += 1;
+        break;
+    }
+  }
+  if (excuseMarksVisible === false) {
+    counts.lateExcused = null;
+    counts.leftEarlyExcused = null;
+    counts.absentExcused = null;
+    counts.acfExcused = null;
+  }
   return counts;
 }
 
@@ -244,10 +289,20 @@ function computeAttendanceRollupSummary(rollupRecords = [], classData = {}, orgP
   );
 }
 
-function finalizeStudentSummary(studentRow = {}, orgPolicyCatalog = {}) {
+function finalizeStudentSummary(studentRow = {}, orgPolicyCatalog = {}, { summaryOnly = false } = {}) {
   const rollupRecords = Array.isArray(studentRow._rollupRecords) ? studentRow._rollupRecords : [];
-  const breakdown = countStatusBreakdown(rollupRecords);
   const matrixSummary = computeAttendanceRollupSummary(rollupRecords, {}, orgPolicyCatalog);
+  if (summaryOnly) {
+    return {
+      studentRecordId: studentRow.studentRecordId,
+      name: studentRow.name,
+      counts: countMonitoringAttendance(rollupRecords, studentRow.excuseMarksVisible),
+      attendancePercent: matrixSummary.performancePercent,
+      eligibleSessions: matrixSummary.totalEligibleSessions,
+      attendanceCredit: (matrixSummary.performancePercentRaw || 0) * matrixSummary.totalEligibleSessions / 100
+    };
+  }
+  const breakdown = countStatusBreakdown(rollupRecords);
   studentRow.summary = {
     present: breakdown.present,
     late: breakdown.late,
@@ -266,10 +321,12 @@ function finalizeStudentSummary(studentRow = {}, orgPolicyCatalog = {}) {
   return studentRow;
 }
 
-async function resolveSelectedStudents(req, studentIds = []) {
+async function resolveSelectedStudents(req, studentIds = [], { orgStudentRecordsOnly = false } = {}) {
   const routeAccessContext = schoolDataService.buildRouteAccessContext(req);
   const students = await schoolDataService.fetchAllData('students', {}, req.user, routeAccessContext);
-  const studentRows = Array.isArray(students) ? students : [];
+  const studentRows = (Array.isArray(students) ? students : []).filter((student) => (
+    !orgStudentRecordsOnly || idsEqual(student.orgId, req.user?.activeOrgId)
+  ));
   const studentById = new Map(
     studentRows.map((row) => [String(row?.id || '').trim(), row]).filter(([id]) => id)
   );
@@ -298,7 +355,7 @@ async function resolveSelectedStudents(req, studentIds = []) {
     let personId = '';
     if (studentRecord) {
       personId = String(studentRecord?.personId || '').trim();
-    } else if (personById.has(token)) {
+    } else if (!orgStudentRecordsOnly && personById.has(token)) {
       personId = token;
       const studentRecordId = schoolStudentProfileLinkService.resolveStudentRecordId({
         personId,
@@ -316,13 +373,15 @@ async function resolveSelectedStudents(req, studentIds = []) {
     selected.push({
       personId,
       studentRecordId: String(studentRecord?.id || personToStudentMap.get(personId) || '').trim(),
-      name
+      name,
+      ...(orgStudentRecordsOnly ? { publicIdLabel: String(studentRecord.customStudentId || studentRecord.id) } : {})
     });
   });
   return selected;
 }
 
 async function buildStudentAttendanceReportPayload(req, options = {}) {
+  const summaryOnly = options.summaryOnly === true;
   const query = req?.query && typeof req.query === 'object' ? req.query : {};
   const startDate = normalizeDateOnly(query.startDate || options.startDate);
   const endDate = normalizeDateOnly(query.endDate || options.endDate);
@@ -338,11 +397,12 @@ async function buildStudentAttendanceReportPayload(req, options = {}) {
     throw new Error('Select at least one student.');
   }
 
-  const days = buildDateRangeDays(startDate, endDate);
+  const days = summaryOnly ? [] : buildDateRangeDays(startDate, endDate);
   const activeOrgId = String(req.user?.activeOrgId || '').trim();
   const routeAccessContext = schoolDataService.buildRouteAccessContext(req);
-  const selectedStudents = await resolveSelectedStudents(req, studentIds);
+  const selectedStudents = await resolveSelectedStudents(req, studentIds, { orgStudentRecordsOnly: summaryOnly });
   if (!selectedStudents.length) {
+    if (summaryOnly) return { students: [] };
     throw new Error('No matching students were found for the current selection.');
   }
 
@@ -400,15 +460,11 @@ async function buildStudentAttendanceReportPayload(req, options = {}) {
   const classMatrixPayloadsByClassId = {};
   const matrixResults = await runWithConcurrency(matrixJobs, matrixConcurrency, async (job) => {
     try {
-      const matrixReq = {
-        user: req.user,
-        query: {
-          classId: job.classId,
-          startDate,
-          endDate
-        }
-      };
-      const payload = await buildAttendanceMatrixPayload(matrixReq, {
+      const query = { classId: job.classId, startDate, endDate };
+      const matrixReq = typeof options.buildMatrixRequest === 'function'
+        ? options.buildMatrixRequest(req.user, query)
+        : { user: req.user, query };
+      const payload = await attendanceController.buildAttendanceMatrixPayload(matrixReq, {
         applyWindow: false,
         filterPersonIds: job.matchedPersonIds.join(','),
         retainExportSessions: Boolean(options.retainClassPayloads)
@@ -441,10 +497,14 @@ async function buildStudentAttendanceReportPayload(req, options = {}) {
       const rollupRecords = Array.isArray(matrixRow._rollupRecords) && matrixRow._rollupRecords.length
         ? matrixRow._rollupRecords
         : (Array.isArray(matrixRow.records) ? matrixRow.records : []);
+      studentRow._rollupRecords.push(...rollupRecords);
+      if (summaryOnly) {
+        if (rollupRecords.length && payload.fieldVisibility?.showExcuseMarks === false) studentRow.excuseMarksVisible = false;
+        return;
+      }
       const classRollupSummary = matrixRow.summary && typeof matrixRow.summary === 'object'
         ? matrixRow.summary
         : computeAttendanceRollupSummary(rollupRecords, classRow, orgPolicyCatalog);
-      studentRow._rollupRecords.push(...rollupRecords);
       const classEntry = {
         classId: payload.classId,
         className: payload.className,
@@ -467,7 +527,7 @@ async function buildStudentAttendanceReportPayload(req, options = {}) {
     });
   });
 
-  const students = [...studentMap.values()].map((row) => finalizeStudentSummary(row, orgPolicyCatalog));
+  const students = [...studentMap.values()].map((row) => finalizeStudentSummary(row, orgPolicyCatalog, { summaryOnly }));
   const rankByStudentId = new Map();
   studentIds.forEach((studentId, index) => {
     const key = String(studentId || '').trim();
@@ -564,7 +624,7 @@ async function collectStudentClassMatrixPayloadsForExport(req, options = {}) {
         endDate
       }
     };
-    const payload = await buildAttendanceMatrixPayload(matrixReq, {
+    const payload = await attendanceController.buildAttendanceMatrixPayload(matrixReq, {
       applyWindow: false,
       filterPersonIds: resolvedPersonId
     });

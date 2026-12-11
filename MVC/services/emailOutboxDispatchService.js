@@ -90,20 +90,20 @@ const emailOutboxDispatchService = {
         continue;
       }
       try {
-        const surveyDelivery = getSurveyDeliveryService(row);
-        const claimed = await emailOutboxService.markSending(id, surveyDelivery ? { expectedStatus: 'queued' } : {});
-        if (surveyDelivery && !claimed) {
+        const claimed = await emailOutboxService.markSending(id, { expectedStatus: 'queued' });
+        if (!claimed) {
           metrics.skipped += 1;
           continue;
         }
-        if (surveyDelivery && !await surveyDelivery.canDispatchInvitation(row)) {
+        const surveyDelivery = getSurveyDeliveryService(claimed);
+        if (surveyDelivery && !await surveyDelivery.canDispatchInvitation(claimed)) {
           await emailOutboxService.cancelById(id);
           metrics.skipped += 1;
           continue;
         }
-        await sendOutboxRow(row);
+        await sendOutboxRow(claimed);
         const sentRow = await emailOutboxService.markSent(id);
-        await syncSchoolPostTrainingSurveyStatus({ ...row, ...(sentRow || {}) }, 'sent');
+        await syncSchoolPostTrainingSurveyStatus({ ...claimed, ...(sentRow || {}) }, 'sent');
         metrics.sent += 1;
         if (logger) logger.info(`Sent outbox email ${id} to ${cleanText(row.to)}`);
       } catch (error) {

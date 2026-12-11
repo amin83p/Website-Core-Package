@@ -12,6 +12,8 @@ const sessionStatusPolicyService = require('../../services/school/sessionStatusP
 
 const notificationCenterComposeService = require('../../services/school/notificationCenterComposeService');
 const notificationCenterEmailComposeService = require('../../services/school/notificationCenterEmailComposeService');
+const notificationCenterTemplatePreviewService = require('../../services/school/notificationCenterTemplatePreviewService');
+const attendanceMonitoringService = require('../../services/school/notificationCenterAttendanceMonitoringService');
 const notificationCenterManagerSummaryService = require('../../services/school/notificationCenterManagerSummaryService');
 const notificationCenterRulesViewPreferencesService = require('../../services/school/notificationCenterRulesViewPreferencesService');
 const notificationCenterRulePresentationService = require('../../services/school/notificationCenterRulePresentationService');
@@ -23,6 +25,10 @@ const notificationRuleModel = require('../../models/school/notificationRuleModel
 const {
   formatNotificationTokenLabel,
   isStudentMetricRuleType,
+  ATTENDANCE_MONITORING_RULE_TYPE,
+  ATTENDANCE_MONITORING_PERIODS,
+  ATTENDANCE_MONITORING_STATUSES,
+  LEGACY_MONITORING_EXCUSE_LABEL,
   SESSION_DATE_RANGE_TYPES,
   SESSION_NOTIFICATION_TIMING_MODES
 } = notificationRuleModel;
@@ -459,7 +465,13 @@ async function showRuleForm(req, res) {
       String(req.orgTimeZone || req.user?.activeOrgTimeZone || resolveActiveOrgTimezoneFromUser(req.user) || resolveDefaultTimezone()).trim()
     );
 
-    const studentRecipients = await buildNotificationCenterStudentRecipients(criteriaStudentIds);
+    const studentRecipients = rule.ruleType === ATTENDANCE_MONITORING_RULE_TYPE
+      ? (await require('../../services/school/studentAttendanceReportService').resolveSelectedStudents(req, criteriaStudentIds, { orgStudentRecordsOnly: true }))
+        .map(({ studentRecordId, name, publicIdLabel }) => ({ studentId: studentRecordId, name, publicIdLabel }))
+      : await buildNotificationCenterStudentRecipients(criteriaStudentIds);
+    const emailTokenCatalog = Object.fromEntries(notificationRuleModel.NOTIFICATION_RULE_TYPES.map((type) => [type,
+      Object.fromEntries(['recipient', 'manager'].map((audience) => [audience, notificationCenterEmailComposeService.getTemplatePlaceholders(type, audience)]))
+    ]));
 
     return res.render('school/notificationCenter/ruleForm', await baseView(req, res, {
 
@@ -475,7 +487,12 @@ async function showRuleForm(req, res) {
 
       ruleAtAGlance,
 
-      departmentOptions
+      departmentOptions,
+      emailTokenCatalog,
+      monitoringPeriods: ATTENDANCE_MONITORING_PERIODS,
+      monitoringStatuses: ATTENDANCE_MONITORING_STATUSES,
+      legacyMonitoringExcuseLabel: LEGACY_MONITORING_EXCUSE_LABEL,
+      monitoringTemplates: attendanceMonitoringService.DEFAULT_TEMPLATES
 
     }));
 
@@ -487,6 +504,25 @@ async function showRuleForm(req, res) {
 
 }
 
+
+async function previewRuleTemplate(req, res) {
+  try {
+    getActiveOrgIdOrThrow(req.user);
+    const access = await notificationCenterAccessService.buildAccessFlags(req.user, req.ip);
+    if (!access.canConfigure) return res.status(403).json({ status: 'error', message: 'Not authorized to configure notification rules.' });
+    const { ruleType, audience, label, templates, useHtmlSource } = req.body || {};
+    const { preview, warnings } = await notificationCenterTemplatePreviewService.previewTemplate({
+      ruleType, audience, label, templates: templates || {}, useHtmlSource,
+      baseUrl: notificationCenterComposeService.resolveRequestBaseUrl(req)
+    });
+    const { subject, plainText, htmlBody } = await notificationCenterComposeService.applyInAppPreviewHtml(
+      preview, notificationCenterComposeService.resolveInAppPreviewOrigin(req)
+    );
+    return res.json({ status: 'ok', subject, plainText, htmlBody, warnings });
+  } catch (error) {
+    return res.status(400).json({ status: 'error', message: error.message });
+  }
+}
 
 
 async function saveRule(req, res) {
@@ -684,7 +720,7 @@ async function showRun(req, res) {
 
     const run = notificationCenterRunScopeService.filterRunForViewer(runRaw, req.user, access);
 
-    if (!access.isAdminViewer && !(Array.isArray(run.batches) && run.batches.length)) {
+    if (!notificationCenterRunScopeService.canViewFilteredRun(run, access)) {
       throw new Error('Not authorized to view this notification run.');
     }
 
@@ -706,11 +742,15 @@ async function showRun(req, res) {
 
     });
 
-    const managerSummaryRows = notificationCenterManagerSummaryService.buildManagerSummaryRows(run);
-    let managerSummaryPreview = rule?.managerSummary?.enabled
+    const isMonitoringRun = run.ruleType === ATTENDANCE_MONITORING_RULE_TYPE;
+    const managerSummaryRows = isMonitoringRun ? [] : notificationCenterManagerSummaryService.buildManagerSummaryRows(run);
+    const canScheduleMonitoringReport = isMonitoringRun && Boolean(run.attendanceMonitoring)
+      && rule?.ruleType === ATTENDANCE_MONITORING_RULE_TYPE && rule?.managerSummary?.enabled === true;
+    const previewRule = isMonitoringRun && !canScheduleMonitoringReport ? {} : rule;
+    let managerSummaryPreview = (isMonitoringRun ? run.attendanceMonitoring : rule?.managerSummary?.enabled)
       ? await notificationCenterManagerSummaryService.buildManagerSummaryPreview({
         run,
-        rule,
+        rule: previewRule,
         orgId,
         baseUrl: notificationCenterComposeService.resolveRequestBaseUrl(req)
       })
@@ -725,7 +765,7 @@ async function showRun(req, res) {
     const defaultManagerSendAtLocal = notificationCenterComposeService.resolveDefaultSendAtLocal({
       rule,
       timeZone: managerTimeZone,
-      cycleDate: run.asOfDate
+      cycleDate: isMonitoringRun ? getTodayDateKeyInTimezone(managerTimeZone) : run.asOfDate
     });
 
     const ruleAtAGlance = rule
@@ -749,6 +789,12 @@ async function showRun(req, res) {
       managerSummaryRows,
 
       managerSummaryPreview,
+      canScheduleMonitoringReport,
+      monitoringStatuses: ATTENDANCE_MONITORING_STATUSES,
+      legacyMonitoringExcuseLabel: LEGACY_MONITORING_EXCUSE_LABEL,
+      formatMonitoringStatusCount: attendanceMonitoringService.formatStatusCount,
+      monitoringCriteriaLabel: run.attendanceMonitoring
+        ? attendanceMonitoringService.describeConditions(run.attendanceMonitoring.conditions) : '',
 
       defaultManagerSendAtLocal,
 
@@ -781,6 +827,8 @@ async function showComposeEmail(req, res) {
     if (!runRaw) throw new Error('Notification run not found.');
 
     const run = notificationCenterRunScopeService.filterRunForViewer(runRaw, req.user, access);
+
+    if (run.ruleType === ATTENDANCE_MONITORING_RULE_TYPE) throw new Error('Schedule Attendance Monitoring from its manager report.');
 
     if (!access.isAdminViewer && !(Array.isArray(run.batches) && run.batches.length)) {
       throw new Error('Not authorized to view this notification run.');
@@ -879,6 +927,8 @@ async function scheduleEmail(req, res) {
 
     if (!run) throw new Error('Notification run not found.');
 
+    if (run.ruleType === ATTENDANCE_MONITORING_RULE_TYPE) throw new Error('Schedule Attendance Monitoring from its manager report.');
+
     const rule = await notificationCenterRuleService.getRule(orgId, run.ruleId, req.user);
 
     if (!rule) throw new Error('Notification rule not found.');
@@ -941,7 +991,7 @@ async function scheduleManagerSummary(req, res) {
     const runRaw = await notificationCenterRunService.getRun(orgId, req.params.id, req.user);
     if (!runRaw) throw new Error('Notification run not found.');
     const run = notificationCenterRunScopeService.filterRunForViewer(runRaw, req.user, access);
-    if (!access.isAdminViewer && !(Array.isArray(run.batches) && run.batches.length)) {
+    if (!notificationCenterRunScopeService.canViewFilteredRun(run, access)) {
       throw new Error('Not authorized to view this notification run.');
     }
     const rule = await notificationCenterRuleService.getRule(orgId, run.ruleId, req.user);
@@ -1136,6 +1186,7 @@ async function deleteOutboxEntry(req, res) {
 
 
 module.exports = {
+  previewRuleTemplate,
 
   showHome,
 

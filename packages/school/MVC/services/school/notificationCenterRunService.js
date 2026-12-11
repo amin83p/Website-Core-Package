@@ -91,6 +91,10 @@ async function executeRun({
 
   if (!evaluator) throw new Error(`Unsupported rule type: ${rule.ruleType}`);
 
+  const isMonitoring = rule.ruleType === notificationRuleModel.ATTENDANCE_MONITORING_RULE_TYPE;
+  const runDate = isMonitoring && !asOfDate
+    ? getTodayDateKeyInTimezone(await notificationCenterComposeService.resolveOrgTimeZone(orgKey))
+    : resolveDefaultAsOfDate(user, asOfDate);
   const run = await schoolDataService.addData('notificationRuns', {
 
     orgId: orgKey,
@@ -105,7 +109,7 @@ async function executeRun({
 
     status: 'pending',
 
-    asOfDate: resolveDefaultAsOfDate(user, asOfDate),
+    asOfDate: runDate,
 
     auditUserId: getActorId(user)
 
@@ -117,7 +121,7 @@ async function executeRun({
 
     const evaluationUser = user || reqUser;
 
-    const { findings = [] } = await evaluator.evaluate({
+    const { findings = [], attendanceMonitoring } = await evaluator.evaluate({
 
       orgId: orgKey,
 
@@ -177,7 +181,9 @@ async function executeRun({
 
       status,
 
-      findingCount: findings.length,
+      findingCount: attendanceMonitoring ? attendanceMonitoring.rollup.flaggedCount : findings.length,
+
+      ...(attendanceMonitoring ? { attendanceMonitoring } : {}),
 
       batchCount: batches.length,
 

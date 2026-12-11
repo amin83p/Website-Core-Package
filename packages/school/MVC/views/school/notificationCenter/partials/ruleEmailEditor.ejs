@@ -1,0 +1,59 @@
+<section data-nc-template-editor="<%= audience %>" class="d-grid gap-3">
+  <div>
+    <label class="form-label" for="<%= audience %>TemplateSubject">Subject template</label>
+    <input type="text" id="<%= audience %>TemplateSubject" data-template-field="subjectTemplate"
+      class="form-control" name="<%= namePrefix %>[subjectTemplate]" maxlength="500"
+      value="<%= template.subjectTemplate || '' %>" placeholder="Use the built-in subject">
+    <% if (audience === 'recipient') { %>
+      <input type="hidden" name="<%= namePrefix %>[useHtmlSource]" data-template-source-mode value="<%= template.useHtmlSource === true ? 'true' : 'false' %>">
+    <% } %>
+  </div>
+  <div class="border rounded-3 overflow-hidden">
+    <div class="px-3 pt-2 border-bottom bg-body-tertiary d-flex flex-wrap align-items-center justify-content-between gap-2">
+      <div class="nav nav-underline gap-3" role="tablist" aria-label="Email body format">
+        <% [['html', 'HTML source'], ['preview', 'Preview'], ['text', 'Plain text']].forEach(([key, label]) => { %>
+          <button type="button" class="nav-link py-2<%= key === 'html' ? ' active' : '' %>" data-bs-toggle="tab"
+            data-bs-target="#<%= audience %>TemplatePane-<%= key %>" role="tab" id="<%= audience %>TemplateTab-<%= key %>"
+            aria-controls="<%= audience %>TemplatePane-<%= key %>" aria-selected="<%= key === 'html' %>"><%= label %></button>
+        <% }); %>
+      </div>
+      <% if (audience === 'manager') { %>
+        <button type="button" class="btn btn-sm btn-outline-secondary mb-1 d-none" title="Fill empty template fields with the built-in copy" data-template-default>Load default template</button>
+      <% } %>
+    </div>
+    <div class="tab-content p-3">
+      <div class="tab-pane active show" id="<%= audience %>TemplatePane-html" role="tabpanel" aria-labelledby="<%= audience %>TemplateTab-html">
+        <label class="visually-hidden" for="<%= audience %>TemplateHtml">HTML source</label>
+        <textarea class="form-control font-monospace" id="<%= audience %>TemplateHtml" data-template-field="bodyHtmlTemplate"
+          name="<%= namePrefix %>[bodyHtmlTemplate]" rows="10" maxlength="20000" spellcheck="false"
+          placeholder="Paste HTML here or leave blank to use the built-in layout."><%= template.bodyHtmlTemplate || '' %></textarea>
+        <p class="form-text mb-0">Paste your email HTML. The notification adds the school branding.</p>
+      </div>
+      <div class="tab-pane" id="<%= audience %>TemplatePane-preview" role="tabpanel" aria-labelledby="<%= audience %>TemplateTab-preview" data-template-preview-pane>
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+          <span class="small text-muted">Preview uses sample data.</span>
+          <button type="button" class="btn btn-outline-primary btn-sm" data-template-refresh>Refresh preview</button>
+        </div>
+        <p class="small mb-2 text-break" data-template-preview-subject></p>
+        <iframe class="w-100 border rounded bg-white" style="height:420px" data-template-preview-frame title="Email template sample preview" sandbox></iframe>
+        <details class="mt-2">
+          <summary class="small">Plain-text preview</summary>
+          <pre class="mt-2 small text-break" style="white-space:pre-wrap" data-template-preview-text></pre>
+        </details>
+      </div>
+      <div class="tab-pane" id="<%= audience %>TemplatePane-text" role="tabpanel" aria-labelledby="<%= audience %>TemplateTab-text">
+        <label class="visually-hidden" for="<%= audience %>TemplateText">Plain-text body</label>
+        <textarea class="form-control font-monospace" id="<%= audience %>TemplateText" data-template-field="bodyTextTemplate"
+          name="<%= namePrefix %>[bodyTextTemplate]" rows="10" maxlength="20000"
+          placeholder="Leave blank to use the built-in plain-text email."><%= template.bodyTextTemplate || '' %></textarea>
+      </div>
+    </div>
+  </div>
+  <div class="d-flex flex-wrap align-items-center gap-2">
+    <label class="form-label mb-0" for="<%= audience %>TemplateToken">Insert token</label>
+    <select class="form-select form-select-sm w-auto mw-100" id="<%= audience %>TemplateToken" data-template-tokens></select>
+    <button type="button" class="btn btn-outline-primary btn-sm" data-template-insert>Insert</button>
+    <span class="small text-muted" data-template-token-help></span>
+  </div>
+  <p class="small mb-0 d-none" data-template-status role="status"></p>
+</section>

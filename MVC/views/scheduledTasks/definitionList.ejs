@@ -19,6 +19,8 @@
     ? toNextRunLocalInput
     : ((iso) => String(iso || '').slice(0, 16));
   const taskTimezone = String(typeof schedulingTimezone !== 'undefined' ? schedulingTimezone : (typeof orgTimeZone !== 'undefined' ? orgTimeZone : 'UTC')).trim() || 'UTC';
+  const formatTimestamp = typeof formatTaskTimestamp === 'function' ? formatTaskTimestamp : (value) => value || '—';
+  const dayLabels = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const stateFilters = (filters && typeof filters === 'object') ? filters : {};
   const selectedPackageFilter = String(stateFilters?.packageName__eq || '').toUpperCase();
   const selectedTaskKeyFilter = String(stateFilters?.taskKey__eq || '').trim();
@@ -124,43 +126,43 @@
           <td colspan="7" class="text-center text-muted py-4">No scheduled task definitions found.</td>
         </tr>
       <% } %>
-      <% (data || []).forEach((row) => { %>
+      <% (data || []).forEach((row, index) => {
+        const label = row.label || row.taskKey;
+        const recurrenceTimezone = row.timezone || taskTimezone;
+        const weekdays = row.scheduleType === 'weekly' && Array.isArray(row.input?.daysOfWeek)
+          ? row.input.daysOfWeek.map((day) => dayLabels[Number(day)]).filter(Boolean) : [];
+        const schedule = row.scheduleType === 'interval' ? `Every ${row.input?.intervalMinutes || 5} min`
+          : `${row.scheduleType === 'weekly' ? 'Weekly' : 'Daily'} ${row.runAtTime || ''}`.trim();
+        const infoTemplateId = `scheduledTaskDefinitionInfo-${index}`;
+      %>
         <tr data-entity-row-id="<%= row.id %>">
-          <td class="ps-4">
-            <div class="fw-semibold text-dark"><%= row.label || row.taskKey %></div>
-            <div class="x-small text-muted"><%= row.packageName || 'CORE' %> · <%= row.source || 'manual' %></div>
-            <% if (row.source === 'school.notificationCenter' && row.description) { %>
-              <div class="x-small text-muted mt-1"><%= row.description %></div>
-            <% } %>
+          <td class="ps-4" data-sort-value="<%= label %>" data-print-value="<%= label %>">
+            <button type="button" class="btn btn-link p-0 fw-semibold text-start align-baseline"
+              data-bs-toggle="modal" data-bs-target="#scheduledTaskInfoModal"
+              data-task-info-template="<%= infoTemplateId %>" data-task-label="<%= label %>"><%= label %></button>
+            <template id="<%= infoTemplateId %>">
+              <%- include('./partials/scheduledTaskDefinitionInfo', {
+                task: row, schedule, weekdays, recurrenceTimezone, viewerTimezone: taskTimezone, formatTimestamp
+              }) %>
+            </template>
           </td>
           <td class="font-monospace small"><%= row.taskKey %></td>
           <td><%= row.orgId || 'System' %></td>
           <td>
-            <% if (row.scheduleType === 'interval') { %>
-              Every <%= row.input?.intervalMinutes || 5 %> min
-            <% } else if (row.scheduleType === 'weekly') { %>
-              Weekly <%= row.runAtTime %> (<%= taskTimezone %>)
-              <% const dayLabels = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat']; const picked = (Array.isArray(row.input?.daysOfWeek) ? row.input.daysOfWeek : []).map((d) => dayLabels[Number(d)]).filter(Boolean); %>
-              <% if (picked.length) { %><div class="x-small text-muted mt-1"><%= picked.join(' · ') %></div><% } %>
-            <% } else { %>
-              Daily <%= row.runAtTime %> (<%= taskTimezone %>)
-              <% if (row.source === 'school.sessionAccessPolicy' && row.input) { %>
-                <div class="x-small text-muted mt-1">
-                  <% if (row.input.prepareAtTime) { %>Prepare <%= row.input.prepareAtTime %><% } %>
-                  <% if (row.input.sendAtTime) { %><%= row.input.prepareAtTime ? ' · ' : '' %>Send <%= row.input.sendAtTime %><% } %>
-                  <% if (row.input.sendWhen) { %> · <%= row.input.sendWhen %><% } %>
-                </div>
-              <% } %>
+            <%= schedule %><% if (row.scheduleType !== 'interval') { %> (<%= recurrenceTimezone %>)<% } %>
+            <% if (weekdays.length) { %><div class="x-small text-muted mt-1"><%= weekdays.join(' · ') %></div><% } %>
+            <% if (row.scheduleType === 'daily' && row.source === 'school.sessionAccessPolicy' && row.input) { %>
+              <div class="x-small text-muted mt-1">
+                <% if (row.input.prepareAtTime) { %>Prepare <%= row.input.prepareAtTime %><% } %>
+                <% if (row.input.sendAtTime) { %><%= row.input.prepareAtTime ? ' · ' : '' %>Send <%= row.input.sendAtTime %><% } %>
+                <% if (row.input.sendWhen) { %> · <%= row.input.sendWhen %><% } %>
+              </div>
             <% } %>
           </td>
           <td class="small scheduled-task-next-run-cell" data-sort-value="<%= row.nextRunAt || '' %>">
             <div class="scheduled-task-next-run-display" data-definition-id="<%= row.id %>">
               <% if (row.nextRunAt) { %>
-                <span class="scheduled-task-next-run-text">
-                  <%= typeof formatInstantInTimezone === 'function'
-                    ? formatInstantInTimezone(row.nextRunAt, taskTimezone)
-                    : (typeof formatOrgDateTime === 'function' ? formatOrgDateTime(row.nextRunAt) : row.nextRunAt) %>
-                </span>
+                <time class="scheduled-task-next-run-text text-nowrap" datetime="<%= row.nextRunAt %>"><%= formatTimestamp(row.nextRunAt) %></time>
               <% } else { %>
                 <span class="scheduled-task-next-run-text text-muted">—</span>
               <% } %>
@@ -209,10 +211,15 @@
                 <i class="bi bi-three-dots-vertical"></i>
               </button>
               <div class="row-actions-menu d-none" data-row-actions-id="<%= row.id %>">
+                <button type="button" class="btn btn-outline-secondary btn-sm scheduled-task-info-menu-btn"
+                  data-bs-toggle="modal" data-bs-target="#scheduledTaskInfoModal"
+                  data-task-info-template="<%= infoTemplateId %>" data-task-label="<%= label %>">
+                  <i class="bi bi-info-circle me-2" aria-hidden="true"></i>Info
+                </button>
                 <% if (canRun) { %>
                   <button
                     type="button"
-                    class="btn btn-outline-primary btn-sm scheduled-task-run-btn"
+                    class="btn btn-outline-primary btn-sm mt-1 scheduled-task-run-btn"
                     data-id="<%= row.id %>"
                     data-label="<%= row.label || row.taskKey %>"
                     data-task-key="<%= row.taskKey %>"
@@ -248,9 +255,6 @@
                     <i class="bi bi-trash me-2"></i>Delete
                   </button>
                 <% } %>
-                <% if (!canRun && !canUpdate && !canDelete) { %>
-                  <span class="text-muted small px-2 py-1">No actions available</span>
-                <% } %>
               </div>
             </div>
           </td>
@@ -269,10 +273,13 @@
 <%- include('../partials/tablePages-end') %>
 <%- include('./partials/scheduledTaskClientActions') %>
 
+<%- include('./partials/scheduledTaskInfoModal', { modalPrefix: 'scheduledTaskInfo' }) %>
+
 <script>
   (function () {
     const actions = window.ScheduledTaskClientActions || {};
     const schedulingTimezone = <%- JSON.stringify(taskTimezone) %>;
+    actions.bindRowInfoModal('scheduledTaskInfo', 'Task information');
 
     function initCollapseToggleIcon(options = {}) {
       const collapseEl = document.getElementById(String(options.collapseId || ''));

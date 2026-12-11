@@ -47,6 +47,7 @@ function buildRequeuePatch(entry = {}) {
     templateId: entry.templateId,
     injectedValues: entry.injectedValues,
     sendAt: entry.sendAt,
+    sendNowRequested: false,
     dedupeKey: entry.dedupeKey,
     taskRunId: entry.taskRunId || '',
     meta: entry.meta,
@@ -99,6 +100,7 @@ const emailOutboxService = {
               templateId: entry.templateId,
               injectedValues: entry.injectedValues,
               sendAt: entry.sendAt,
+              sendNowRequested: false,
               dedupeKey: entry.dedupeKey,
               taskRunId: entry.taskRunId || '',
               meta: entry.meta,
@@ -140,10 +142,34 @@ const emailOutboxService = {
     };
     const orgKey = cleanText(orgId);
     if (orgKey) query.orgId__eq = orgKey;
-    return emailOutboxRepository.list({
+    const prioritized = await emailOutboxRepository.list({
+      ...options,
+      query: { ...query, sendNowRequested__eq: true }
+    });
+    if (prioritized.length >= batchLimit) return prioritized;
+
+    const due = await emailOutboxRepository.list({
       ...options,
       query
     });
+    const priorityIds = new Set(prioritized.map((row) => row.id));
+    return [...prioritized, ...due.filter((row) => !priorityIds.has(row.id))].slice(0, batchLimit);
+  },
+
+  async sendNow(id, { now = new Date(), ...options } = {}) {
+    const row = await emailOutboxRepository.getById(id, options);
+    if (!row) throw new Error('Email outbox entry not found.');
+    if (row.status !== 'queued') throw new Error('Only queued emails can be moved to the next dispatch pass.');
+
+    const nowIso = now.toISOString();
+    const due = Date.parse(row.sendAt) <= now.getTime();
+    if (row.sendNowRequested && due) return row;
+    const updated = await emailOutboxRepository.update(id, {
+      sendAt: due ? row.sendAt : nowIso,
+      sendNowRequested: true
+    }, { ...options, expectedStatus: 'queued' });
+    if (!updated) throw new Error('This email is no longer queued.');
+    return updated;
   },
 
   async markSending(id, options = {}) {

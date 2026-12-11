@@ -207,7 +207,9 @@ async function dispatchRunBatches({ orgId, rule, run, user, logger } = {}) {
   const timeZone = await resolveOrgTimeZone(orgKey);
   const cycleDate = getTodayDateKeyInTimezone(timeZone);
   const channels = rule?.channels || {};
-  const batches = Array.isArray(run?.batches) ? run.batches : [];
+  const managerOnly = rule?.ruleType === notificationRuleModel.ATTENDANCE_MONITORING_RULE_TYPE
+    || run?.ruleType === notificationRuleModel.ATTENDANCE_MONITORING_RULE_TYPE;
+  const batches = !managerOnly && Array.isArray(run?.batches) ? run.batches : [];
   let queued = 0;
   let skipped = 0;
 
@@ -271,7 +273,7 @@ async function prepareScheduledRule({ orgId, ruleId, logger, now = new Date() } 
   });
   if (!run) return { prepared: 0, skipped: 1 };
   return {
-    prepared: run.batchCount || 0,
+    prepared: run.attendanceMonitoring?.recipientPersonIds.length ?? run.batchCount ?? 0,
     skipped: 0,
     runId: run.id,
     mode: autoQueue ? 'queued' : 'preview'

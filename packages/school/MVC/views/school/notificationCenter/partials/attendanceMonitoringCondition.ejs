@@ -1,0 +1,25 @@
+<div class="nc-monitor-condition nc-criteria-row d-flex flex-wrap align-items-end gap-2">
+  <label class="form-label mb-0 flex-grow-1">
+    Attendance status
+    <select class="form-select form-select-sm mt-1" data-monitor-field="status">
+      <% if (condition.status === 'excused') { %>
+        <option value="excused" selected><%= legacyMonitoringExcuseLabel %></option>
+      <% } %>
+      <% Object.entries(statusOptions).forEach(([key, label]) => { %>
+        <option value="<%= key %>" <%= (condition.status || 'absent') === key ? 'selected' : '' %>><%= label %></option>
+      <% }); %>
+    </select>
+  </label>
+  <label class="form-label mb-0">
+    Minimum occurrences
+    <input class="form-control form-control-sm mt-1" data-monitor-field="minOccurrences" type="number" min="1" max="9999" value="<%= condition.minOccurrences ?? 1 %>" required>
+  </label>
+  <button type="button" class="btn btn-outline-secondary btn-sm" data-monitor-remove aria-label="Remove condition"><i class="bi bi-trash"></i></button>
+  <label class="form-label mb-0 d-none" data-monitor-connector>
+    Next condition
+    <select class="form-select form-select-sm mt-1" data-monitor-field="combineWithNext">
+      <option value="or" <%= condition.combineWithNext !== 'and' ? 'selected' : '' %>>OR</option>
+      <option value="and" <%= condition.combineWithNext === 'and' ? 'selected' : '' %>>AND</option>
+    </select>
+  </label>
+</div>

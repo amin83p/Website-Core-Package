@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const ejs = require('ejs');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 
@@ -178,7 +179,11 @@ test('orchestrator copies organizer fields from manual run actor onto runs', asy
     createdByUserId: 'USR-55',
     createdByDisplayName: 'Organizer Pat'
   });
-  definitionRepository.update = async (id, patch) => ({ id, ...patch });
+  let definitionUpdate = null;
+  definitionRepository.update = async (id, patch) => {
+    definitionUpdate = patch;
+    return { id, ...patch };
+  };
 
   let createdRun = null;
   runRepository.create = async (payload) => {
@@ -194,6 +199,7 @@ test('orchestrator copies organizer fields from manual run actor onto runs', asy
     });
     assert.equal(createdRun.organizedByUserId, 'USR-99');
     assert.equal(createdRun.organizedByDisplayName, 'Manual Runner');
+    assert.equal(definitionUpdate.lastRunAt, createdRun.startedAt);
   } finally {
     definitionRepository.getById = originalGetById;
     definitionRepository.update = originalDefinitionUpdate;
@@ -201,6 +207,86 @@ test('orchestrator copies organizer fields from manual run actor onto runs', asy
     runRepository.update = originalUpdate;
     if (originalGetHandler) registry.getScheduledTaskHandler = originalGetHandler;
   }
+});
+
+test('Auto Scheduled Tasks shows a label-only trigger and an Info action with exact timestamps for read access', async (t) => {
+  const controller = require('../MVC/controllers/scheduledTaskController');
+  const definitionService = require('../MVC/services/scheduledTaskDefinitionService');
+  const uiService = require('../MVC/services/scheduledTaskUiService');
+  t.mock.method(definitionService, 'listDefinitions', async () => [{
+    id: 'STDEF-1', label: 'Attendance Monitoring', taskKey: 'school.notificationCenter.prepare',
+    description: 'Checks the selected students & periods.', orgId: 'ORG-1', packageName: 'SCHOOL',
+    source: 'school.notificationCenter', sourceRef: 'rule:1', enabled: true, paused: false,
+    scheduleType: 'weekly', runAtTime: '02:05', timezone: 'America/Toronto',
+    nextRunAt: '2026-06-20T06:05:09.000Z', lastRunAt: '2026-06-13T06:08:13.000Z',
+    input: { daysOfWeek: [6], note: '</template><script>alert(1)</script>' },
+    createdByDisplayName: 'Morgan', createdByUserId: 'USR-1',
+    createdAt: '2026-05-20T15:00:00.000Z', updatedAt: '2026-06-18T15:00:00.000Z'
+  }]);
+  t.mock.method(definitionService, 'countDefinitions', async () => 1);
+  t.mock.method(uiService, 'buildDefinitionAccessFlags', async () => ({ canRead: true }));
+  t.mock.method(uiService, 'buildNavButtons', async () => []);
+  const html = await controller.showDefinitionList({ query: {}, user: {}, orgTimeZone: 'America/Edmonton' }, {
+    render(view, locals) {
+      assert.equal(view, 'scheduledTasks/definitionList');
+      return ejs.renderFile(path.join(ROOT_DIR, 'MVC/views', `${view}.ejs`), locals);
+    }
+  });
+  const [, titleCell] = html.match(/data-print-value="Attendance Monitoring">([\s\S]*?)<template id="scheduledTaskDefinitionInfo-0">/);
+  assert.match(titleCell, /data-task-info-template="scheduledTaskDefinitionInfo-0"[^>]*>Attendance Monitoring<\/button>/);
+  assert.doesNotMatch(titleCell, /SCHOOL|periods|notificationCenter/);
+  assert.match(html, /scheduled-task-info-menu-btn[\s\S]*?data-task-info-template="scheduledTaskDefinitionInfo-0"[\s\S]*?<\/i>Info/);
+  assert.match(html, /class="scheduled-task-next-run-text text-nowrap" datetime="2026-06-20T06:05:09\.000Z">Jun 20, 2026, 12:05:09 AM/);
+  assert.match(html, /Last recorded execution[\s\S]*?Jun 13, 2026, 12:08:13 AM/);
+  assert.match(html, /Weekly 02:05 · Sat/);
+  assert.match(html, /Checks the selected students &amp; periods\./);
+  assert.match(html, /Task input[\s\S]*?&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.doesNotMatch(html, /class="[^"]*scheduled-task-run-btn"/);
+});
+
+test('Email Outbox provides dated Info for all rows and Send Now for queued rows with update access', async (t) => {
+  const controller = require('../MVC/controllers/scheduledTaskController');
+  const outbox = require('../MVC/services/emailOutboxService');
+  const uiService = require('../MVC/services/scheduledTaskUiService');
+  const queued = { id: 'OUT-1', subject: 'Queued message', to: 'one@example.invalid', status: 'queued', sendAt: '2026-06-20T06:05:09.000Z' };
+  const sent = {
+    id: 'OUT-2', subject: 'Sent message', to: 'two@example.invalid', status: 'sent',
+    sendAt: '2026-06-20T06:05:09.000Z', sentAt: '2026-06-20T06:06:27.000Z',
+    lastError: '<script>alert(1)</script>'
+  };
+  let canCancel = true;
+  t.mock.method(outbox, 'listEntries', async () => [queued, sent]);
+  t.mock.method(outbox, 'countEntries', async () => 2);
+  t.mock.method(uiService, 'buildOutboxAccessFlags', async () => ({ canCancel }));
+  t.mock.method(uiService, 'buildNavButtons', async () => []);
+  const req = { query: {}, user: {}, orgTimeZone: 'America/Edmonton' };
+  const res = { render: (view, locals) => ejs.renderFile(path.join(ROOT_DIR, 'MVC/views', `${view}.ejs`), locals) };
+  const html = await controller.showOutboxList(req, res);
+  const [, queuedRow] = html.match(/data-entity-row-id="OUT-1"([\s\S]*?)<\/tr>/);
+  const [, sentRow] = html.match(/data-entity-row-id="OUT-2"([\s\S]*?)<\/tr>/);
+  assert.match(html, /<th class="table-selection[^>]*>[\s\S]*?id="emailOutboxSelectAll"/);
+  assert.match(queuedRow, /<td class="table-selection[^>]*>[\s\S]*?class="form-check-input email-outbox-row-checkbox"/);
+  const fields = ['to', 'subject', 'orgId', 'eventKey', 'sendAt', 'status'];
+  assert.deepEqual(Array.from(html.matchAll(/<th[^>]*data-column="([^"]+)"/g), ([, key]) => key), fields);
+  assert.deepEqual(Array.from(queuedRow.matchAll(/<td[^>]*data-column="([^"]+)"/g), ([, key]) => key), fields);
+  assert.match(queuedRow, /email-outbox-send-at[\s\S]*?data-bs-target="#emailOutboxInfoModal"[\s\S]*?Jun 20, 2026, 12:05:09 AM/);
+  assert.equal((queuedRow.match(/email-outbox-send-now-btn/g) || []).length, 2);
+  assert.match(sentRow, /email-outbox-info-menu-btn[\s\S]*?data-task-info-template="emailOutboxInfo-1"[\s\S]*?<\/i>Info/);
+  assert.match(sentRow, /Sent at[\s\S]*?Jun 20, 2026, 12:06:27 AM/);
+  assert.match(sentRow, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.doesNotMatch(sentRow, /email-outbox-send-now-btn/);
+
+  canCancel = false;
+  const readOnly = await controller.showOutboxList(req, res);
+  assert.match(readOnly, /email-outbox-info-menu-btn/);
+  assert.doesNotMatch(readOnly, /class="[^"]*email-outbox-send-now-btn"/);
+  assert.doesNotMatch(readOnly, /class="table-selection/);
+
+  const send = t.mock.method(outbox, 'sendNow', async () => queued);
+  const result = await controller.sendOutboxEntryNow({ params: { id: ' OUT-1 ' }, headers: { accept: 'application/json' } }, { json: (value) => value });
+  assert.deepEqual(send.mock.calls[0].arguments, ['OUT-1']);
+  assert.equal(result.status, 'success');
+  assert.match(result.message, /next dispatch pass/);
 });
 
 test('scheduled task manager routes and UI are registered', () => {

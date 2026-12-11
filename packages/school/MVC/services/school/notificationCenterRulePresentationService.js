@@ -3,6 +3,7 @@
 const notificationRuleModel = require('../../models/school/notificationRuleModel');
 const sessionUncompletedNotificationService = require('./sessionUncompletedNotificationService');
 const studentMetricsRuleService = require('./notificationCenterStudentMetricsRuleService');
+const attendanceMonitoringService = require('./notificationCenterAttendanceMonitoringService');
 
 const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -68,6 +69,15 @@ function formatRuleCriteriaSummary(rule = {}) {
   const ruleType = cleanText(rule.ruleType).toLowerCase();
   const criteria = rule.criteria && typeof rule.criteria === 'object' ? rule.criteria : {};
 
+  if (ruleType === notificationRuleModel.ATTENDANCE_MONITORING_RULE_TYPE) {
+    const range = criteria.sessionDateRange || { type: 'this_week' };
+    const period = range.type === 'custom' ? `${range.startDate} to ${range.endDate}`
+      : range.type === 'days_before_today' ? `Last ${range.daysBeforeToday} days`
+        : notificationRuleModel.ATTENDANCE_MONITORING_PERIODS[range.type];
+    const count = criteria.studentIds?.length || 0;
+    return `${count} selected ${count === 1 ? 'student' : 'students'} · ${period} · ${attendanceMonitoringService.describeConditions(criteria.statusConditions)}`;
+  }
+
   if (notificationRuleModel.isStudentMetricRuleType(ruleType)) {
     const period = sessionUncompletedNotificationService.describeSessionDateRange(criteria.sessionDateRange || {});
     const mode = notificationRuleModel.normalizeStudentMetricEvaluationMode(criteria.evaluationMode);
@@ -102,6 +112,9 @@ function formatRuleDeliverySummary(rule = {}) {
   const channels = rule.channels && typeof rule.channels === 'object' ? rule.channels : {};
   const email = channels.email && typeof channels.email === 'object' ? channels.email : {};
   const sms = channels.sms && typeof channels.sms === 'object' ? channels.sms : {};
+  if (rule.ruleType === notificationRuleModel.ATTENDANCE_MONITORING_RULE_TYPE) {
+    return `Manager report email at ${cleanText(email.sendAtTime).slice(0, 5) || '18:00'}`;
+  }
   const parts = [];
   if (email.enabled === true) {
     parts.push(`Email at ${cleanText(email.sendAtTime).slice(0, 5) || '18:00'}`);

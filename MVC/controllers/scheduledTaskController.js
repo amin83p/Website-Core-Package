@@ -8,7 +8,7 @@ const smsOutboxService = require('../services/smsOutboxService');
 const scheduledTaskUiService = require('../services/scheduledTaskUiService');
 const scheduledTaskManagerService = require('../services/scheduledTaskManagerService');
 const { listRegisteredScheduledTaskHandlers } = require('../services/scheduledTaskRegistry');
-const { formatMsToDateTimeLocalInput, resolveDefaultTimezone } = require('../utils/timezoneUtils');
+const { formatInstantInTimezone, formatMsToDateTimeLocalInput, resolveDefaultTimezone } = require('../utils/timezoneUtils');
 
 function buildPagination(totalRows, page, limit) {
   const safeLimit = Math.max(1, Number(limit) || 30);
@@ -31,6 +31,12 @@ function cleanText(value) {
 
 function resolveSchedulingTimezone(req) {
   return cleanText(req?.orgTimeZone) || resolveDefaultTimezone();
+}
+
+function buildTaskTimestampFormatter(timezone) {
+  return (value) => value ? formatInstantInTimezone(value, timezone, {
+    hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true
+  }) : '—';
 }
 
 function buildToNextRunLocalInput(timezone = '') {
@@ -182,7 +188,8 @@ async function showDefinitionList(req, res) {
         definitionAccess: definitionAccess || {},
         manageBtns: manageBtns || [],
         schedulingTimezone,
-        toNextRunLocalInput: formatNextRunForSettings
+        toNextRunLocalInput: formatNextRunForSettings,
+        formatTaskTimestamp: buildTaskTimestampFormatter(schedulingTimezone)
       }
     }));
   } catch (error) {
@@ -240,6 +247,7 @@ async function showRunList(req, res) {
 async function showOutboxList(req, res) {
   try {
     const query = buildListQuery(req, { sortBy: 'sendAt', sortDir: 'desc' });
+    const schedulingTimezone = resolveSchedulingTimezone(req);
     const [rows, totalRows, outboxAccess, manageBtns] = await Promise.all([
       emailOutboxService.listEntries(query),
       emailOutboxService.countEntries({ ...query, page: undefined, limit: undefined }),
@@ -262,6 +270,8 @@ async function showOutboxList(req, res) {
       searchableFields: ['id', 'to', 'subject', 'orgId', 'eventKey', 'status', 'dedupeKey', 'lastError'],
       extra: {
         outboxAccess: outboxAccess || {},
+        schedulingTimezone,
+        formatTaskTimestamp: buildTaskTimestampFormatter(schedulingTimezone),
         manageBtns: manageBtns || []
       }
     }));
@@ -445,6 +455,16 @@ async function cancelOutboxEntry(req, res) {
   });
 }
 
+async function sendOutboxEntryNow(req, res) {
+  const id = cleanText(req.params.id);
+  return respondMutation(req, res, {
+    successRedirect: '/scheduled-tasks/outbox',
+    successMessage: 'Email prioritized for the next dispatch pass.'
+  }, async () => {
+    await emailOutboxService.sendNow(id);
+  });
+}
+
 async function bulkCancelOutbox(req, res) {
   const ids = parseIdList(req.body || {});
   return respondMutation(req, res, {
@@ -528,6 +548,7 @@ module.exports = {
   exportRuns,
   purgeTerminalRuns,
   cancelOutboxEntry,
+  sendOutboxEntryNow,
   bulkCancelOutbox,
   bulkDeleteOutbox,
   getManagerWindow,

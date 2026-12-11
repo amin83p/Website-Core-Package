@@ -40,15 +40,19 @@ async function prepareRuleChannelNotificationsFromNcRule({
   const channel = cleanText(channelName).toLowerCase();
   if (!orgKey || !rule?.id) return { prepared: 0, skipped: 1 };
   if (channel !== 'email' && channel !== 'sms') return { prepared: 0, skipped: 1 };
+  const email = rule.channels?.email;
+  const useHtmlSource = channel === 'email' && email?.useHtmlSource === true && cleanText(email.bodyHtmlTemplate);
   const syntheticPolicy = {
     uncompletedSessionNotification: buildSyntheticNotificationFromRule(rule)
   };
+  if (useHtmlSource) syntheticPolicy.uncompletedSessionNotification.channels.email.emailTemplateId = '';
   return sessionNotificationPrepareService.prepareChannelNotifications({
     orgId: orgKey,
     policy: syntheticPolicy,
     channelName: channel,
     now,
-    logger
+    logger,
+    ...(useHtmlSource ? { emailPreviewRule: rule } : {})
   });
 }
 
@@ -59,7 +63,8 @@ async function queuePerSessionNotificationsFromRule({
   logger = null
 } = {}) {
   const ruleType = cleanText(rule?.ruleType).toLowerCase();
-  if (notificationRuleModel.isStudentMetricRuleType(ruleType) || ruleType === 'timesheet_not_submitted') {
+  if (notificationRuleModel.isStudentMetricRuleType(ruleType) || ruleType === 'timesheet_not_submitted'
+    || ruleType === notificationRuleModel.ATTENDANCE_MONITORING_RULE_TYPE) {
     return { prepared: 0, skipped: 1, reason: 'non_session_rule' };
   }
   const channels = rule?.channels || {};

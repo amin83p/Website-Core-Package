@@ -37,6 +37,31 @@
         });
     }
 
+    function bindRowInfoModal(prefix, fallbackTitle) {
+      const modal = document.getElementById(`${prefix}Modal`);
+      const title = document.getElementById(`${prefix}Title`);
+      const body = document.getElementById(`${prefix}Body`);
+      let returnFocus = null;
+
+      modal.addEventListener('show.bs.modal', (event) => {
+        const trigger = event.relatedTarget;
+        const template = document.getElementById(trigger?.dataset.taskInfoTemplate || '');
+        if (!template?.content) {
+          event.preventDefault();
+          return;
+        }
+        title.textContent = trigger.dataset.taskLabel || fallbackTitle;
+        body.replaceChildren(template.content.cloneNode(true));
+        returnFocus = trigger.closest('.row-actions-menu')
+          ? template.closest('tr')?.querySelector('.btn-row-actions-toggle') : null;
+      });
+      modal.addEventListener('hidden.bs.modal', () => {
+        returnFocus?.focus();
+        returnFocus = null;
+      });
+      return modal;
+    }
+
     async function postScheduledTaskAction(url, options = {}, allowAdminRetry = true) {
       const actionStateId = String(options.actionStateId || getActionStateId() || '').trim();
       const payload = new URLSearchParams();
@@ -130,6 +155,7 @@
       getActionStateId,
       showModalMessage,
       withLoading,
+      bindRowInfoModal,
       postScheduledTaskAction,
       runScheduledTaskMutation
     };

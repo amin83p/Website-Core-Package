@@ -11,6 +11,7 @@ test('scheduled task mutation routes allow operation token fallback from list pa
   assert.match(source, /run-now[\s\S]*scheduledTaskMutationActionState/);
   assert.match(source, /next-run[\s\S]*scheduledTaskMutationActionState/);
   assert.match(source, /outbox\/:id\/cancel[\s\S]*scheduledTaskMutationActionState/);
+  assert.match(source, /outbox\/:id\/send-now[\s\S]*?requireAccess\(SECTIONS\.EMAIL_OUTBOX, OPERATIONS\.UPDATE\)[\s\S]*?scheduledTaskMutationActionState/);
   assert.match(source, /outbox\/bulk-cancel[\s\S]*scheduledTaskMutationActionState/);
   assert.match(source, /outbox\/bulk-delete[\s\S]*scheduledTaskMutationActionState/);
   assert.match(source, /definitions\/:id\/delete[\s\S]*allowOperationTokenFallback:\s*true/);

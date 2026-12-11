@@ -25,6 +25,30 @@ const SESSION_DATE_RANGE_TYPES = Object.freeze([
 
 const METRIC_SESSION_STATUSES = Object.freeze(['absent', 'late', 'leftEarly', 'present']);
 
+const ATTENDANCE_MONITORING_RULE_TYPE = 'student_attendance_monitoring';
+const ATTENDANCE_MONITORING_PERIODS = Object.freeze({
+  today: 'Today',
+  this_week: 'This week',
+  two_weeks: 'This and previous week',
+  this_month: 'This month',
+  days_before_today: 'Last N days',
+  custom: 'Custom dates'
+});
+const ATTENDANCE_MONITORING_STATUSES = Object.freeze({
+  present: 'Present',
+  late: 'Late',
+  lateExcused: 'Late (excused)',
+  leftEarly: 'Left early',
+  leftEarlyExcused: 'Left early (excused)',
+  absent: 'Absent',
+  absentExcused: 'Absent (excused)',
+  acf: 'Absent Camera Off',
+  acfExcused: 'Absent Camera Off (excused)',
+  notApplicable: 'N/A',
+  unmarked: 'Unmarked'
+});
+const LEGACY_MONITORING_EXCUSE_LABEL = 'Excused absence or ACF (combined)';
+
 const NOTIFICATION_RULE_TYPE_LABELS = Object.freeze({
   session_without_book_report: 'Sessions without Book Coverage Reports',
   session_without_notes: 'Sessions without Notes',
@@ -33,7 +57,8 @@ const NOTIFICATION_RULE_TYPE_LABELS = Object.freeze({
   session_assigned_reports_not_submitted: 'Not Submitted Assigned Reports',
   session_class_conduct_not_completed: 'Not Completed Class Conduct',
   student_poor_attendance: 'Students with Poor Attendance',
-  student_poor_punctuality: 'Students with Poor Punctuality'
+  student_poor_punctuality: 'Students with Poor Punctuality',
+  [ATTENDANCE_MONITORING_RULE_TYPE]: 'Attendance Monitoring'
 });
 
 const STUDENT_METRIC_RULE_TYPES = Object.freeze([
@@ -71,7 +96,8 @@ const NOTIFICATION_RULE_TYPES = Object.freeze([
   'session_class_conduct_not_completed',
   'timesheet_not_submitted',
   'student_poor_attendance',
-  'student_poor_punctuality'
+  'student_poor_punctuality',
+  ATTENDANCE_MONITORING_RULE_TYPE
 ]);
 
 function isStudentMetricRuleType(ruleType = '') {
@@ -122,7 +148,7 @@ function isDailyDigestNotificationTiming(rule = {}) {
 
 function shouldUseNotificationCenterRunBatchDispatch(rule = {}) {
   const ruleType = cleanString(rule?.ruleType, { max: 80, allowEmpty: true }).toLowerCase();
-  if (isStudentMetricRuleType(ruleType)) return true;
+  if (isStudentMetricRuleType(ruleType) || ruleType === ATTENDANCE_MONITORING_RULE_TYPE) return true;
   if (ruleType === 'timesheet_not_submitted') return true;
   return isDailyDigestNotificationTiming(rule);
 }
@@ -254,7 +280,8 @@ function normalizeChannels(raw = {}) {
   return {
     email: {
       ...normalizeChannelBlock(emailInput),
-      emailBodyMode: normalizeEmailBodyMode(emailInput.emailBodyMode)
+      emailBodyMode: normalizeEmailBodyMode(emailInput.emailBodyMode),
+      ...(normalizeBoolean(emailInput.useHtmlSource, false) ? { useHtmlSource: true } : {})
     },
     sms: normalizeChannelBlock(input.sms)
   };
@@ -474,6 +501,44 @@ function normalizeStudentPoorPunctualityCriteria(input = {}) {
   };
 }
 
+function normalizeMonitoringDate(value) {
+  const date = normalizeDateKey(value, { required: true });
+  const instant = new Date(`${date}T00:00:00Z`);
+  if (!Number.isFinite(instant.getTime()) || !instant.toISOString().startsWith(date)) {
+    throw new Error('Enter a valid reporting date.');
+  }
+  return date;
+}
+
+function normalizeAttendanceMonitoringCriteria(input) {
+  const studentIds = normalizeStudentIds(input.studentIds);
+  if (!studentIds.length) throw new Error('Select at least one student for Attendance Monitoring.');
+  const sessionDateRange = normalizeSessionDateRange(input.sessionDateRange);
+  if (!Object.hasOwn(ATTENDANCE_MONITORING_PERIODS, sessionDateRange.type)) {
+    throw new Error('Select a reporting period.');
+  }
+  if (sessionDateRange.type === 'days_before_today' && !sessionDateRange.daysBeforeToday) {
+    throw new Error('Enter the number of days in the reporting period.');
+  }
+  if (sessionDateRange.type === 'custom') {
+    sessionDateRange.startDate = normalizeMonitoringDate(input.sessionDateRange.startDate);
+    sessionDateRange.endDate = normalizeMonitoringDate(input.sessionDateRange.endDate);
+    if (sessionDateRange.startDate > sessionDateRange.endDate) {
+      throw new Error('Reporting end date must be on or after the start date.');
+    }
+  }
+  const statusConditions = (Array.isArray(input.statusConditions) ? input.statusConditions : []).map((condition) => {
+    const status = cleanString(condition?.status, { max: 32 });
+    const minOccurrences = Number(condition?.minOccurrences);
+    if ((!Object.hasOwn(ATTENDANCE_MONITORING_STATUSES, status) && status !== 'excused')
+      || !Number.isInteger(minOccurrences) || minOccurrences < 1 || minOccurrences > 9999) {
+      throw new Error('Each attendance condition needs a status and a count from 1 to 9999.');
+    }
+    return { status, minOccurrences, combineWithNext: normalizeCombineWithPrevious(condition.combineWithNext) };
+  });
+  return { studentIds, sessionDateRange, statusConditions };
+}
+
 function studentMetricCriteriaHasEnabledSessionStatus(criteria = {}) {
   const statuses = criteria?.sessionStatuses;
   if (!isPlainObject(statuses)) return false;
@@ -541,6 +606,9 @@ function normalizeCriteria(raw = {}, ruleType = 'session_not_final') {
   if (ruleType === 'student_poor_punctuality') {
     return normalizeStudentPoorPunctualityCriteria(input);
   }
+  if (ruleType === ATTENDANCE_MONITORING_RULE_TYPE) {
+    return normalizeAttendanceMonitoringCriteria(input);
+  }
   if (ruleType === 'session_attendance_incomplete') {
     return {
       sessionDateRange: base.sessionDateRange,
@@ -577,7 +645,8 @@ function sanitizeRuleInput(input, { isUpdate = false } = {}) {
   const ruleType = normalizeRuleType(input.ruleType, 'session_not_final');
   const out = {
     orgId: cleanId(input.orgId, { max: 120, allowEmpty: isUpdate }) || '',
-    label: cleanString(input.label, { max: 160, allowEmpty: true }) || 'Notification rule',
+    label: cleanString(input.label, { max: 160, allowEmpty: true })
+      || (ruleType === ATTENDANCE_MONITORING_RULE_TYPE ? 'Attendance Monitoring' : 'Notification rule'),
     ruleType,
     enabled: normalizeBoolean(input.enabled, true),
     legacyKey: cleanString(input.legacyKey, { max: 80, allowEmpty: true }),
@@ -597,6 +666,11 @@ function sanitizeRuleInput(input, { isUpdate = false } = {}) {
         : normalizeRecipientPersonIds(input.managerSummary?.recipientPersonIds)
     };
     validateStudentMetricRuleInput(out.ruleType, out.criteria, out.managerSummary);
+  }
+  if (ruleType === ATTENDANCE_MONITORING_RULE_TYPE) {
+    out.managerSummary = normalizeManagerSummary({ ...input.managerSummary, enabled: true });
+    out.channels.email = { ...normalizeChannels({}).email, sendAtTime: out.channels.email.sendAtTime };
+    out.channels.sms = normalizeChannelBlock();
   }
   applyNotificationTimingToChannels(out);
   if (!isUpdate && !out.orgId) throw new Error('Organization is required.');
@@ -701,6 +775,10 @@ async function listNotificationRulesByOrg(orgId) {
 }
 
 module.exports = {
+  ATTENDANCE_MONITORING_RULE_TYPE,
+  ATTENDANCE_MONITORING_PERIODS,
+  ATTENDANCE_MONITORING_STATUSES,
+  LEGACY_MONITORING_EXCUSE_LABEL,
   NOTIFICATION_RULE_TYPES,
   NOTIFICATION_RULE_TYPE_LABELS,
   STUDENT_METRIC_RULE_TYPES,

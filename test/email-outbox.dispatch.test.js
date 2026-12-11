@@ -6,6 +6,7 @@ const emailOutboxDispatchService = require('../MVC/services/emailOutboxDispatchS
 const emailOutboxRepository = require('../MVC/repositories/emailOutboxRepository');
 const resendEmailService = require('../MVC/services/resendEmailService');
 const emailProviderProfileService = require('../MVC/services/emailProviderProfileService');
+const { applyGenericFilter } = require('../MVC/utils/queryEngine');
 
 const originalCreate = emailOutboxRepository.create;
 const originalList = emailOutboxRepository.list;
@@ -34,18 +35,10 @@ test.beforeEach(() => {
     memory.set(row.id, row);
     return row;
   };
-  emailOutboxRepository.list = async ({ query } = {}) => {
-    const rows = [...memory.values()];
-    return rows.filter((row) => {
-      if (query?.orgId__eq && row.orgId !== query.orgId__eq) return false;
-      if (query?.dedupeKey__eq && row.dedupeKey !== query.dedupeKey__eq) return false;
-      if (query?.status__eq && row.status !== query.status__eq) return false;
-      if (query?.sendAt__lte && String(row.sendAt) > String(query.sendAt__lte)) return false;
-      return true;
-    });
-  };
-  emailOutboxRepository.update = async (id, patch) => {
+  emailOutboxRepository.list = async ({ query } = {}) => applyGenericFilter([...memory.values()], query);
+  emailOutboxRepository.update = async (id, patch, { expectedStatus } = {}) => {
     const existing = memory.get(id);
+    if (expectedStatus && existing?.status !== expectedStatus) return null;
     const next = { ...existing, ...patch };
     memory.set(id, next);
     return next;
@@ -111,6 +104,7 @@ test('enqueueBatch reactivates cancelled rows instead of inserting duplicates', 
   assert.equal(requeued.id, original.id);
   assert.equal(requeued.status, 'queued');
   assert.equal(requeued.subject, 'New subject');
+  assert.equal(requeued.sendNowRequested, false);
   assert.equal(memory.size, 1);
 });
 
@@ -222,6 +216,62 @@ test('dispatchDue sends only queued rows at or before now', async () => {
   assert.equal(sentTo, 'due@example.com');
   const futureRow = [...memory.values()].find((row) => row.to === 'future@example.com');
   assert.equal(futureRow.status, 'queued');
+});
+
+test('Send Now prioritizes the same queued row ahead of the backlog without duplicating it', async () => {
+  const scheduled = await emailOutboxService.enqueue({
+    orgId: 'ORG_1', to: 'scheduled@example.com', subject: 'Scheduled', text: 'Message',
+    sendAt: '2026-08-30T20:00:00.000Z', dedupeKey: 'expedite-1'
+  });
+  const older = await emailOutboxService.enqueue({
+    orgId: 'ORG_1', to: 'older@example.com', subject: 'Older', text: 'Message',
+    sendAt: '2026-08-30T17:00:00.000Z', dedupeKey: 'expedite-2'
+  });
+  const now = new Date('2026-08-30T18:00:00.000Z');
+  assert.deepEqual(await emailOutboxService.listDue(now, { limit: 1 }), [older]);
+
+  const prioritized = await emailOutboxService.sendNow(scheduled.id, { now });
+  assert.deepEqual(prioritized, { ...scheduled, sendAt: now.toISOString(), sendNowRequested: true });
+  assert.deepEqual(await emailOutboxService.listDue(now, { limit: 1 }), [prioritized]);
+  assert.deepEqual(await emailOutboxService.listDue(now, { limit: 3 }), [prioritized, older]);
+  assert.deepEqual(await emailOutboxService.sendNow(scheduled.id, { now: new Date('2026-08-30T18:01:00.000Z') }), prioritized);
+  assert.equal(memory.size, 2);
+});
+
+test('Send Now rejects terminal rows and leaves a concurrent dispatch claim intact', async (t) => {
+  const scheduled = await emailOutboxService.enqueue({
+    to: 'example@example.com', subject: 'Scheduled', text: 'Message', sendAt: '2026-08-30T20:00:00.000Z'
+  });
+  const update = emailOutboxRepository.update;
+  t.mock.method(emailOutboxRepository, 'update', async (id, patch, options) => {
+    if (patch.sendNowRequested) await update(id, { status: 'sending' });
+    return update(id, patch, options);
+  });
+
+  await assert.rejects(() => emailOutboxService.sendNow(scheduled.id), /no longer queued/);
+  assert.equal(memory.get(scheduled.id).sendAt, scheduled.sendAt);
+  await emailOutboxService.markSent(scheduled.id);
+  await assert.rejects(() => emailOutboxService.sendNow(scheduled.id), /Only queued emails/);
+  await assert.rejects(() => emailOutboxService.sendNow('missing'), /entry not found/);
+});
+
+test('concurrent dispatch passes can claim a prioritized email only once', async (t) => {
+  const now = new Date('2026-08-30T18:00:00.000Z');
+  const scheduled = await emailOutboxService.enqueue({
+    to: 'example@example.com', subject: 'Scheduled', text: 'Message', sendAt: '2026-08-30T20:00:00.000Z'
+  });
+  await emailOutboxService.sendNow(scheduled.id, { now });
+  t.mock.method(emailProviderProfileService, 'resolveProviderCredentials', async () => ({
+    apiKey: 're_test', fromEmail: 'noreply@example.com', verifiedDomains: ['example.com']
+  }));
+  const send = t.mock.method(resendEmailService, 'sendEmail', async () => ({ id: 'test-delivery' }));
+  const results = await Promise.all([
+    emailOutboxDispatchService.dispatchDue({ now }),
+    emailOutboxDispatchService.dispatchDue({ now })
+  ]);
+  assert.equal(send.mock.callCount(), 1);
+  assert.equal(results[0].sent + results[1].sent, 1);
+  assert.equal(memory.get(scheduled.id).status, 'sent');
 });
 
 test('cancelById rejects non-queued rows', async () => {

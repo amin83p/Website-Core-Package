@@ -48,6 +48,7 @@ async function executeDefinition(definition = {}, options = {}) {
 
   const logger = buildRunLogger();
   const scheduledFor = cleanText(definition.nextRunAt) || new Date(now).toISOString();
+  const startedAt = new Date().toISOString();
   const manualActor = options.actor && typeof options.actor === 'object' ? options.actor : null;
   const organizer = manualActor
     ? resolveOrganizerFields({}, manualActor)
@@ -58,7 +59,7 @@ async function executeDefinition(definition = {}, options = {}) {
     packageName: definition.packageName || handlerDef.packageName,
     taskKey,
     scheduledFor,
-    startedAt: new Date().toISOString(),
+    startedAt,
     status: 'running',
     logs: [],
     ...organizer
@@ -95,7 +96,7 @@ async function executeDefinition(definition = {}, options = {}) {
   } finally {
     const nextRunAt = computeNextRunAt(definition, now);
     await scheduledTaskDefinitionRepository.update(definition.id, {
-      lastRunAt: new Date(now).toISOString(),
+      lastRunAt: startedAt,
       nextRunAt
     });
   }

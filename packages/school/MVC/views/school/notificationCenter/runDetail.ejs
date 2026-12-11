@@ -5,6 +5,9 @@
   const fmt = typeof formatNotificationTokenLabel === 'function' ? formatNotificationTokenLabel : (v) => String(v || '');
 
   const teachers = tree.teachers || [];
+  const isMonitoringRun = run.ruleType === 'student_attendance_monitoring';
+  const monitoringReport = run.attendanceMonitoring;
+  const canScheduleReport = typeof canScheduleMonitoringReport !== 'undefined' && canScheduleMonitoringReport && access?.canDispatch;
 
   const isStudentMetricRun = typeof isStudentMetricRuleType === 'function'
     ? isStudentMetricRuleType(rule?.ruleType)
@@ -193,9 +196,11 @@
           <span class="badge bg-info-subtle text-info border ms-1">Auto-queue on scheduled runs</span>
         <% } %>
 
-        · <%= run.findingCount || 0 %> finding(s)
-
-        · <%= run.batchCount || 0 %> teacher(s)
+        <% if (isMonitoringRun) { %>
+          · <%= monitoringReport?.rows.length || 0 %> monitored · <%= run.findingCount || 0 %> flagged
+        <% } else { %>
+          · <%= run.findingCount || 0 %> finding(s) · <%= run.batchCount || 0 %> teacher(s)
+        <% } %>
 
         <% if (run.startedAt && typeof formatOrgDateTime === 'function') { %>
           · Run started <strong><%= formatOrgDateTime(run.startedAt) %></strong>
@@ -203,12 +208,12 @@
 
         · Evaluation date <strong><%= presentationTree.asOfDate || run.asOfDate || '' %></strong>
 
-        <% if (ruleAtAGlance && typeof ruleAtAGlance === 'object') { %>
+        <% if (!isMonitoringRun && ruleAtAGlance && typeof ruleAtAGlance === 'object') { %>
           <span class="d-none d-xl-inline"> · <%= ruleAtAGlance.criteria %></span>
         <% } %>
 
       </div>
-      <% if (ruleAtAGlance && typeof ruleAtAGlance === 'object') { %>
+      <% if (!isMonitoringRun && ruleAtAGlance && typeof ruleAtAGlance === 'object') { %>
         <div class="small text-muted mt-1 d-xl-none">
           <%= ruleAtAGlance.runSchedule %> · <%= ruleAtAGlance.criteria %>
         </div>
@@ -220,7 +225,7 @@
 
       <a href="/school/notification-center" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-left me-1"></i> Back to List</a>
 
-      <% if (access?.canDispatch && rule?.channels?.email?.enabled !== false) { %>
+      <% if (access?.canDispatch && (isMonitoringRun || rule?.channels?.email?.enabled !== false)) { %>
 
         <a href="/school/notification-center/outbox" class="btn btn-outline-primary btn-sm"><i class="bi bi-envelope-paper me-1"></i> Scheduled emails</a>
 
@@ -230,7 +235,22 @@
 
   </div>
 
-  <% if (rule?.managerSummary?.enabled === true && (managerSummaryRows || []).length) {
+  <% if (monitoringReport) { %>
+    <%- include('partials/attendanceMonitoringRunReport', {
+      report: monitoringReport, statuses: monitoringStatuses, criteriaLabel: monitoringCriteriaLabel, asOfDate: run.asOfDate,
+      canSchedule: canScheduleReport, formatStatusCount: formatMonitoringStatusCount, legacyExcuseLabel: legacyMonitoringExcuseLabel
+    }) %>
+    <% if (canScheduleReport) { %>
+      <%- include('partials/managerSummaryScheduleModal', {
+        managerPreviewSubject: managerSummaryPreview?.subject || '',
+        managerPreviewPlain: managerSummaryPreview?.plainText || '',
+        managerRecipientCount: rule.managerSummary.recipientPersonIds.length,
+        defaultManagerSendAtLocal,
+        managerTimeZone,
+        managerReportTitle: 'Schedule Attendance Monitoring report'
+      }) %>
+    <% } %>
+  <% } else if (!isMonitoringRun && rule?.managerSummary?.enabled === true && (managerSummaryRows || []).length) {
     const managerRecipientCount = Array.isArray(rule.managerSummary.recipientPersonIds)
       ? rule.managerSummary.recipientPersonIds.length
       : 0;
@@ -328,7 +348,11 @@
     <% } %>
   <% } %>
 
-  <% if (!teachers.length) { %>
+  <% if (isMonitoringRun) { %>
+    <% if (!monitoringReport) { %>
+      <div class="alert alert-light border"><%= run.errorMessage || 'The attendance report is not available.' %></div>
+    <% } %>
+  <% } else if (!teachers.length) { %>
 
     <div class="alert alert-light border">No matching items were found for this run.</div>
 
@@ -613,8 +637,11 @@
 
 
 
-<% if (access?.canDispatch && rule?.channels?.email?.enabled !== false) { %>
+<% if (!isMonitoringRun && access?.canDispatch && rule?.channels?.email?.enabled !== false) { %>
   <%- include('partials/composeEmailModal') %>
+<% } %>
+<% if (access?.canDispatch && managerSummaryPreview?.htmlBody) { %>
+  <textarea id="ncManagerPreviewHtmlSource" hidden><%= managerSummaryPreview.htmlBody %></textarea>
 <% } %>
 
 <script src="<%= typeof staticAssetUrl === 'function' ? staticAssetUrl('/scripts/notificationCenterScheduleSendTime.js') : '/scripts/notificationCenterScheduleSendTime.js' %>"></script>
@@ -1049,7 +1076,8 @@ document.addEventListener('DOMContentLoaded', () => {
   let managerScheduleController = null;
   let managerDevicePreview = null;
   const defaultManagerSendAtLocal = <%- JSON.stringify(typeof defaultManagerSendAtLocal !== 'undefined' ? defaultManagerSendAtLocal : '') %>;
-  const managerPreviewHtml = <%- JSON.stringify((rule?.managerSummary?.enabled && (managerSummaryRows || []).length) ? (managerSummaryPreview?.htmlBody || '') : '') %>;
+  const managerPreviewHtml = document.getElementById('ncManagerPreviewHtmlSource')?.value || '';
+  const managerEmailLabel = <%- JSON.stringify(isMonitoringRun ? 'Attendance Monitoring report' : 'Manager summary email') %>;
 
   async function setManagerSummaryPreviewHtml(html) {
     if (!managerSummaryPreviewFrame) return;
@@ -1124,14 +1152,14 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       managerModal?.hide();
       window.showMessageModal?.({
-        title: payload.result?.sendNow ? 'Manager summary queued' : 'Manager summary scheduled',
+        title: `${managerEmailLabel} ${payload.result?.sendNow ? 'queued' : 'scheduled'}`,
         icon: 'success',
         message: (() => {
           const r = payload.result || {};
           const when = r.sendNow
             ? 'They will be sent as soon as possible (next outbox dispatch).'
             : (r.sendAtLabel ? `Scheduled for <strong>${r.sendAtLabel}</strong>.` : '');
-          return `Manager summary email(s) were added to the outbox. ${when} <a href="/school/notification-center/outbox?scheduled=1">View scheduled emails</a>.`;
+          return `${r.queued || 0} email(s) were added to the outbox. ${when} <a href="/school/notification-center/outbox?scheduled=1">View scheduled emails</a>.`;
         })(),
         buttons: [{ text: 'OK', class: 'btn-primary' }]
       });

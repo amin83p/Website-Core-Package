@@ -27,13 +27,15 @@ function buildSessionRuleBodyHtml(introHtml = '') {
 }
 
 const PLACEHOLDER_TOKEN_REGEX = /\{\{\s*([A-Za-z0-9_]+)\s*\}\}/g;
-const COMPOSE_PREVIEW_BUILD_VERSION = 3;
+const COMPOSE_PREVIEW_BUILD_VERSION = 4;
+const { sanitizeEmailHtml } = require('./schoolEmailTemplateHtmlSanitizer');
 
 const PLACEHOLDER_DEFINITIONS = Object.freeze([
   { token: 'TEACHER_NAME', description: 'Recipient display name.' },
   { token: 'ORG_NAME', description: 'Organization name.' },
   { token: 'RULE_LABEL', description: 'This notification rule label.' },
   { token: 'ITEM_COUNT', description: 'Number of selected items in the email.' },
+  { token: 'SESSION_COUNT', description: 'Number of selected sessions in the email.' },
   { token: 'SESSION_LIST', description: 'Plain-text list of sessions with links.' },
   { token: 'SESSION_LIST_HTML', description: 'HTML table of sessions (for HTML body).' },
   { token: 'ITEM_LIST', description: 'Plain bullet list of item titles (non-session rules).' },
@@ -49,6 +51,43 @@ const PLACEHOLDER_DEFINITIONS = Object.freeze([
   { token: 'STUDENT_LIST', description: 'Plain-text student list with metric summary (student metrics rules).' },
   { token: 'STUDENT_LIST_HTML', description: 'HTML student list (student metrics rules).' }
 ]);
+
+const MONITORING_PLACEHOLDERS = [
+  { token: 'PERIOD_LABEL', description: 'Resolved reporting dates in a readable range.' },
+  { token: 'PERIOD_START_DATE', description: 'First date in the reporting period.' },
+  { token: 'PERIOD_END_DATE', description: 'Last date in the reporting period.' },
+  { token: 'STUDENT_COUNT', description: 'Number of students evaluated for the period.' },
+  { token: 'FLAGGED_STUDENT_COUNT', description: 'Number of students who met the flagging criteria.' },
+  ...[
+    ['ATTENDANCE_REPORT', 'Attendance table for matched students with criteria met, period totals, and report links'],
+    ['ATTENDANCE_STUDENT_TABLE', 'Matched students with attendance counts, criteria met, and report links'],
+    ['ATTENDANCE_PERIOD_ROLLUP', 'Combined period totals for matched students']
+  ].flatMap(([token, description]) => [
+    { token, description: `${description} (plain text).` },
+    { token: `${token}_HTML`, description: `${description} (HTML block).` }
+  ])
+];
+
+function getTemplatePlaceholders(ruleType, audience) {
+  const shared = ['ORG_NAME', 'RULE_LABEL'];
+  if (ruleType === notificationRuleModel.ATTENDANCE_MONITORING_RULE_TYPE) {
+    return audience === 'manager'
+      ? [...PLACEHOLDER_DEFINITIONS.filter(({ token }) => [...shared, 'MANAGER_NAME', 'RUN_DATE'].includes(token)), ...MONITORING_PLACEHOLDERS]
+      : [];
+  }
+  if (audience === 'manager') {
+    const manager = [...shared, 'MANAGER_NAME', 'RUN_DATE', 'TEACHER_COUNT', 'TOTAL_ITEM_COUNT', 'ITEM_COUNT', 'TEACHER_SUMMARY_LIST', 'TEACHER_SUMMARY_LIST_HTML'];
+    return PLACEHOLDER_DEFINITIONS.filter(({ token }) => manager.includes(token));
+  }
+  const recipient = [...shared, 'APP_NAME', 'ITEM_COUNT', 'ITEM_LIST', 'ITEM_LIST_HTML'];
+  if (notificationRuleModel.isStudentMetricRuleType(ruleType)) {
+    recipient.push('MANAGER_NAME', 'PERIOD_LABEL', 'STUDENT_LIST', 'STUDENT_LIST_HTML');
+  } else {
+    recipient.push('TEACHER_NAME');
+  }
+  if (ruleType.startsWith('session_')) recipient.push('SESSION_COUNT', 'SESSION_LIST', 'SESSION_LIST_HTML');
+  return PLACEHOLDER_DEFINITIONS.filter(({ token }) => recipient.includes(token));
+}
 
 function cleanText(value) {
   return String(value || '').trim();
@@ -96,6 +135,40 @@ function renderTemplate(template, context = {}) {
     if (resolved !== undefined) return String(resolved ?? '');
     return match;
   });
+}
+
+function tokenInMarkup(template, offset) {
+  return template.lastIndexOf('<', offset) > template.lastIndexOf('>', offset);
+}
+
+function renderHtmlTemplate(template, context = {}) {
+  const source = String(template || '');
+  const body = source.match(/<body\b[^>]*>([\s\S]*?)<\/body\s*>/i);
+  const inner = body ? (source.match(/<head\b[^>]*>([\s\S]*?)<\/head\s*>/i)?.[1] || '') + body[1] : source;
+  return sanitizeEmailHtml(inner.replace(PLACEHOLDER_TOKEN_REGEX, (match, token, offset) => {
+    const value = resolveTemplateContextValue(token, context);
+    if (value === undefined) return match;
+    if (camelToSnakeUpper(token).endsWith('_HTML')) return tokenInMarkup(inner, offset) ? '' : String(value ?? '');
+    return escapeHtml(String(value ?? ''));
+  }));
+}
+
+function getTemplateWarnings({ templates, ruleType, audience }) {
+  const allowed = new Set(getTemplatePlaceholders(ruleType, audience).map(({ token }) => token));
+  const legacyAliases = audience === 'recipient' && notificationRuleModel.isStudentMetricRuleType(ruleType)
+    ? ['TEACHER_NAME', 'SESSION_COUNT', 'SESSION_LIST', 'SESSION_LIST_HTML'] : [];
+  const warnings = new Set();
+  for (const [field, value] of Object.entries(templates)) {
+    for (const match of String(value || '').matchAll(PLACEHOLDER_TOKEN_REGEX)) {
+      const token = /^[A-Z0-9_]+$/.test(match[1]) ? match[1] : camelToSnakeUpper(match[1]);
+      if (!allowed.has(token) && !legacyAliases.includes(token)) {
+        warnings.add(`{{${match[1]}}} is unavailable for this rule and audience.`);
+      } else if (token.endsWith('_HTML') && (field !== 'bodyHtmlTemplate' || tokenInMarkup(value, match.index))) {
+        warnings.add(`Place {{${match[1]}}} between tags in the HTML source.`);
+      }
+    }
+  }
+  return [...warnings];
 }
 
 function countUnrenderedTemplateTokens(text = '') {
@@ -491,6 +564,7 @@ async function buildListContext({
   const period = cleanText(periodLabel) || 'the selected period';
   return {
     TEACHER_NAME: teacherName,
+    MANAGER_NAME: teacherName,
     teacherName,
     ORG_NAME: org,
     orgName: org,
@@ -527,7 +601,8 @@ function readEmailTemplates(rule = {}) {
   return {
     subjectTemplate: cleanText(email.subjectTemplate),
     bodyTextTemplate: cleanText(email.bodyTextTemplate) || legacyPlain,
-    bodyHtmlTemplate: cleanText(email.bodyHtmlTemplate) || legacyHtml
+    bodyHtmlTemplate: cleanText(email.bodyHtmlTemplate) || legacyHtml,
+    useHtmlSource: email.useHtmlSource === true
   };
 }
 
@@ -549,6 +624,7 @@ function shouldUseUncompletedRichEmailBody(defaults, custom, sessionEntries, ite
     || (Array.isArray(items) ? items.filter((item) => cleanText(item?.id)).length : 0);
   if (!defaults.useUncompletedBuilder || !sessionCount) return false;
   if (!hasCustomBodyTemplates(custom)) return true;
+  if (custom.useHtmlSource && custom.bodyHtmlTemplate) return false;
   if (usesLegacySessionListBodyTemplate(custom)) return true;
   const html = cleanText(custom.bodyHtmlTemplate);
   if (html && /\{\{\s*[a-z][a-zA-Z0-9_]*\s*\}\}/.test(html)) return true;
@@ -583,7 +659,7 @@ async function applySessionEmailPreviewFallback(preview, {
     preview.htmlBody = emailContent.htmlBody;
     if (!custom.bodyTextTemplate) preview.plainText = emailContent.plainText;
   } else if (custom.bodyHtmlTemplate) {
-    const bodyInner = renderTemplate(custom.bodyHtmlTemplate, context);
+    const bodyInner = renderHtmlTemplate(custom.bodyHtmlTemplate, context);
     preview.htmlBody = buildBrandedEmailLayout({
       baseUrl,
       eyebrow: defaults.eyebrow,
@@ -602,10 +678,11 @@ async function buildEmailPreview({
   orgId = '',
   baseUrl = '',
   orgTimeZone = 'UTC',
-  orgName = ''
+  orgName = '',
+  recipientName = ''
 } = {}) {
   const teacherId = cleanText(recipientPersonId);
-  const name = await personDisplayNameService.resolvePersonDisplayName(teacherId, { fallback: teacherId });
+  const name = recipientName || await personDisplayNameService.resolvePersonDisplayName(teacherId, { fallback: teacherId });
   const ruleType = cleanText(rule?.ruleType).toLowerCase() || 'session_not_final';
   const ruleLabel = cleanText(rule?.label) || notificationRuleModel.formatNotificationTokenLabel(ruleType) || 'School reminder';
   const sessionEntries = mapItemsToSessionEntries(items);
@@ -668,10 +745,11 @@ async function buildEmailPreview({
     };
   } else {
     const subjectTemplate = custom.subjectTemplate || defaults.subject;
-    const bodyTextTemplate = custom.bodyTextTemplate || defaults.bodyText;
+    const bodyTextTemplate = custom.bodyTextTemplate || defaults.bodyText
+      || 'Hi {{TEACHER_NAME}},\n\n{{SESSION_LIST}}\n\n{{ORG_NAME}}';
     const bodyHtmlTemplate = custom.bodyHtmlTemplate || defaults.bodyHtml;
     const plainText = renderTemplate(bodyTextTemplate, context);
-    const bodyInner = renderTemplate(bodyHtmlTemplate, context);
+    const bodyInner = custom.bodyHtmlTemplate ? renderHtmlTemplate(bodyHtmlTemplate, context) : renderTemplate(bodyHtmlTemplate, context);
     preview = {
       recipientPersonId: teacherId,
       recipientName: name,
@@ -690,7 +768,7 @@ async function buildEmailPreview({
   }
 
   const unrenderedBefore = countUnrenderedTemplateTokens(preview.htmlBody);
-  if (unrenderedBefore > 0) {
+  if (unrenderedBefore > 0 && !custom.useHtmlSource) {
     preview = await applySessionEmailPreviewFallback(preview, {
       defaults,
       custom,
@@ -711,7 +789,10 @@ async function buildEmailPreview({
 
 module.exports = {
   PLACEHOLDER_DEFINITIONS,
+  getTemplatePlaceholders,
+  getTemplateWarnings,
   renderTemplate,
+  renderHtmlTemplate,
   resolveTemplateContextValue,
   countUnrenderedTemplateTokens,
   COMPOSE_PREVIEW_BUILD_VERSION,

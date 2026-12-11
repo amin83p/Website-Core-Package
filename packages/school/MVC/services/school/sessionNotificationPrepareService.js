@@ -167,7 +167,7 @@ async function prepareDigestChannel({
       orgName: orgKey,
       baseUrl
     });
-    const resolved = await resolvePayload({ channelConfig, teacher, context, orgId: orgKey });
+    const resolved = await resolvePayload({ channelConfig, teacher, context, orgId: orgKey, entries: sessions, teacherId });
     if (resolved.status !== 'ready') {
       skipped += 1;
       if (logger) logger.info(`Skipped teacher ${teacherId}: ${resolved.status}`);
@@ -282,7 +282,7 @@ async function preparePerSessionChannel({
           orgName: orgKey
         });
         // eslint-disable-next-line no-await-in-loop
-        const resolved = await resolvePayload({ channelConfig, teacher, context, orgId: orgKey });
+        const resolved = await resolvePayload({ channelConfig, teacher, context, orgId: orgKey, entries: [{ classData, session }], teacherId });
         if (resolved.status !== 'ready') {
           skipped += 1;
           if (logger) logger.info(`Skipped teacher ${teacherId} session ${sessionId}: ${resolved.status}`);
@@ -429,7 +429,8 @@ async function prepareChannelNotifications({
   now = new Date(),
   logger = null,
   prepareMode = 'additive',
-  prepareRunId = ''
+  prepareRunId = '',
+  emailPreviewRule = null
 } = {}) {
   const orgKey = cleanText(orgId);
   if (!orgKey) return { prepared: 0, skipped: 0, teachers: 0 };
@@ -463,12 +464,27 @@ async function prepareChannelNotifications({
 
   const outboxServiceResolved = isEmailChannel ? emailOutboxService : smsOutboxService;
   const resolvePayload = isEmailChannel
-    ? ({ channelConfig: cfg, teacher, context, orgId: org }) => sessionNotificationDeliveryService.resolveEmailDeliveryPayload({
-      emailChannel: cfg,
-      teacher,
-      context,
-      orgId: org
-    })
+    ? async ({ channelConfig: cfg, teacher, context, orgId: org, entries, teacherId }) => {
+      const resolved = await sessionNotificationDeliveryService.resolveEmailDeliveryPayload({ emailChannel: cfg, teacher, context, orgId: org });
+      if (!emailPreviewRule || resolved.status !== 'ready') return resolved;
+      const { buildEmailPreview } = require('./notificationCenterEmailComposeService');
+      const preview = await buildEmailPreview({
+        rule: emailPreviewRule,
+        items: entries.map(({ classData, session, title }) => ({ title, payload: { classData, session } })),
+        recipientPersonId: teacherId,
+        orgId: org,
+        orgTimeZone
+      });
+      return {
+        ...resolved,
+        payload: {
+          ...resolved.payload,
+          subject: preview.subject,
+          text: preview.plainText,
+          html: cfg.emailBodyMode === 'plain' ? '' : preview.htmlBody
+        }
+      };
+    }
     : ({ channelConfig: cfg, teacher, context }) => sessionNotificationDeliveryService.resolveSmsDeliveryPayload({
       smsChannel: cfg,
       teacher,
