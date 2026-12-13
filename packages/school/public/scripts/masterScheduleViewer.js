@@ -9747,7 +9747,6 @@ if (canLoadAllSchedules) {
     if (canSelectAnyPerson && typeof global.installMasterScheduleManageEnrollment === 'function') {
         global.installMasterScheduleManageEnrollment({
             uiAlert,
-            uiConfirm,
             escapeHtml,
             showBootstrapModal: showScheduleBootstrapModal,
             hideBootstrapModal: hideScheduleBootstrapModal,
@@ -9756,7 +9755,20 @@ if (canLoadAllSchedules) {
             countActiveDraftSelectedSessions,
             getSelectedSavedClassSessionEvents,
             openScheduleClassPickerForEnroll,
-            collectSavedClassSessionsForClassInLoadedRange
+            showLoading: (options) => {
+                if (typeof global.showLoading === 'function') return global.showLoading(options);
+                return null;
+            },
+            hideLoading: (token) => {
+                if (typeof global.hideLoading === 'function') global.hideLoading(token ?? { force: true });
+            },
+            refreshScheduleAfterEnrollmentChange: async () => {
+                if (typeof refreshScheduleViewWithHolidays === 'function') {
+                    await refreshScheduleViewWithHolidays();
+                } else if (typeof applyScheduleSessionChangesInView === 'function') {
+                    applyScheduleSessionChangesInView();
+                }
+            }
         });
     }
     if (canSelectAnyPerson && typeof global.installMasterScheduleMoveSessions === 'function') {

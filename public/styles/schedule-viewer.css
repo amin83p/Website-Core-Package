@@ -3065,3 +3065,56 @@ body.modal-open #scheduleContainer .schedule-admin-week-rail-inner {
     background: #f8fafc;
     padding: 1.5rem 1rem;
 }
+
+#scheduleRollingEnrollmentEmbedModal.schedule-rolling-embed-modal {
+    z-index: 1065;
+}
+
+#scheduleRollingEnrollmentEmbedModal .schedule-rolling-embed-dialog {
+    width: 80vw;
+    max-width: 80vw;
+    height: 92vh;
+    max-height: 92vh;
+    margin: 4vh auto;
+}
+
+#scheduleRollingEnrollmentEmbedModal .schedule-rolling-embed-dialog .modal-content {
+    height: 100%;
+    max-height: 100%;
+    display: flex;
+    flex-direction: column;
+}
+
+#scheduleRollingEnrollmentEmbedModal .schedule-rolling-embed-body {
+    position: relative;
+    padding: 0;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+#scheduleRollingEnrollmentEmbedModal .schedule-rolling-embed-frame {
+    flex: 1 1 auto;
+    width: 100%;
+    min-height: 0;
+    height: 100%;
+    border: 0;
+    background: #fff;
+}
+
+#scheduleRollingEnrollmentEmbedModal .schedule-rolling-embed-loading {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.65rem;
+    background: rgba(248, 250, 252, 0.92);
+    z-index: 2;
+}
+
+#scheduleRollingEnrollmentEmbedModal .schedule-rolling-embed-loading.is-hidden {
+    display: none;
+}

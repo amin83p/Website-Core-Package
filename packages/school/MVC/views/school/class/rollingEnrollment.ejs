@@ -14434,6 +14434,16 @@
   resetChargeModalState();
   applyTargetSessionCountUi();
   syncSessionCapacityControlsForClass();
+  try {
+    const bootParams = new URLSearchParams(window.location.search || '');
+    if (String(bootParams.get('autoValidEnrollment') || '').trim() === '1') {
+      showValidEnrollmentOnly = true;
+    }
+    if (String(bootParams.get('scheduleEmbed') || '').trim() === '1'
+      && typeof applyAppPageWidth === 'function') {
+      applyAppPageWidth('full', { persist: false });
+    }
+  } catch (_) { /* ignore */ }
   renderRows();
   maybeOpenOnHoldFromQueryParams();
 })();

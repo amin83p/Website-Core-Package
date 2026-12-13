@@ -6,6 +6,8 @@ const EMBED_PAGE_WIDTH_CLASS = 'app-page-width-full';
 const EMBED_SECTIONS_CLASS = 'school-sm-embed-section';
 const EMBED_PAGE_CSS = 'schoolStudentMgmtEmbed.css';
 const EMBED_MAIN_CLASS = 'container my-0';
+const SCHEDULE_EMBED_QUERY_KEY = 'scheduleEmbed';
+const SCHEDULE_EMBED_HTML_CLASS = 'schedule-rolling-embed';
 
 function isEmbedRequest(req) {
   const q = req && req.query && typeof req.query === 'object' ? req.query : {};
@@ -25,10 +27,20 @@ function embedRenderLocals(req, existing = {}) {
   }
   const base = existing && typeof existing === 'object' ? existing : {};
   const pageCss = String(base.pageCss || '').trim();
+  const q = req && req.query && typeof req.query === 'object' ? req.query : {};
+  const scheduleEmbed = String(q[SCHEDULE_EMBED_QUERY_KEY] || '').trim() === '1';
+  const embedPageWidth = 'full';
+  const embedWidthClass = EMBED_PAGE_WIDTH_CLASS;
+  let htmlClass = mergeClassNames(mergeClassNames(base.htmlClass, EMBED_HTML_CLASS), embedWidthClass);
+  if (scheduleEmbed) {
+    htmlClass = mergeClassNames(htmlClass, SCHEDULE_EMBED_HTML_CLASS);
+  }
   return {
     schoolSmEmbed: true,
+    scheduleSmEmbed: scheduleEmbed,
+    embedPageWidth,
     pageCss: pageCss || EMBED_PAGE_CSS,
-    htmlClass: mergeClassNames(mergeClassNames(base.htmlClass, EMBED_HTML_CLASS), EMBED_PAGE_WIDTH_CLASS),
+    htmlClass,
     mainClass: EMBED_MAIN_CLASS,
     sectionsPageClass: EMBED_SECTIONS_CLASS
   };

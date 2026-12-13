@@ -196,6 +196,17 @@
       + '" target="_blank" rel="noopener noreferrer">' + icon + escapeHtml(label) + '</a>';
   }
 
+  function hubStudentsSideBtnEmbed(href, label, modalTitle, iconClass) {
+    const icon = iconClass ? '<i class="bi ' + iconClass + ' me-1"></i>' : '';
+    const url = escapeHtml(String(href || '').trim());
+    const title = escapeHtml(String(modalTitle || label || 'Open').trim());
+    return '<button type="button" class="btn btn-sm btn-outline-secondary hub-students-side-action"'
+      + ' data-hub-students-embed-open="1"'
+      + ' data-hub-students-embed-url="' + url + '"'
+      + ' data-hub-students-embed-title="' + title + '">'
+      + icon + escapeHtml(label) + '</button>';
+  }
+
   function hubStudentsSideBtnAction(label, attrs, variant) {
     const tone = variant === 'primary' ? 'btn-outline-primary' : 'btn-outline-secondary';
     return '<button type="button" class="btn btn-sm ' + tone + ' hub-students-side-action" ' + attrs + '>'
@@ -364,7 +375,12 @@
         const tone = hubStudentsProgramRegToneClass(row?.status, row?.verificationStatus);
         const regId = String(row?.id || '').trim();
         const manageLink = regId
-          ? hubStudentsSideBtnLink('/school/programs/registrations/' + encodeURIComponent(regId), 'Open', 'bi-box-arrow-up-right')
+          ? hubStudentsSideBtnEmbed(
+            '/school/programs/registrations/' + encodeURIComponent(regId),
+            'Open',
+            String(row?.programLabel || row?.programId || 'Program registration').trim(),
+            'bi-box-arrow-up-right'
+          )
           : '';
         const regDate = row?.registrationDate ? hubStudentsFormatProgramRegDate(row.registrationDate) : '—';
         return [
@@ -494,7 +510,12 @@
           ? hubStudentsSideBtnAction('Edit', 'data-hub-students-edit-enrollment="' + escapeHtml(periodId) + '"', 'primary')
           : '';
         const openLink = row?.editUrl
-          ? hubStudentsSideBtnLink(row.editUrl, 'Open', 'bi-box-arrow-up-right')
+          ? hubStudentsSideBtnEmbed(
+            row.editUrl,
+            'Open',
+            String(row?.classTitle || row?.classId || 'Class enrollment').trim(),
+            'bi-box-arrow-up-right'
+          )
           : '';
         const dateRange = hubStudentsFormatEnrollmentDateRange(row);
         const teacherName = String(row?.teacherName || '').trim() || '—';
@@ -1433,15 +1454,18 @@
     const body = sorted.map(function (row) {
       const status = String(row?.status || '').trim().toLowerCase();
       const badgeClass = hubStudentsReportStatusBadgeClass(status);
-      const openV2Url = String(row?.openV2Url || '').trim();
-      const openBtn = openV2Url
-        ? '<a href="' + escapeHtml(openV2Url) + '" class="btn btn-primary btn-sm" target="_blank" rel="noopener noreferrer">'
-          + '<i class="bi bi-box-arrow-up-right me-1"></i>Review</a>'
+      const instanceId = String(row?.id || '').trim();
+      const embedUrl = instanceId ? hubStudentsBuildReportInstanceV2EmbedUrl(instanceId) : '';
+      const reportTitle = 'Report — ' + String(row?.templateTitle || row?.templateId || 'Review').trim();
+      const openBtn = embedUrl
+        ? '<button type="button" class="btn btn-primary btn-sm" data-hub-students-embed-open="1"'
+          + ' data-hub-students-embed-url="' + escapeHtml(embedUrl) + '"'
+          + ' data-hub-students-embed-title="' + escapeHtml(reportTitle) + '">'
+          + '<i class="bi bi-box-arrow-up-right me-1"></i>Review</button>'
         : '<span class="text-muted small">—</span>';
       const classTitle = escapeHtml(row?.classTitle || row?.classId || '-');
       const templateTitle = escapeHtml(row?.templateTitle || row?.templateId || '-');
       const templateVersion = Number(row?.templateVersion || 1) || 1;
-      const instanceId = String(row?.id || '').trim();
       const instanceTitle = instanceId ? ' title="' + escapeHtml(instanceId) + '"' : '';
       return [
         '<tr>',
@@ -1574,6 +1598,17 @@
     const loading = document.getElementById('hubStudentsEmbedLoading');
     if (!loading) return;
     loading.classList.toggle('is-hidden', !visible);
+  }
+
+  function hubStudentsHandleEmbedOpenClick(event) {
+    const btn = event.target && event.target.closest('[data-hub-students-embed-open]');
+    if (!btn) return false;
+    event.preventDefault();
+    const url = String(btn.getAttribute('data-hub-students-embed-url') || '').trim();
+    const title = String(btn.getAttribute('data-hub-students-embed-title') || 'Open').trim();
+    if (!url) return true;
+    hubStudentsOpenEmbedModal(title, url);
+    return true;
   }
 
   function hubStudentsOpenEmbedModal(title, url) {
@@ -1737,10 +1772,17 @@
   }
 
   let hubStudentsEmbedModalBound = false;
+  let hubStudentsEmbedOpenDocBound = false;
 
   function bindHubStudentsEmbedModals() {
     if (hubStudentsEmbedModalBound) return;
     hubStudentsEmbedModalBound = true;
+    if (!hubStudentsEmbedOpenDocBound) {
+      hubStudentsEmbedOpenDocBound = true;
+      document.addEventListener('click', function (event) {
+        hubStudentsHandleEmbedOpenClick(event);
+      });
+    }
     const embedModal = document.getElementById('hubStudentsEmbedModal');
     if (embedModal) {
       embedModal.addEventListener('shown.bs.modal', function () {

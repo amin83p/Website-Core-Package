@@ -1,5 +1,5 @@
 <div class="modal fade" id="programRegistrationProgramPickerModal" tabindex="-1" aria-hidden="true" data-bs-focus="false">
-  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable prg-reg-picker-dialog">
     <div class="modal-content border-0 shadow-lg prg-reg-picker-modal d-flex flex-row">
       <button type="button" class="prg-reg-picker-back-rail d-none" id="prgRegPickerBackRail" title="Back to departments" aria-label="Back to departments">
         <i class="bi bi-chevron-left" aria-hidden="true"></i>
@@ -15,8 +15,10 @@
           </div>
           <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
         </div>
-        <div class="modal-body p-3" style="min-height: 320px; max-height: 60vh;">
-          <div id="prgRegPickerGrid" class="prg-reg-picker-grid" role="list"></div>
+        <div class="modal-body prg-reg-picker-body p-3">
+          <div id="prgRegPickerScroll" class="prg-reg-picker-scroll-host">
+            <div id="prgRegPickerGrid" class="prg-reg-picker-grid" role="list"></div>
+          </div>
           <div id="prgRegPickerEmpty" class="text-center text-muted py-5 d-none">
             <i class="bi bi-inboxes fs-1 opacity-25 d-block mb-2" aria-hidden="true"></i>
             <div class="fw-semibold">No programs available</div>
@@ -111,5 +113,149 @@
     font-size: 0.8rem;
     color: rgba(15, 23, 42, 0.55);
     margin-top: 0.35rem;
+  }
+
+  .prg-reg-picker-body {
+    min-height: 320px;
+    max-height: 60vh;
+  }
+
+  #programRegistrationProgramPickerModal.prg-reg-picker-mode-columns .prg-reg-picker-dialog {
+    max-width: min(96vw, 1520px);
+    width: 96vw;
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  #programRegistrationProgramPickerModal.prg-reg-picker-mode-columns .prg-reg-picker-body {
+    min-height: 400px;
+    max-height: min(74vh, 760px);
+    padding: 1rem 1.15rem 1.1rem;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    background: linear-gradient(180deg, #f8fafc 0%, #fff 48%);
+  }
+
+  #programRegistrationProgramPickerModal.prg-reg-picker-mode-columns .prg-reg-picker-scroll-host {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    padding: 0.15rem 0.1rem 0.65rem;
+    scrollbar-gutter: stable;
+  }
+
+  .prg-reg-picker-columns {
+    display: grid;
+    grid-template-columns: repeat(var(--prg-reg-dept-count, 1), minmax(12.5rem, 1fr));
+    gap: 14px;
+    align-items: stretch;
+    width: 100%;
+    min-width: 100%;
+    box-sizing: border-box;
+    padding-bottom: 2px;
+  }
+
+  .prg-reg-picker-dept-column {
+    min-width: 0;
+    border: 1px solid #dbe3ee;
+    border-radius: 10px;
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    max-height: calc(min(74vh, 760px) - 7.5rem);
+    display: flex;
+    flex-direction: column;
+    min-height: 200px;
+  }
+
+  .prg-reg-picker-dept-column-title {
+    font-weight: 700;
+    font-size: 0.82rem;
+    letter-spacing: 0.01em;
+    text-transform: uppercase;
+    color: #334155;
+    padding: 0.65rem 0.7rem;
+    border-bottom: 1px solid #e6edf5;
+    background: linear-gradient(180deg, #fff, #f8fafc);
+    border-radius: 10px 10px 0 0;
+    flex-shrink: 0;
+    overflow-wrap: anywhere;
+    line-height: 1.3;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+  }
+
+  .prg-reg-picker-dept-column-title-main {
+    font-size: 0.88rem;
+    text-transform: none;
+    letter-spacing: normal;
+    color: #0f172a;
+    font-weight: 700;
+  }
+
+  .prg-reg-picker-dept-column-meta {
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: none;
+    letter-spacing: normal;
+    color: #64748b;
+  }
+
+  .prg-reg-picker-dept-column-body {
+    padding: 0.5rem;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .prg-reg-picker-program-row {
+    border: 1px solid #e6edf5;
+    border-radius: 8px;
+    background: #fff;
+    text-align: left;
+    padding: 0.55rem 0.6rem;
+    width: 100%;
+    cursor: pointer;
+    font-size: 0.8125rem;
+    line-height: 1.3;
+    transition: border-color 0.12s ease, background 0.12s ease, box-shadow 0.12s ease;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.45rem;
+  }
+
+  .prg-reg-picker-program-row-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .prg-reg-picker-program-row .bi {
+    flex: 0 0 auto;
+    margin-top: 0.1rem;
+    font-size: 0.95rem;
+  }
+
+  .prg-reg-picker-program-row:hover {
+    border-color: #86b7fe;
+    box-shadow: 0 0.15rem 0.45rem rgba(13, 110, 253, 0.08);
+  }
+
+  .prg-reg-picker-program-row.is-selected {
+    border-color: #0d6efd;
+    background: rgba(13, 110, 253, 0.07);
+    box-shadow: inset 0 0 0 1px rgba(13, 110, 253, 0.12);
+  }
+
+  .prg-reg-picker-program-row.is-selected .prg-reg-picker-program-row-label {
+    font-weight: 600;
+    color: #0b3d91;
   }
 </style>

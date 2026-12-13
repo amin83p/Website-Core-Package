@@ -60,11 +60,17 @@
               <input type="date" id="rollingRefLink_linkDate" class="form-control form-control-sm">
             </div>
             <div class="col-md-8">
-              <label class="form-label small fw-bold" for="rollingRefLink_programId" id="rollingRefLink_programLabel">Program(s) *</label>
-              <select id="rollingRefLink_programId" class="form-select form-select-sm" multiple size="5" aria-describedby="rollingRefLink_programHelp">
+              <label class="form-label small fw-bold" for="rollingRefLink_programSummary" id="rollingRefLink_programLabel">Program(s) *</label>
+              <div class="input-group input-group-sm">
+                <input type="text" id="rollingRefLink_programSummary" class="form-control" readonly placeholder="No programs selected" aria-describedby="rollingRefLink_programHelp">
+                <button type="button" class="btn btn-primary" id="btn_rollingRefLinkPickProgram" title="Pick programs by department">
+                  <i class="bi bi-journal-bookmark me-1"></i>Pick
+                </button>
+              </div>
+              <select id="rollingRefLink_programId" class="d-none" multiple aria-hidden="true" tabindex="-1">
                 <option value="">— Select —</option>
               </select>
-              <div id="rollingRefLink_programHelp" class="form-text small text-muted">Hold Ctrl/Cmd to select multiple programs.</div>
+              <div id="rollingRefLink_programHelp" class="form-text small text-muted">Open Pick to choose programs grouped by department.</div>
             </div>
             <div class="col-12">
               <label class="form-label small fw-bold" for="rollingRefLink_comment">Comment</label>

@@ -59,7 +59,40 @@ html.school-sm-embed-iframe .report-instance-page > .card.border-0.shadow-sm.mb-
   display: none !important;
 }
 
-/* Rolling enrollment: hide table page heading, nav buttons, and toolbars in the hub iframe */
-html.school-sm-embed-iframe .rolling-enrollment-page .sections-page > .d-flex {
+/* Rolling enrollment hub iframe: hide table page heading and toolbars */
+html.school-sm-embed-iframe:not(.schedule-rolling-embed) .rolling-enrollment-page .sections-page > .d-flex {
   display: none !important;
+}
+
+/* Master Schedule rolling embed: keep title + toolbar; hide away-nav and Class Form */
+html.school-sm-embed-iframe.schedule-rolling-embed .rolling-enrollment-page .sections-page > .d-flex:has(.page-heading) > div:last-child {
+  display: none !important;
+}
+
+html.school-sm-embed-iframe.schedule-rolling-embed .rolling-enrollment-page .sections-page > .d-flex:has(#btn_openAddEnrollmentModal) > div:last-child {
+  display: none !important;
+}
+
+/* Master Schedule rolling embed: full display width inside iframe (Display settings “Full”) */
+html.school-sm-embed-iframe.schedule-rolling-embed.app-page-width-full {
+  --app-side-controls-gutter: 0px;
+  --sections-page-max-width: 100%;
+}
+
+html.school-sm-embed-iframe.schedule-rolling-embed.app-page-width-full main.container {
+  max-width: 100% !important;
+  width: 100% !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+
+html.school-sm-embed-iframe.schedule-rolling-embed.app-page-width-full .rolling-enrollment-page,
+html.school-sm-embed-iframe.schedule-rolling-embed.app-page-width-full .rolling-enrollment-page .sections-page,
+html.school-sm-embed-iframe.schedule-rolling-embed.app-page-width-full .rolling-enrollment-page .table-scroll-wrapper,
+html.school-sm-embed-iframe.schedule-rolling-embed.app-page-width-full .rolling-enrollment-page .card {
+  max-width: 100% !important;
+  width: 100% !important;
+  box-sizing: border-box;
 }

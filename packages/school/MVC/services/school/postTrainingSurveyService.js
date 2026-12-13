@@ -26,6 +26,7 @@ const {
   normalizeActivityLog
 } = require('../../models/school/schoolPostTrainingSurveyModel');
 const { requireCoreModule } = require('./schoolCoreContracts');
+const { filterSurveyEnrollmentsExcludingVoid } = require('./hubEnrollmentListingVisibilityService');
 const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 const uploadStorage = requireCoreModule('MVC/services/uploadStorageService');
 const accessService = requireCoreModule('MVC/services/security');
@@ -649,7 +650,11 @@ async function getSurveyForEdit(surveyId, orgId, reqUser, ipAddress) {
   const readAll = await userHasReadAll(reqUser, ipAddress);
   await assertSurveyParticipantAccess(row, reqUser, ipAddress, readAll);
   const capabilities = resolveSurveyListCapabilities(row, reqUser, readAll);
-  const enrollments = Array.isArray(row.enrollments) ? row.enrollments : [];
+  const enrollments = await filterSurveyEnrollmentsExcludingVoid(
+    Array.isArray(row.enrollments) ? row.enrollments : [],
+    row.studentId,
+    reqUser
+  );
   const [updateAccess, deleteAccess] = await Promise.all([
     postTrainingSurveyUpdateAccessService.evaluateSurveyUpdateAccess(reqUser, row, ipAddress),
     postTrainingSurveyDeleteAccessService.evaluateSurveyDeleteAccess(reqUser, row, ipAddress)

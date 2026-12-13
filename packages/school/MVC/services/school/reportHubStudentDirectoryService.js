@@ -15,6 +15,10 @@ const accessService = requireCoreModule('MVC/services/security');
 const { SECTIONS, OPERATIONS } = require('../../../config/accessConstants');
 const { CANONICAL_STUDENT_PICKER_SEARCH_FIELDS } = require('../../../config/studentPickerSearchFields');
 const programRegistrationViewService = require('./programRegistrationViewService');
+const {
+  filterProgramRegistrationsForHubListing,
+  filterClassEnrollmentsForHubListing
+} = require('./hubEnrollmentListingVisibilityService');
 const termRegistrationViewService = require('./termRegistrationViewService');
 const { buildClassEnrollmentRows } = require('./studentAcademicOverviewService');
 const studentReferralLinkService = require('./studentReferralLinkService');
@@ -341,14 +345,16 @@ async function buildPersonalProfile(studentId, req) {
       dataService.fetchAllData('classes', {}, req.user),
       dataService.fetchAllData('subjects', {}, req.user)
     ]);
-    programRegistrations = (Array.isArray(registrationRows) ? registrationRows : []).map((row) => ({
-      id: normalizeText(row.id),
-      programId: normalizeText(row.programId),
-      programLabel: normalizeText(row.programLabel) || normalizeText(row.programId),
-      status: normalizeText(row.status),
-      verificationStatus: normalizeText(row.verificationStatus),
-      registrationDate: normalizeText(row.registrationDate)
-    }));
+    programRegistrations = filterProgramRegistrationsForHubListing(
+      (Array.isArray(registrationRows) ? registrationRows : []).map((row) => ({
+        id: normalizeText(row.id),
+        programId: normalizeText(row.programId),
+        programLabel: normalizeText(row.programLabel) || normalizeText(row.programId),
+        status: normalizeText(row.status),
+        verificationStatus: normalizeText(row.verificationStatus),
+        registrationDate: normalizeText(row.registrationDate)
+      }))
+    );
     const enrollmentRows = await buildClassEnrollmentRows({
       reqUser: req.user,
       activeOrgId,
@@ -359,23 +365,25 @@ async function buildPersonalProfile(studentId, req) {
       subjects,
       termRows
     });
-    classEnrollments = (Array.isArray(enrollmentRows) ? enrollmentRows : []).map((row) => ({
-      id: normalizeText(row.id),
-      classId: normalizeText(row.classId),
-      classTitle: normalizeText(row.classTitle),
-      programLabel: normalizeText(row.programLabel),
-      termLabel: normalizeText(row.termLabel),
-      subjectLabel: normalizeText(row.subjectLabel),
-      teacherName: normalizeText(row.teacherName),
-      sessionStartTime: normalizeText(row.sessionStartTime),
-      sessionEndTime: normalizeText(row.sessionEndTime),
-      sessionTimeLabel: normalizeText(row.sessionTimeLabel),
-      startDate: normalizeText(row.startDate),
-      endDate: normalizeText(row.endDate),
-      status: normalizeText(row.status),
-      editUrl: normalizeText(row.editUrl),
-      enrollmentHoldPeriods: Array.isArray(row.enrollmentHoldPeriods) ? row.enrollmentHoldPeriods : []
-    }));
+    classEnrollments = filterClassEnrollmentsForHubListing(
+      (Array.isArray(enrollmentRows) ? enrollmentRows : []).map((row) => ({
+        id: normalizeText(row.id),
+        classId: normalizeText(row.classId),
+        classTitle: normalizeText(row.classTitle),
+        programLabel: normalizeText(row.programLabel),
+        termLabel: normalizeText(row.termLabel),
+        subjectLabel: normalizeText(row.subjectLabel),
+        teacherName: normalizeText(row.teacherName),
+        sessionStartTime: normalizeText(row.sessionStartTime),
+        sessionEndTime: normalizeText(row.sessionEndTime),
+        sessionTimeLabel: normalizeText(row.sessionTimeLabel),
+        startDate: normalizeText(row.startDate),
+        endDate: normalizeText(row.endDate),
+        status: normalizeText(row.status),
+        editUrl: normalizeText(row.editUrl),
+        enrollmentHoldPeriods: Array.isArray(row.enrollmentHoldPeriods) ? row.enrollmentHoldPeriods : []
+      }))
+    );
   } catch (_) {
     programRegistrations = [];
     classEnrollments = [];

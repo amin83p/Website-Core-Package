@@ -10,6 +10,10 @@ const {
   resolveSchoolReferringOrganizationLabel,
   listSchoolReferringOrganizationOptions
 } = require('../../../config/schoolReferringOrganizations');
+const {
+  enrichProgramChoices,
+  buildProgramLookup
+} = require('./programRegistrationChoiceUtils');
 
 function readReferralOrganizationIds(row) {
   if (Array.isArray(row?.organizationIds) && row.organizationIds.length) return row.organizationIds;
@@ -163,17 +167,28 @@ async function buildReferralLinkPickerOptions(reqUser, activeOrgId, options = {}
     };
   }).sort((a, b) => String(a.label).localeCompare(String(b.label)));
 
-  const programOptions = (Array.isArray(programs) ? programs : [])
-    .filter((row) => {
-      if (String(row?.status || 'Active').trim() === 'Archived') return false;
-      if (orgId && String(row.orgId || '').trim() && !idsEqual(row.orgId, orgId)) return false;
-      return true;
-    })
+  const programLookup = buildProgramLookup(programs);
+  const programOptions = enrichProgramChoices(
+    (Array.isArray(programs) ? programs : [])
+      .filter((row) => {
+        if (String(row?.status || 'Active').trim() === 'Archived') return false;
+        if (orgId && String(row.orgId || '').trim() && !idsEqual(row.orgId, orgId)) return false;
+        return true;
+      })
+      .map((row) => ({
+        id: String(row.id || '').trim(),
+        label: String(row.name || row.programCode || row.id || '').trim()
+      }))
+      .filter((row) => row.id),
+    programLookup
+  )
     .map((row) => ({
-      id: String(row.id || '').trim(),
-      label: String(row.name || row.programCode || row.id || '').trim()
+      id: row.programId,
+      label: row.label,
+      departmentId: row.departmentId,
+      departmentName: row.departmentName,
+      departmentCode: row.departmentCode
     }))
-    .filter((row) => row.id)
     .sort((a, b) => String(a.label).localeCompare(String(b.label)));
 
   const referringOrganizations = listSchoolReferringOrganizationOptions();

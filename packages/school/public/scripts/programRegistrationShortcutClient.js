@@ -569,16 +569,27 @@
     }
   }
 
+  function raiseProgramPickerModal() {
+    const pickerEl = qs('programRegistrationProgramPickerModal');
+    if (!pickerEl) return;
+    if (global.SchoolModalStack?.raiseAboveOpenModals) {
+      global.SchoolModalStack.raiseAboveOpenModals(pickerEl);
+    }
+  }
+
   function openProgramPicker() {
     if (!global.ProgramRegistrationProgramPicker) return;
     global.ProgramRegistrationProgramPicker.configure({ programChoices: deps.programChoices });
     global.ProgramRegistrationProgramPicker.open({
+      layout: 'columns',
+      title: 'Pick programs',
       selectedIds: readSelectedProgramIds(),
       onDone: function (result) {
         if (!result) return;
         writeSelectedProgramIds(result.programIds || []);
       }
     });
+    raiseProgramPickerModal();
   }
 
   function wireEventsOnce() {

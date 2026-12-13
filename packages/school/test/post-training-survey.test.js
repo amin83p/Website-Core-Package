@@ -235,6 +235,7 @@ test('existing surveys open with their saved enrollment snapshot, including an e
   t.mock.method(questionnaireAccess, 'evaluateSurveySectionAdminAccess', async () => true);
   t.mock.method(surveyDeleteAccess, 'evaluateSurveyDeleteAccess', async () => ({}));
   t.mock.method(plannerService, 'buildComposerPayload', () => assert.fail('Existing surveys must never load the planner'));
+  t.mock.method(schoolDataService, 'getClassEnrollmentPeriodsByStudentId', async () => []);
   let stored;
   const lookup = t.mock.method(schoolDataService, 'getDataById', async (entityType) => {
     assert.equal(entityType, 'postTrainingSurveys');

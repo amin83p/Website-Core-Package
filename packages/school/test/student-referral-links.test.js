@@ -65,6 +65,7 @@ test('student form and management views include referral links UI', () => {
   const managementModals = read('packages/school/MVC/views/school/partials/studentManagementModals.ejs');
   const manager = read('public/scripts/studentReferralLinksManager.js');
   assert.match(studentForm, /studentReferralLinksModal/);
+  assert.match(studentForm, /programRegistrationProgramPicker/);
   assert.match(studentForm, /studentReferralLinksManager\.js/);
   assert.match(studentForm, /btnManageStudentReferralLinks/);
   assert.match(studentForm, /hid_referralLinks/);
@@ -80,7 +81,7 @@ test('student form and management views include referral links UI', () => {
   assert.match(manager, /selectedOptions/);
   assert.match(manager, /REFERRAL_LINKS_MAX/);
   const referralModal = read('packages/school/MVC/views/school/partials/studentReferralLinksModal.ejs');
-  assert.match(referralModal, /rollingRefLink_programId.*form-select/);
+  assert.match(referralModal, /rollingRefLink_programSummary/);
   assert.match(referralModal, /rollingRefLink_programId.*multiple/);
   assert.match(referralModal, /rollingRefLink_programHelp/);
   assert.match(referralModal, /<th>Email<\/th>/);
@@ -89,7 +90,11 @@ test('student form and management views include referral links UI', () => {
   assert.match(manager, /formatContactEmailCell/);
   assert.match(manager, /<th>Email<\/th>.*<th>Phone<\/th>/s);
   assert.doesNotMatch(manager, /<th>Program<\/th>/);
-  assert.doesNotMatch(referralModal, /btn_rollingRefLinkPickProgram/);
+  assert.match(referralModal, /btn_rollingRefLinkPickProgram/);
+  assert.match(manager, /openProgramPicker/);
+  assert.match(manager, /layout: 'columns'/);
+  assert.match(read('packages/school/MVC/views/school/partials/programRegistrationProgramPickerModal.ejs'), /prg-reg-picker-mode-columns/);
+  assert.match(read('packages/school/MVC/services/school/studentReferralLinkService.js'), /enrichProgramChoices/);
   assert.match(manager, /SchoolReferralQuickCreate/);
   const quickModal = read('packages/school/MVC/views/school/partials/referralQuickCreateModal.ejs');
   assert.match(quickModal, /quickReferral_middleName/);

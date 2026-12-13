@@ -181,6 +181,80 @@
     }
     updateProgramFieldLabel(multiple);
     renderProgramSelect(selectedIds, { allowEmptyOption: !multiple });
+    updateProgramSelectionSummary();
+  }
+
+  function mapProgramsToPickerChoices() {
+    return (Array.isArray(pickerOptions.programs) ? pickerOptions.programs : [])
+      .map((row) => ({
+        programId: String(row?.id || '').trim(),
+        label: String(row?.label || '').trim(),
+        departmentId: row?.departmentId,
+        departmentName: row?.departmentName,
+        departmentCode: row?.departmentCode
+      }))
+      .filter((row) => row.programId);
+  }
+
+  function updateProgramSelectionSummary() {
+    const summary = qs('rollingRefLink_programSummary');
+    if (!summary) return;
+    const ids = readSelectedProgramIds();
+    if (!ids.length) {
+      summary.value = '';
+      summary.placeholder = 'No programs selected';
+      return;
+    }
+    const labels = ids.map((id) => findProgramLabel(id)).filter(Boolean);
+    if (labels.length <= 3) {
+      summary.value = labels.join(', ');
+      return;
+    }
+    summary.value = `${labels.length} programs selected`;
+  }
+
+  function raiseProgramPickerModal() {
+    const pickerEl = qs('programRegistrationProgramPickerModal');
+    if (!pickerEl) return;
+    if (typeof deps.raiseModal === 'function') {
+      deps.raiseModal(pickerEl);
+    } else if (global.SchoolModalStack?.raiseAboveOpenModals) {
+      global.SchoolModalStack.raiseAboveOpenModals(pickerEl);
+    }
+  }
+
+  function openProgramPicker() {
+    const Picker = global.ProgramRegistrationProgramPicker;
+    if (!Picker) {
+      if (deps.showMsg) void deps.showMsg('Programs', 'warning', 'Program picker is not available on this page.');
+      return;
+    }
+    const choices = mapProgramsToPickerChoices();
+    if (!choices.length) {
+      if (deps.showMsg) void deps.showMsg('Programs', 'warning', 'No programs are available to pick.');
+      return;
+    }
+    Picker.configure({ programChoices: choices });
+    const multiple = !String(editingId || '').trim();
+    const selectedIds = readSelectedProgramIds();
+    Picker.open({
+      layout: 'columns',
+      title: multiple ? 'Pick programs' : 'Pick program',
+      selectedIds,
+      onDone: (result) => {
+        const ids = Array.isArray(result?.programIds)
+          ? result.programIds.map((id) => String(id || '').trim()).filter(Boolean)
+          : [];
+        if (!multiple && ids.length > 1) {
+          setRollingRefLinkAlert('Select one program when editing a link.');
+          setProgramSelectMode({ multiple: false, selectedProgramIds: ids.slice(0, 1) });
+          return;
+        }
+        setProgramSelectMode({ multiple, selectedProgramIds: ids });
+        setRollingRefLinkAlert('');
+      }
+    });
+    raiseProgramPickerModal();
   }
 
   function renderProgramSelect(selectedProgramIds = [], options = {}) {
@@ -211,6 +285,7 @@
     if (!select.multiple && selectedSet.size === 1) {
       select.value = Array.from(selectedSet)[0];
     }
+    updateProgramSelectionSummary();
   }
 
   function readSelectedProgramIds() {
@@ -571,6 +646,7 @@
     qs('btn_rollingRefLinkApplyEditor')?.addEventListener('click', () => { applyEditor(); });
     qs('btn_rollingRefLinkPickReferral')?.addEventListener('click', openReferralPicker);
     qs('btn_rollingRefLinkAddReferral')?.addEventListener('click', openQuickCreateReferral);
+    qs('btn_rollingRefLinkPickProgram')?.addEventListener('click', openProgramPicker);
     qs('rollingRefLink_tbody')?.addEventListener('click', async (event) => {
       const editBtn = event.target.closest('.btn-rolling-reflink-edit');
       const deleteBtn = event.target.closest('.btn-rolling-reflink-delete');

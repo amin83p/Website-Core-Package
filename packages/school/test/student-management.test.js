@@ -76,6 +76,7 @@ test('student management view and client expose workspace', () => {
     'utf8'
   );
   assert.match(shortcutClient, /ProgramRegistrationProgramPicker/);
+  assert.match(shortcutClient, /layout: 'columns'/);
   assert.match(shortcutClient, /registerOneProgram/);
   assert.match(managementModals, /hubStudentsClaimDetailModal/);
   assert.match(studentManagementScript, /data-hub-students-claim-id/);
@@ -102,6 +103,9 @@ test('student management view and client expose workspace', () => {
   );
   assert.match(directoryService, /programRegistrations/);
   assert.match(directoryService, /programRegistrationViewService/);
+  assert.match(directoryService, /hubEnrollmentListingVisibilityService/);
+  assert.match(directoryService, /filterProgramRegistrationsForHubListing/);
+  assert.match(directoryService, /filterClassEnrollmentsForHubListing/);
   assert.match(directoryService, /classEnrollments/);
   assert.match(directoryService, /referralLinks/);
   assert.match(directoryService, /buildClassEnrollmentRows/);
@@ -269,7 +273,8 @@ test('student management view and client expose workspace', () => {
   assert.match(studentManagementScript, /hub-students-embed-dim/);
   assert.match(managementModals, /id="hubStudentsReportsModal"/);
   assert.match(managementModals, /hub-students-reports-dialog/);
-  assert.match(studentManagementScript, /Review<\/a>/);
+  assert.match(studentManagementScript, /data-hub-students-embed-open/);
+  assert.match(studentManagementScript, /hubStudentsSideBtnEmbed/);
   assert.match(managementStyles, /hub-students-reports-dialog/);
   assert.match(managementModals, /id="hubStudentsReportsList"/);
   assert.match(studentManagementScript, /hubStudentsOpenReportsModal/);

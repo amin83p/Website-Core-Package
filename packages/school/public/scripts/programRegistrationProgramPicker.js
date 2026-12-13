@@ -10,6 +10,7 @@
 
   const state = {
     step: 'departments',
+    layout: 'wizard',
     departmentId: '',
     departmentName: '',
     selectedIds: new Set(),
@@ -94,14 +95,40 @@
     if (countEl) countEl.textContent = String(state.selectedIds.size);
   }
 
+  function setColumnsShell(active) {
+    const modalRoot = qs('programRegistrationProgramPickerModal');
+    const modalDialog = modalRoot?.querySelector('.modal-dialog');
+    if (modalRoot) modalRoot.classList.toggle('prg-reg-picker-mode-columns', Boolean(active));
+    if (modalDialog) {
+      modalDialog.classList.toggle('modal-dialog-scrollable', !active);
+      if (active) {
+        modalDialog.classList.remove('modal-lg', 'modal-xl');
+      } else {
+        modalDialog.classList.add('modal-lg');
+        modalDialog.classList.remove('modal-xl');
+      }
+    }
+  }
+
+  function resetModalLayoutClasses() {
+    setColumnsShell(false);
+    const grid = qs('prgRegPickerGrid');
+    if (grid) {
+      grid.className = 'prg-reg-picker-grid';
+      grid.style.removeProperty('--prg-reg-dept-count');
+      grid.style.removeProperty('grid-template-columns');
+    }
+  }
+
   function updateChrome() {
     const backRail = qs('prgRegPickerBackRail');
     const breadcrumb = qs('prgRegPickerBreadcrumb');
-    if (backRail) backRail.classList.toggle('d-none', state.step !== 'programs');
+    const columnsMode = state.layout === 'columns';
+    if (backRail) backRail.classList.toggle('d-none', columnsMode || state.step !== 'programs');
     if (breadcrumb) {
-      breadcrumb.textContent = state.step === 'departments'
-        ? 'Departments'
-        : (state.departmentName || 'Programs');
+      breadcrumb.textContent = columnsMode
+        ? 'One column per department — select all that apply'
+        : (state.step === 'departments' ? 'Departments' : (state.departmentName || 'Programs'));
     }
     updateSummary();
   }
@@ -111,6 +138,7 @@
     const empty = qs('prgRegPickerEmpty');
     const groups = groupChoicesByDepartment(deps.programChoices);
     if (!grid) return;
+    grid.className = 'prg-reg-picker-grid';
     if (!groups.length) {
       grid.innerHTML = '';
       empty?.classList.remove('d-none');
@@ -138,6 +166,56 @@
     }).join('');
   }
 
+  function renderColumns() {
+    const grid = qs('prgRegPickerGrid');
+    const empty = qs('prgRegPickerEmpty');
+    setColumnsShell(true);
+    const groups = groupChoicesByDepartment(deps.programChoices);
+    if (!grid) return;
+    grid.className = 'prg-reg-picker-columns';
+    const deptCount = Math.max(1, groups.length);
+    grid.style.setProperty('--prg-reg-dept-count', String(deptCount));
+    grid.style.gridTemplateColumns = 'repeat(' + deptCount + ', minmax(12.5rem, 1fr))';
+    if (!groups.length) {
+      grid.innerHTML = '';
+      grid.style.removeProperty('--prg-reg-dept-count');
+      grid.style.removeProperty('grid-template-columns');
+      empty?.classList.remove('d-none');
+      return;
+    }
+    empty?.classList.add('d-none');
+    grid.innerHTML = groups.map(function (group) {
+      const pickedInDept = group.programs.filter(function (p) {
+        return state.selectedIds.has(p.programId);
+      }).length;
+      const programsHtml = group.programs.map(function (program) {
+        const selected = state.selectedIds.has(program.programId);
+        const icon = selected
+          ? '<i class="bi bi-check-circle-fill text-primary" aria-hidden="true"></i>'
+          : '<i class="bi bi-circle text-muted opacity-50" aria-hidden="true"></i>';
+        return ''
+          + '<button type="button" class="prg-reg-picker-program-row' + (selected ? ' is-selected' : '') + '"'
+          + ' data-prg-reg-picker-action="program" data-program-id="' + escapeHtml(program.programId) + '">'
+          + '<span class="prg-reg-picker-program-row-label">' + escapeHtml(program.label) + '</span>'
+          + icon
+          + '</button>';
+      }).join('');
+      const deptMeta = [
+        group.departmentCode ? escapeHtml(group.departmentCode) : '',
+        group.programs.length + ' program' + (group.programs.length === 1 ? '' : 's'),
+        pickedInDept ? pickedInDept + ' picked' : ''
+      ].filter(Boolean).join(' · ');
+      return ''
+        + '<div class="prg-reg-picker-dept-column" role="list">'
+        + '<div class="prg-reg-picker-dept-column-title">'
+        + '<span class="prg-reg-picker-dept-column-title-main">' + escapeHtml(group.departmentName) + '</span>'
+        + (deptMeta ? '<span class="prg-reg-picker-dept-column-meta">' + deptMeta + '</span>' : '')
+        + '</div>'
+        + '<div class="prg-reg-picker-dept-column-body">' + programsHtml + '</div>'
+        + '</div>';
+    }).join('');
+  }
+
   function renderPrograms() {
     const grid = qs('prgRegPickerGrid');
     const empty = qs('prgRegPickerEmpty');
@@ -145,6 +223,7 @@
     const group = groups.find(function (g) { return g.departmentId === state.departmentId; });
     const programs = group ? group.programs : [];
     if (!grid) return;
+    grid.className = 'prg-reg-picker-grid';
     if (!programs.length) {
       grid.innerHTML = '';
       empty?.classList.remove('d-none');
@@ -166,6 +245,11 @@
 
   function render() {
     updateChrome();
+    if (state.layout === 'columns') {
+      renderColumns();
+      return;
+    }
+    resetModalLayoutClasses();
     if (state.step === 'departments') renderDepartments();
     else renderPrograms();
   }
@@ -199,7 +283,8 @@
         if (!programId) return;
         if (state.selectedIds.has(programId)) state.selectedIds.delete(programId);
         else state.selectedIds.add(programId);
-        renderPrograms();
+        if (state.layout === 'columns') renderColumns();
+        else renderPrograms();
         updateSummary();
       }
     });
@@ -224,6 +309,10 @@
     });
     qs('programRegistrationProgramPickerModal')?.addEventListener('hidden.bs.modal', function () {
       state.onDone = null;
+      state.layout = 'wizard';
+      state.step = 'departments';
+      resetModalLayoutClasses();
+      qs('prgRegPickerScroll')?.scrollTo?.({ left: 0, top: 0 });
     });
   }
 
@@ -235,9 +324,15 @@
   function open(options) {
     options = options || {};
     wireOnce();
+    const layout = String(options.layout || 'wizard').trim().toLowerCase();
+    state.layout = layout === 'columns' ? 'columns' : 'wizard';
     state.step = 'departments';
     state.departmentId = '';
     state.departmentName = '';
+    const titleEl = qs('prgRegPickerTitle');
+    if (titleEl) {
+      titleEl.textContent = String(options.title || 'Pick programs').trim() || 'Pick programs';
+    }
     state.selectedIds = new Set(
       (Array.isArray(options.selectedIds) ? options.selectedIds : [])
         .map(function (id) { return String(id || '').trim(); })

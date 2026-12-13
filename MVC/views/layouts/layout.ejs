@@ -36,13 +36,18 @@
     (function () {
       try {
         const schoolSmEmbed = <%= (typeof schoolSmEmbed !== 'undefined' && schoolSmEmbed) ? 'true' : 'false' %>;
+        const scheduleSmEmbed = <%= (typeof scheduleSmEmbed !== 'undefined' && scheduleSmEmbed) ? 'true' : 'false' %>;
+        const embedPageWidth = <%- JSON.stringify((typeof embedPageWidth !== 'undefined' && embedPageWidth) ? String(embedPageWidth) : 'full') %>;
         const storedHeaderCompact = localStorage.getItem('app_header_compact');
         if (storedHeaderCompact !== '0') {
           document.documentElement.classList.add('header-pref-compact');
         }
         if (schoolSmEmbed) {
           document.documentElement.classList.add('school-sm-embed-iframe');
-          document.documentElement.classList.add('app-page-width-full');
+          const embedWidthClass = (scheduleSmEmbed && embedPageWidth === 'wide')
+            ? 'app-page-width-wide'
+            : (embedPageWidth === 'wide' ? 'app-page-width-wide' : 'app-page-width-full');
+          document.documentElement.classList.add(embedWidthClass);
         } else {
           const pageWidth = String(localStorage.getItem('app_page_width') || '').trim().toLowerCase();
           if (pageWidth === 'wide') {

@@ -78,5 +78,17 @@ test('rolling enrollment page merges embedRenderLocals and trims in embed CSS', 
     path.join(__dirname, '..', 'public', 'styles', 'schoolStudentMgmtEmbed.css'),
     'utf8'
   );
-  assert.match(pkgCss, /html\.school-sm-embed-iframe \.rolling-enrollment-page \.sections-page/);
+  assert.match(pkgCss, /:not\(\.schedule-rolling-embed\).*rolling-enrollment-page.*sections-page/);
+  assert.match(pkgCss, /schedule-rolling-embed\.app-page-width-full/);
+});
+
+test('embedRenderLocals adds schedule-rolling-embed and full page width when scheduleEmbed=1', () => {
+  const locals = embedService.embedRenderLocals(
+    { query: { smEmbed: '1', scheduleEmbed: '1' } },
+    { htmlClass: 'rolling-enrollment-page' }
+  );
+  assert.equal(locals.scheduleSmEmbed, true);
+  assert.equal(locals.embedPageWidth, 'full');
+  assert.match(locals.htmlClass, /schedule-rolling-embed/);
+  assert.match(locals.htmlClass, /app-page-width-full/);
 });

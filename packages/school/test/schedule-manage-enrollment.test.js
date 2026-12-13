@@ -5,6 +5,7 @@ const path = require('node:path');
 
 const manageService = require('../MVC/services/school/scheduleManageEnrollmentService');
 const scheduleEnrollStudentsService = require('../MVC/services/school/scheduleEnrollStudentsService');
+const { readPersonScheduleAdminBundle, readPersonScheduleSelfView } = require('./helpers/scheduleViewerSource');
 
 function read(relPath) {
   return fs.readFileSync(path.join(__dirname, '..', relPath), 'utf8');
@@ -261,12 +262,13 @@ test('listFunderOptionsForClass returns active funders for the class organizatio
   }
 });
 
-test('manage enrollment is wired to the schedule admin rail only', () => {
-  const view = read('MVC/views/school/schedule/personScheduleAdmin.ejs');
-  const selfView = read('MVC/views/school/schedule/personScheduleSelf.ejs');
+test('manage enrollment opens rolling enrollment iframe from the admin rail only', () => {
+  const view = readPersonScheduleAdminBundle();
+  const selfView = readPersonScheduleSelfView();
   const routes = read('MVC/routes/scheduleRoutes.js');
   const viewer = read('public/scripts/masterScheduleViewer.js');
   const script = read('public/scripts/masterScheduleManageEnrollment.js');
+  const scheduleCss = read('public/styles/schedule-viewer.css');
   const rolling = read('MVC/views/school/class/rollingEnrollment.ejs');
 
   assert.match(view, /data-schedule-admin-action="manage-enrollment"/);
@@ -274,40 +276,34 @@ test('manage enrollment is wired to the schedule admin rail only', () => {
     view,
     /data-schedule-admin-action="enroll-students"[\s\S]*?data-schedule-admin-action="manage-enrollment"[\s\S]*?data-schedule-admin-action="move-enrollments"/
   );
-  assert.match(view, /scheduleManageEnrollmentModal/);
-  assert.match(view, /enrollmentPeriodCloseModal/);
-  assert.match(view, /enrollmentPeriodEditModal/);
+  assert.match(view, /scheduleRollingEnrollmentEmbedModal/);
   assert.match(view, /masterScheduleManageEnrollment\.js/);
+  assert.doesNotMatch(view, /scheduleManageEnrollmentModal/);
+  assert.doesNotMatch(view, /enrollmentPeriodCloseModal/);
+  assert.doesNotMatch(view, /enrollmentPeriodEditModal/);
 
-  assert.doesNotMatch(selfView, /scheduleManageEnrollmentModal/);
+  assert.doesNotMatch(selfView, /scheduleRollingEnrollmentEmbedModal/);
   assert.doesNotMatch(selfView, /masterScheduleManageEnrollment\.js/);
-  assert.doesNotMatch(selfView, /enrollmentPeriodEditModal/);
 
   assert.match(routes, /\/api\/manage-enrollments\/list/);
-  assert.match(routes, /\/api\/manage-enrollments\/funder-options/);
   assert.match(viewer, /manage-enrollment/);
   assert.match(viewer, /installMasterScheduleManageEnrollment/);
   assert.match(viewer, /bindManageEnrollmentRail/);
+  assert.match(viewer, /showLoading/);
+  assert.match(viewer, /refreshScheduleAfterEnrollmentChange/);
 
-  assert.match(script, /\/school\/schedules\/api\/manage-enrollments\/list/);
-  assert.match(script, /manage-enrollments\/funder-options/);
-  assert.match(script, /populateEditFunderSelect/);
-  assert.match(script, /data-manage-enroll-action="edit"/);
-  assert.match(script, /data-manage-enroll-action="close"/);
-  assert.match(script, /data-manage-enroll-action="delete"/);
-  assert.match(script, /data-manage-enroll-action="edit"[\s\S]*?bi-pencil-square/);
-  assert.match(script, /data-manage-enroll-action="close"[\s\S]*?bi-x-circle/);
-  assert.match(script, /data-manage-enroll-action="delete"[\s\S]*?bi-trash/);
-  assert.doesNotMatch(script, /data-manage-enroll-action="edit"[^>]*>Edit</);
-  assert.doesNotMatch(script, /data-manage-enroll-action="close"[^>]*>Close</);
-  assert.doesNotMatch(script, /data-manage-enroll-action="delete"[^>]*>Delete</);
-  assert.match(script, /enrollment-periods\/\$\{encodeURIComponent\(periodId\)\}\/edit/);
-  assert.match(script, /enrollment-periods\/\$\{encodeURIComponent\(periodId\)\}\/remove/);
-  assert.match(script, /enrollment-periods\/\$\{encodeURIComponent\(periodId\)\}\/close/);
+  assert.match(script, /smEmbed=1&scheduleEmbed=1&autoValidEnrollment=1/);
+  assert.match(script, /buildRollingEnrollmentEmbedUrl/);
+  assert.match(script, /scheduleRollingEnrollmentEmbedFrame/);
+  assert.match(script, /showLoading/);
+  assert.match(script, /resolveSingleClassId/);
+  assert.match(script, /single class/i);
   assert.match(script, /startManageEnrollmentFromClass/);
   assert.match(script, /openScheduleClassPickerForEnroll/);
-  assert.match(script, /collectSavedClassSessionsForClassInLoadedRange/);
-  assert.match(viewer, /collectSavedClassSessionsForClassInLoadedRange/);
+  assert.doesNotMatch(script, /manage-enrollments\/list/);
+
+  assert.match(scheduleCss, /scheduleRollingEnrollmentEmbedModal/);
+  assert.match(scheduleCss, /width:\s*80vw/);
 
   assert.match(rolling, /enrollmentPeriodCloseModal/);
   assert.match(rolling, /btnPickCloseReasonEnd/);
