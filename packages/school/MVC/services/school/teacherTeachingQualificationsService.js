@@ -100,11 +100,140 @@ function isActiveTeacherRecord(teacher) {
   return status === 'Active';
 }
 
+function matchesProgramDepartmentScope(row, programId, departmentId) {
+  const progId = String(programId || '').trim();
+  const deptId = String(departmentId || '').trim();
+  if (!progId || !idsEqual(row?.programId, progId)) return false;
+  if (deptId && !idsEqual(row?.departmentId, deptId)) return false;
+  return true;
+}
+
+function listQualificationRowsForProgram(teachers, { programId = '', departmentId = '', teacherNameById = {} } = {}) {
+  const nameMap = teacherNameById && typeof teacherNameById === 'object' ? teacherNameById : {};
+  const rows = [];
+  (Array.isArray(teachers) ? teachers : []).forEach((teacher) => {
+    const teacherId = String(teacher?.id || '').trim();
+    if (!teacherId) return;
+    const qualifications = Array.isArray(teacher?.teachingQualifications) ? teacher.teachingQualifications : [];
+    qualifications.forEach((qualification) => {
+      if (!matchesProgramDepartmentScope(qualification, programId, departmentId)) return;
+      rows.push({
+        qualificationId: String(qualification?.id || '').trim(),
+        teacherId,
+        teacherName: String(nameMap[teacherId] || '').trim(),
+        effectiveFrom: String(qualification?.effectiveFrom || '').trim(),
+        effectiveTo: String(qualification?.effectiveTo || '').trim(),
+        notes: String(qualification?.notes || '').trim()
+      });
+    });
+  });
+  return rows;
+}
+
+function migrateProgramQualificationDepartment(teachers, programId, newDepartmentId) {
+  const progId = String(programId || '').trim();
+  const deptId = String(newDepartmentId || '').trim();
+  if (!progId || !deptId) return Array.isArray(teachers) ? teachers : [];
+  return (Array.isArray(teachers) ? teachers : []).map((teacher) => {
+    const qualifications = Array.isArray(teacher?.teachingQualifications) ? teacher.teachingQualifications : [];
+    let changed = false;
+    const nextQualifications = qualifications.map((row) => {
+      if (!idsEqual(row?.programId, progId)) return row;
+      if (idsEqual(row?.departmentId, deptId)) return row;
+      changed = true;
+      return { ...row, departmentId: deptId };
+    });
+    if (!changed) return teacher;
+    return { ...teacher, teachingQualifications: nextQualifications };
+  });
+}
+
+function buildProgramQualificationTeacherUpdates({
+  teachers = [],
+  programId = '',
+  departmentId = '',
+  desiredRows = [],
+  catalogContext = {}
+}) {
+  const progId = String(programId || '').trim();
+  const deptId = String(departmentId || '').trim();
+  const orgId = String(catalogContext?.orgId || '').trim();
+  const teacherList = Array.isArray(teachers) ? teachers : [];
+  const teacherById = new Map(
+    teacherList.map((teacher) => [String(teacher?.id || '').trim(), teacher]).filter(([id]) => id)
+  );
+
+  const desiredByTeacher = new Map();
+  (Array.isArray(desiredRows) ? desiredRows : []).forEach((row) => {
+    const teacherId = String(row?.teacherId || '').trim();
+    if (!teacherId) return;
+    if (!desiredByTeacher.has(teacherId)) desiredByTeacher.set(teacherId, []);
+    desiredByTeacher.get(teacherId).push({
+      id: String(row?.qualificationId || row?.id || '').trim(),
+      departmentId: deptId,
+      programId: progId,
+      effectiveFrom: String(row?.effectiveFrom || '').trim(),
+      effectiveTo: String(row?.effectiveTo || '').trim(),
+      notes: String(row?.notes || '').trim()
+    });
+  });
+
+  const affectedTeacherIds = new Set();
+  desiredByTeacher.forEach((_rows, teacherId) => affectedTeacherIds.add(teacherId));
+  teacherList.forEach((teacher) => {
+    const teacherId = String(teacher?.id || '').trim();
+    if (!teacherId) return;
+    if (orgId && !idsEqual(teacher?.orgId, orgId)) return;
+    const qualifications = Array.isArray(teacher?.teachingQualifications) ? teacher.teachingQualifications : [];
+    if (qualifications.some((row) => matchesProgramDepartmentScope(row, progId, deptId))) {
+      affectedTeacherIds.add(teacherId);
+    }
+  });
+
+  const updates = [];
+  affectedTeacherIds.forEach((teacherId) => {
+    const teacher = teacherById.get(teacherId);
+    if (!teacher) {
+      const error = new Error(`Qualified teacher not found: ${teacherId}`);
+      error.statusCode = 400;
+      throw error;
+    }
+    if (orgId && !idsEqual(teacher?.orgId, orgId)) return;
+
+    const programDesired = desiredByTeacher.get(teacherId) || [];
+    if (programDesired.length && !isActiveTeacherRecord(teacher)) {
+      const error = new Error(`Only active teachers can be qualified for a program (${teacherId}).`);
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const existing = Array.isArray(teacher?.teachingQualifications) ? teacher.teachingQualifications : [];
+    const retained = existing.filter((row) => !matchesProgramDepartmentScope(row, progId, deptId));
+    const merged = [...retained, ...programDesired];
+    const teachingQualifications = validateAndSanitize(merged, catalogContext);
+    const unchanged = existing.length === teachingQualifications.length
+      && existing.every((row, index) => JSON.stringify(row) === JSON.stringify(teachingQualifications[index]));
+    if (!unchanged) {
+      updates.push({ teacherId, teachingQualifications });
+    }
+  });
+
+  return updates;
+}
+
+function reconcileProgramQualifications(options = {}) {
+  return buildProgramQualificationTeacherUpdates(options);
+}
+
 module.exports = {
   validateAndSanitize,
   validateTeachingQualificationsAgainstCatalog,
   qualificationActiveInRange,
   teacherMatchesQualificationFilter,
   isActiveTeacherRecord,
-  rangesOverlap
+  rangesOverlap,
+  listQualificationRowsForProgram,
+  migrateProgramQualificationDepartment,
+  buildProgramQualificationTeacherUpdates,
+  reconcileProgramQualifications
 };

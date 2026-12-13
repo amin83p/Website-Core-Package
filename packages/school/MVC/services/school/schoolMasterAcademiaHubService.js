@@ -1559,7 +1559,7 @@ async function getWorkspaceSection(sectionKey, queryInput, req) {
 
   const taskRows = await getActiveUserTasks(req, queryInput || {});
   const rows = taskRows.filter((row) => rowMatchesWorkspaceSearch(row, query.q || ''));
-  const canManageAll = taskService.isAdminViewer(req.user);
+  const canManageAll = await taskService.canBrowseAllTasksAsync(req.user);
 
   return {
     section: {

@@ -41,7 +41,15 @@
       <% data.forEach(item => { %>
         <tr>
           <td class="ps-4">
-            <div class="fw-bold text-primary"><%= item.name %></div>
+            <div class="fw-bold text-primary">
+              <%- include('school/partials/directoryEditNameLink', {
+                name: item.name,
+                recordId: item.id,
+                editBasePath: '/school/programs/edit',
+                openInNewTab: false,
+                linkClass: 'text-decoration-none'
+              }) %>
+            </div>
             <div class="small text-muted font-monospace"><%= item.code || 'NO-CODE' %> | <%= item.id %></div>
           </td>
           <td>

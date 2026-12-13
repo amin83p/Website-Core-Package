@@ -14,6 +14,8 @@
   const initSubjectCatalog = JSON.stringify(subjectCatalog || []).replace(/</g, '\\u003c');
   const initTermCatalog = JSON.stringify(termCatalog || []).replace(/</g, '\\u003c');
   const initDepartments = JSON.stringify(departments || []).replace(/</g, '\\u003c');
+  const initProgramQualifiedTeachers = JSON.stringify(typeof programQualifiedTeachers !== 'undefined' ? (programQualifiedTeachers || []) : []).replace(/</g, '\\u003c');
+  const programQualifiedTeachersManage = typeof canManageProgramQualifiedTeachers !== 'undefined' && canManageProgramQualifiedTeachers;
 %>
 
 <div class="sections-page">
@@ -36,6 +38,9 @@
       <input type="hidden" name="subjects" id="hid_subjects" value="[]">
       <input type="hidden" name="academicRules" id="hid_academicRules" value="{}">
       <input type="hidden" name="duration" id="hid_duration" value="{}">
+      <% if (isEdit) { %>
+      <input type="hidden" name="programQualifiedTeachers" id="hid_programQualifiedTeachers" value="[]">
+      <% } %>
 
       <ul class="nav nav-tabs mb-4" id="programTabs" role="tablist">
         <li class="nav-item"><button class="nav-link active fw-bold" data-bs-toggle="tab" data-bs-target="#tab-general" type="button">General Identity</button></li>
@@ -44,6 +49,7 @@
         <li class="nav-item"><button class="nav-link fw-bold" data-bs-toggle="tab" data-bs-target="#tab-fees" type="button">Program Enrollment Fees</button></li>
         <li class="nav-item"><button class="nav-link fw-bold" data-bs-toggle="tab" data-bs-target="#tab-posting-policy" type="button">Posting Policies</button></li>
         <li class="nav-item"><button class="nav-link fw-bold" data-bs-toggle="tab" data-bs-target="#tab-curriculum" type="button">Subjects & Prerequisites</button></li>
+        <li class="nav-item"><button class="nav-link fw-bold" data-bs-toggle="tab" data-bs-target="#tab-qualified-teachers" type="button">Qualified Teachers</button></li>
       </ul>
 
       <div class="card border-0 shadow-sm mb-4">
@@ -344,6 +350,32 @@
                 <tbody id="subjectsTbody"></tbody>
               </table>
             </div>
+          </div>
+
+          <div class="tab-pane fade" id="tab-qualified-teachers">
+            <% if (!isEdit) { %>
+              <div class="alert alert-secondary border shadow-sm mb-0">
+                <i class="bi bi-info-circle me-2"></i>Save the program first, then manage qualified teachers here. Qualifications are stored on each teacher profile and shared with this program.
+              </div>
+            <% } else { %>
+              <div class="card border shadow-sm">
+                <div class="card-header bg-light d-flex justify-content-between align-items-center flex-wrap gap-2">
+                  <span class="fw-bold"><i class="bi bi-mortarboard me-2"></i>Qualified Teachers</span>
+                  <% if (programQualifiedTeachersManage) { %>
+                    <button type="button" class="btn btn-sm btn-outline-primary" id="btnAddProgramQualifiedTeacher"><i class="bi bi-plus-lg"></i> Add qualified teacher</button>
+                  <% } %>
+                </div>
+                <div class="card-body">
+                  <% if (!programQualifiedTeachersManage) { %>
+                    <div class="alert alert-light border mb-3 mb-0">
+                      You need <strong>Teachers → Update</strong> permission to change qualifications. Rows below are read-only; edit them on each teacher profile.
+                    </div>
+                  <% } %>
+                  <div id="programQualifiedTeachersList"></div>
+                  <div class="form-text small mt-2">Same data as <em>Teaching Qualifications</em> on each teacher profile. Overlapping date ranges for the same teacher and program are blocked.</div>
+                </div>
+              </div>
+            <% } %>
           </div>
         </div>
       </div>
@@ -733,6 +765,9 @@
   window.__INIT_SUBJECT_CATALOG__ = <%- initSubjectCatalog %>;
   window.__INIT_TERM_CATALOG__ = <%- initTermCatalog %>;
   window.__INIT_DEPARTMENTS__ = <%- initDepartments %>;
+  window.__INIT_PROGRAM_QUALIFIED_TEACHERS__ = <%- initProgramQualifiedTeachers %>;
+  window.__PROGRAM_QUALIFIED_TEACHERS_MANAGE__ = <%= programQualifiedTeachersManage ? 'true' : 'false' %>;
+  window.__PROGRAM_IS_EDIT__ = <%= isEdit ? 'true' : 'false' %>;
 </script>
 
 <script>
@@ -745,6 +780,14 @@
   const hidSubjects = document.getElementById('hid_subjects');
   const hidAcademicRules = document.getElementById('hid_academicRules');
   const hidDuration = document.getElementById('hid_duration');
+  const hidProgramQualifiedTeachers = document.getElementById('hid_programQualifiedTeachers');
+  const programQualifiedTeachersList = document.getElementById('programQualifiedTeachersList');
+  const canManageProgramQualifiedTeachers = window.__PROGRAM_QUALIFIED_TEACHERS_MANAGE__ === true;
+  const programIsEdit = window.__PROGRAM_IS_EDIT__ === true;
+  let programQualifiedTeachers = Array.isArray(window.__INIT_PROGRAM_QUALIFIED_TEACHERS__)
+    ? window.__INIT_PROGRAM_QUALIFIED_TEACHERS__.slice()
+    : [];
+  let programQualifiedPickerTargetIndex = null;
   const feeLinesTbody = document.getElementById('feeLinesTbody');
   const termsTbody = document.getElementById('termsTbody');
   const subjectsTbody = document.getElementById('subjectsTbody');
@@ -1270,6 +1313,113 @@
     });
   }
 
+  function syncProgramQualifiedTeachersHiddenState() {
+    if (!hidProgramQualifiedTeachers) return;
+    hidProgramQualifiedTeachers.value = JSON.stringify(programQualifiedTeachers.map(function (row) {
+      return {
+        qualificationId: String(row.qualificationId || ''),
+        teacherId: String(row.teacherId || ''),
+        teacherName: String(row.teacherName || ''),
+        effectiveFrom: String(row.effectiveFrom || ''),
+        effectiveTo: String(row.effectiveTo || ''),
+        notes: String(row.notes || '')
+      };
+    }));
+  }
+
+  function escapeProgramQualifiedHtml(value) {
+    return String(value || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function openProgramQualifiedTeacherPicker() {
+    if (!window.GenericPicker || !window.GenericPickerPresets) return;
+    window.GenericPicker.open(window.GenericPickerPresets.teacher({
+      title: 'Select qualified teacher',
+      context: window.GenericPickerContexts
+        ? window.GenericPickerContexts.activeOrganizationScope({ label: 'Active Organization' })
+        : undefined,
+      onSelect: function (selected) {
+        const item = Array.isArray(selected) ? selected[0] : selected;
+        if (!item) return;
+        const teacherId = String(item.id || '').trim();
+        if (!teacherId) return;
+        if (String(item.status || 'Active').trim() !== 'Active') return;
+        const teacherName = String(
+          item.displayName ||
+          item.name ||
+          ((item.firstName || '') + ' ' + (item.lastName || '')).trim() ||
+          teacherId
+        ).trim();
+        const index = programQualifiedPickerTargetIndex;
+        if (index === null || index < 0 || index >= programQualifiedTeachers.length) return;
+        programQualifiedTeachers[index].teacherId = teacherId;
+        programQualifiedTeachers[index].teacherName = teacherName;
+        programQualifiedPickerTargetIndex = null;
+        renderProgramQualifiedTeachers();
+      }
+    }));
+  }
+
+  function renderProgramQualifiedTeachers() {
+    if (!programQualifiedTeachersList || !programIsEdit) return;
+    if (!Array.isArray(programQualifiedTeachers)) programQualifiedTeachers = [];
+    if (!programQualifiedTeachers.length) {
+      programQualifiedTeachersList.innerHTML = '<div class="text-muted small">No qualified teachers for this program yet.</div>';
+      syncProgramQualifiedTeachersHiddenState();
+      return;
+    }
+    programQualifiedTeachersList.innerHTML = '';
+    programQualifiedTeachers.forEach(function (row, idx) {
+      const wrap = document.createElement('div');
+      wrap.className = 'border rounded p-3 mb-3 bg-white';
+      const teacherLabel = row.teacherName || row.teacherId || '—';
+      const teacherEditHref = row.teacherId
+        ? '/school/teachers/edit/' + encodeURIComponent(row.teacherId)
+        : '';
+      const readOnly = !canManageProgramQualifiedTeachers;
+      wrap.innerHTML =
+        '<div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">' +
+          '<div class="fw-bold small text-muted">Qualification #' + (idx + 1) + '</div>' +
+          (readOnly ? '' : '<button type="button" class="btn btn-sm btn-outline-danger pqt-remove"><i class="bi bi-trash"></i></button>') +
+        '</div>' +
+        '<div class="row g-2">' +
+          '<div class="col-md-4">' +
+            '<label class="form-label fw-bold small">Teacher *</label>' +
+            '<div class="input-group">' +
+              '<input type="text" class="form-control size-md pqt-teacher-name" value="' + escapeProgramQualifiedHtml(teacherLabel) + '" readonly>' +
+              (readOnly ? '' : '<button type="button" class="btn btn-outline-primary pqt-pick-teacher" title="Select teacher"><i class="bi bi-search"></i></button>') +
+            '</div>' +
+            (teacherEditHref ? '<a href="' + teacherEditHref + '" class="small" target="_blank" rel="noopener noreferrer">Open teacher profile</a>' : '') +
+          '</div>' +
+          '<div class="col-md-2"><label class="form-label fw-bold small">Effective From</label><input type="date" class="form-control size-md pqt-from" value="' + escapeProgramQualifiedHtml(row.effectiveFrom || '') + '"' + (readOnly ? ' readonly' : '') + '></div>' +
+          '<div class="col-md-2"><label class="form-label fw-bold small">Effective To</label><input type="date" class="form-control size-md pqt-to" value="' + escapeProgramQualifiedHtml(row.effectiveTo || '') + '"' + (readOnly ? ' readonly' : '') + '></div>' +
+          '<div class="col-md-4"><label class="form-label fw-bold small">Notes</label><input type="text" class="form-control size-md pqt-notes" value="' + escapeProgramQualifiedHtml(row.notes || '') + '"' + (readOnly ? ' readonly' : '') + '></div>' +
+        '</div>';
+      if (!readOnly) {
+        const setValue = function (key, value) {
+          programQualifiedTeachers[idx][key] = value;
+          syncProgramQualifiedTeachersHiddenState();
+        };
+        wrap.querySelector('.pqt-from').addEventListener('change', function (e) { setValue('effectiveFrom', e.target.value); });
+        wrap.querySelector('.pqt-to').addEventListener('change', function (e) { setValue('effectiveTo', e.target.value); });
+        wrap.querySelector('.pqt-notes').addEventListener('input', function (e) { setValue('notes', e.target.value); });
+        wrap.querySelector('.pqt-pick-teacher').addEventListener('click', function () {
+          programQualifiedPickerTargetIndex = idx;
+          openProgramQualifiedTeacherPicker();
+        });
+        wrap.querySelector('.pqt-remove').addEventListener('click', function () {
+          programQualifiedTeachers.splice(idx, 1);
+          renderProgramQualifiedTeachers();
+        });
+      }
+      programQualifiedTeachersList.appendChild(wrap);
+    });
+    syncProgramQualifiedTeachersHiddenState();
+  }
+
   function syncHiddenState() {
     const duration = {
       years: Number(document.getElementById('inp_durationYears').value || 0),
@@ -1326,6 +1476,7 @@
       };
     }));
     hidAcademicRules.value = JSON.stringify(academicRules || {});
+    syncProgramQualifiedTeachersHiddenState();
   }
 
   function renderFeeLines() {
@@ -2302,6 +2453,23 @@
       editingTermDetailsIndex = null;
     });
 
+    const btnAddProgramQualifiedTeacher = document.getElementById('btnAddProgramQualifiedTeacher');
+    if (btnAddProgramQualifiedTeacher) {
+      btnAddProgramQualifiedTeacher.addEventListener('click', function () {
+        programQualifiedTeachers.push({
+          qualificationId: 'TQUAL_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+          teacherId: '',
+          teacherName: '',
+          effectiveFrom: '',
+          effectiveTo: '',
+          notes: ''
+        });
+        programQualifiedPickerTargetIndex = programQualifiedTeachers.length - 1;
+        renderProgramQualifiedTeachers();
+        openProgramQualifiedTeacherPicker();
+      });
+    }
+
     document.getElementById('btnAddSubject').addEventListener('click', function () {
       GenericPicker.open(GenericPickerPresets.subject({
         title: 'Select Subject',
@@ -2522,6 +2690,14 @@
         }
         ensureFeeKeys();
         syncHiddenState();
+        if (programIsEdit && canManageProgramQualifiedTeachers) {
+          const missingTeacher = programQualifiedTeachers.find(function (row) {
+            return !String(row?.teacherId || '').trim();
+          });
+          if (missingTeacher) {
+            throw new Error('Each qualified teacher row must have a teacher selected.');
+          }
+        }
 
         const formData = new FormData(form);
         const data = new URLSearchParams(formData);
@@ -2587,6 +2763,7 @@
     renderPostingPolicies();
     renderTerms();
     renderSubjects();
+    renderProgramQualifiedTeachers();
     bindEvents();
     syncHiddenState();
   });

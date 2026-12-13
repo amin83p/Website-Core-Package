@@ -311,6 +311,29 @@ document.addEventListener('DOMContentLoaded', function () {
       customCheck: function () {
         return hasSubjects() ? '' : 'Add at least one subject to the curriculum.';
       }
+    },
+    {
+      target: '#tab-qualified-teachers',
+      title: 'Qualified Teachers',
+      objective: [
+        'Manage which teachers are qualified to teach this program.',
+        'Keep program staffing aligned with the same Teaching Qualifications data on teacher profiles.'
+      ],
+      instructions: [
+        'Available after the program is saved at least once (edit mode).',
+        'Add active teachers and set effective dates and notes as needed.',
+        'Changes apply when you save the program; they update each teacher\'s qualification list.'
+      ],
+      downstream: [
+        'Teacher availability and scheduling filters use these qualification rows.',
+        'Edits on the teacher profile appear here, and edits here appear on the teacher profile.'
+      ],
+      quality: [
+        'Every row has a selected teacher.',
+        'Date ranges do not overlap for the same teacher on this program.',
+        'Only active teachers are added for new qualifications.'
+      ],
+      required: []
     }
   ];
 

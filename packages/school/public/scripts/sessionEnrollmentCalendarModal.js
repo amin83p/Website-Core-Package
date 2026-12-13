@@ -442,6 +442,7 @@
     const doneBtn = qs('btn_sessionEnrollmentCalendarDone');
     const bulkNaBtn = qs('btn_sessionEnrollmentBulkNa');
     const presetGroup = qs('sessionEnrollmentCalendarPresetGroup');
+    const classReviewWeekExtend = qs('sessionEnrollmentClassReviewWeekExtendGroup');
     const dialogEl = modalEl?.querySelector('.modal-dialog') || qs('sessionEnrollmentCalendarModal')?.querySelector('.modal-dialog');
     const manage = isManageMode();
     const onHoldPreview = isOnHoldPreviewMode();
@@ -470,8 +471,8 @@
             ? (filterNoEnrollment
               ? 'Showing saved sessions with no expected enrollment. Staged drafts remain visible.'
               : (allClassesReview
-                ? 'Saved sessions from all classes in the loaded range. Pick a single class to stage new sessions from the grid.'
-                : 'Saved class sessions for this class. Staged drafts and empty grid staging still work when enabled.'))
+                ? 'Saved sessions from all classes for this teacher. Pick a single class to stage new sessions from the grid.'
+                : 'Saved class sessions across the class cycle. Staged drafts and empty grid staging still work when enabled.'))
             : (partial
               ? 'Click empty grid space to stage sessions; adjust staged sessions, then click Apply to schedule.'
               : 'Click empty grid space to stage sessions; click sessions to include or exclude.')));
@@ -486,6 +487,7 @@
     bulkNaBtn?.classList.toggle('d-none', !manage);
     const quadScroll = isQuadScrollCalendarView();
     presetGroup?.classList.toggle('d-none', quadScroll);
+    classReviewWeekExtend?.classList.toggle('d-none', !classScheduleReview);
     const viewModeGroup = document.querySelector('#sessionEnrollmentCalendarModal .session-enrollment-viewmode-group');
     viewModeGroup?.classList.toggle('d-none', quadScroll);
     if (dialogEl) {
@@ -2251,18 +2253,73 @@
     });
   }
 
+  function resolvePartialExistingEventsForPicker() {
+    if (!state) return [];
+    if (typeof state.resolveExistingEventsForReview === 'function') {
+      return state.resolveExistingEventsForReview() || [];
+    }
+    return getExistingSessionsForStaging();
+  }
+
   function refreshPartialPickerFromState() {
     if (!state || !isPartialMode()) return;
     const pickerData = buildPartialPickerData({
       classId: state.classId,
       classLabel: state.classLabel,
       sessionsToCreate: state.sessionsToCreate,
-      existingEvents: getExistingSessionsForStaging(),
+      existingEvents: resolvePartialExistingEventsForPicker(),
       startDate: state.startDate,
       endDate: state.endDate,
-      stagingAttempts: state.stagingAttempts
+      stagingAttempts: state.stagingAttempts,
+      allClassesReview: state.partialAllClassesReview === true,
+      ...stagedPaddingOptionsFromState()
     });
     applyPickerData(pickerData, { preserveViewRange: true });
+  }
+
+  async function extendClassReviewLoadedWeek(direction) {
+    if (!state?.partialClassScheduleReview || typeof state.onExtendLoadedWeek !== 'function') return;
+    const dir = String(direction || '').trim();
+    if (dir !== 'before' && dir !== 'after') return;
+    const label = dir === 'before' ? 'Loading previous week...' : 'Loading next week...';
+    let loadingToken = null;
+    if (typeof window.showLoading === 'function') loadingToken = window.showLoading(label);
+    try {
+      const nextBounds = await state.onExtendLoadedWeek({
+        direction: dir,
+        startDate: state.startDate,
+        endDate: state.endDate
+      });
+      if (!nextBounds?.startDate || !nextBounds?.endDate) return;
+      state.startDate = core.normalizeDateOnly(nextBounds.startDate);
+      state.endDate = core.normalizeDateOnly(nextBounds.endDate);
+      const nextViewRange = core.computeStagedSessionsViewRange(state.sessionsToCreate || [], {
+        startDate: state.startDate,
+        endDate: state.endDate,
+        anchorDate: state.anchorDate || state.startDate,
+        ...stagedPaddingOptionsFromState()
+      });
+      state.viewRange = nextViewRange;
+      state.viewPreset = 'custom';
+      state.anchorDate = core.clampAnchorDate(
+        nextViewRange.anchorDate || nextViewRange.startDate,
+        state.startDate
+      );
+      refreshPartialPickerFromState();
+      syncPresetButtons();
+    } catch (err) {
+      console.error(err);
+      if (typeof window.showMessageModal === 'function') {
+        await window.showMessageModal({
+          title: 'Review class schedule',
+          icon: 'error',
+          message: err?.message || 'Unable to load that week.',
+          buttons: [{ text: 'OK', class: 'btn-danger' }]
+        });
+      }
+    } finally {
+      if (typeof window.hideLoading === 'function') window.hideLoading(loadingToken ?? { force: true });
+    }
   }
 
   function refreshPartialViewRangeFromStagedSessions() {
@@ -4108,6 +4165,20 @@
     });
   }
 
+  function pinModalClassReviewSessionSelectTopRight() {
+    if (state?.partialClassScheduleReview !== true) return;
+    hostEl = qs('sessionEnrollmentCalendarHost');
+    if (!hostEl) return;
+    hostEl.querySelectorAll('.schedule-session-select').forEach((el) => {
+      el.style.setProperty('position', 'absolute', 'important');
+      el.style.setProperty('top', '2px', 'important');
+      el.style.setProperty('right', '2px', 'important');
+      el.style.setProperty('left', 'auto', 'important');
+      el.style.setProperty('bottom', 'auto', 'important');
+      el.style.setProperty('z-index', '27', 'important');
+    });
+  }
+
   function renderCalendar() {
     hostEl = qs('sessionEnrollmentCalendarHost');
     if (!hostEl || !state) return;
@@ -4149,6 +4220,12 @@
       }
     }
     core.renderEnrollmentCalendar(hostEl, getVisibleEvents(), calendarOptions);
+    pinModalClassReviewSessionSelectTopRight();
+    if (state?.partialClassScheduleReview === true) {
+      requestAnimationFrame(() => {
+        pinModalClassReviewSessionSelectTopRight();
+      });
+    }
     if (quadView) {
       const weekStack = hostEl.querySelector('.session-cal-week-stack');
       if (weekStack) {
@@ -4319,6 +4396,13 @@
 
     qs('btn_sessionEnrollmentBulkNa')?.addEventListener('click', () => {
       openBulkNaModal();
+    });
+
+    qs('btn_sessionEnrollmentClassReviewWeekBefore')?.addEventListener('click', () => {
+      void extendClassReviewLoadedWeek('before');
+    });
+    qs('btn_sessionEnrollmentClassReviewWeekAfter')?.addEventListener('click', () => {
+      void extendClassReviewLoadedWeek('after');
     });
 
     document.querySelectorAll('[data-session-picker-preset]').forEach((btn) => {
@@ -4747,7 +4831,11 @@
       holdPreviewKind: String(options.previewKind || 'projected').trim(),
       partialClassScheduleReview: options.partialClassScheduleReview === true,
       partialAllClassesReview: options.partialAllClassesReview === true,
-      filterNoEnrollmentOnly: options.filterNoEnrollmentOnly === true
+      filterNoEnrollmentOnly: options.filterNoEnrollmentOnly === true,
+      resolveExistingEventsForReview: typeof options.resolveExistingEventsForReview === 'function'
+        ? options.resolveExistingEventsForReview
+        : null,
+      onExtendLoadedWeek: typeof options.onExtendLoadedWeek === 'function' ? options.onExtendLoadedWeek : null
     };
 
     if (mode === 'partial') {

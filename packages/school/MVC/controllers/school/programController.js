@@ -19,6 +19,9 @@ const programTransactionService = require('../../services/school/programTransact
 const idempotencyGuardService = require('../../services/school/idempotencyGuardService');
 const { respondSchoolDeleteError } = require('../../utils/schoolDeleteErrorResponse');
 const schoolPersonAccessService = require('../../services/school/schoolPersonAccessService');
+const teacherTeachingQualificationsService = require('../../services/school/teacherTeachingQualificationsService');
+const { SECTIONS, OPERATIONS } = require('../../../config/accessConstants');
+const { createTransactionContext } = requireCoreModule('MVC/services/transactionContextService');
 const {
   getActiveOrgIdOrThrow: getActiveOrgIdOrThrowShared,
   assertCreateOrgContextOrThrow: assertCreateOrgContextOrThrowShared,
@@ -387,6 +390,123 @@ exports.listEligibleAdministrators = async (req, res) => {
   }
 };
 
+async function evaluateCanManageProgramQualifiedTeachers(reqUser) {
+  return adminAuthorityService.isAdminForRequestAsync(
+    reqUser,
+    SECTIONS.SCHOOL_TEACHERS,
+    OPERATIONS.UPDATE,
+    { section: { id: SECTIONS.SCHOOL_TEACHERS } }
+  );
+}
+
+async function buildProgramQualifiedTeachersForView(req, program) {
+  const programId = String(program?.id || '').trim();
+  const departmentId = String(program?.departmentId || '').trim();
+  if (!programId) return [];
+  const orgId = toPublicId(program.orgId);
+  const allTeachers = await dataService.fetchAllData('teachers', {}, req.user);
+  const scopedTeachers = (Array.isArray(allTeachers) ? allTeachers : []).filter((row) => idsEqual(row?.orgId, orgId));
+  const personById = await schoolPersonAccessService.buildPersonByIdMap({
+    reqUser: req.user,
+    personIds: scopedTeachers.map((row) => row.personId)
+  });
+  const teacherNameById = {};
+  scopedTeachers.forEach((teacher) => {
+    const teacherId = String(teacher?.id || '').trim();
+    if (!teacherId) return;
+    const person = personById.get(toPublicId(teacher.personId));
+    teacherNameById[teacherId] = schoolPersonAccessService.formatPersonName(person, teacherId);
+  });
+  return teacherTeachingQualificationsService.listQualificationRowsForProgram(scopedTeachers, {
+    programId,
+    departmentId,
+    teacherNameById
+  });
+}
+
+async function buildProgramQualifiedTeacherUpdates(req, existingProgram, payload, programId) {
+  const orgId = toPublicId(payload?.orgId || existingProgram?.orgId);
+  const progId = String(programId || '').trim();
+  const newDepartmentId = String(payload?.departmentId || '').trim();
+  const oldDepartmentId = String(existingProgram?.departmentId || '').trim();
+  const departmentChanged = Boolean(newDepartmentId && oldDepartmentId && !idsEqual(newDepartmentId, oldDepartmentId));
+
+  const [allTeachers, programs, departments] = await Promise.all([
+    dataService.fetchAllData('teachers', {}, req.user),
+    dataService.fetchAllData('programs', {}, req.user),
+    dataService.fetchAllData('departments', {}, req.user)
+  ]);
+  const scopedTeachers = (Array.isArray(allTeachers) ? allTeachers : []).filter((row) => idsEqual(row?.orgId, orgId));
+  const teachersBefore = scopedTeachers.map((row) => ({
+    ...row,
+    teachingQualifications: Array.isArray(row?.teachingQualifications)
+      ? row.teachingQualifications.map((qualification) => ({ ...qualification }))
+      : []
+  }));
+
+  let workingTeachers = teachersBefore.map((row) => ({
+    ...row,
+    teachingQualifications: row.teachingQualifications.map((qualification) => ({ ...qualification }))
+  }));
+
+  if (departmentChanged) {
+    workingTeachers = teacherTeachingQualificationsService.migrateProgramQualificationDepartment(
+      workingTeachers,
+      progId,
+      newDepartmentId
+    );
+  }
+
+  const catalogContext = { orgId, programs, departments };
+  const updateMap = new Map();
+
+  if (departmentChanged) {
+    const migratedById = new Map(workingTeachers.map((row) => [String(row.id || '').trim(), row]));
+    teachersBefore.forEach((before) => {
+      const teacherId = String(before?.id || '').trim();
+      if (!teacherId) return;
+      const after = migratedById.get(teacherId);
+      if (!after) return;
+      if (JSON.stringify(before.teachingQualifications) !== JSON.stringify(after.teachingQualifications)) {
+        updateMap.set(teacherId, {
+          teacherId,
+          beforeTeachingQualifications: before.teachingQualifications,
+          teachingQualifications: after.teachingQualifications
+        });
+      }
+    });
+  }
+
+  if (Object.prototype.hasOwnProperty.call(req.body, 'programQualifiedTeachers')) {
+    const desiredRows = parseJsonSafe(req.body.programQualifiedTeachers, []);
+    if (!Array.isArray(desiredRows)) {
+      const error = new Error('Invalid qualified teachers payload.');
+      error.statusCode = 400;
+      throw error;
+    }
+    const reconcileUpdates = teacherTeachingQualificationsService.reconcileProgramQualifications({
+      teachers: workingTeachers,
+      programId: progId,
+      departmentId: newDepartmentId,
+      desiredRows,
+      catalogContext
+    });
+    const beforeById = new Map(teachersBefore.map((row) => [String(row.id || '').trim(), row]));
+    reconcileUpdates.forEach((update) => {
+      const teacherId = String(update.teacherId || '').trim();
+      if (!teacherId) return;
+      const before = beforeById.get(teacherId);
+      updateMap.set(teacherId, {
+        teacherId,
+        beforeTeachingQualifications: Array.isArray(before?.teachingQualifications) ? before.teachingQualifications : [],
+        teachingQualifications: update.teachingQualifications
+      });
+    });
+  }
+
+  return [...updateMap.values()];
+}
+
 async function renderProgramFormView(req, res, viewName) {
   try {
     const isEdit = !!req.params.id;
@@ -418,6 +538,13 @@ async function renderProgramFormView(req, res, viewName) {
       )
       .sort((a, b) => String(a.code || '').localeCompare(String(b.code || '')));
 
+    const canManageProgramQualifiedTeachers = isEdit
+      ? await evaluateCanManageProgramQualifiedTeachers(req.user)
+      : false;
+    const programQualifiedTeachers = isEdit
+      ? await buildProgramQualifiedTeachersForView(req, program)
+      : [];
+
     res.render(viewName, {
       title: isEdit ? `Edit Program: ${program.code || program.id}` : 'Create Program',
       program,
@@ -433,6 +560,8 @@ async function renderProgramFormView(req, res, viewName) {
       allFeeCategoryLabel: ALL_FEE_CATEGORIES_LABEL,
       programStatuses: PROGRAM_STATUSES,
       subjectTypes: SUBJECT_TYPES,
+      canManageProgramQualifiedTeachers,
+      programQualifiedTeachers,
       user: req.user,
       includeModal: true,
       actionStateId: req.actionStateId
@@ -479,10 +608,62 @@ exports.saveProgram = async (req, res) => {
     payload.terms = normalizeProgramTermsWithTransactionDefinitions(payload.terms, transactionDefinitions);
     if (!id && req.body.programId) payload.id = String(req.body.programId).trim();
 
+    const canManageProgramQualifiedTeachers = id ? await evaluateCanManageProgramQualifiedTeachers(req.user) : false;
+    const teacherQualificationUpdates = id && canManageProgramQualifiedTeachers
+      ? await buildProgramQualifiedTeacherUpdates(req, existingProgram, payload, id)
+      : [];
+
+    let txContext = null;
+    if (id && teacherQualificationUpdates.length) {
+      txContext = createTransactionContext({
+        name: 'program_save_qualified_teachers',
+        metadata: { programId: String(id || '').trim() }
+      });
+    }
+
     if (id) {
-      await dataService.updateData('programs', id, payload, req.user);
+      await dataService.updateData(
+        'programs',
+        id,
+        payload,
+        req.user,
+        txContext ? { transactionContext: txContext } : undefined
+      );
+      if (txContext) {
+        const programSnapshot = { ...existingProgram };
+        txContext.addCompensation(async () => {
+          await dataService.updateData('programs', id, programSnapshot, req.user);
+        }, { type: 'restore_program', programId: id });
+      }
     } else {
       await dataService.addData('programs', payload, req.user);
+    }
+
+    for (const update of teacherQualificationUpdates) {
+      const teacherId = String(update.teacherId || '').trim();
+      if (!teacherId) continue;
+      const before = Array.isArray(update.beforeTeachingQualifications) ? update.beforeTeachingQualifications : [];
+      await dataService.updateData(
+        'teachers',
+        teacherId,
+        { teachingQualifications: update.teachingQualifications },
+        req.user,
+        txContext ? { transactionContext: txContext } : undefined
+      );
+      if (txContext) {
+        txContext.addCompensation(async () => {
+          await dataService.updateData(
+            'teachers',
+            teacherId,
+            { teachingQualifications: before },
+            req.user
+          );
+        }, { type: 'restore_teacher_qualifications', teacherId });
+      }
+    }
+
+    if (txContext) {
+      await txContext.commit({ flow: 'program_save_qualified_teachers', programId: id });
     }
 
     if (isAjax(req)) return res.json({ status: 'success', message: 'Program saved successfully.' });

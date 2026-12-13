@@ -5,7 +5,11 @@ const routingRuleModel = require('../../models/school/taskRoutingRuleModel');
 const personDisplayNameService = require('../../services/school/personDisplayNameService');
 const schoolIdentityLookupService = require('../../services/school/schoolIdentityLookupService');
 const { requireCoreModule } = require('../../services/school/schoolCoreContracts');
-const { buildDataServiceQuery, normalizeSearchKeyword } = requireCoreModule('MVC/utils/generalTools');
+const paginate = requireCoreModule('MVC/utils/paginationHelper');
+const { stripPaginationFromQuery } = require('../../services/school/schoolPaginationUtils');
+const { isAjax, buildDataServiceQuery, normalizeSearchKeyword } = requireCoreModule('MVC/utils/generalTools');
+const { applyGenericFilter } = requireCoreModule('MVC/utils/queryEngine');
+const settingService = requireCoreModule('MVC/services/settingService');
 
 function getStatusCode(error, fallback = 500) {
   const status = Number(error?.statusCode || error?.status || fallback);
@@ -57,7 +61,15 @@ function resLocalSchoolDashboard(res) {
   return res?.locals?.schoolSectionDashboardHref || '/dashboard/section-nav/SCHOOL';
 }
 
-function baseViewModel(req, res, extra = {}) {
+async function resolveCanBrowseAllTasks(reqUser) {
+  return taskService.canBrowseAllTasksAsync(reqUser);
+}
+
+async function baseViewModel(req, res, extra = {}) {
+  const canBrowseAll = extra.canManageAll !== undefined
+    ? Boolean(extra.canManageAll)
+    : await resolveCanBrowseAllTasks(req.user);
+  const { canManageAll: _omitManageAll, ...restExtra } = extra;
   return {
     user: req.user,
     includeModal: true,
@@ -68,11 +80,11 @@ function baseViewModel(req, res, extra = {}) {
     formatSourceTypeLabel: taskModel.formatTaskSourceTypeLabel,
     assignmentStatuses: taskModel.TASK_ASSIGNMENT_STATUSES,
     assignmentFilters: ['all', 'mine', 'unassigned'],
-    canManageAll: taskService.isAdminViewer(req.user),
+    canManageAll: canBrowseAll,
     currentPersonId: String(personDisplayNameService.getUserPersonId(req.user) || '').trim(),
     canManageRouting: taskRoutingRuleService.isAdminViewer(req.user),
     schoolSectionDashboardHref: resLocalSchoolDashboard(res),
-    ...extra
+    ...restExtra
   };
 }
 
@@ -138,10 +150,31 @@ function buildRoutingRulePayload(body = {}) {
 
 async function showList(req, res) {
   try {
-    const tasks = await taskService.listVisibleTasks(req.user, req.query);
-    return res.render('school/task/list', baseViewModel(req, res, {
+    const canBrowseAll = await resolveCanBrowseAllTasks(req.user);
+    const query = await buildDataServiceQuery(req.query, { allowedExactKeys: null });
+    const searchDefaultKeyword = settingService.getValue('app', 'searchDefaultKeyword') || 'aaa';
+    if (query.q === searchDefaultKeyword) query.q = '';
+
+    const searchableFields = ['title', 'message', 'id', 'assignedPersonName', 'assignedPersonId', 'sourceId'];
+    let rows = await taskService.listVisibleTasks(req.user, stripPaginationFromQuery(query), { browseAll: canBrowseAll });
+    rows = applyGenericFilter(rows, stripPaginationFromQuery(query), { defaultSearchFields: searchableFields });
+    const { data, pagination } = paginate(rows, query.page, query.limit);
+
+    if (isAjax(req)) {
+      return res.json({ status: 'success', results: data, pagination });
+    }
+
+    return res.render('school/task/list', await baseViewModel(req, res, {
       title: 'School Task Center',
-      tasks,
+      canManageAll: canBrowseAll,
+      tableName: 'School_Tasks',
+      newUrl: 'school/tasks',
+      data,
+      tasks: data,
+      searchableFields,
+      includeModal_Table: true,
+      print: true,
+      pagination,
       filters: req.query || {}
     }));
   } catch (error) {
@@ -154,7 +187,7 @@ async function showDetail(req, res) {
     const rawTask = await taskService.getTaskById(req.params.id, req.user);
     const canManageTaskWorkflow = taskService.canManageTaskWorkflow(req.user, rawTask);
     const task = filterAssignmentsForViewer(req.user, rawTask);
-    return res.render('school/task/detail', baseViewModel(req, res, {
+    return res.render('school/task/detail', await baseViewModel(req, res, {
       title: 'School Task Detail',
       task,
       canManageTaskWorkflow,
@@ -168,7 +201,7 @@ async function showDetail(req, res) {
 async function showRouting(req, res) {
   try {
     const rules = await taskRoutingRuleService.listRoutingRules(req.user, req.query);
-    return res.render('school/task/routing', baseViewModel(req, res, {
+    return res.render('school/task/routing', await baseViewModel(req, res, {
       title: 'School Task Routing',
       rules,
       routingSourceTypes: routingRuleModel.TASK_ROUTING_SOURCE_TYPES,

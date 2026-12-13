@@ -61,6 +61,38 @@ function isTasksAdminViewer(user) {
   return isAdminForRequest(user, SECTIONS.SCHOOL_TASKS, OPERATIONS.READ_ALL);
 }
 
+async function isTasksFamilyAViewerAsync(user) {
+  if (!user) return false;
+  const orgId = user?.activeOrgId;
+  const sectionId = SECTIONS.SCHOOL_TASKS;
+
+  const readAllAuthority = await adminAuthorityService.resolveAdminAuthorityAsync({
+    user,
+    sectionId,
+    operationId: OPERATIONS.READ_ALL,
+    orgId,
+    section: { id: sectionId, category: 'SCHOOL' }
+  });
+  if (isFamilyABypassAdminAuthority(readAllAuthority)) {
+    return true;
+  }
+
+  const operationIds = [OPERATIONS.READ_ALL, OPERATIONS.READ, OPERATIONS.UPDATE];
+  for (const operationId of operationIds) {
+    const evaluation = await accessService.evaluateAccess({
+      user,
+      sectionId,
+      operationId,
+      orgId,
+      ipAddress: ''
+    });
+    if (!evaluation?.allowed) continue;
+    const { adminFamily } = await resolveOperationAdminAccess(evaluation);
+    if (adminFamily === 'A') return true;
+  }
+  return false;
+}
+
 function isNotificationCenterAdminViewer(user) {
   return isAdminForRequest(user, SECTIONS.SCHOOL_NOTIFICATION_CENTER, OPERATIONS.READ_ALL);
 }
@@ -385,6 +417,7 @@ module.exports = {
   isAdminForRequest,
   isAdminForRequestAsync,
   isTasksAdminViewer,
+  isTasksFamilyAViewerAsync,
   isNotificationCenterAdminViewer,
   isTaskRoutingAdminViewer,
   isStudentCaseRoutingAdminViewer,

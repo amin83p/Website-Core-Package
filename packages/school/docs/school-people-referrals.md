@@ -2,6 +2,10 @@
 
 Referrals is a **People** subsection (`SCHOOL_REFERRALS`, `/school/referrals`) for registering **referral contacts** in the active organization.
 
+## Teaching qualifications (teachers and programs)
+
+**Teaching qualifications** are stored on each **teacher** record (`teachers[].teachingQualifications`). The teacher edit form and the program edit form (**Qualified Teachers** tab) edit the same rows; saving either side updates teacher data. Program-side edits require **Teachers → Update** permission.
+
 ## Data
 
 | Item | Value |

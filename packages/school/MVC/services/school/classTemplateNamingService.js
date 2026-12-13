@@ -18,8 +18,9 @@ function cleanString(value, max = TITLE_MAX_LENGTH) {
 
 function normalizePeriod(value) {
   const raw = String(value || '').trim().toUpperCase();
-  if (raw === 'AM' || raw === 'PM') return raw;
-  throw new Error('Period must be AM or PM.');
+  if (raw === 'AM' || raw === 'PM' || raw === 'EVENING') return raw;
+  if (raw === 'EVE') return 'EVENING';
+  throw new Error('Period must be AM, PM, or Evening.');
 }
 
 function normalizeFormat(value) {

@@ -44,6 +44,7 @@ const schedulePersonNoteService = require('../../services/school/schedulePersonN
 const scheduleBuildTimingService = require('../../services/school/scheduleBuildTimingService');
 const schedulePersonIndexCacheService = require('../../services/school/schedulePersonIndexCacheService');
 const schedulePersonPrefetchService = require('../../services/school/schedulePersonPrefetchService');
+const timesheetSessionStudentLabelService = require('../../services/school/timesheetSessionStudentLabelService');
 const reportAssignmentSessionUtils = requireCoreModule('MVC/utils/reportAssignmentSessionUtils');
 const PERIOD_KEYS = Object.freeze(['day', 'week', 'month', 'season', 'year']);
 const PERIOD_LABELS = Object.freeze({
@@ -2356,6 +2357,9 @@ async function buildEventsForPersonAndRange({
         ? [...candidateClassIds]
         : [...classMap.keys()];
 
+    const departmentRows = await schoolDataService.fetchAllData('departments', {}, reqUser, accessContext);
+    const departmentCodeById = timesheetSessionStudentLabelService.buildDepartmentCodeMap(departmentRows);
+
     const events = [];
 
     const classScanResults = await runWithConcurrency(classIdsToScan, SCHEDULE_CLASS_FETCH_CONCURRENCY, async (classId) => {
@@ -2501,6 +2505,8 @@ async function buildEventsForPersonAndRange({
                 end: normalizeTime(session?.endTime),
                 classId,
                 className: String(className || '').trim() || `Class ${classId}`,
+                departmentCode: timesheetSessionStudentLabelService.resolveDepartmentCode(classDef, departmentCodeById),
+                departmentName: String(classDef?.deliveryDepartmentName || '').trim(),
                 classLifecycle,
                 duration: scheduleHours.duration,
                 scheduledDuration,
@@ -2628,7 +2634,7 @@ async function buildEventsForPersonAndRange({
     }
 
     const classIdsWithSessionsInRange = collectClassIdsWithSessionsInEvents(events);
-    const activeClasses = buildActiveClassesForSchedulePerson(classMap, classIdsWithSessionsInRange);
+    const activeClasses = buildActiveClassesForSchedulePerson(classMap, classIdsWithSessionsInRange, departmentCodeById);
 
     buildTimer.finish({
         personId: normalizedPersonId,
@@ -3435,7 +3441,7 @@ function isActiveClassForSchedulePicker(classRow = {}) {
     return status === 'active';
 }
 
-function buildScheduleClassPickerItem(classRow = {}) {
+function buildScheduleClassPickerItem(classRow = {}, departmentCodeById = new Map()) {
     const programTerm = Array.isArray(classRow?.allowedProgramTerms) ? classRow.allowedProgramTerms[0] : null;
     const subject = Array.isArray(classRow?.curriculum?.subjects) ? classRow.curriculum.subjects[0] : null;
     const termLabel = [programTerm?.termCode, programTerm?.termName].filter(Boolean).join(' - ');
@@ -3447,6 +3453,7 @@ function buildScheduleClassPickerItem(classRow = {}) {
         status: String(classRow?.status || '').trim(),
         programName: String(programTerm?.programName || '').trim(),
         termLabel: String(termLabel || '').trim(),
+        departmentCode: timesheetSessionStudentLabelService.resolveDepartmentCode(classRow, departmentCodeById),
         departmentName: String(classRow?.deliveryDepartmentName || '').trim(),
         registrationMode: lifecycle.registrationMode,
         lifecycle,
@@ -3465,7 +3472,7 @@ function collectClassIdsWithSessionsInEvents(events = []) {
     return ids;
 }
 
-function buildActiveClassesForSchedulePerson(classMap = new Map(), candidateClassIds = new Set()) {
+function buildActiveClassesForSchedulePerson(classMap = new Map(), candidateClassIds = new Set(), departmentCodeById = new Map()) {
     const items = [];
     const ids = candidateClassIds instanceof Set ? [...candidateClassIds] : (Array.isArray(candidateClassIds) ? candidateClassIds : []);
     ids.forEach((classId) => {
@@ -3473,7 +3480,7 @@ function buildActiveClassesForSchedulePerson(classMap = new Map(), candidateClas
         if (!normalizedId) return;
         const row = classMap.get(normalizedId);
         if (!row || !isActiveClassForSchedulePicker(row)) return;
-        const item = buildScheduleClassPickerItem(row);
+        const item = buildScheduleClassPickerItem(row, departmentCodeById);
         if (item.id) items.push(item);
     });
     items.sort((a, b) => String(a.title || a.id).localeCompare(String(b.title || b.id), undefined, { sensitivity: 'base' }));
@@ -3487,11 +3494,13 @@ async function listInstructorClassesForSchedule(req, res) {
         const activeOrgId = getActiveScheduleOrgId(req.user);
         const accessContext = schoolDataService.buildRouteAccessContext(req);
         const classes = await schoolDataService.fetchAllData('classes', {}, req.user, accessContext);
+        const departmentRows = await schoolDataService.fetchAllData('departments', {}, req.user, accessContext);
+        const departmentCodeById = timesheetSessionStudentLabelService.buildDepartmentCodeMap(departmentRows);
         const items = (Array.isArray(classes) ? classes : [])
             .filter((row) => isActiveClassForSchedulePicker(row))
             .filter((row) => !activeOrgId || idsEqual(row?.orgId, activeOrgId) || idsEqual(row?.organizationId, activeOrgId))
             .filter((row) => isUserInstructorOnClass(row, personId))
-            .map((row) => buildScheduleClassPickerItem(row))
+            .map((row) => buildScheduleClassPickerItem(row, departmentCodeById))
             .filter((row) => Boolean(row.id))
             .sort((a, b) => String(a.title || a.id).localeCompare(String(b.title || b.id), undefined, { sensitivity: 'base' }));
 

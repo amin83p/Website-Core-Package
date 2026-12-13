@@ -155,6 +155,145 @@
         setActiveRangeChip('week');
     }
 
+    function applyDefaultAdminTwoWeekRange() {
+        if (scheduleCalendarCore?.computeViewRange) {
+            const range = scheduleCalendarCore.computeViewRange('twoWeeks', '');
+            const startIso = String(range?.startDate || '').trim();
+            const endIso = String(range?.endDate || '').trim();
+            if (startIso && endIso) {
+                setDateRangeFromIso(startIso, endIso);
+                setActiveRangeChip('twoWeeks');
+                return;
+            }
+        }
+        const today = new Date();
+        const day = today.getDay() || 7;
+        const start = new Date(today);
+        start.setHours(-24 * (day - 1));
+        const end = new Date(start);
+        end.setDate(start.getDate() + 13);
+        setDateRange(start, end);
+        setActiveRangeChip('twoWeeks');
+    }
+
+    function applyDefaultDateRangeForViewer() {
+        if (canSelectAnyPerson) applyDefaultAdminTwoWeekRange();
+        else applyDefaultWeekRange();
+    }
+
+    function measureScheduleWeekGridHostWidth(container) {
+        const el = container || document.getElementById('visualDisplayArea');
+        if (!el) return 0;
+        return Math.max(0, el.clientWidth || el.offsetWidth || 0);
+    }
+
+    function resolveScheduleFortnightGutterWidth(narrowViewport) {
+        if (narrowViewport) return SCHEDULE_MOBILE_TIME_GUTTER_WIDTH;
+        return 76;
+    }
+
+    function computeAdminFortnightFitDayWidth(container) {
+        const narrowViewport = isScheduleNarrowViewport();
+        const width = measureScheduleWeekGridHostWidth(container);
+        if (!width) return { fits: true, dayWidth: SCHEDULE_MIN_DAY_WIDTH, available: 0 };
+        const gutter = resolveScheduleFortnightGutterWidth(narrowViewport);
+        const padding = narrowViewport ? 6 : 24;
+        const minDay = SCHEDULE_FORTNIGHT_MIN_DAY_WIDTH;
+        const available = Math.max(0, width - gutter - padding);
+        const dayWidth = Math.max(minDay, Math.floor(available / SCHEDULE_FORTNIGHT_DAY_COUNT));
+        const fits = Math.floor(available / SCHEDULE_FORTNIGHT_DAY_COUNT) >= minDay;
+        return { fits, dayWidth, available, gutter, minDay };
+    }
+
+    function adminFortnightRangeEligibleForMode(mode) {
+        if (!canSelectAnyPerson) return false;
+        const viewMode = String(mode || normalizedScheduleViewMode() || '').trim();
+        if (viewMode !== 'verticalTimeline') return false;
+        return estimateScheduleWeekCountForRange() >= 2;
+    }
+
+    function adminFortnightWouldFitAtCurrentWidth(container) {
+        return computeAdminFortnightFitDayWidth(container).fits;
+    }
+
+    function shouldUseAdminFortnightRangeLayout(mode) {
+        if (!adminFortnightRangeEligibleForMode(mode)) return false;
+        const container = document.getElementById('visualDisplayArea');
+        return adminFortnightWouldFitAtCurrentWidth(container);
+    }
+
+    function readScheduleDateRangeMenuToken() {
+        const menu = document.getElementById('scheduleDateRangeMenu');
+        const active = menu?.querySelector('.dropdown-item.active, [data-range-option].active');
+        return String(active?.dataset?.rangeOption || active?.dataset?.range || '').trim();
+    }
+
+    function syncResponsiveAdminScheduleRange() {
+        if (!canSelectAnyPerson) return false;
+        const mode = normalizedScheduleViewMode();
+        if (mode !== 'verticalTimeline') return false;
+        const container = document.getElementById('visualDisplayArea');
+        const days = scheduleRangeInclusiveDayCount();
+        const fortnightWouldFit = adminFortnightWouldFitAtCurrentWidth(container);
+        const shouldCollapseToSingleWeek = days > 7
+            && adminFortnightRangeEligibleForMode(mode)
+            && !fortnightWouldFit;
+        if (shouldCollapseToSingleWeek) {
+            if (!scheduleState.responsiveRangeBackup) {
+                const range = getScheduleRange();
+                scheduleState.responsiveRangeBackup = {
+                    startDate: range.startDate,
+                    endDate: range.endDate,
+                    rangeChip: readScheduleDateRangeMenuToken() || 'twoWeeks'
+                };
+                const weekEnd = scheduleCalendarCore?.addDaysIso
+                    ? scheduleCalendarCore.addDaysIso(range.startDate, 6)
+                    : range.endDate;
+                setDateRangeFromIso(range.startDate, weekEnd);
+                return true;
+            }
+            return false;
+        }
+        if (scheduleState.responsiveRangeBackup && fortnightWouldFit) {
+            const backup = scheduleState.responsiveRangeBackup;
+            scheduleState.responsiveRangeBackup = null;
+            setDateRangeFromIso(backup.startDate, backup.endDate);
+            if (backup.rangeChip) setActiveRangeChip(backup.rangeChip);
+            return true;
+        }
+        return false;
+    }
+
+    function estimateAdminFortnightRowCount() {
+        const days = scheduleRangeInclusiveDayCount();
+        return Math.max(1, Math.ceil(days / 14));
+    }
+
+    function resolveScheduleGridWeekMetrics(weekCountOverride, mode) {
+        const weekCount = Math.max(1, Number(weekCountOverride) || estimateScheduleWeekCountForRange());
+        const fortnight = shouldUseAdminFortnightRangeLayout(mode);
+        const layoutWeekRows = fortnight ? estimateAdminFortnightRowCount() : weekCount;
+        return { weekCount, layoutWeekRows, fortnight };
+    }
+
+    function syncAdminFortnightRangeLayout(mode, container) {
+        const el = container || document.getElementById('visualDisplayArea');
+        if (!el) return;
+        const fortnight = shouldUseAdminFortnightRangeLayout(mode);
+        el.classList.toggle('schedule-week-grid-continuous-range', fortnight);
+        el.classList.toggle('schedule-week-grid-fortnight-stack', fortnight);
+        el.classList.remove('schedule-week-grid-duo-row');
+    }
+
+    function scheduleRangeInclusiveDayCount() {
+        const range = getScheduleRange();
+        if (!range.startDate || !range.endDate) return 7;
+        if (scheduleCalendarCore?.daysBetweenInclusive) {
+            return Math.max(1, scheduleCalendarCore.daysBetweenInclusive(range.startDate, range.endDate));
+        }
+        return 7;
+    }
+
     const normalizeSessionStatus = (status) => String(status || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'scheduled';
     let sessionStatusMetaMap = new Map();
     function getStatusMeta(status) {
@@ -438,6 +577,37 @@
         return String(event?.className || event?.title || event?.label || event?.classId || 'Schedule Item').trim();
     }
 
+    function parseScheduleDepartmentCodeToken(label) {
+        const raw = String(label || '').trim();
+        if (!raw) return '';
+        const first = raw.split(/\s+/)[0];
+        if (/^[A-Za-z][A-Za-z0-9]{1,11}$/.test(first)) return first.toUpperCase();
+        return '';
+    }
+
+    function resolveScheduleEventDepartmentLabel(event) {
+        const fromEvent = String(event?.departmentCode || event?.deliveryDepartmentCode || '').trim();
+        if (fromEvent) return fromEvent.toUpperCase();
+        const classId = String(event?.classId || '').trim();
+        if (classId) {
+            const match = (scheduleState.activeClasses || []).find((row) => String(row?.id || '').trim() === classId);
+            const fromClass = String(match?.departmentCode || '').trim();
+            if (fromClass) return fromClass.toUpperCase();
+        }
+        const fromName = parseScheduleDepartmentCodeToken(event?.departmentName || event?.deliveryDepartmentName);
+        if (fromName) return fromName;
+        return '';
+    }
+
+    function getScheduleEventCardDisplayTitle(event) {
+        if (isReportScheduleEvent(event)) return getEventTitle(event);
+        if (isClassSessionScheduleEvent(event) || event?.isDraft === true) {
+            const dept = resolveScheduleEventDepartmentLabel(event);
+            if (dept) return dept;
+        }
+        return getEventTitle(event);
+    }
+
     function mapScheduleSliderToTrackStep(sliderValue) {
         const width = Math.max(SCHEDULE_MIN_DAY_WIDTH, Math.min(SCHEDULE_MAX_DAY_WIDTH, Math.round(Number(sliderValue) || SCHEDULE_DEFAULT_DAY_WIDTH)));
         const ratio = (width - SCHEDULE_MIN_DAY_WIDTH) / (SCHEDULE_MAX_DAY_WIDTH - SCHEDULE_MIN_DAY_WIDTH);
@@ -559,7 +729,7 @@
         if (!name) return '';
         return `<div class="schedule-event-student"><i class="bi bi-person-check-fill" aria-hidden="true"></i><span>${escapeHtml(name)}</span></div>`;
     }
-    function scheduleSessionSelectHtml(event) {
+    function scheduleSessionSelectHtml(event, options = {}) {
         if (!canSelectAnyPerson) return '';
         const key = scheduleSessionSelectionKey(event);
         if (!key) return '';
@@ -568,8 +738,13 @@
         const disabled = !checked && !canSelectScheduleSession(event);
         const icon = checked ? 'bi-check-lg' : (disabled ? 'bi-x-lg' : 'bi-plus-lg');
         const stateClass = checked ? ' is-selected' : (disabled ? ' is-disabled' : '');
+        const cornerTopRight = options?.corner === 'top-right';
+        const cornerClass = cornerTopRight ? ' schedule-session-select--modal-tr' : '';
+        const cornerStyle = cornerTopRight
+            ? ' style="position:absolute;top:2px;right:2px;left:auto;bottom:auto;z-index:27"'
+            : '';
         const title = checked ? 'Selected session' : (disabled ? 'Only sessions from the selected class can be selected' : 'Select session');
-        return `<label class="schedule-session-select${stateClass}" title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}"><input type="checkbox" class="form-check-input" data-schedule-session-select data-session-key="${escapeHtml(key)}" data-session-class-id="${escapeHtml(event?.classId || '')}" ${checked ? 'checked' : ''} ${disabled ? 'disabled' : ''}><span class="schedule-session-select-icon"><i class="bi ${escapeHtml(icon)}" aria-hidden="true"></i></span></label>`;
+        return `<label class="schedule-session-select${cornerClass}${stateClass}"${cornerStyle} title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}"><input type="checkbox" class="form-check-input" data-schedule-session-select data-session-key="${escapeHtml(key)}" data-session-class-id="${escapeHtml(event?.classId || '')}" ${checked ? 'checked' : ''} ${disabled ? 'disabled' : ''}><span class="schedule-session-select-icon"><i class="bi ${escapeHtml(icon)}" aria-hidden="true"></i></span></label>`;
     }
     function scheduleDraftSelectHtml(event) {
         if (!isScheduleOnScreenManageEnabled()) return '';
@@ -582,9 +757,9 @@
         const title = checked ? 'Selected staged session' : 'Select staged session';
         return `<label class="schedule-session-select schedule-draft-select${stateClass}" title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}"><input type="checkbox" class="form-check-input" data-schedule-draft-select data-draft-session-id="${escapeHtml(sessionId)}" ${checked ? 'checked' : ''}><span class="schedule-session-select-icon"><i class="bi ${escapeHtml(icon)}" aria-hidden="true"></i></span></label>`;
     }
-    function buildScheduleSelectionControlHtml(event) {
+    function buildScheduleSelectionControlHtml(event, options = {}) {
         if (event?.isDraft === true || event?.isStaged === true) return scheduleDraftSelectHtml(event);
-        return scheduleSessionSelectHtml(event);
+        return scheduleSessionSelectHtml(event, options);
     }
     function buildScheduleSessionSelectedClass(event) {
         if (event?.isDraft === true || event?.isStaged === true) {
@@ -601,9 +776,13 @@
         const selectionKey = scheduleSessionSelectionKey(event);
         return selectionKey && !canSelectScheduleSession(event) ? ' is-session-unselectable' : '';
     }
-    function formatScheduleClockTime(timeStr) {
-        if (scheduleCalendarCore?.formatClockTime) return scheduleCalendarCore.formatClockTime(timeStr);
+    function formatScheduleClockTime(timeStr, options = {}) {
+        if (scheduleCalendarCore?.formatClockTime) return scheduleCalendarCore.formatClockTime(timeStr, options);
         return String(timeStr || '').trim() || '-';
+    }
+
+    function formatScheduleCardClockTime(timeStr) {
+        return formatScheduleClockTime(timeStr, { alwaysShowMinutes: true, omitPeriod: true });
     }
 
     function formatScheduleClockRange(startStr, endStr) {
@@ -617,8 +796,8 @@
     }
 
     function buildScheduleEventTimeRangeHtml(startStr, endStr) {
-        const start = formatScheduleClockTime(startStr);
-        const end = formatScheduleClockTime(endStr);
+        const start = formatScheduleCardClockTime(startStr);
+        const end = formatScheduleCardClockTime(endStr);
         const rangeLabel = formatScheduleClockRange(startStr, endStr);
         const startHtml = escapeHtml(start || '-');
         if (!end || end === start) {
@@ -945,6 +1124,9 @@
     const SCHEDULE_DEFAULT_TIMELINE_END_HOUR = 22;
     const SCHEDULE_DEFAULT_DAY_WIDTH = 320;
     const SCHEDULE_MIN_DAY_WIDTH = 72;
+    /** Minimum per-day column width before admin two-week (14-column) layout collapses to one week. */
+    const SCHEDULE_FORTNIGHT_MIN_DAY_WIDTH = 40;
+    const SCHEDULE_FORTNIGHT_DAY_COUNT = 14;
     const SCHEDULE_MAX_DAY_WIDTH = 520;
     const SCHEDULE_DEFAULT_HOUR_SLOTS = SCHEDULE_DEFAULT_TIMELINE_END_HOUR - SCHEDULE_DEFAULT_TIMELINE_START_HOUR;
     const SCHEDULE_GRID_MIN_HEIGHT = 680;
@@ -1269,7 +1451,8 @@
         activeClassesByPersonId: {},
         activeClassFilterId: '',
         loadDurationMsByPersonId: {},
-        pendingLoadTiming: null
+        pendingLoadTiming: null,
+        responsiveRangeBackup: null
     };
 
     let scheduleHolidayFetchToken = 0;
@@ -1729,6 +1912,15 @@
         applySavedSessionScheduleUpdate, resolveStagingPassSessionIds, getSelectedDraftEvents,
         updateScheduleDraftSelectedControls, selectDraftSessionsInStagingPass,
         getStagedViewPaddingRangeOptions,
+        fetchPersonScheduleEventsForRange,
+        selectedScheduleRole,
+        showLoading: (options) => {
+            if (typeof global.showLoading === 'function') return global.showLoading(options);
+            return null;
+        },
+        hideLoading: (token) => {
+            if (typeof global.hideLoading === 'function') global.hideLoading(token ?? { force: true });
+        },
         openScheduleSessionBulkSelectModal,
         clearAllScheduleSelections,
         getPendingEnrollStudentsForClass,
@@ -1917,6 +2109,7 @@
             status: String(classMeta?.status || 'active').trim(),
             programName: String(classMeta?.programName || '').trim(),
             termLabel: String(classMeta?.termLabel || '').trim(),
+            departmentCode: String(classMeta?.departmentCode || classMeta?.departmentId || '').trim(),
             departmentName: String(classMeta?.departmentName || '').trim(),
             registrationMode: String(classMeta?.registrationMode || '').trim()
         };
@@ -2696,6 +2889,49 @@
             const key = buildSavedClassSessionStateKey(ev?.classId, ev?.sessionId, ev?.date);
             return !removeKeys.has(key);
         });
+    }
+
+    function scheduleEventMergeKey(event) {
+        if (!event || typeof event !== 'object') return '';
+        if (isClassSessionScheduleEvent(event)) {
+            return buildSavedClassSessionStateKey(event?.classId, event?.sessionId, event?.date);
+        }
+        if (isWorkSessionScheduleEvent(event)) {
+            const entryId = String(event?.activityEntryId || '').trim();
+            const activityId = String(event?.activityId || '').trim();
+            if (entryId) return `work::${entryId}::${activityId}`;
+        }
+        const id = String(event?.id || event?.sessionId || '').trim();
+        const date = normalizeBulkSelectIsoDate(event?.date);
+        return `ev::${id}::${date}`;
+    }
+
+    function mergePersonScheduleEventsIntoState(personId, events = []) {
+        const pid = String(personId || '').trim();
+        if (!pid) return 0;
+        const existing = Array.isArray(scheduleState.eventsByPersonId[pid])
+            ? scheduleState.eventsByPersonId[pid]
+            : [];
+        const index = new Map();
+        existing.forEach((event, rowIndex) => {
+            const key = scheduleEventMergeKey(event);
+            if (key) index.set(key, rowIndex);
+        });
+        const merged = existing.slice();
+        let added = 0;
+        (Array.isArray(events) ? events : []).forEach((event) => {
+            const key = scheduleEventMergeKey(event);
+            if (!key || key.endsWith('::')) return;
+            if (index.has(key)) {
+                merged[index.get(key)] = event;
+                return;
+            }
+            index.set(key, merged.length);
+            merged.push(event);
+            added += 1;
+        });
+        scheduleState.eventsByPersonId[pid] = merged;
+        return added;
     }
 
     function appendSavedClassSessionsToState(personId, events = []) {
@@ -6142,12 +6378,11 @@
                 if (stored === '0') return false;
             }
         } catch (error) { /* storage can be unavailable */ }
-        return window.matchMedia('(max-width: 767.98px)').matches;
+        return false;
     }
 
     function scheduleShouldFilterEmptyDays() {
         if (activePersonHasDraftStagedSessions()) return false;
-        if (isScheduleNarrowViewport()) return true;
         return scheduleState.hideEmptyDays === true;
     }
 
@@ -6352,11 +6587,15 @@
     const SCHEDULE_MOBILE_DAY_WIDTH = 62;
     const SCHEDULE_MOBILE_TIME_GUTTER_WIDTH = 44;
 
-    function computeScheduleGridViewportHeight(container, weekCount = 1) {
+    function computeScheduleGridViewportHeight(container, weekCount = 1, layoutWeekRowsOverride) {
         const el = container || document.getElementById('visualDisplayArea');
         if (!el) return SCHEDULE_GRID_MIN_HEIGHT;
         const top = el.getBoundingClientRect().top || 0;
-        const weeks = Math.max(1, Number(weekCount) || 1);
+        const metrics = resolveScheduleGridWeekMetrics(weekCount);
+        const weeks = Math.max(
+            1,
+            Number(layoutWeekRowsOverride ?? metrics.layoutWeekRows) || metrics.weekCount || 1
+        );
         const viewportRemainder = Math.max(SCHEDULE_GRID_MIN_HEIGHT, scheduleLayoutViewportHeight() - top - 16);
         const singleWeekHeight = Math.min(viewportRemainder, SCHEDULE_GRID_SINGLE_WEEK_MAX);
         if (weeks <= 1) {
@@ -6384,6 +6623,9 @@
         const calendarBody = document.querySelector('.schedule-calendar-card-body');
         calendarBody?.classList.remove('is-month-view');
         container?.classList.remove('schedule-month-view-host');
+        container?.classList.remove('schedule-week-grid-duo-row');
+        container?.classList.remove('schedule-week-grid-continuous-range');
+        container?.classList.remove('schedule-week-grid-fortnight-stack');
     }
 
     function syncScheduleCalendarCardBody(weekCount, gridHeight) {
@@ -6395,12 +6637,16 @@
         body.classList.toggle('schedule-calendar-card-body-multi-week', weeks > 1);
     }
 
-    function applyScheduleWeekGridHostSize(container, weekCountOverride) {
-        const weekCount = Math.max(1, Number(weekCountOverride) || estimateScheduleWeekCountForRange());
-        const height = computeScheduleGridViewportHeight(container, weekCount);
+    function applyScheduleWeekGridHostSize(container, weekCountOverride, mode) {
+        const metrics = resolveScheduleGridWeekMetrics(weekCountOverride, mode);
+        const height = computeScheduleGridViewportHeight(
+            container,
+            metrics.weekCount,
+            metrics.layoutWeekRows
+        );
         container.style.height = `${height}px`;
         container.style.minHeight = `${height}px`;
-        syncScheduleCalendarCardBody(weekCount, height);
+        syncScheduleCalendarCardBody(metrics.layoutWeekRows, height);
         return height;
     }
 
@@ -6412,11 +6658,17 @@
         const scrollEl = el?.querySelector('.session-cal-vertical-scroll');
         const weekRows = scrollEl ? scrollEl.querySelectorAll('.session-cal-week-row') : [];
         const weekCount = options.weekCountOverride || weekRows.length || estimateScheduleWeekCountForRange();
-        const gridHeight = applyScheduleWeekGridHostSize(el, weekCount);
-        const dayCount = Math.max(1, Number(el?.dataset?.sessionVisibleDayCount || options.dayCountOverride || 7));
+        const metrics = resolveScheduleGridWeekMetrics(weekCount, mode);
+        const gridHeight = applyScheduleWeekGridHostSize(el, weekCount, mode);
+        const fortnightLayout = shouldUseAdminFortnightRangeLayout(mode);
+        const dayCount = fortnightLayout
+            ? SCHEDULE_FORTNIGHT_DAY_COUNT
+            : Math.max(1, Number(el?.dataset?.sessionVisibleDayCount || options.dayCountOverride || 7));
 
         let dayWidth;
-        if (autoFit && scheduleCalendarCore?.computeAutoDayWidth) {
+        if (fortnightLayout && autoFit) {
+            dayWidth = computeAdminFortnightFitDayWidth(el).dayWidth;
+        } else if (autoFit && scheduleCalendarCore?.computeAutoDayWidth) {
             dayWidth = scheduleCalendarCore.computeAutoDayWidth(el, {
                 gutterWidth: narrowViewport ? SCHEDULE_MOBILE_TIME_GUTTER_WIDTH : 64,
                 dayCount,
@@ -6433,22 +6685,25 @@
 
         const scrollHeight = scrollEl?.clientHeight || Math.max(320, gridHeight - 12);
         const overheadPerWeek = SCHEDULE_GRID_WEEK_OVERHEAD;
-        const availableForGrid = Math.max(220, scrollHeight - weekCount * overheadPerWeek);
+        const layoutWeekRowsForOverhead = metrics.layoutWeekRows || weekCount;
+        const availableForGrid = Math.max(220, scrollHeight - layoutWeekRowsForOverhead * overheadPerWeek);
         const hourSlots = getScheduleMaxHourSlotsForLayout();
         const hourHeightMin = narrowViewport ? 22 : 34;
         const hourHeightMax = narrowViewport ? 40 : 72;
-        const hourHeight = Math.max(hourHeightMin, Math.min(hourHeightMax, Math.floor(availableForGrid / (hourSlots * weekCount))));
+        const layoutWeekRows = metrics.layoutWeekRows || weekCount;
+        const hourHeight = Math.max(hourHeightMin, Math.min(hourHeightMax, Math.floor(availableForGrid / (hourSlots * layoutWeekRows))));
         let trackStep = Math.max(76, Math.min(132, Math.round(hourHeight * 2.35)));
         if (mode === 'timeline' && scheduleState.horizontalSliderUserAdjusted) {
             trackStep = readScheduleTrackStepFromSlider(undefined, 'timeline');
         }
 
-        return { dayWidth, hourHeight, trackStep, autoFit, gridHeight, dayCount, weekCount, narrowViewport };
+        return { dayWidth, hourHeight, trackStep, autoFit, gridHeight, dayCount, weekCount, narrowViewport, fortnightLayout };
     }
 
     function applyScheduleWeekGridLayout(mode) {
         const container = document.getElementById('visualDisplayArea');
         if (!container || !container.classList.contains('schedule-week-grid-host')) return null;
+        syncAdminFortnightRangeLayout(mode, container);
         const isVertical = mode === 'verticalTimeline';
         const narrowViewport = isScheduleNarrowViewport();
         container.classList.toggle('session-cal-auto-day-width', isVertical && !scheduleState.verticalDayWidthUserAdjusted);
@@ -6461,7 +6716,11 @@
         container.style.setProperty('--session-hour-height', `${layout.hourHeight}px`);
         container.style.setProperty('--session-hour-slot-count', String(getScheduleMaxHourSlotsForLayout()));
         container.style.setProperty('--session-timeline-track-step', `${layout.trackStep}px`);
-        const timeGutterWidth = narrowViewport && isVertical ? SCHEDULE_MOBILE_TIME_GUTTER_WIDTH : 76;
+        const meridiemGutter = isVertical && container.classList.contains('session-cal-meridiem-time-gutter');
+        let timeGutterWidth = narrowViewport && isVertical ? SCHEDULE_MOBILE_TIME_GUTTER_WIDTH : 76;
+        if (meridiemGutter) {
+            timeGutterWidth = narrowViewport ? 68 : 76;
+        }
         container.style.setProperty('--session-time-gutter-width', `${timeGutterWidth}px`);
         if (mode === 'timeline') {
             applyHorizontalTimelineTrackLayout(container, layout.trackStep);
@@ -6649,20 +6908,29 @@
         if (!container || scheduleGridResizeObserver) return;
         scheduleGridResizeObserver = new ResizeObserver(() => {
             const mode = normalizedScheduleViewMode();
-            if (mode === 'calendar' || !container.classList.contains('schedule-week-grid-host')) return;
+            if (mode === 'calendar') return;
+            if (syncResponsiveAdminScheduleRange()) {
+                refreshScheduleActiveView();
+                return;
+            }
+            if (!container.classList.contains('schedule-week-grid-host')) return;
             applyScheduleWeekGridLayout(mode);
         });
         scheduleGridResizeObserver.observe(container);
-        let scheduleLastNarrowViewport = isScheduleNarrowViewport();
         window.addEventListener('resize', () => {
             const mode = normalizedScheduleViewMode();
-            const narrowNow = isScheduleNarrowViewport();
-            if (narrowNow !== scheduleLastNarrowViewport) {
-                scheduleLastNarrowViewport = narrowNow;
+            if (mode === 'calendar') return;
+            if (syncResponsiveAdminScheduleRange()) {
+                refreshScheduleActiveView();
+                return;
+            }
+            if (!container.classList.contains('schedule-week-grid-host')) return;
+            const prevFortnight = container.classList.contains('schedule-week-grid-continuous-range');
+            applyScheduleWeekGridLayout(mode);
+            const nextFortnight = container.classList.contains('schedule-week-grid-continuous-range');
+            if (prevFortnight !== nextFortnight) {
                 refreshScheduleActiveView();
             }
-            if (mode === 'calendar' || !container.classList.contains('schedule-week-grid-host')) return;
-            applyScheduleWeekGridLayout(mode);
         });
     }
 
@@ -7619,6 +7887,9 @@
     }
 
     function refreshScheduleActiveView() {
+        if (syncResponsiveAdminScheduleRange()) {
+            /* range changed — continue refresh with updated inputs */
+        }
         renderSchedulePersonTabs();
         const person = activeSchedulePerson();
         updateRoleOptionsForActivePerson();
@@ -7674,6 +7945,7 @@
             renderCalendarView(grouped, range.startDate, range.endDate, container);
             setSchedulePrintEnabled(true);
             syncScheduleAdminWeekRailVisibility();
+            syncScheduleReviewModalSelectionChrome();
             scheduleLoadTimingAfterPaint(person.id);
             return;
         }
@@ -7699,6 +7971,13 @@
         setSchedulePrintEnabled(true);
         if (typeof schedulePersistDraftBackup === 'function') schedulePersistDraftBackup();
         syncScheduleAdminWeekRailVisibility();
+        syncScheduleReviewModalSelectionChrome();
+    }
+
+    function syncScheduleReviewModalSelectionChrome() {
+        const modalApi = window.SessionEnrollmentCalendarModal;
+        if (!modalApi?.isOpen?.() || typeof modalApi.refreshPartialPickerFromState !== 'function') return;
+        modalApi.refreshPartialPickerFromState();
     }
 
     function mergeSessionManagementFlagsIntoPersonEvents(personId, flags = []) {
@@ -7796,6 +8075,51 @@
                 refreshScheduleActiveView();
             }
         }
+    }
+
+    async function fetchPersonScheduleEventsForRange(person, { startDate, endDate, updatePageDateRange = false, refreshMainView = false } = {}) {
+        if (!person?.id) return false;
+        const sliceStart = normalizeBulkSelectIsoDate(startDate);
+        const sliceEnd = normalizeBulkSelectIsoDate(endDate);
+        if (!sliceStart || !sliceEnd || compareBulkSelectIsoDates(sliceEnd, sliceStart) < 0) return false;
+        const role = person.id === scheduleState.activePersonId
+            ? String(selectedScheduleRole() || person.selectedRole || '').trim()
+            : String(person.selectedRole || '').trim();
+        person.selectedRole = role;
+        const params = new URLSearchParams({
+            personId: person.id,
+            startDate: sliceStart,
+            endDate: sliceEnd,
+            enrichment: 'minimal'
+        });
+        if (role) params.set('role', role);
+        const res = await fetch(`/school/schedules/api/person-schedule?${params.toString()}`, {
+            cache: 'no-store',
+            headers: { 'X-AJAX-Request': 'true', Accept: 'application/json' },
+            credentials: 'same-origin'
+        });
+        const result = await res.json();
+        const guarded = typeof window.applyGuardedApiResult === 'function'
+            ? await window.applyGuardedApiResult(result, { busyTitle: 'Schedule Load In Progress', replayTitle: 'Schedule Already Loaded' })
+            : { stop: false };
+        if (guarded.stop) return false;
+        if (!res.ok || result.status !== 'success') {
+            throw new Error(result.message || 'Unable to load schedule.');
+        }
+        mergePersonScheduleEventsIntoState(person.id, Array.isArray(result.events) ? result.events : []);
+        if (updatePageDateRange) {
+            const union = unionIsoDateRange(getScheduleRange(), sliceStart, sliceEnd);
+            if (union.changed && union.startDate && union.endDate) {
+                setDateRangeFromIso(union.startDate, union.endDate);
+                setActiveRangeChip('');
+                queueScheduleWorkspaceAutoPersist();
+                await syncScheduleHolidayDates();
+            }
+        }
+        if (refreshMainView && person.id === scheduleState.activePersonId) {
+            refreshScheduleActiveView();
+        }
+        return true;
     }
 
     async function loadSchedulePerson(person, options = {}) {
@@ -8077,7 +8401,7 @@ if (canSelectAnyPerson) {
         try {
             if (window.localStorage) window.localStorage.setItem(SCHEDULE_VIEW_MODE_STORAGE_KEY, 'verticalTimeline');
         } catch (error) { /* storage can be unavailable */ }
-        applyDefaultWeekRange();
+        applyDefaultDateRangeForViewer();
         refreshScheduleActiveView();
     });
 }
@@ -8472,12 +8796,15 @@ if (canLoadAllSchedules) {
 
     function buildScheduleWeekGridRenderOptions(mode) {
         const container = document.getElementById('visualDisplayArea');
+        const fortnight = shouldUseAdminFortnightRangeLayout(mode);
         const layout = computeScheduleWeekGridLayout(mode, container, {
-            weekCountOverride: estimateScheduleWeekCountForRange(),
-            dayCountOverride: 7
+            weekCountOverride: fortnight ? estimateAdminFortnightRowCount() : estimateScheduleWeekCountForRange(),
+            dayCountOverride: fortnight ? 14 : 7
         });
         return {
             ...buildScheduleWeekGridOptions(),
+            fortnightRangeBlocks: fortnight,
+            timeGutterMeridiemGroups: mode === 'verticalTimeline',
             timelineStartHour: getScheduleTimelinePresetBounds().startHour,
             timelineEndHour: getScheduleTimelinePresetBounds().endHour,
             resolveWeekTimelineBounds: (weekStart, weekEnd, weekDays, eventsByDate) => (
@@ -8532,7 +8859,7 @@ if (canLoadAllSchedules) {
 
     function buildScheduleVerticalBlockInner(ev, layout = {}) {
         const scd = window.ScheduleCompletionDisplay;
-                const eventTitle = getEventTitle(ev);
+                const eventTitle = getScheduleEventCardDisplayTitle(ev);
                 const cssClass = scheduleEventRoleClass(ev);
                 const scan = scd ? scd.resolveScheduleCompletionScan(ev, sessionStatusMetaMap) : null;
                 const embeddedReportsClass = buildScheduleEmbeddedReportsClass(ev);
@@ -8589,7 +8916,7 @@ if (canLoadAllSchedules) {
 
     function buildScheduleHorizontalBlockInner(ev, layout = {}) {
         const scd = window.ScheduleCompletionDisplay;
-                const eventTitle = getEventTitle(ev);
+                const eventTitle = getScheduleEventCardDisplayTitle(ev);
                 const cssClass = scheduleEventRoleClass(ev);
                 const scan = scd ? scd.resolveScheduleCompletionScan(ev, sessionStatusMetaMap) : null;
                 const embeddedReportsClass = buildScheduleEmbeddedReportsClass(ev);
@@ -8639,6 +8966,16 @@ if (canLoadAllSchedules) {
                 `;
     }
 
+    function buildSchedulePartialClassReviewTimeHtml(startStr, endStr) {
+        const compactStart = formatScheduleCompactClock(startStr);
+        const compactEnd = formatScheduleCompactClock(endStr);
+        const rangeLabel = formatScheduleClockRange(startStr, endStr);
+        if (!compactEnd || compactEnd === compactStart) {
+            return `<div class="event-meta session-cal-class-review-time" aria-label="${escapeHtml(rangeLabel)}"><span class="session-cal-class-review-time-line">${escapeHtml(compactStart || '-')}</span></div>`;
+        }
+        return `<div class="event-meta session-cal-class-review-time" aria-label="${escapeHtml(rangeLabel)}"><span class="session-cal-class-review-time-line">${escapeHtml(compactStart)}–${escapeHtml(compactEnd)}</span></div>`;
+    }
+
     function buildSchedulePartialClassReviewCompactInner(ev, layout = {}, orientation = 'vertical') {
         const scd = window.ScheduleCompletionDisplay;
         const cssClass = scheduleEventRoleClass(ev);
@@ -8649,14 +8986,16 @@ if (canLoadAllSchedules) {
         const blockClasses = scd
             ? scd.buildScheduleBlockClasses(scan, `${baseTag} ${cssClass}${overlapLaneClass} is-partial-class-review-compact`)
             : `${baseTag} ${cssClass}${overlapLaneClass} is-partial-class-review-compact`;
+        const selectedClass = buildScheduleSessionSelectedClass(ev);
         const unselectableClass = buildScheduleSessionUnselectableClass(ev);
         const mutedClass = buildScheduleClassFilterMutedClass(ev);
         const clickHandler = buildScheduleSessionBlockClickHandler(ev);
+        const selectionControl = buildScheduleSelectionControlHtml(ev, { corner: 'top-right' });
         const tipLabel = buildScheduleEventTooltip(ev, sessionStatusMetaMap, scan);
         const tipStyle = scheduleStatusTipStyle(ev, sessionStatusMetaMap);
         const inset = isTimeline ? 'position:absolute;inset:2px 2px 2px 2px;' : 'position:absolute;inset:2px;';
         return `
-            <div class="${blockClasses}${unselectableClass}${mutedClass}"
+            <div class="${blockClasses}${selectedClass}${unselectableClass}${mutedClass}"
                  style="${mergeScheduleBlockLayoutStyle(inset, scan)}"
                  ${buildScheduleSessionContextDataAttrs(ev)}
                  data-tip="${escapeHtml(tipLabel)}"
@@ -8666,7 +9005,8 @@ if (canLoadAllSchedules) {
                  aria-label="${escapeHtml(tipLabel)}"
                  tabindex="0"
                  ${clickHandler}>
-                <div class="event-meta session-cal-class-review-time">${buildScheduleEventTimeRangeHtml(ev.start, ev.end)}</div>
+                 ${selectionControl}
+                 ${buildSchedulePartialClassReviewTimeHtml(ev.start, ev.end)}
             </div>
         `;
     }
@@ -8678,15 +9018,28 @@ if (canLoadAllSchedules) {
         const rowClasses = scd
             ? scd.buildScheduleBlockClasses(scan, `session-day-card session-cal-class-review-list-card ${cssClass} is-partial-class-review-compact`)
             : `session-day-card session-cal-class-review-list-card ${cssClass} is-partial-class-review-compact`;
+        const selectedClass = buildScheduleSessionSelectedClass(ev);
         const unselectableClass = buildScheduleSessionUnselectableClass(ev);
         const mutedClass = buildScheduleClassFilterMutedClass(ev);
+        const selectionControl = buildScheduleSelectionControlHtml(ev, { corner: 'top-right' });
         const tipLabel = buildScheduleEventTooltip(ev, sessionStatusMetaMap, scan);
+        const tipStyle = scheduleStatusTipStyle(ev, sessionStatusMetaMap);
+        const compactStart = formatScheduleCompactClock(ev?.start);
+        const compactEnd = formatScheduleCompactClock(ev?.end);
+        const compactTime = (!compactEnd || compactEnd === compactStart)
+            ? (compactStart || '-')
+            : `${compactStart}–${compactEnd}`;
         return `
-            <div class="${rowClasses}${unselectableClass}${mutedClass}"
+            <div class="${rowClasses}${selectedClass}${unselectableClass}${mutedClass}"
                  ${buildScheduleSessionContextDataAttrs(ev)}
+                 data-tip="${escapeHtml(tipLabel)}"
+                 data-tip-bg="${escapeHtml(tipStyle.bg)}"
+                 data-tip-fg="${escapeHtml(tipStyle.fg)}"
+                 data-tip-border="${escapeHtml(tipStyle.border)}"
                  aria-label="${escapeHtml(tipLabel)}"
                  tabindex="0">
-                <div class="session-cal-class-review-list-time">${escapeHtml(formatScheduleClockRange(ev?.start, ev?.end))}</div>
+                ${selectionControl}
+                <div class="session-cal-class-review-list-time"><span class="session-cal-class-review-time-line">${escapeHtml(compactTime)}</span></div>
             </div>
         `;
     }
@@ -8706,7 +9059,7 @@ if (canLoadAllSchedules) {
             container.innerHTML = `<div class="alert alert-warning">Calendar layout is unavailable.</div>`;
             return false;
         }
-        applyScheduleWeekGridHostSize(container, estimateScheduleWeekCountForRange());
+        applyScheduleWeekGridHostSize(container, estimateScheduleWeekCountForRange(), 'timeline');
         const preparedEventsByDate = prepareEventsByDateForTimelineGrid(eventsByDate);
         return scheduleCalendarCore.renderHorizontalWeekGrid(preparedEventsByDate, container, null, buildScheduleWeekGridRenderOptions('timeline'));
     }
@@ -8716,22 +9069,18 @@ if (canLoadAllSchedules) {
             container.innerHTML = `<div class="alert alert-warning">Calendar layout is unavailable.</div>`;
             return false;
         }
-        applyScheduleWeekGridHostSize(container, estimateScheduleWeekCountForRange());
+        const verticalFortnight = shouldUseAdminFortnightRangeLayout('verticalTimeline');
+        applyScheduleWeekGridHostSize(
+            container,
+            verticalFortnight ? estimateAdminFortnightRowCount() : estimateScheduleWeekCountForRange(),
+            'verticalTimeline'
+        );
         const preparedEventsByDate = prepareEventsByDateForTimelineGrid(eventsByDate);
         return scheduleCalendarCore.renderVerticalWeekGrid(preparedEventsByDate, container, null, buildScheduleWeekGridRenderOptions('verticalTimeline'));
     }
 
     function formatScheduleCompactClock(timeStr) {
-        const raw = String(timeStr || '').trim();
-        const match = raw.match(/^(\d{1,2}):(\d{2})$/);
-        if (!match) return raw || '-';
-        const hour = Number(match[1]);
-        const minute = Number(match[2]);
-        if (!Number.isFinite(hour) || !Number.isFinite(minute)) return raw;
-        const period = hour >= 12 ? 'p' : 'a';
-        const h12 = hour % 12 === 0 ? 12 : hour % 12;
-        if (minute === 0) return `${h12}${period}`;
-        return `${h12}:${String(minute).padStart(2, '0')}${period}`;
+        return formatScheduleCardClockTime(timeStr);
     }
 
     function sortScheduleDayEvents(events) {
@@ -8756,7 +9105,7 @@ if (canLoadAllSchedules) {
         const compactEnd = formatScheduleCompactClock(event?.end);
         const timeLabel = compactEnd && compactEnd !== compactStart
             ? `${compactStart}–${compactEnd}`
-            : (formatScheduleClockRange(event?.start, event?.end) || compactStart);
+            : (compactStart || '-');
         const makeupMark = scd?.isMakeupRequiredDisplayEvent && scd.isMakeupRequiredDisplayEvent(event)
             ? '<span class="cal-session-makeup">M</span>'
             : '';
@@ -8941,7 +9290,48 @@ if (canLoadAllSchedules) {
         return true;
     };
 
+    const SCHEDULE_TIP_TARGET_SELECTOR = [
+        '#visualDisplayArea .event-block[data-tip]',
+        '#visualDisplayArea .vertical-event-block[data-tip]',
+        '#visualDisplayArea .cal-session-chip[data-tip]',
+        '#sessionEnrollmentCalendarHost .event-block[data-tip]',
+        '#sessionEnrollmentCalendarHost .vertical-event-block[data-tip]',
+        '#sessionEnrollmentCalendarHost .session-cal-class-review-list-card[data-tip]',
+        '#sessionEnrollmentCalendarHost .session-day-card[data-tip]'
+    ].join(', ');
+
+    function handleScheduleSessionSelectionClick(event) {
+        if (!canSelectAnyPerson) return false;
+        const input = event.target.closest('[data-schedule-session-select]');
+        const label = event.target.closest('.schedule-session-select:not(.schedule-draft-select)');
+        const card = event.target.closest('[data-schedule-session-key]');
+        const selectedClassId = activeScheduleSelectedClassId();
+        if (!input && !label && !card) return false;
+        if (countActiveDraftSelectedSessions() > 0) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (typeof uiAlert === 'function') {
+                uiAlert('Clear staged session selections before selecting saved sessions.', 'Saved session selection', { icon: 'info' });
+            }
+            return true;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        const checkbox = input || label?.querySelector('[data-schedule-session-select]') || card?.querySelector('[data-schedule-session-select]');
+        const key = String((checkbox?.getAttribute('data-session-key') || card?.getAttribute('data-schedule-session-key') || '')).trim();
+        const classId = String(checkbox?.getAttribute('data-session-class-id') || scheduleSessionClassIdFromKey(key)).trim();
+        const selectionSet = getActiveScheduleSelectionSet();
+        if (!key || checkbox?.disabled) return true;
+        if (!selectionSet.has(key) && selectedClassId && selectedClassId !== classId) return true;
+        const nextChecked = !selectionSet.has(key);
+        if (nextChecked) selectionSet.add(key);
+        else selectionSet.delete(key);
+        refreshScheduleActiveView();
+        return true;
+    }
+
     const visualArea = document.getElementById('visualDisplayArea');
+    const sessionCalendarHost = document.getElementById('sessionEnrollmentCalendarHost');
     visualArea.addEventListener('click', (event) => {
         const infoBtn = event.target.closest('.schedule-event-info-btn');
         if (infoBtn) {
@@ -8979,51 +9369,45 @@ if (canLoadAllSchedules) {
             window.open(manageUrl, '_blank', 'noopener');
             return;
         }
-        const input = event.target.closest('[data-schedule-session-select]');
-        const label = event.target.closest('.schedule-session-select:not(.schedule-draft-select)');
-        const card = event.target.closest('[data-schedule-session-key]');
-        const selectedClassId = activeScheduleSelectedClassId();
-        if (!input && !label && !card) return;
-        if (countActiveDraftSelectedSessions() > 0) {
-            event.preventDefault();
-            event.stopPropagation();
-            if (typeof uiAlert === 'function') {
-                uiAlert('Clear staged session selections before selecting saved sessions.', 'Saved session selection', { icon: 'info' });
-            }
-            return;
-        }
-        event.preventDefault();
-        event.stopPropagation();
-        const checkbox = input || label?.querySelector('[data-schedule-session-select]') || card?.querySelector('[data-schedule-session-select]');
-        const key = String((checkbox?.getAttribute('data-session-key') || card?.getAttribute('data-schedule-session-key') || '')).trim();
-        const classId = String(checkbox?.getAttribute('data-session-class-id') || scheduleSessionClassIdFromKey(key)).trim();
-        const selectionSet = getActiveScheduleSelectionSet();
-        if (!key || checkbox?.disabled) return;
-        if (!selectionSet.has(key) && selectedClassId && selectedClassId !== classId) return;
-        const nextChecked = !selectionSet.has(key);
-        if (nextChecked) selectionSet.add(key);
-        else selectionSet.delete(key);
-        refreshScheduleActiveView();
+        if (handleScheduleSessionSelectionClick(event)) return;
     }, true);
-    visualArea.addEventListener('pointerover', (event) => {
+    if (sessionCalendarHost) {
+        sessionCalendarHost.addEventListener('click', (event) => {
+            const infoBtn = event.target.closest('.schedule-event-info-btn');
+            if (infoBtn) {
+                event.preventDefault();
+                event.stopPropagation();
+                const block = infoBtn.closest('[data-tip]');
+                if (!block) return;
+                if (scheduleTipAnchor === block && scheduleTipEl.classList.contains('is-visible')) {
+                    hideScheduleTip();
+                    return;
+                }
+                showScheduleTip(block);
+                return;
+            }
+            if (handleScheduleSessionSelectionClick(event)) return;
+        }, true);
+    }
+    document.addEventListener('pointerover', (event) => {
         if (!shouldUseScheduleHoverTips()) return;
-        const target = event.target.closest('.event-block[data-tip], .vertical-event-block[data-tip], .cal-session-chip[data-tip]');
-        if (!target || !visualArea.contains(target)) return;
+        const target = event.target.closest(SCHEDULE_TIP_TARGET_SELECTOR);
+        if (!target) return;
         showScheduleTip(target);
     });
-    visualArea.addEventListener('pointerout', (event) => {
-        const target = event.target.closest('.event-block[data-tip], .vertical-event-block[data-tip], .cal-session-chip[data-tip]');
+    document.addEventListener('pointerout', (event) => {
+        const target = event.target.closest(SCHEDULE_TIP_TARGET_SELECTOR);
         if (!target) return;
         const next = event.relatedTarget;
         if (next && target.contains(next)) return;
         hideScheduleTip();
     });
-    visualArea.addEventListener('focusin', (event) => {
-        const target = event.target.closest('.event-block[data-tip], .vertical-event-block[data-tip], .cal-session-chip[data-tip]');
+    document.addEventListener('focusin', (event) => {
+        const target = event.target.closest(SCHEDULE_TIP_TARGET_SELECTOR);
         if (target) showScheduleTip(target);
     });
-    visualArea.addEventListener('focusout', (event) => {
-        const target = event.target.closest('.event-block[data-tip], .vertical-event-block[data-tip]');
+    document.addEventListener('focusout', (event) => {
+        const target = event.target.closest(SCHEDULE_TIP_TARGET_SELECTOR);
         if (!target) return;
         const next = event.relatedTarget;
         if (next && target.contains(next)) return;
@@ -9103,7 +9487,7 @@ if (canLoadAllSchedules) {
 
                 setDateRange(start, end);
             } else {
-                applyDefaultWeekRange();
+                applyDefaultDateRangeForViewer();
             }
             refreshScheduleViewWithHolidays();
             await loadActiveSchedulePerson();
@@ -9150,7 +9534,9 @@ if (canLoadAllSchedules) {
         if (hasSavedWorkspace && !hasUrlDateRange) {
             beginSuppressWorkspaceAutoPersist();
             try {
-                if (savedPrefs.startDate && savedPrefs.endDate) {
+                if (canSelectAnyPerson) {
+                    applyDefaultAdminTwoWeekRange();
+                } else if (savedPrefs.startDate && savedPrefs.endDate) {
                     document.getElementById('sch_startDate').value = savedPrefs.startDate;
                     document.getElementById('sch_endDate').value = savedPrefs.endDate;
                 } else {
@@ -9203,7 +9589,7 @@ if (canLoadAllSchedules) {
             return;
         }
 
-        applyDefaultWeekRange();
+        applyDefaultDateRangeForViewer();
         if (!canSelectAnyPerson && initialLockedPersonId) {
             addSchedulePerson({
                 id: initialLockedPersonId,
@@ -9458,8 +9844,15 @@ if (canLoadAllSchedules) {
         });
     }
     document.documentElement.classList.add(
+        'schedule-master-schedule-page',
         canSelectAnyPerson ? 'schedule-master-admin-viewer' : 'schedule-master-self-viewer'
     );
+    if (typeof applyAppPageWidth === 'function' && typeof getStoredAppPageWidth === 'function') {
+        applyAppPageWidth('full', { persist: false });
+        window.addEventListener('pagehide', () => {
+            applyAppPageWidth(getStoredAppPageWidth(), { persist: false });
+        });
+    }
     bindScheduleAdminWeekRail();
     scheduleState.onScreenManageEnabled = false;
     saveScheduleOnScreenManageEnabled(false);

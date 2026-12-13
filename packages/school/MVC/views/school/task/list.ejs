@@ -12,19 +12,20 @@
     '<a href="' + schoolSectionDashboardHref + '" class="school-navigator-dashboard btn btn-filled btn-secondary btn-md mb-2"><i class="bi bi-speedometer2 me-1"></i> School Dashboard</a>',
     '<a href="/dashboard/section-nav/SCHOOL_ACADEMIA" class="school-navigator-dashboard btn btn-filled btn-secondary mb-2 btn-md"><i class="bi bi-journal-bookmark me-1"></i> School Academia</a>'
   ];
-  if (canManageRouting) {
-    headerButtons.push('<a href="/school/tasks/routing" class="school-navigator-dashboard btn btn-outline-primary mb-2 btn-md"><i class="bi bi-diagram-3 me-1"></i> Routing Rules</a>');
-  }
+  const taskManageBtns = canManageRouting
+    ? ['<a href="/school/tasks/routing" class="btn btn-outline-primary btn-md mb-2"><i class="bi bi-diagram-3 me-1"></i> Routing Rules</a>']
+    : [];
 %>
 <%- include('partials/tablePages-start', {
   title,
-  newUrl: null,
+  newUrl,
   newLabel: null,
   user,
-  tableName: 'school_tasks',
+  tableName,
   btn_export: true,
-  print: false,
-  headerManageBtns: headerButtons
+  print,
+  headerManageBtns: headerButtons,
+  manageBtns: taskManageBtns
 }) %>
 
 <div class="card border-0 shadow-sm mb-3">
@@ -112,25 +113,19 @@
 </div>
 
 <%- include('partials/tablePages-search', {
-  placeholder: 'Search tasks...',
-  fields: [
-    { name: 'status', label: 'Status', type: 'select', options: statuses || [] },
-    { name: 'severity', label: 'Severity', type: 'select', options: severities || [] },
-    { name: 'sourceType', label: 'Source', type: 'select', options: sourceTypes || [] },
-    { name: 'assignment', label: 'Assignment', type: 'select', options: assignmentFilters || [] }
-  ]
+  placeholder: 'Search tasks by title, message, person, or source...'
 }) %>
 
 <div class="table-scroll-wrapper" data-floating-row-actions="true">
   <table class="table-responsive size-md" id="first-table">
     <thead>
       <tr>
-        <th class="ps-4">Task</th>
-        <th>Source</th>
-        <th>Assigned</th>
-        <th>Severity</th>
-        <th>Status</th>
-        <th>Updated</th>
+        <th class="draggable ps-4" data-column="title">Task</th>
+        <th class="draggable" data-column="source">Source</th>
+        <th class="draggable" data-column="assigned">Assigned</th>
+        <th class="draggable" data-column="severity">Severity</th>
+        <th class="draggable" data-column="status">Status</th>
+        <th class="draggable" data-column="updated">Updated</th>
         <th class="text-end pe-4">Actions</th>
       </tr>
     </thead>
@@ -151,8 +146,8 @@
         <% if (severity === 'warning') severityBadge = 'bg-warning text-dark'; %>
         <% if (severity === 'urgent') severityBadge = 'bg-danger'; %>
         <% if (severity === 'error') severityBadge = 'bg-dark'; %>
-        <tr>
-          <td class="ps-4">
+        <tr data-entity-row-id="<%= row.id %>">
+          <td class="ps-4" data-sort-value="<%= row.title || row.id %>">
             <div class="fw-bold text-primary"><a href="/school/tasks/detail/<%= row.id %>"><%= row.title || row.id %></a></div>
             <div class="small text-muted"><%= row.message || '-' %></div>
             <div class="x-small text-muted font-monospace"><%= row.id %></div>
@@ -171,7 +166,7 @@
           </td>
           <td><span class="badge <%= severityBadge %>"><%= severity.toUpperCase() %></span></td>
           <td><span class="badge <%= statusBadge %>"><%= status.replace(/_/g, ' ').toUpperCase() || 'UNKNOWN' %></span></td>
-          <td class="small text-muted"><%= row.audit?.lastUpdateDateTime || row.createdAt || '-' %></td>
+          <td class="small text-muted" data-sort-value="<%= row.audit?.lastUpdateDateTime || row.createdAt || '' %>"><%= row.audit?.lastUpdateDateTime || row.createdAt || '-' %></td>
           <td class="table-actions text-end pe-4">
             <div class="row-actions-wrap">
               <button type="button" class="btn btn-secondary btn-sm btn-row-actions-toggle" data-row-actions-id="<%= row.id %>" title="Task Actions">
@@ -204,15 +199,12 @@
   </table>
 </div>
 
-<div class="row align-items-center mt-3 bg-white p-3 border rounded shadow-sm g-0">
-  <div class="col-md-12 text-center text-md-start">
-    <span class="text-muted small" style="font-weight: 500;">
-      Showing <span class="text-dark"><%= (tasks || []).length %></span> task(s)
-    </span>
-  </div>
-</div>
+<%- include('partials/pagination', {
+  pagination,
+  filters,
+  baseUrlPath: newUrl
+}) %>
 
-<span id="urlRef" data-id="school/tasks" hidden></span>
 <%- include('partials/modal_GenericPicker', { user }) %>
 <%- include('partials/tablePages-end') %>
 
@@ -450,7 +442,7 @@
       if (hasExplicitScope) {
         const assignment = String(params.get('assignment') || '').trim().toLowerCase();
         const assignedPersonId = String(params.get('assignedPersonId') || '').trim();
-        showAll = assignment !== 'mine' && !assignedPersonId;
+        showAll = assignment !== 'mine' || Boolean(assignedPersonId);
         writeTaskAdminShowAll(showAll);
       } else if (!showAll) {
         window.location.replace(buildTaskListUrl(false, collectTaskFilterParams()));

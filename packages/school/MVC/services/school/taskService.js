@@ -118,6 +118,12 @@ function isAdminViewer(user) {
   return schoolAdminAccessService.isTasksAdminViewer(user);
 }
 
+async function canBrowseAllTasksAsync(user) {
+  if (!user) return false;
+  if (isAdminViewer(user)) return true;
+  return schoolAdminAccessService.isTasksFamilyAViewerAsync(user);
+}
+
 function canManageTaskWorkflow(user, task) {
   if (isAdminViewer(user)) return true;
   if (isAssignedToActor(task, user)) return true;
@@ -576,9 +582,12 @@ async function deleteTask(reqUser, id) {
   };
 }
 
-async function listVisibleTasks(reqUser, filters = {}) {
+async function listVisibleTasks(reqUser, filters = {}, options = {}) {
   const query = {};
-  const adminViewer = isAdminViewer(reqUser);
+  const browseAll = options.browseAll !== undefined
+    ? Boolean(options.browseAll)
+    : await canBrowseAllTasksAsync(reqUser);
+  const adminViewer = isAdminViewer(reqUser) || browseAll;
   const status = cleanString(filters.status, 40).toLowerCase();
   if (status) query.status = status;
   const severity = cleanString(filters.severity, 40).toLowerCase();
@@ -587,10 +596,13 @@ async function listVisibleTasks(reqUser, filters = {}) {
   if (sourceType) query.sourceType = sourceType;
   const assignedRole = cleanString(filters.assignedRole, 120);
   if (assignedRole) query.assignedRole = assignedRole;
-  const assignedPersonId = toPublicId(filters.assignedPersonId || '');
+  let assignedPersonId = toPublicId(filters.assignedPersonId || '');
   const assignment = cleanString(filters.assignment, 40).toLowerCase();
   const currentPersonId = personDisplayNameService.getUserPersonId(reqUser);
   if (assignment === 'mine' && !currentPersonId) return [];
+  if (assignedPersonId && !adminViewer) {
+    assignedPersonId = '';
+  }
 
   const rows = await schoolRepositories.tasks.list(normalizeQueryScope(reqUser, query));
   const statusWeight = { open: 0, in_progress: 1, resolved: 2, dismissed: 3 };
@@ -1234,6 +1246,7 @@ module.exports = {
   getActorId,
   getActorName,
   isAdminViewer,
+  canBrowseAllTasksAsync,
   canManageTaskWorkflow,
   listVisibleTasks,
   getTaskById,

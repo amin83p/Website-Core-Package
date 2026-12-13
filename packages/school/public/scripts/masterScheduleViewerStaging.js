@@ -1397,6 +1397,18 @@
                         : closeInfo;
                     deps.focusScheduleTimelineOnFirstStagedSession(date);
                 };
+            const resolveExistingEventsForReview = () => {
+                const activePerson = deps.activeSchedulePerson();
+                let rows = deps.getScheduleEventsForPerson(activePerson?.id || '')
+                    .filter((ev) => ev?.isDraft !== true)
+                    .filter((ev) => allClassesReview
+                        ? isSavedClassSessionEvent(ev)
+                        : (String(ev?.classId || '') === scheduleStageClassContext.classId));
+                if (filterNoEnrollmentOnly) {
+                    rows = rows.filter((ev) => ev?.hasExpectedEnrollment === false);
+                }
+                return rows;
+            };
             window.SessionEnrollmentCalendarModal.open({
                 mode: 'partial',
                 classId: scheduleStageClassContext.classId,
@@ -1415,7 +1427,41 @@
                 onClose,
                 partialClassScheduleReview: partialClassScheduleReview === true,
                 partialAllClassesReview: allClassesReview,
-                filterNoEnrollmentOnly: filterNoEnrollmentOnly === true
+                filterNoEnrollmentOnly: filterNoEnrollmentOnly === true,
+                resolveExistingEventsForReview: partialClassScheduleReview ? resolveExistingEventsForReview : null,
+                onExtendLoadedWeek: partialClassScheduleReview ? async ({ direction, startDate: modalStart, endDate: modalEnd }) => {
+                    const activePerson = deps.activeSchedulePerson();
+                    const core = deps.scheduleCalendarCore;
+                    const fetchFn = deps.fetchPersonScheduleEventsForRange;
+                    if (!activePerson?.id || !core?.mondayOfWeek || !core?.addDaysIso || typeof fetchFn !== 'function') {
+                        throw new Error('Unable to load more weeks for this review.');
+                    }
+                    const start = core.normalizeDateOnly(modalStart);
+                    const end = core.normalizeDateOnly(modalEnd);
+                    if (!start || !end) return null;
+                    let sliceStart = '';
+                    let sliceEnd = '';
+                    let nextStart = start;
+                    let nextEnd = end;
+                    if (direction === 'before') {
+                        const weekStart = core.mondayOfWeek(start);
+                        sliceStart = core.addDaysIso(weekStart, -7);
+                        sliceEnd = core.addDaysIso(sliceStart, 6);
+                        nextStart = sliceStart;
+                    } else {
+                        const weekStart = core.mondayOfWeek(end);
+                        sliceStart = core.addDaysIso(weekStart, 7);
+                        sliceEnd = core.addDaysIso(sliceStart, 6);
+                        nextEnd = sliceEnd;
+                    }
+                    await fetchFn(activePerson, {
+                        startDate: sliceStart,
+                        endDate: sliceEnd,
+                        updatePageDateRange: false,
+                        refreshMainView: false
+                    });
+                    return { startDate: nextStart, endDate: nextEnd };
+                } : null
             });
             return true;
         }
@@ -1496,49 +1542,208 @@
             }
         }
 
-        function openReviewClassScheduleForCurrentClass() {
-            const person = deps.activeSchedulePerson();
-            const classId = String(scheduleStageClassContext?.classId || '').trim();
-            if (!person?.id || !classId) return;
-            const filterNoEnrollmentOnly = reviewClassScheduleOpenOptions.filterNoEnrollmentOnly === true;
-            const allClassesReview = isScheduleReviewAllClassesId(classId);
-            let savedEvents = deps.getScheduleEventsForPerson(person.id)
+        function countScheduleWeeksInIsoRange(startDate, endDate) {
+            const core = deps.scheduleCalendarCore;
+            const start = String(startDate || '').trim();
+            const end = String(endDate || '').trim();
+            if (!start || !end || !core?.buildWeekBlocks) return 1;
+            const blocks = core.buildWeekBlocks({
+                startDate: start,
+                endDate: end,
+                preset: 'custom',
+                anchorDate: start
+            });
+            return Math.max(1, blocks.length || 1);
+        }
+
+        function resolveClassReviewModalRangeFromPage() {
+            const core = deps.scheduleCalendarCore;
+            const norm = core?.normalizeDateOnly
+                ? (value) => core.normalizeDateOnly(value)
+                : (value) => String(value || '').trim();
+            const page = typeof deps.getScheduleRange === 'function' ? deps.getScheduleRange() : {};
+            const pageStart = norm(page?.startDate || '');
+            const pageEnd = norm(page?.endDate || '');
+            if (!pageStart || !pageEnd) {
+                return {
+                    startDate: '',
+                    endDate: '',
+                    contentStart: '',
+                    contentEnd: '',
+                    pageWeekCount: 0
+                };
+            }
+            const pageWeekCount = countScheduleWeeksInIsoRange(pageStart, pageEnd);
+            const contentStartMonday = core?.mondayOfWeek ? core.mondayOfWeek(pageStart) : pageStart;
+            let contentStart = contentStartMonday;
+            let contentEnd = pageEnd;
+            if (pageWeekCount < 5) {
+                contentEnd = core?.addDaysIso
+                    ? norm(core.addDaysIso(contentStartMonday, (5 * 7) - 1))
+                    : pageEnd;
+            }
+            const displayStart = core?.addDaysIso
+                ? norm(core.addDaysIso(contentStart, -7))
+                : contentStart;
+            const displayEnd = norm(contentEnd);
+            const range = {
+                startDate: displayStart,
+                endDate: displayEnd,
+                contentStart: norm(contentStart),
+                contentEnd: displayEnd,
+                pageWeekCount
+            };
+            return range;
+        }
+
+        function resolveClassReviewModalViewRange(seedSessions = [], modalRange = {}) {
+            const core = deps.scheduleCalendarCore;
+            const stagedPaddingOptions = typeof deps.getStagedViewPaddingRangeOptions === 'function'
+                ? deps.getStagedViewPaddingRangeOptions()
+                : {};
+            if (!core?.computeStagedSessionsViewRange) {
+                return {
+                    startDate: modalRange.startDate,
+                    endDate: modalRange.endDate,
+                    anchorDate: modalRange.startDate
+                };
+            }
+            return core.computeStagedSessionsViewRange(seedSessions, {
+                startDate: modalRange.startDate,
+                endDate: modalRange.endDate,
+                anchorDate: modalRange.startDate,
+                ...stagedPaddingOptions
+            });
+        }
+
+        function scheduleLoadedRangeCoversDates(startDate, endDate) {
+            const loaded = typeof deps.getScheduleRange === 'function' ? deps.getScheduleRange() : {};
+            const start = String(startDate || '').trim();
+            const end = String(endDate || '').trim();
+            const loadedStart = String(loaded?.startDate || '').trim();
+            const loadedEnd = String(loaded?.endDate || '').trim();
+            if (!start || !end || !loadedStart || !loadedEnd) return false;
+            return loadedStart <= start && loadedEnd >= end;
+        }
+
+        async function ensurePersonScheduleSessionsForClassReview(person, { classId, allClassesReview, modalRange }) {
+            const startDate = String(modalRange?.startDate || '').trim();
+            const endDate = String(modalRange?.endDate || '').trim();
+            if (!person?.id || !startDate || !endDate) {
+                return { fetchedCount: 0 };
+            }
+            if (scheduleLoadedRangeCoversDates(startDate, endDate)) {
+                return { fetchedCount: 0 };
+            }
+            const role = (typeof deps.selectedScheduleRole === 'function' ? deps.selectedScheduleRole() : '')
+                || String(person?.selectedRole || '').trim();
+            const params = new URLSearchParams({
+                personId: person.id,
+                startDate,
+                endDate,
+                enrichment: 'minimal'
+            });
+            if (role) params.set('role', role);
+            const fetchFn = typeof deps.fetchWithScheduleTimeout === 'function'
+                ? deps.fetchWithScheduleTimeout
+                : fetch;
+            const res = await fetchFn(`/school/schedules/api/person-schedule?${params.toString()}`, {
+                cache: 'no-store',
+                headers: { 'X-AJAX-Request': 'true', Accept: 'application/json' },
+                credentials: 'same-origin'
+            });
+            const result = await res.json();
+            const guarded = typeof window.applyGuardedApiResult === 'function'
+                ? await window.applyGuardedApiResult(result, { busyTitle: 'Schedule Load In Progress', replayTitle: 'Schedule Already Loaded' })
+                : { stop: false };
+            if (guarded.stop) {
+                return { fetchedCount: 0, blocked: true };
+            }
+            if (!res.ok || result.status !== 'success') {
+                throw new Error(result.message || 'Unable to load schedule sessions for review.');
+            }
+            const events = (Array.isArray(result.events) ? result.events : [])
+                .filter(isSavedClassSessionEvent)
+                .filter((ev) => allClassesReview || String(ev?.classId || '').trim() === classId);
+            const fetchedCount = typeof deps.appendSavedClassSessionsToState === 'function'
+                ? deps.appendSavedClassSessionsToState(person.id, events)
+                : events.length;
+            return { fetchedCount };
+        }
+
+        function collectSavedClassReviewEvents(personId, { classId, allClassesReview, filterNoEnrollmentOnly }) {
+            let savedEvents = deps.getScheduleEventsForPerson(personId)
                 .filter(isSavedClassSessionEvent)
                 .filter((ev) => allClassesReview || String(ev?.classId || '').trim() === classId);
             if (filterNoEnrollmentOnly) {
                 savedEvents = savedEvents.filter((ev) => ev?.hasExpectedEnrollment === false);
             }
-            if (!savedEvents.length) {
-                const message = filterNoEnrollmentOnly
-                    ? 'No saved sessions without expected enrollment in the loaded date range.'
-                    : 'No saved class sessions found for this class in the loaded date range.';
-                if (typeof deps.uiAlert === 'function') deps.uiAlert(message, 'Review class schedule', { icon: 'info' });
-                return;
+            return savedEvents;
+        }
+
+        async function openReviewClassScheduleForCurrentClass() {
+            const person = deps.activeSchedulePerson();
+            const classId = String(scheduleStageClassContext?.classId || '').trim();
+            if (!person?.id || !classId) return;
+            const filterNoEnrollmentOnly = reviewClassScheduleOpenOptions.filterNoEnrollmentOnly === true;
+            const allClassesReview = isScheduleReviewAllClassesId(classId);
+            const alertTitle = filterNoEnrollmentOnly ? 'Sessions with no enrollment' : 'Review class schedule';
+            let seedEvents = collectSavedClassReviewEvents(person.id, { classId, allClassesReview, filterNoEnrollmentOnly: false });
+            let loadingToken = null;
+            try {
+                if (typeof deps.showLoading === 'function') {
+                    loadingToken = deps.showLoading({
+                        title: alertTitle,
+                        note: 'Loading scheduled sessions for the review range...',
+                        operation: 'Loading'
+                    });
+                }
+                const modalRange = resolveClassReviewModalRangeFromPage();
+                if (!modalRange.startDate || !modalRange.endDate) {
+                    if (typeof deps.uiAlert === 'function') {
+                        deps.uiAlert('Set a date range on the schedule before reviewing class sessions.', alertTitle, { icon: 'info' });
+                    }
+                    return;
+                }
+                const prefetch = await ensurePersonScheduleSessionsForClassReview(person, {
+                    classId,
+                    allClassesReview,
+                    modalRange
+                });
+                if (prefetch.blocked) return;
+                let savedEvents = collectSavedClassReviewEvents(person.id, { classId, allClassesReview, filterNoEnrollmentOnly });
+                if (!savedEvents.length) {
+                    const message = filterNoEnrollmentOnly
+                        ? 'No saved sessions without expected enrollment were found for this class.'
+                        : 'No saved class sessions were found for this class.';
+                    if (typeof deps.uiAlert === 'function') deps.uiAlert(message, alertTitle, { icon: 'info' });
+                    return;
+                }
+                const drafts = (Array.isArray(deps.scheduleState.draftEventsByPersonId?.[person.id])
+                    ? deps.scheduleState.draftEventsByPersonId[person.id]
+                    : []).filter((ev) => ev?.isDraft === true && (allClassesReview || String(ev?.classId || '').trim() === classId));
+                const sessionsToCreate = drafts.map(draftScheduleEventToStagedSessionRow);
+                const stagingAttempts = allClassesReview
+                    ? getDraftBatchesForPerson(person.id)
+                    : getDraftBatchesForPerson(person.id, classId);
+                const viewRange = resolveClassReviewModalViewRange(sessionsToCreate, modalRange);
+                openPartialStagedSessionsReviewModal({
+                    sessionsToCreate,
+                    stagingAttempts,
+                    startDate: modalRange.startDate,
+                    endDate: modalRange.endDate,
+                    viewRange,
+                    applyToTimelineFirst: false,
+                    partialClassScheduleReview: true,
+                    filterNoEnrollmentOnly
+                });
+            } catch (err) {
+                if (typeof deps.uiAlert === 'function') {
+                    deps.uiAlert(err.message || 'Unable to load class sessions for review.', alertTitle, { icon: 'error' });
+                }
+            } finally {
+                if (typeof deps.hideLoading === 'function') deps.hideLoading(loadingToken);
             }
-            const drafts = (Array.isArray(deps.scheduleState.draftEventsByPersonId?.[person.id])
-                ? deps.scheduleState.draftEventsByPersonId[person.id]
-                : []).filter((ev) => ev?.isDraft === true && (allClassesReview || String(ev?.classId || '').trim() === classId));
-            const sessionsToCreate = drafts.map(draftScheduleEventToStagedSessionRow);
-            const stagingAttempts = allClassesReview
-                ? getDraftBatchesForPerson(person.id)
-                : getDraftBatchesForPerson(person.id, classId);
-            const stagedPaddingOptions = typeof deps.getStagedViewPaddingRangeOptions === 'function'
-                ? deps.getStagedViewPaddingRangeOptions()
-                : {};
-            const paddedRange = deps.scheduleCalendarCore.computeStagedSessionsViewRange(
-                savedEvents.map((ev) => ({ date: ev.date })),
-                { ...stagedPaddingOptions }
-            );
-            openPartialStagedSessionsReviewModal({
-                sessionsToCreate,
-                stagingAttempts,
-                startDate: paddedRange.startDate,
-                endDate: paddedRange.endDate,
-                viewRange: paddedRange,
-                applyToTimelineFirst: false,
-                partialClassScheduleReview: true,
-                filterNoEnrollmentOnly
-            });
         }
 
         async function openReviewClassScheduleClassPicker(classIds) {
@@ -1619,16 +1824,16 @@
             const filterId = String(deps.scheduleState.activeClassFilterId || '').trim();
             if (filterId && classIds.includes(filterId)) {
                 scheduleStageClassContext = resolveScheduleStageClassContextForId(filterId);
-                openReviewClassScheduleForCurrentClass();
+                await openReviewClassScheduleForCurrentClass();
                 return;
             }
             if (classIds.length === 1) {
                 scheduleStageClassContext = resolveScheduleStageClassContextForId(classIds[0]);
-                openReviewClassScheduleForCurrentClass();
+                await openReviewClassScheduleForCurrentClass();
                 return;
             }
             scheduleClassPickerPickHandler = () => {
-                openReviewClassScheduleForCurrentClass();
+                void openReviewClassScheduleForCurrentClass();
             };
             await openReviewClassScheduleClassPicker(classIds);
         }

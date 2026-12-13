@@ -38,7 +38,15 @@
         <tr>
           <td class="ps-4">
             <div class="fw-bold text-primary"><%= item.code %></div>
-            <div class="small text-dark"><%= item.name %></div>
+            <div class="small text-dark">
+              <%- include('school/partials/directoryEditNameLink', {
+                name: item.name,
+                recordId: item.id,
+                editBasePath: '/school/class-templates/edit',
+                openInNewTab: false,
+                linkClass: 'text-decoration-none text-dark'
+              }) %>
+            </div>
             <div class="x-small text-muted font-monospace"><%= item.id %></div>
           </td>
           <td class="font-monospace small"><%= item.titlePattern || '-' %></td>

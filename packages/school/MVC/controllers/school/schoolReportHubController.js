@@ -15,7 +15,7 @@ exports.showReportHubPage = async (req, res) => {
       includePrintManager: true,
       modules,
       defaultType: defaultModule ? defaultModule.type : '',
-      canManageAllTasks: taskService.isAdminViewer(req.user),
+      canManageAllTasks: await taskService.canBrowseAllTasksAsync(req.user),
       canOpenAttendanceMatrix,
       orgTimeZone: req.orgTimeZone || req.user?.activeOrgTimeZone || '',
       orgToday: req.orgToday || req.user?.orgToday || '',

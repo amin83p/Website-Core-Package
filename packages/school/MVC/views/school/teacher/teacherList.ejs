@@ -37,7 +37,14 @@
       <% data.forEach(item => { %>
         <tr>
           <td class="ps-4">
-            <div class="fw-bold text-primary"><%= item.firstName %> <%= item.lastName %></div>
+            <div class="fw-bold text-primary">
+              <%- include('school/partials/directoryEditNameLink', {
+                name: `${item.firstName || ''} ${item.lastName || ''}`.trim(),
+                recordId: item.id,
+                editBasePath: '/school/teachers/edit',
+                linkClass: 'text-decoration-none'
+              }) %>
+            </div>
             <div class="small text-muted font-monospace"><i class="bi bi-person-badge me-1"></i><%= item.id %></div>
             <div class="small text-muted"><%= item.specialization || '-' %></div>
           </td>

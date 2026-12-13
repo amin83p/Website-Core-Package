@@ -24,6 +24,14 @@ function normalizeDateOnly(value = '') {
   return parsed.toISOString().slice(0, 10);
 }
 
+function resolveStudentAttendanceReportEnrollmentStatuses() {
+  return classEnrollmentReadService.STUDENT_ATTENDANCE_REPORT_ROSTER_STATUSES;
+}
+
+function countSessionsInReportWindow(sessions = [], startDate = '', endDate = '') {
+  return studentAttendanceReportClassOrderService.filterSessionsInDateWindow(sessions, startDate, endDate).length;
+}
+
 function parseIdList(value = '') {
   if (Array.isArray(value)) {
     return value.map((item) => String(item || '').trim()).filter(Boolean);
@@ -420,7 +428,7 @@ async function buildStudentAttendanceReportPayload(req, options = {}) {
     .filter(isActiveAttendanceClass);
 
   const orgPolicyCatalog = await attendanceMatrixPolicyModel.getPolicyCatalogForOrg(activeOrgId);
-  const canonicalStatuses = classEnrollmentReadService.HISTORICAL_ROLLING_ROSTER_STATUSES;
+  const canonicalStatuses = resolveStudentAttendanceReportEnrollmentStatuses();
 
   const { matchesByClassId } = await classEnrollmentReadService.listClassStudentMatchesForReportWindow({
     reqUser: req.user,
@@ -518,20 +526,10 @@ async function buildStudentAttendanceReportPayload(req, options = {}) {
         days: buildClassDayCells(days, rollupRecords)
       };
       const matrixSessions = Array.isArray(payload?.sessions) ? payload.sessions : [];
-      studentAttendanceReportClassOrderService.attachScheduleSortFields(classEntry, matrixSessions, {
-        startDate,
-        endDate,
-        rollupRecords
-      });
+      const sessionCountInWindow = countSessionsInReportWindow(matrixSessions, startDate, endDate);
+      if (sessionCountInWindow === 0) return;
       studentRow.classes.push(classEntry);
     });
-  });
-
-  const students = [...studentMap.values()].map((row) => finalizeStudentSummary(row, orgPolicyCatalog, { summaryOnly }));
-  const rankByStudentId = new Map();
-  studentIds.forEach((studentId, index) => {
-    const key = String(studentId || '').trim();
-    if (key) rankByStudentId.set(key, index);
   });
   students.sort((a, b) => {
     const aKey = String(a.studentRecordId || '').trim();
@@ -1187,6 +1185,12 @@ async function buildStudentAttendanceReportExportContextPayload(req, options = {
       if (!personId || !studentMap.has(personId)) return;
       const studentRow = studentMap.get(personId);
       const teacherId = String(classRow?.instructors?.[0]?.personId || classRow?.instructors?.[0]?.id || '').trim();
+      const sessionCountInWindow = countSessionsInReportWindow(
+        sessionsByClassId.get(classId) || [],
+        startDate,
+        endDate
+      );
+      if (!sessionCountInWindow) return;
       const classEntry = {
         classId,
         className: resolveAttendanceClassDisplayName(classRow, classId),

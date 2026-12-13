@@ -14,7 +14,7 @@ exports.showMasterAcademiaHubPage = async (req, res) => {
       mainClass: 'p-0 my-0',
       modules,
       defaultType: defaultModule ? defaultModule.type : '',
-      canManageAllTasks: taskService.isAdminViewer(req.user),
+      canManageAllTasks: await taskService.canBrowseAllTasksAsync(req.user),
       canOpenAttendanceMatrix,
       orgTimeZone: req.orgTimeZone || req.user?.activeOrgTimeZone || '',
       orgToday: req.orgToday || req.user?.orgToday || '',

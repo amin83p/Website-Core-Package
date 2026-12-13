@@ -7,6 +7,13 @@ const classEnrollmentSessionApplicabilityService = require('./classEnrollmentSes
 const OPEN_PERIOD_STATUSES = new Set(['active', 'planned']);
 const REPORT_ROSTER_OPEN_STATUSES = Object.freeze(['active', 'planned', 'to_be_confirmed']);
 const HISTORICAL_ROLLING_ROSTER_STATUSES = Object.freeze(['active', 'planned', 'completed']);
+/** Student attendance reports: include closed withdrawals that overlap the report window. */
+const STUDENT_ATTENDANCE_REPORT_ROSTER_STATUSES = Object.freeze([
+  'active',
+  'planned',
+  'completed',
+  'withdrawn'
+]);
 /** Closed enrollments that still count when their effective dates overlap a report assignment window. */
 const REPORT_ASSIGNMENT_PICKER_HISTORICAL_STATUSES = Object.freeze([
   'active',

@@ -32,18 +32,20 @@ test('month session chips show compact start-end range', () => {
   assert.match(source, /formatScheduleCompactClock\(event\?\.end\)/);
 });
 
-test('narrow viewport defaults hide empty days and uses compact grid sizing', () => {
+test('narrow viewport uses compact grid sizing; hide empty days is user-controlled', () => {
   const source = readMasterScheduleViewerJs();
   assert.match(source, /SCHEDULE_MOBILE_DAY_WIDTH = 62/);
   assert.match(source, /SCHEDULE_MOBILE_TIME_GUTTER_WIDTH = 44/);
   assert.match(
     source,
-    /readScheduleHideEmptyDays[\s\S]*stored === '0'[\s\S]*max-width: 767\.98px/
+    /readScheduleHideEmptyDays[\s\S]*stored === '0'[\s\S]*return false/
   );
   assert.match(source, /const autoFit = isVertical && !scheduleState\.verticalDayWidthUserAdjusted;/);
   assert.match(source, /schedule-week-grid-narrow/);
   assert.match(source, /function scheduleShouldFilterEmptyDays/);
-  assert.match(source, /isScheduleNarrowViewport\(\)\) return true/);
+  assert.match(source, /scheduleState\.hideEmptyDays === true/);
+  assert.match(source, /SCHEDULE_FORTNIGHT_MIN_DAY_WIDTH/);
+  assert.match(source, /syncResponsiveAdminScheduleRange/);
 });
 
 test('master schedule long press uses touchstart for iOS context menu', () => {

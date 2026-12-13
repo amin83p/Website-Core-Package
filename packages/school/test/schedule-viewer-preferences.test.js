@@ -369,6 +369,26 @@ test('personSchedule wires workspace save and user-settings restore', () => {
   assert.match(source, /buildScheduleReviewClassCalendarButtonHtml/);
   assert.match(source, /openReviewStagedSessionsModal/);
   assert.match(source, /openReviewClassScheduleModal/);
+  const stagingSource = fs.readFileSync(
+    path.join(root, 'public/scripts/masterScheduleViewerStaging.js'),
+    'utf8'
+  );
+  assert.match(stagingSource, /ensurePersonScheduleSessionsForClassReview/);
+  assert.match(stagingSource, /resolveClassReviewModalRangeFromPage/);
+  assert.match(stagingSource, /enrichment:\s*'minimal'/);
+  assert.match(stagingSource, /showLoading\(/);
+  assert.match(source, /fetchPersonScheduleEventsForRange/);
+  assert.doesNotMatch(source, /computeMasterScheduleDisplayRange/);
+  assert.doesNotMatch(source, /btn_scheduleWeekBefore/);
+  assert.match(
+    fs.readFileSync(path.join(root, 'MVC/views/school/partials/sessionEnrollmentCalendarModal.ejs'), 'utf8'),
+    /btn_sessionEnrollmentClassReviewWeekBefore/
+  );
+  assert.match(stagingSource, /onExtendLoadedWeek/);
+  const modalSource = fs.readFileSync(path.join(root, 'public/scripts/sessionEnrollmentCalendarModal.js'), 'utf8');
+  assert.match(modalSource, /extendClassReviewLoadedWeek/);
+  assert.match(source, /buildSchedulePartialClassReviewTimeHtml/);
+  assert.match(source, /syncScheduleReviewModalSelectionChrome/);
   assert.match(source, /review-no-enrollment-sessions/);
   assert.match(source, /filterNoEnrollmentOnly: true/);
   assert.match(source, /schedule-view-icon-btn schedule-review-class-calendar-btn/);
@@ -558,4 +578,51 @@ test('Master Schedule Viewer session context menu shows status chip with picker'
   assert.match(css, /\.schedule-session-context-status-picker\.is-drop-up/);
   assert.match(css, /\.schedule-session-context-status-picker\.is-fixed-placement/);
   assert.match(css, /flex-direction: row/);
+});
+
+test('Master Schedule admin defaults to two-week continuous grid and ephemeral wide layout', () => {
+  const source = read('public/scripts/masterScheduleViewer.js');
+  const coreSource = read('public/scripts/sessionCalendarCore.js');
+  const selfBundle = readPersonScheduleSelfBundle();
+  const calendarCss = read('public/styles/session-calendar.css');
+  const viewerCss = read('public/styles/schedule-viewer.css');
+
+  assert.match(source, /function applyDefaultAdminTwoWeekRange/);
+  assert.match(source, /computeViewRange\('twoWeeks'/);
+  assert.match(source, /canSelectAnyPerson\) \{\s*applyDefaultAdminTwoWeekRange\(\)/);
+  assert.match(source, /shouldUseAdminFortnightRangeLayout/);
+  assert.match(source, /schedule-week-grid-continuous-range/);
+  assert.match(source, /fortnightRangeBlocks/);
+  assert.match(source, /syncAdminFortnightRangeLayout/);
+  assert.match(source, /estimateAdminFortnightRowCount/);
+  assert.match(source, /schedule-master-schedule-page/);
+  assert.match(source, /applyAppPageWidth\('full', \{ persist: false \}\)/);
+  assert.match(source, /getScheduleEventCardDisplayTitle/);
+  assert.match(source, /timeGutterMeridiemGroups/);
+  assert.match(source, /formatScheduleCardClockTime/);
+  assert.match(source, /getStoredAppPageWidth\(\), \{ persist: false \}/);
+
+  assert.match(coreSource, /function buildFortnightRangeBlocks/);
+  assert.match(coreSource, /fortnightRangeBlocks === true/);
+  assert.match(coreSource, /formatContinuousRangeLabelHtml/);
+  assert.match(coreSource, /is-fortnight-week-boundary/);
+  assert.match(coreSource, /function isFortnightWeekBoundaryDay/);
+
+  assert.match(calendarCss, /schedule-master-admin-viewer #visualDisplayArea\.schedule-week-grid-host\.schedule-week-grid-continuous-range/);
+  assert.match(calendarCss, /session-cal-week-row-continuous/);
+  assert.doesNotMatch(
+    calendarCss,
+    /schedule-week-grid-continuous-range[\s\S]*session-cal-no-time-gutter/
+  );
+
+  assert.doesNotMatch(selfBundle, /schedule-week-grid-continuous-range/);
+  assert.doesNotMatch(selfBundle, /applyDefaultAdminTwoWeekRange/);
+
+  assert.match(viewerCss, /schedule-master-schedule-page\.app-page-width-full main\.container/);
+  assert.match(viewerCss, /--schedule-page-width-pct: 95%/);
+  assert.match(viewerCss, /--schedule-page-width-pct: 97%/);
+  assert.match(viewerCss, /--schedule-page-width-pct: 90%/);
+  assert.match(viewerCss, /session-cal-time-gutter-master-schedule/);
+  assert.match(viewerCss, /session-cal-hour-slot-noon/);
+  assert.match(viewerCss, /schedule-week-grid-fortnight-stack/);
 });

@@ -20,6 +20,17 @@ test('formatFromStudentCount maps 1 to 1 and 2+ to G', () => {
   assert.throws(() => naming.formatFromStudentCount(31), /integer from 1 to 30/i);
 });
 
+test('normalizePeriod accepts Evening for class titles', () => {
+  assert.equal(naming.normalizePeriod('Evening'), 'EVENING');
+  assert.equal(naming.normalizePeriod('eve'), 'EVENING');
+  const title = naming.applyTitlePattern('EAL-{{period}}-I/{{format}}-{{teacherName}}', {
+    period: 'EVENING',
+    studentCount: 4,
+    teacherName: 'Alex Lee'
+  });
+  assert.equal(title, 'EAL-EVENING-I/G-ALEX');
+});
+
 test('applyTitlePattern derives format from studentCount', () => {
   const one = naming.applyTitlePattern('EAL-{{period}}-I/{{format}}-{{teacherName}}', {
     period: 'AM',

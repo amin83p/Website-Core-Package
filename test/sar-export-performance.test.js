@@ -66,6 +66,40 @@ test('sarExportConfigService reads SAR_EXPORT_CONCURRENCY from integration varia
   }
 });
 
+test('listClassStudentMatchesForReportWindow includes withdrawn enrollments overlapping the window', async () => {
+  const original = schoolDataService.getClassEnrollmentPeriodsByOrg;
+  schoolDataService.getClassEnrollmentPeriodsByOrg = async () => ([
+    {
+      orgId: 'ORG-1',
+      classId: 'CLASS-A',
+      studentId: 'STU-1',
+      status: 'withdrawn',
+      startDate: '2026-11-01',
+      endDate: '2026-11-16',
+      transactionSummary: {
+        lastCloseSnapshot: {
+          closedEndDate: '2026-11-16',
+          closedStatus: 'withdrawn'
+        }
+      }
+    }
+  ]);
+  try {
+    const { matchesByClassId } = await classEnrollmentReadService.listClassStudentMatchesForReportWindow({
+      reqUser: { activeOrgId: 'ORG-1' },
+      activeOrgId: 'ORG-1',
+      startDate: '2026-11-01',
+      endDate: '2026-11-30',
+      selectedStudentRecordIds: ['STU-1'],
+      canonicalStatuses: classEnrollmentReadService.STUDENT_ATTENDANCE_REPORT_ROSTER_STATUSES
+    });
+    assert.equal(matchesByClassId.size, 1);
+    assert.ok(matchesByClassId.get('CLASS-A')?.has('STU-1'));
+  } finally {
+    schoolDataService.getClassEnrollmentPeriodsByOrg = original;
+  }
+});
+
 test('listClassStudentMatchesForReportWindow groups students by class', async () => {
   const original = schoolDataService.getClassEnrollmentPeriodsByOrg;
   schoolDataService.getClassEnrollmentPeriodsByOrg = async () => ([

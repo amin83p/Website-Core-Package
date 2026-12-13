@@ -43,7 +43,15 @@
       <% data.forEach(item => { %>
         <tr>
           <td class="ps-4 fw-bold text-primary"><%= item.code %></td>
-          <td class="fw-bold text-dark"><%= item.name %></td>
+          <td class="fw-bold text-dark">
+            <%- include('school/partials/directoryEditNameLink', {
+              name: item.name,
+              recordId: item.id,
+              editBasePath: '/school/departments/edit',
+              openInNewTab: false,
+              linkClass: 'text-decoration-none text-dark'
+            }) %>
+          </td>
           <td class="text-center">
              <% let badge = item.status === 'active' ? 'bg-success' : 'bg-secondary'; %>
              <span class="badge <%= badge %>"><%= (item.status || 'unknown').toUpperCase() %></span>

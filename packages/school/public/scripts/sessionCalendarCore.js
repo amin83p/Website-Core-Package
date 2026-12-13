@@ -307,6 +307,67 @@
     `;
   }
 
+  function formatPrettyDateLabel(dateStr) {
+    const normalized = normalizeDateOnly(dateStr);
+    if (!normalized) return '';
+    const date = new Date(`${normalized}T12:00:00`);
+    if (Number.isNaN(date.getTime())) return normalized;
+    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  }
+
+  function formatPrettyDateRangeLabel(rangeStart, rangeEnd) {
+    const start = normalizeDateOnly(rangeStart);
+    const end = normalizeDateOnly(rangeEnd) || start;
+    if (!start) return '';
+    if (!end || end === start) return formatPrettyDateLabel(start);
+    const startDate = new Date(`${start}T12:00:00`);
+    const endDate = new Date(`${end}T12:00:00`);
+    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
+      return `${start} – ${end}`;
+    }
+    const sameYear = startDate.getFullYear() === endDate.getFullYear();
+    const sameMonth = sameYear && startDate.getMonth() === endDate.getMonth();
+    if (sameMonth) {
+      const month = startDate.toLocaleDateString('en-US', { month: 'short' });
+      return `${month} ${startDate.getDate()}–${endDate.getDate()}, ${startDate.getFullYear()}`;
+    }
+    if (sameYear) {
+      const startPart = startDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      const endPart = endDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+      return `${startPart} – ${endPart}`;
+    }
+    return `${formatPrettyDateLabel(start)} – ${formatPrettyDateLabel(end)}`;
+  }
+
+  function formatContinuousRangeLabelHtml(rangeStart, rangeEnd) {
+    const start = normalizeDateOnly(rangeStart);
+    const end = normalizeDateOnly(rangeEnd) || start;
+    if (!start) return '';
+    const dayCount = daysBetweenInclusive(start, end);
+    const weekCount = dayCount > 0 && dayCount % 7 === 0 ? dayCount / 7 : 0;
+    let spanLabel = '';
+    if (weekCount === 2) spanLabel = 'Two weeks';
+    else if (weekCount > 1) spanLabel = `${weekCount} weeks`;
+    else if (dayCount > 1) spanLabel = `${dayCount} days`;
+    else spanLabel = 'One day';
+
+    const isoStart = getIsoWeekYear(start);
+    const isoEnd = getIsoWeekYear(end);
+    let isoLabel = '';
+    if (isoStart.week && isoEnd.week) {
+      isoLabel = isoStart.week === isoEnd.week
+        ? `Week ${isoStart.week}, ${isoStart.year}`
+        : `Weeks ${isoStart.week}–${isoEnd.week}, ${isoEnd.year}`;
+    }
+    const prettyRange = formatPrettyDateRangeLabel(start, end);
+    return `
+      <span class="session-cal-week-label-primary">${escapeHtml(spanLabel)}</span>
+      ${isoLabel ? `<span class="session-cal-week-label-sep" aria-hidden="true">·</span><span class="session-cal-week-label-year">${escapeHtml(isoLabel)}</span>` : ''}
+      <span class="session-cal-week-label-sep" aria-hidden="true">·</span>
+      <span class="session-cal-week-label-dates">${escapeHtml(prettyRange)}</span>
+    `;
+  }
+
   function computeMonthSpanViewRange(anchor, monthSpan, presetKey) {
     const start = startOfMonth(anchor);
     const endAnchor = addMonthsIso(start, monthSpan - 1);
@@ -574,6 +635,41 @@
     return blocks;
   }
 
+  function buildFortnightRangeBlocks(viewRange = {}, options = {}) {
+    const rangeStart = normalizeDateOnly(viewRange?.startDate);
+    const rangeEnd = normalizeDateOnly(viewRange?.endDate);
+    const displayStart = normalizeDateOnly(options.displayStartDate || '');
+    if (!rangeStart || !rangeEnd || rangeEnd < rangeStart) return [];
+
+    const blocks = [];
+    let chunkStart = rangeStart;
+    while (chunkStart <= rangeEnd) {
+      let chunkEnd = addDaysIso(chunkStart, 13);
+      if (chunkEnd > rangeEnd) chunkEnd = rangeEnd;
+      const days = [];
+      let dateStr = chunkStart;
+      while (dateStr <= chunkEnd) {
+        const beforeEnrollmentStart = displayStart && dateStr < displayStart;
+        days.push({
+          date: dateStr,
+          inRange: !beforeEnrollmentStart && dateStr >= rangeStart && dateStr <= rangeEnd
+        });
+        dateStr = addDaysIso(dateStr, 1);
+      }
+      if (days.length) {
+        blocks.push({
+          weekStart: chunkStart,
+          weekEnd: chunkEnd,
+          days,
+          continuousRange: true,
+          fortnightBlock: true
+        });
+      }
+      chunkStart = addDaysIso(chunkEnd, 1);
+    }
+    return blocks;
+  }
+
   function outOfViewRangeDayClass(inRange) {
     return inRange ? '' : 'is-out-of-range is-outside-month';
   }
@@ -669,6 +765,11 @@
     return formatClockTime(`${String(hour).padStart(2, '0')}:00`, { alwaysShowMinutes: true });
   }
 
+  function formatHourLabelWithoutMeridiem(hour) {
+    const h12 = hour % 12 === 0 ? 12 : hour % 12;
+    return `${h12}:00`;
+  }
+
   function parseClockTimeParts(timeStr) {
     const raw = String(timeStr || '').trim();
     if (!raw) return null;
@@ -689,6 +790,7 @@
     const clock = (parts.minute === 0 && !options.alwaysShowMinutes)
       ? String(h12)
       : `${h12}:${minuteText}`;
+    if (options.omitPeriod === true) return clock;
     return `${clock} ${period}`;
   }
 
@@ -926,6 +1028,15 @@
       const count = (eventsByDate[day.date] || []).length;
       return count > 0;
     });
+  }
+
+  function isFortnightWeekBoundaryDay(day, week) {
+    if (!week?.fortnightBlock && !week?.continuousRange) return false;
+    const blockStart = normalizeDateOnly(week.weekStart);
+    const dayDate = normalizeDateOnly(day?.date);
+    if (!blockStart || !dayDate || dayDate <= blockStart) return false;
+    const secondWeekStart = addDaysIso(blockStart, 7);
+    return dayDate === secondWeekStart;
   }
 
   function resolvePositionedBlockHtml(ev, selectedSet, options, layout) {
@@ -1913,8 +2024,17 @@
     bindCalendarTimeHover(container);
   }
 
-  function buildVerticalTimeGutterHtml(boundsInput) {
+  function buildVerticalTimeGutterHtml(boundsInput, options = {}) {
     const bounds = resolveTimelineBounds(boundsInput || {});
+    if (options.timeGutterMeridiemGroups === true) {
+      let html = '<div class="session-cal-time-gutter session-cal-time-gutter-master-schedule" aria-hidden="true">';
+      for (let h = bounds.startHour; h < bounds.endHour; h += 1) {
+        const noonClass = h === 12 ? ' session-cal-hour-slot-noon' : '';
+        html += `<div class="session-cal-hour-slot${noonClass}"><span class="session-cal-hour-label">${formatHourLabelWithoutMeridiem(h)}</span></div>`;
+      }
+      html += '</div>';
+      return html;
+    }
     let html = '<div class="session-cal-time-gutter" aria-hidden="true">';
     for (let h = bounds.startHour; h < bounds.endHour; h += 1) {
       html += `<div class="session-cal-hour-slot"><span class="session-cal-hour-label">${formatHourLabelCompact(h)}</span></div>`;
@@ -1943,12 +2063,15 @@
     return html;
   }
 
-  function buildWeekLabelRowHtml(weekStart, weekEnd, extraHtml = '', boundsInput) {
+  function buildWeekLabelRowHtml(weekStart, weekEnd, extraHtml = '', boundsInput, labelOptions = {}) {
     const bounds = resolveTimelineBounds(boundsInput || {});
     const actions = String(extraHtml || '').trim();
+    const labelHtml = labelOptions.continuousRange === true
+      ? formatContinuousRangeLabelHtml(weekStart, weekEnd)
+      : formatWeekLabelHtml(weekStart, weekEnd);
     return `
       <div class="session-cal-week-label">
-        <div class="session-cal-week-label-main">${formatWeekLabelHtml(weekStart, weekEnd)}</div>
+        <div class="session-cal-week-label-main">${labelHtml}</div>
         ${actions ? `<div class="session-cal-week-label-actions">${actions}</div>` : ''}
       </div>
     `;
@@ -1970,7 +2093,8 @@
       'session-cal-day-cell',
       outOfViewRangeDayClass(inRange),
       todayDayClass(dateStr),
-      extraClass
+      extraClass,
+      options.fortnightWeekBoundary === true ? 'is-fortnight-week-boundary' : ''
     );
     let sessionsHtml = '';
     (dayEvents || []).forEach((ev) => {
@@ -2004,7 +2128,10 @@
   function renderVerticalWeekGrid(eventsByDate, container, selectedSet, options = {}) {
     const viewRange = options.viewRange || computeViewRange(options.viewPreset || 'week', options.anchorDate || '');
     const blockOptions = { displayStartDate: options.enrollmentStartDate || '' };
-    const weekBlocks = buildWeekBlocks(viewRange, blockOptions);
+    const useFortnightBlocks = options.fortnightRangeBlocks === true || options.continuousRangeBlock === true;
+    const weekBlocks = useFortnightBlocks
+      ? buildFortnightRangeBlocks(viewRange, blockOptions)
+      : buildWeekBlocks(viewRange, blockOptions);
     if (!weekBlocks.length) {
       container.innerHTML = '<div class="alert alert-light text-center border py-4 text-muted">No sessions in this range.</div>';
       return false;
@@ -2020,6 +2147,10 @@
     container.style.setProperty('--session-time-gutter-width', hideTimeGutter ? '0px' : '76px');
     if (container.classList) {
       container.classList.toggle('session-cal-no-time-gutter', hideTimeGutter);
+      container.classList.toggle('session-cal-meridiem-time-gutter', options.timeGutterMeridiemGroups === true);
+    }
+    if (options.timeGutterMeridiemGroups === true) {
+      container.style.setProperty('--session-time-gutter-width', hideTimeGutter ? '0px' : '76px');
     }
     container.style.setProperty('--session-hour-height', `${hourHeight}px`);
     let renderedWeekCount = 0;
@@ -2046,14 +2177,16 @@
         ? buildWeekLabelExtra(week.weekStart, week.weekEnd, week.days, eventsByDate, weekBounds)
         : '';
       const weekCellOptions = { ...cellOptions, timelineBounds: weekBounds };
+      const weekRowClass = week.continuousRange ? 'session-cal-week-row session-cal-week-row-continuous' : 'session-cal-week-row';
       html += `
-        <div class="session-cal-week-row" ${weekRowTimelineAttrs(weekBounds)}>
-          ${buildWeekLabelRowHtml(week.weekStart, week.weekEnd, labelExtra, weekBounds)}
+        <div class="${weekRowClass}" ${weekRowTimelineAttrs(weekBounds)}>
+          ${buildWeekLabelRowHtml(week.weekStart, week.weekEnd, labelExtra, weekBounds, { continuousRange: week.continuousRange === true })}
           <div class="session-cal-week-grid-vertical">
             <div class="session-cal-day-header-row">
               ${hideTimeGutter ? '' : '<div class="session-cal-time-gutter-spacer" aria-hidden="true"></div>'}
       `;
       days.forEach((day) => {
+        const fortnightWeekBoundary = isFortnightWeekBoundaryDay(day, week);
         const dayEvents = eventsByDate[day.date] || [];
         const headerExtra = resolveDayExtraClasses(day, dayEvents, day.inRange, 'vertical-header', weekCellOptions);
         const headerClass = buildDayCalendarClasses(
@@ -2062,7 +2195,8 @@
           'session-cal-day-header',
           outOfViewRangeDayClass(day.inRange),
           todayDayClass(day.date),
-          headerExtra
+          headerExtra,
+          fortnightWeekBoundary ? 'is-fortnight-week-boundary' : ''
         );
         html += `
           <div class="${headerClass}">
@@ -2074,12 +2208,16 @@
       html += `
             </div>
             <div class="session-cal-week-body-row session-cal-time-track">
-              ${hideTimeGutter ? '' : buildVerticalTimeGutterHtml(weekBounds)}
+              ${hideTimeGutter ? '' : buildVerticalTimeGutterHtml(weekBounds, options)}
               <div class="session-cal-days-row">
       `;
       days.forEach((day) => {
         const dayEvents = day.inRange ? (eventsByDate[day.date] || []) : [];
-        html += renderVerticalDayCell(day.date, dayEvents, day.inRange, holidayDates, weekCellOptions);
+        const fortnightWeekBoundary = isFortnightWeekBoundaryDay(day, week);
+        const bodyCellOptions = fortnightWeekBoundary
+          ? { ...weekCellOptions, fortnightWeekBoundary: true }
+          : weekCellOptions;
+        html += renderVerticalDayCell(day.date, dayEvents, day.inRange, holidayDates, bodyCellOptions);
       });
       html += '</div><div class="session-cal-hover-line" aria-hidden="true"></div><div class="session-cal-hover-time-label" aria-hidden="true"></div></div></div></div>';
     });
@@ -3135,6 +3273,7 @@
     computeAutoDayWidth,
     filterEventsByViewRange,
     buildWeekBlocks,
+    buildFortnightRangeBlocks,
     formatWeekLabel,
     formatWeekLabelHtml,
     weekOfMonthWord,

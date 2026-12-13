@@ -1,0 +1,11 @@
+<%
+  const _name = typeof name !== 'undefined' ? String(name || '') : '';
+  const _recordId = typeof recordId !== 'undefined' ? String(recordId || '').trim() : '';
+  const _editBase = typeof editBasePath !== 'undefined' ? String(editBasePath || '').replace(/\/$/, '') : '';
+  const _enabled = typeof linkEnabled === 'undefined' ? true : Boolean(linkEnabled);
+  const _linkClass = typeof linkClass !== 'undefined' ? String(linkClass || 'text-decoration-none') : 'text-decoration-none';
+  const _newTab = typeof openInNewTab === 'undefined' ? true : Boolean(openInNewTab);
+%>
+<% if (_enabled && _recordId && _editBase) { %>
+<a href="<%= _editBase %>/<%= encodeURIComponent(_recordId) %>"<% if (_newTab) { %> target="_blank" rel="noopener noreferrer"<% } %> class="<%= _linkClass %>"><%= _name %></a>
+<% } else { %><%= _name %><% } %>
