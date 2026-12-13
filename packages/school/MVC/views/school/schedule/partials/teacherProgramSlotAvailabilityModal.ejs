@@ -1,0 +1,229 @@
+<div class="modal fade" id="teacherProgramSlotAvailabilityModal" tabindex="-1" aria-hidden="true" aria-labelledby="teacherProgramSlotAvailabilityModalTitle" data-bs-focus="false">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content border-0 shadow-lg tpsa-modal d-flex flex-row">
+      <button type="button" class="prg-reg-picker-back-rail d-none" id="tpsaBackRail" title="Back" aria-label="Back">
+        <i class="bi bi-chevron-left" aria-hidden="true"></i>
+      </button>
+      <div class="prg-reg-picker-main flex-grow-1 d-flex flex-column min-w-0">
+        <div class="modal-header border-bottom bg-light py-3 px-4">
+          <div class="flex-grow-1 min-w-0">
+            <h5 class="modal-title fw-bold text-dark d-flex align-items-center mb-1" id="teacherProgramSlotAvailabilityModalTitle">
+              <i class="bi bi-calendar-check me-2 text-primary" aria-hidden="true"></i>
+              Teacher program availability
+            </h5>
+            <div class="small text-muted text-truncate" id="tpsaBreadcrumb">Departments</div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body p-3 tpsa-modal-body">
+          <div id="tpsaLoading" class="text-center text-muted py-5 d-none">
+            <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+            <span id="tpsaLoadingLabel">Loading…</span>
+          </div>
+          <div id="tpsaStepPicker" class="d-none">
+            <div id="tpsaPickerGrid" class="prg-reg-picker-grid" role="list"></div>
+            <div id="tpsaPickerEmpty" class="text-center text-muted py-5 d-none">
+              <div class="fw-semibold">No programs available</div>
+            </div>
+          </div>
+          <div id="tpsaStepForm" class="d-none">
+            <p class="small text-muted mb-3" id="tpsaSelectedProgramSummary"></p>
+            <div class="row g-3 mb-3">
+              <div class="col-sm-7">
+                <label class="form-label small text-muted mb-1" for="tpsaStartDate">Start date *</label>
+                <input type="date" class="form-control form-control-sm" id="tpsaStartDate" required>
+              </div>
+              <div class="col-sm-5">
+                <label class="form-label small text-muted mb-1" for="tpsaStartTime">Start time *</label>
+                <input type="time" class="form-control form-control-sm" id="tpsaStartTime" value="09:00" step="300" required>
+              </div>
+            </div>
+            <div class="session-stage-section mb-3">
+              <div class="session-stage-label small text-muted mb-1">Duration</div>
+              <div class="session-stage-btn-group d-flex flex-wrap gap-2" id="tpsaDurationGroup" role="group" aria-label="Session duration">
+                <button type="button" class="btn btn-outline-secondary session-stage-chip" data-tpsa-duration="0.5">30 Mins</button>
+                <button type="button" class="btn btn-outline-secondary session-stage-chip" data-tpsa-duration="1">1 Hr</button>
+                <button type="button" class="btn btn-outline-secondary session-stage-chip" data-tpsa-duration="1.5">1:30 Hrs</button>
+                <button type="button" class="btn btn-outline-secondary session-stage-chip" data-tpsa-duration="2">2 Hrs</button>
+                <button type="button" class="btn btn-outline-secondary session-stage-chip" data-tpsa-duration="2.5">2:30 Hrs</button>
+                <button type="button" class="btn btn-outline-secondary session-stage-chip active" data-tpsa-duration="3">3 Hrs</button>
+              </div>
+            </div>
+            <div class="session-stage-section mb-3">
+              <div class="session-stage-label small text-muted mb-1">End schedule by</div>
+              <div class="d-flex flex-wrap gap-2 mb-2" role="radiogroup" aria-label="End schedule mode">
+                <div class="form-check form-check-inline mb-0">
+                  <input class="form-check-input" type="radio" name="tpsaLimitMode" id="tpsaLimitModeEndDate" value="endDate" checked>
+                  <label class="form-check-label small" for="tpsaLimitModeEndDate">End date</label>
+                </div>
+                <div class="form-check form-check-inline mb-0">
+                  <input class="form-check-input" type="radio" name="tpsaLimitMode" id="tpsaLimitModeCount" value="count">
+                  <label class="form-check-label small" for="tpsaLimitModeCount">Number of sessions</label>
+                </div>
+              </div>
+              <div id="tpsaEndDateSection">
+                <label class="form-label small text-muted mb-1" for="tpsaEndDate">End date (inclusive) *</label>
+                <input type="date" class="form-control form-control-sm session-stage-through-date-input" id="tpsaEndDate">
+              </div>
+              <div id="tpsaSessionCountSection" class="d-none">
+                <label class="form-label small text-muted mb-1" for="tpsaSessionCount">Number of sessions *</label>
+                <input type="number" class="form-control form-control-sm session-stage-count-input" id="tpsaSessionCount" value="4" min="1" max="72" step="1" inputmode="numeric" style="max-width: 6rem;">
+              </div>
+            </div>
+            <div class="session-stage-section mb-3">
+              <div class="form-check form-switch mb-0">
+                <input class="form-check-input" type="checkbox" role="switch" id="tpsaSkipHolidays" checked>
+                <label class="form-check-label small text-muted" for="tpsaSkipHolidays">Skip Holidays/Off Days</label>
+              </div>
+            </div>
+            <div class="mb-0">
+              <div class="form-label mb-2">Class days</div>
+              <div class="d-flex flex-wrap gap-1" id="tpsaWeekdays" role="group" aria-label="Weekdays">
+                <% ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].forEach((label, idx) => { %>
+                <input type="checkbox" class="btn-check" id="tpsaWeekday<%= idx %>" data-tpsa-weekday="<%= idx %>" autocomplete="off"<%= idx >= 1 && idx <= 5 ? ' checked' : '' %>>
+                <label class="btn btn-outline-secondary btn-sm" for="tpsaWeekday<%= idx %>"><%= label %></label>
+                <% }) %>
+              </div>
+            </div>
+          </div>
+          <div id="tpsaStepResults" class="d-none">
+            <p class="small text-muted mb-3" id="tpsaResultsSummary"></p>
+            <div id="tpsaResultsList" class="tpsa-results-list"></div>
+            <div id="tpsaResultsEmpty" class="text-center text-muted py-4 d-none">No qualified teachers found for this program.</div>
+          </div>
+          <div id="tpsaError" class="alert alert-danger small py-2 d-none mt-2" role="alert"></div>
+        </div>
+        <div class="modal-footer bg-white border-top py-2 px-4 flex-wrap gap-2 justify-content-between">
+          <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+          <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-outline-primary btn-sm d-none" id="tpsaChangeProgramBtn">Change program</button>
+            <button type="button" class="btn btn-primary btn-sm d-none" id="tpsaCheckBtn">
+              <i class="bi bi-search me-1" aria-hidden="true"></i>Check availability
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+  #teacherProgramSlotAvailabilityModal .prg-reg-picker-back-rail {
+    flex: 0 0 auto;
+    width: 2.75rem;
+    border: 0;
+    border-right: 1px solid #e6e9ef;
+    background: linear-gradient(180deg, #f8fafc, #f1f5f9);
+    color: #0d6efd;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.5rem 0;
+    cursor: pointer;
+    border-radius: var(--modal-radius, 16px) 0 0 var(--modal-radius, 16px);
+  }
+
+  #teacherProgramSlotAvailabilityModal .prg-reg-picker-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 12px;
+  }
+
+  #teacherProgramSlotAvailabilityModal .prg-reg-picker-tile {
+    border: 1px solid #e6e9ef;
+    border-radius: 8px;
+    background: #fff;
+    min-height: 96px;
+    text-align: left;
+    padding: 0.85rem;
+    width: 100%;
+    cursor: pointer;
+  }
+
+  #teacherProgramSlotAvailabilityModal .prg-reg-picker-tile:hover {
+    border-color: #86b7fe;
+    box-shadow: 0 0.25rem 0.75rem rgba(13, 110, 253, 0.08);
+  }
+
+  #teacherProgramSlotAvailabilityModal .prg-reg-picker-tile.is-selected {
+    border-color: #0d6efd;
+    background: rgba(13, 110, 253, 0.06);
+  }
+
+  #teacherProgramSlotAvailabilityModal .prg-reg-picker-tile-title {
+    font-weight: 700;
+    color: #0f172a;
+    overflow-wrap: anywhere;
+  }
+
+  #teacherProgramSlotAvailabilityModal .prg-reg-picker-tile-sub {
+    font-size: 0.8rem;
+    color: rgba(15, 23, 42, 0.55);
+    margin-top: 0.35rem;
+  }
+
+  .tpsa-modal-body {
+    min-height: 280px;
+    max-height: 62vh;
+  }
+
+  .tpsa-results-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .tpsa-teacher-row {
+    border: 1px solid #e6e9ef;
+    border-radius: 8px;
+    padding: 0.65rem 0.75rem;
+    background: #fff;
+  }
+
+  .tpsa-teacher-row-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.35rem 0.75rem;
+    margin-bottom: 0.45rem;
+  }
+
+  .tpsa-teacher-name {
+    font-weight: 700;
+    color: #0f172a;
+  }
+
+  .tpsa-teacher-stats {
+    font-size: 0.8rem;
+    color: rgba(15, 23, 42, 0.65);
+  }
+
+  .tpsa-avail-bar {
+    display: flex;
+    width: 100%;
+    height: 14px;
+    border-radius: 6px;
+    overflow: hidden;
+    background: #d1e7dd;
+    border: 1px solid rgba(25, 135, 84, 0.2);
+  }
+
+  .tpsa-avail-segment {
+    flex: 1 1 0;
+    min-width: 2px;
+    display: flex;
+    flex-direction: row;
+    height: 100%;
+  }
+
+  .tpsa-avail-segment-free {
+    background: #d1e7dd;
+    height: 100%;
+  }
+
+  .tpsa-avail-segment-conflict {
+    background: #f8d7da;
+    height: 100%;
+  }
+</style>

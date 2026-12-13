@@ -9843,11 +9843,41 @@ if (canLoadAllSchedules) {
             activeSchedulePerson
         });
     }
+    function installMasterSchedulePageWidthLock() {
+        const root = document.documentElement;
+        const enforce = () => {
+            root.classList.remove('app-page-width-wide', 'app-page-width-full');
+        };
+        enforce();
+        const menuBlock = document.getElementById('appPageWidthMenuBlock');
+        if (menuBlock) {
+            menuBlock.classList.add('d-none');
+            menuBlock.setAttribute('aria-hidden', 'true');
+            const divider = menuBlock.previousElementSibling;
+            if (divider?.matches?.('hr.dropdown-divider')) divider.classList.add('d-none');
+        }
+        if (typeof global.applyAppPageWidth === 'function' && !global.__masterSchedulePageWidthLockInstalled) {
+            const nativeApply = global.applyAppPageWidth;
+            global.applyAppPageWidth = function masterScheduleGuardedApplyAppPageWidth(mode, options = {}) {
+                if (root.classList.contains('schedule-master-admin-viewer')) {
+                    enforce();
+                    return String(mode || 'standard').trim().toLowerCase() || 'standard';
+                }
+                return nativeApply(mode, options);
+            };
+            global.__masterSchedulePageWidthLockInstalled = true;
+        }
+        ['appPageWidthStandard', 'appPageWidthWide', 'appPageWidthFull'].forEach((id) => {
+            document.getElementById(id)?.addEventListener('change', enforce);
+        });
+    }
     document.documentElement.classList.add(
         'schedule-master-schedule-page',
         canSelectAnyPerson ? 'schedule-master-admin-viewer' : 'schedule-master-self-viewer'
     );
-    if (typeof applyAppPageWidth === 'function' && typeof getStoredAppPageWidth === 'function') {
+    if (canSelectAnyPerson) {
+        installMasterSchedulePageWidthLock();
+    } else if (typeof applyAppPageWidth === 'function' && typeof getStoredAppPageWidth === 'function') {
         applyAppPageWidth('full', { persist: false });
         window.addEventListener('pagehide', () => {
             applyAppPageWidth(getStoredAppPageWidth(), { persist: false });

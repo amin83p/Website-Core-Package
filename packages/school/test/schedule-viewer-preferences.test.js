@@ -580,7 +580,7 @@ test('Master Schedule Viewer session context menu shows status chip with picker'
   assert.match(css, /flex-direction: row/);
 });
 
-test('Master Schedule admin defaults to two-week continuous grid and ephemeral wide layout', () => {
+test('Master Schedule admin defaults to two-week continuous grid and locked page width', () => {
   const source = read('public/scripts/masterScheduleViewer.js');
   const coreSource = read('public/scripts/sessionCalendarCore.js');
   const selfBundle = readPersonScheduleSelfBundle();
@@ -596,12 +596,12 @@ test('Master Schedule admin defaults to two-week continuous grid and ephemeral w
   assert.match(source, /syncAdminFortnightRangeLayout/);
   assert.match(source, /estimateAdminFortnightRowCount/);
   assert.match(source, /schedule-master-schedule-page/);
-  assert.match(source, /applyAppPageWidth\('full', \{ persist: false \}\)/);
+  assert.match(source, /function installMasterSchedulePageWidthLock/);
+  assert.match(source, /installMasterSchedulePageWidthLock\(\)/);
+  assert.match(source, /appPageWidthMenuBlock/);
   assert.match(source, /getScheduleEventCardDisplayTitle/);
   assert.match(source, /timeGutterMeridiemGroups/);
   assert.match(source, /formatScheduleCardClockTime/);
-  assert.match(source, /getStoredAppPageWidth\(\), \{ persist: false \}/);
-
   assert.match(coreSource, /function buildFortnightRangeBlocks/);
   assert.match(coreSource, /fortnightRangeBlocks === true/);
   assert.match(coreSource, /formatContinuousRangeLabelHtml/);
@@ -618,10 +618,13 @@ test('Master Schedule admin defaults to two-week continuous grid and ephemeral w
   assert.doesNotMatch(selfBundle, /schedule-week-grid-continuous-range/);
   assert.doesNotMatch(selfBundle, /applyDefaultAdminTwoWeekRange/);
 
-  assert.match(viewerCss, /schedule-master-schedule-page\.app-page-width-full main\.container/);
+  assert.match(viewerCss, /schedule-master-schedule-page\.schedule-master-admin-viewer main\.container/);
+  assert.match(viewerCss, /schedule-master-schedule-page\.schedule-master-self-viewer\.app-page-width-full main\.container/);
   assert.match(viewerCss, /--schedule-page-width-pct: 95%/);
   assert.match(viewerCss, /--schedule-page-width-pct: 97%/);
   assert.match(viewerCss, /--schedule-page-width-pct: 90%/);
+  assert.match(source, /applyAppPageWidth\('full', \{ persist: false \}\)/);
+  assert.match(source, /getStoredAppPageWidth\(\), \{ persist: false \}/);
   assert.match(viewerCss, /session-cal-time-gutter-master-schedule/);
   assert.match(viewerCss, /session-cal-hour-slot-noon/);
   assert.match(viewerCss, /schedule-week-grid-fortnight-stack/);

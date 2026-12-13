@@ -48,7 +48,153 @@ function clipFrameToDayBounds(frame, dayBounds) {
   };
 }
 
-async function buildTeacherDayBusyMap({ orgId, startDate, endDate, reqUser }) {
+const SLOT_AVAILABILITY_MAX_RANGE_DAYS = 84;
+const SLOT_DURATION_DEFAULT_MINUTES = 180;
+const SLOT_DURATION_MIN_MINUTES = 15;
+const SLOT_DURATION_MAX_MINUTES = 480;
+
+function normalizeWeekdaySet(weekdays) {
+  const set = new Set();
+  (Array.isArray(weekdays) ? weekdays : []).forEach((value) => {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return;
+    const day = Math.floor(n);
+    if (day >= 0 && day <= 6) set.add(day);
+  });
+  return set;
+}
+
+function weekdayIndexFromIsoDate(isoDate) {
+  const token = normalizeDateOnly(isoDate);
+  if (!token) return null;
+  return new Date(`${token}T12:00:00Z`).getUTCDay();
+}
+
+function listDatesForWeekdays(startDate, endDate, weekdays) {
+  const weekdaySet = normalizeWeekdaySet(weekdays);
+  if (!weekdaySet.size) return [];
+  return listDatesInclusive(startDate, endDate).filter((date) => {
+    const idx = weekdayIndexFromIsoDate(date);
+    return idx != null && weekdaySet.has(idx);
+  });
+}
+
+function addDaysIso(isoDate, dayCount) {
+  const start = normalizeDateOnly(isoDate);
+  if (!start) return '';
+  const cursor = new Date(`${start}T00:00:00Z`);
+  cursor.setUTCDate(cursor.getUTCDate() + Number(dayCount || 0));
+  return cursor.toISOString().slice(0, 10);
+}
+
+const SLOT_OCCURRENCE_MAX_SESSION_COUNT = 72;
+const SLOT_OCCURRENCE_COUNT_SCAN_DAYS = 730;
+
+function normalizeBlockedDateSet(blockedDates) {
+  const blocked = new Set();
+  (Array.isArray(blockedDates) ? blockedDates : []).forEach((value) => {
+    const token = normalizeDateOnly(value);
+    if (token) blocked.add(token);
+  });
+  return blocked;
+}
+
+function resolveOccurrenceDates({
+  startDate = '',
+  endDate = '',
+  limitMode = 'endDate',
+  sessionCount = 1,
+  weekdays = [],
+  blockedDates = []
+} = {}) {
+  const rangeStart = normalizeDateOnly(startDate);
+  const weekdaySet = normalizeWeekdaySet(weekdays);
+  const blocked = normalizeBlockedDateSet(blockedDates);
+  const canPlace = (date) => !blocked.has(date);
+  const mode = String(limitMode || 'endDate').trim() === 'count' ? 'count' : 'endDate';
+  if (!rangeStart || !weekdaySet.size) return [];
+
+  if (mode === 'endDate') {
+    const rangeEnd = normalizeDateOnly(endDate);
+    if (!rangeEnd || rangeStart > rangeEnd) return [];
+    return listDatesForWeekdays(rangeStart, rangeEnd, weekdays).filter(canPlace);
+  }
+
+  const targetCount = Math.max(
+    1,
+    Math.min(SLOT_OCCURRENCE_MAX_SESSION_COUNT, Math.round(Number(sessionCount) || 1))
+  );
+  const scanEnd = addDaysIso(rangeStart, SLOT_OCCURRENCE_COUNT_SCAN_DAYS);
+  const out = [];
+  let current = rangeStart;
+  while (current && current <= scanEnd && out.length < targetCount) {
+    const idx = weekdayIndexFromIsoDate(current);
+    if (idx != null && weekdaySet.has(idx) && canPlace(current)) out.push(current);
+    current = addDaysIso(current, 1);
+  }
+  return out;
+}
+
+async function fetchHolidayDateSetInRange({ startDate = '', endDate = '', reqUser = null } = {}) {
+  const start = normalizeDateOnly(startDate);
+  const end = normalizeDateOnly(endDate) || start;
+  if (!start || !end || start > end) return new Set();
+  const allHolidays = await schoolDataService.fetchData('holidays', { q: '' }, reqUser).catch(() => []);
+  const blocked = new Set();
+  (Array.isArray(allHolidays) ? allHolidays : []).forEach((row) => {
+    const dateToken = String(row?.date || '').trim().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateToken)) return;
+    if (dateToken >= start && dateToken <= end) blocked.add(dateToken);
+  });
+  return blocked;
+}
+
+function computeBusyMinutesInWindow(windowStartMin, windowEndMin, busyIntervals = []) {
+  if (!Number.isFinite(windowStartMin) || !Number.isFinite(windowEndMin) || windowStartMin >= windowEndMin) {
+    return 0;
+  }
+  let busy = 0;
+  (Array.isArray(busyIntervals) ? busyIntervals : []).forEach((row) => {
+    const s = schedulingTimePolicyService.timeToMinutes(row?.startTime || row?.start);
+    const e = schedulingTimePolicyService.timeToMinutes(row?.endTime || row?.end);
+    if (!Number.isFinite(s) || !Number.isFinite(e) || s >= e) return;
+    busy += schedulingTimePolicyService.intersectIntervalMinutes(windowStartMin, windowEndMin, s, e);
+  });
+  const total = windowEndMin - windowStartMin;
+  return Math.max(0, Math.min(total, busy));
+}
+
+function resolveProposedSlotWindow(startTime, durationMinutes) {
+  const startClock = schedulingTimePolicyService.normalizeClockTime(startTime);
+  const duration = Math.max(
+    SLOT_DURATION_MIN_MINUTES,
+    Math.min(SLOT_DURATION_MAX_MINUTES, Math.round(Number(durationMinutes) || SLOT_DURATION_DEFAULT_MINUTES))
+  );
+  const startMin = schedulingTimePolicyService.timeToMinutes(startClock);
+  if (!Number.isFinite(startMin)) {
+    const error = new Error('A valid start time is required.');
+    error.statusCode = 400;
+    throw error;
+  }
+  const endMin = startMin + duration;
+  if (endMin > 24 * 60) {
+    const error = new Error('Session duration extends past midnight.');
+    error.statusCode = 400;
+    throw error;
+  }
+  return {
+    startTime: startClock,
+    endTime: schedulingTimePolicyService.minutesToClock(endMin),
+    startMin,
+    endMin,
+    durationMinutes: duration
+  };
+}
+
+async function buildTeacherDayBusyMap({ orgId, startDate, endDate, reqUser, personIdFilter = null }) {
+  const personFilterSet = personIdFilter instanceof Set && personIdFilter.size
+    ? personIdFilter
+    : null;
   const statusMap = await sessionStatusPolicyService.getStatusMap(orgId, { includeInactive: true });
   const teacherIdentityLookup = await sessionConflictDetectionService.buildTeacherIdentityLookup({
     activeOrgId: orgId,
@@ -89,6 +235,7 @@ async function buildTeacherDayBusyMap({ orgId, startDate, endDate, reqUser }) {
       );
       deliveryPersonIds.forEach((personId) => {
         if (!personId) return;
+        if (personFilterSet && !personFilterSet.has(personId)) return;
         const key = `${personId}::${date}`;
         if (!teacherDayMap.has(key)) teacherDayMap.set(key, []);
         teacherDayMap.get(key).push({ startTime, endTime });
@@ -206,8 +353,206 @@ async function rankTeachersByAvailability({
   };
 }
 
+async function evaluateTeachersProgramSlotAvailability({
+  orgId = '',
+  startDate = '',
+  endDate = '',
+  limitMode = 'endDate',
+  sessionCount = 4,
+  skipHolidays = true,
+  blockedDates = null,
+  weekdays = [],
+  startTime = '',
+  durationMinutes = SLOT_DURATION_DEFAULT_MINUTES,
+  departmentId = '',
+  programId = '',
+  reqUser = null
+} = {}) {
+  const activeOrgId = toPublicId(orgId);
+  const rangeStart = normalizeDateOnly(startDate);
+  if (!activeOrgId) {
+    const error = new Error('Organization is required.');
+    error.statusCode = 400;
+    throw error;
+  }
+  if (!rangeStart) {
+    const error = new Error('A valid start date is required.');
+    error.statusCode = 400;
+    throw error;
+  }
+  const programFilter = String(programId || '').trim();
+  if (!programFilter) {
+    const error = new Error('Select a program.');
+    error.statusCode = 400;
+    throw error;
+  }
+  const weekdaySet = normalizeWeekdaySet(weekdays);
+  if (!weekdaySet.size) {
+    const error = new Error('Select at least one weekday.');
+    error.statusCode = 400;
+    throw error;
+  }
+  const resolvedLimitMode = String(limitMode || 'endDate').trim() === 'count' ? 'count' : 'endDate';
+  const rangeEndInput = normalizeDateOnly(endDate);
+  if (resolvedLimitMode === 'endDate') {
+    if (!rangeEndInput || rangeStart > rangeEndInput) {
+      const error = new Error('A valid end date is required.');
+      error.statusCode = 400;
+      throw error;
+    }
+  } else {
+    const count = Math.round(Number(sessionCount));
+    if (!Number.isFinite(count) || count < 1 || count > SLOT_OCCURRENCE_MAX_SESSION_COUNT) {
+      const error = new Error(`Number of sessions must be between 1 and ${SLOT_OCCURRENCE_MAX_SESSION_COUNT}.`);
+      error.statusCode = 400;
+      throw error;
+    }
+  }
+
+  let blockedList = Array.isArray(blockedDates) ? blockedDates : [];
+  const shouldSkipHolidays = skipHolidays !== false && skipHolidays !== 0 && skipHolidays !== 'false';
+  if (shouldSkipHolidays) {
+    const holidayRangeEnd = resolvedLimitMode === 'endDate'
+      ? rangeEndInput
+      : addDaysIso(rangeStart, SLOT_OCCURRENCE_COUNT_SCAN_DAYS);
+    const holidaySet = await fetchHolidayDateSetInRange({
+      startDate: rangeStart,
+      endDate: holidayRangeEnd,
+      reqUser
+    });
+    blockedList = Array.from(new Set([...blockedList, ...holidaySet]));
+  }
+
+  const occurrenceDates = resolveOccurrenceDates({
+    startDate: rangeStart,
+    endDate: rangeEndInput,
+    limitMode: resolvedLimitMode,
+    sessionCount,
+    weekdays,
+    blockedDates: blockedList
+  });
+  if (!occurrenceDates.length) {
+    const error = new Error('No matching class days were found for this schedule.');
+    error.statusCode = 400;
+    throw error;
+  }
+  const rangeEnd = occurrenceDates[occurrenceDates.length - 1];
+  if (occurrenceDates.length > SLOT_AVAILABILITY_MAX_RANGE_DAYS) {
+    const error = new Error(`Date range is too long (max ${SLOT_AVAILABILITY_MAX_RANGE_DAYS} class days).`);
+    error.statusCode = 400;
+    throw error;
+  }
+  const slot = resolveProposedSlotWindow(startTime, durationMinutes);
+
+  const teacherRows = await schoolDataService.fetchAllData('teachers', {}, reqUser).catch(() => []);
+  const candidates = (Array.isArray(teacherRows) ? teacherRows : []).filter((row) => {
+    if (!idsEqual(row?.orgId, activeOrgId)) return false;
+    if (!teacherTeachingQualificationsService.isActiveTeacherRecord(row)) return false;
+    return teacherTeachingQualificationsService.teacherMatchesQualificationFilter(row, {
+      departmentId,
+      programId: programFilter,
+      startDate: rangeStart,
+      endDate: rangeEnd
+    });
+  });
+
+  const personIdFilter = new Set(
+    candidates.map((row) => toPublicId(row?.personId)).filter(Boolean)
+  );
+  const teacherDayMap = await buildTeacherDayBusyMap({
+    orgId: activeOrgId,
+    startDate: rangeStart,
+    endDate: rangeEnd,
+    reqUser,
+    personIdFilter
+  });
+
+  const personIds = Array.from(personIdFilter);
+  const personById = await schoolPersonAccessService.buildPersonByIdMap({ reqUser, personIds });
+
+  const teachers = candidates.map((teacher) => {
+    const personId = toPublicId(teacher?.personId);
+    const daySegments = occurrenceDates.map((date) => {
+      const busyKey = `${personId}::${date}`;
+      const busyIntervals = teacherDayMap.get(busyKey) || [];
+      const conflictMinutes = computeBusyMinutesInWindow(slot.startMin, slot.endMin, busyIntervals);
+      const freeMinutes = Math.max(0, slot.durationMinutes - conflictMinutes);
+      return {
+        date,
+        slotMinutes: slot.durationMinutes,
+        conflictMinutes,
+        freeMinutes,
+        conflictPercent: slot.durationMinutes > 0
+          ? Math.round((conflictMinutes / slot.durationMinutes) * 1000) / 10
+          : 0
+      };
+    });
+    const totalSlotMinutes = slot.durationMinutes * daySegments.length;
+    const conflictMinutes = daySegments.reduce((sum, row) => sum + Number(row.conflictMinutes || 0), 0);
+    const freeMinutes = Math.max(0, totalSlotMinutes - conflictMinutes);
+    const conflictPercent = totalSlotMinutes > 0
+      ? Math.round((conflictMinutes / totalSlotMinutes) * 1000) / 10
+      : 0;
+    const freePercent = totalSlotMinutes > 0
+      ? Math.round((freeMinutes / totalSlotMinutes) * 1000) / 10
+      : 100;
+    let sessionCount = 0;
+    occurrenceDates.forEach((date) => {
+      sessionCount += (teacherDayMap.get(`${personId}::${date}`) || []).length;
+    });
+    const person = personById.get(personId);
+    const displayName = person
+      ? schoolPersonAccessService.formatPersonName(person, personId)
+      : String(teacher?.employeeNumber || personId || teacher?.id || '').trim();
+    return {
+      teacherId: toPublicId(teacher?.id),
+      personId,
+      displayName,
+      totalSlotMinutes,
+      conflictMinutes,
+      freeMinutes,
+      conflictPercent,
+      freePercent,
+      sessionCount,
+      daySegments
+    };
+  }).sort((a, b) => (
+    a.conflictPercent - b.conflictPercent
+    || b.freePercent - a.freePercent
+    || String(a.displayName).localeCompare(String(b.displayName))
+  ));
+
+  return {
+    orgId: activeOrgId,
+    programId: programFilter,
+    departmentId: String(departmentId || '').trim(),
+    startDate: rangeStart,
+    endDate: rangeEnd,
+    limitMode: resolvedLimitMode,
+    sessionCount: resolvedLimitMode === 'count'
+      ? Math.max(1, Math.min(SLOT_OCCURRENCE_MAX_SESSION_COUNT, Math.round(Number(sessionCount) || 1)))
+      : null,
+    skipHolidays: shouldSkipHolidays,
+    weekdays: Array.from(weekdaySet).sort((a, b) => a - b),
+    startTime: slot.startTime,
+    endTime: slot.endTime,
+    durationMinutes: slot.durationMinutes,
+    occurrenceCount: occurrenceDates.length,
+    teachers
+  };
+}
+
 module.exports = {
   rankTeachersByAvailability,
+  evaluateTeachersProgramSlotAvailability,
   listDatesInclusive,
-  clipFrameToDayBounds
+  listDatesForWeekdays,
+  resolveOccurrenceDates,
+  normalizeWeekdaySet,
+  computeBusyMinutesInWindow,
+  resolveProposedSlotWindow,
+  clipFrameToDayBounds,
+  SLOT_AVAILABILITY_MAX_RANGE_DAYS,
+  SLOT_OCCURRENCE_MAX_SESSION_COUNT,
+  SLOT_DURATION_DEFAULT_MINUTES
 };

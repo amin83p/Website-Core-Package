@@ -17,7 +17,9 @@
       students: [],
       queue: [],
       programRegActionStateId: '',
-      scheduleEnrollActionStateId: ''
+      scheduleEnrollActionStateId: '',
+      programRegOutcome: null,
+      programRegOutcomeShown: false
     };
     let oneOnOnePostEnrollContext = null;
 
@@ -509,6 +511,170 @@
         : '<div class="draft-save-cal-empty small text-muted">No session details available.</div>';
       bodyEl.innerHTML = `<div class="draft-save-calendar-host">${calendarInner}</div>`;
       deps.showBootstrapModal?.(modalEl);
+    }
+
+    function buildProgramRegOutcomeListItems(rows, options = {}) {
+      const showDate = options.showDate === true;
+      const showProgram = options.showProgram === true;
+      return (Array.isArray(rows) ? rows : []).map((row) => {
+        const label = formatStudentDisplay(row.studentLabel, row.studentId);
+        const parts = [label];
+        if (showProgram && clean(row.programLabel)) parts.push(`<span class="text-muted">${escapeHtml(row.programLabel)}</span>`);
+        if (showDate && clean(row.registrationDate)) {
+          parts.push(`<span class="schedule-enroll-outcome-date text-muted">${escapeHtml(row.registrationDate)}</span>`);
+        }
+        const message = clean(row.message);
+        const detail = message && options.showMessage
+          ? `<div class="schedule-enroll-outcome-reason small text-danger mt-1">${escapeHtml(message)}</div>`
+          : '';
+        return `<li class="schedule-enroll-outcome-item">${parts.join(' ')}${detail}</li>`;
+      }).join('');
+    }
+
+    function buildProgramRegOutcomeHtml(summary = {}, options = {}) {
+      const already = Array.isArray(summary.alreadyRegistered) ? summary.alreadyRegistered : [];
+      const created = Array.isArray(summary.created) ? summary.created : [];
+      const failed = Array.isArray(summary.failed) ? summary.failed : [];
+      const eligibleCount = Number(summary.eligibleCount) || 0;
+      const omitContinueLine = options.omitContinueLine === true;
+      const sections = [];
+      if (options.leadInText) {
+        sections.push(`<p class="mb-2">${escapeHtml(options.leadInText)}</p>`);
+      }
+
+      if (created.length) {
+        sections.push(
+          `<div class="alert alert-success py-2 px-3 mb-2">`
+          + `<div class="fw-semibold small mb-1">Registered automatically (${created.length})</div>`
+          + `<ul class="schedule-enroll-outcome-list mb-0">${buildProgramRegOutcomeListItems(created, { showDate: true, showProgram: true })}</ul>`
+          + `</div>`
+        );
+      }
+      if (already.length) {
+        sections.push(
+          `<div class="alert alert-light border py-2 px-3 mb-2">`
+          + `<div class="fw-semibold small mb-1">Already on file (${already.length})</div>`
+          + `<ul class="schedule-enroll-outcome-list mb-0">${buildProgramRegOutcomeListItems(already, { showDate: true, showProgram: true })}</ul>`
+          + `</div>`
+        );
+      }
+      if (failed.length) {
+        sections.push(
+          `<div class="alert alert-warning py-2 px-3 mb-2">`
+          + `<div class="fw-semibold small mb-1">Could not register (${failed.length})</div>`
+          + `<ul class="schedule-enroll-outcome-list mb-0">${buildProgramRegOutcomeListItems(failed, { showProgram: true, showMessage: true })}</ul>`
+          + `</div>`
+        );
+      }
+      if (!omitContinueLine && eligibleCount > 0) {
+        const noun = eligibleCount === 1 ? 'student' : 'students';
+        sections.push(
+          `<p class="small text-muted mb-0 mt-2">Continuing with <strong>${eligibleCount}</strong> ${noun} for class enrollment.</p>`
+        );
+      }
+      if (!sections.length) return '';
+      return `<div class="schedule-enroll-outcome-summary">${sections.join('')}</div>`;
+    }
+
+    function programRegOutcomeHasDetail(outcome) {
+      if (!outcome || typeof outcome !== 'object') return false;
+      return Boolean(
+        (Array.isArray(outcome.created) && outcome.created.length)
+        || (Array.isArray(outcome.failed) && outcome.failed.length)
+        || (Array.isArray(outcome.alreadyRegistered) && outcome.alreadyRegistered.length)
+      );
+    }
+
+    function buildFinalEnrollmentOutcomeMessage(leadInText, options = {}) {
+      const lead = clean(leadInText);
+      const outcome = flowState.programRegOutcome;
+      const includeProgramReg = options.forceProgramReg === true
+        || (programRegOutcomeHasDetail(outcome) && !flowState.programRegOutcomeShown);
+      if (!includeProgramReg) return lead;
+      const prHtml = buildProgramRegOutcomeHtml(outcome, { omitContinueLine: true });
+      if (!prHtml) return lead;
+      const leadHtml = lead ? `<p class="mb-2 fw-semibold">${escapeHtml(lead)}</p>` : '';
+      return `${leadHtml}${prHtml}`;
+    }
+
+    async function showFinalEnrollmentOutcomeAlert(leadInText, icon = 'info', options = {}) {
+      const includeProgramReg = options.forceProgramReg === true
+        || (programRegOutcomeHasDetail(flowState.programRegOutcome) && !flowState.programRegOutcomeShown);
+      const body = buildFinalEnrollmentOutcomeMessage(leadInText, options);
+      if (includeProgramReg) flowState.programRegOutcomeShown = true;
+      await deps.uiAlert?.(body, 'Enroll students', {
+        icon,
+        html: includeProgramReg || /<[^>]+>/.test(body),
+        size: includeProgramReg ? 'lg' : (options.size || 'md')
+      });
+    }
+
+    function resolveProgramRegOutcomeIcon(summary = {}) {
+      const failed = Array.isArray(summary.failed) ? summary.failed.length : 0;
+      const eligible = Number(summary.eligibleCount) || 0;
+      if (!eligible) return 'error';
+      if (failed > 0) return 'warning';
+      return 'success';
+    }
+
+    async function autoEnsureProgramRegistrationsAndContinue() {
+      const classId = clean(flowState.prepare?.classId);
+      const studentIds = flowState.students.map((s) => clean(s.studentId)).filter(Boolean);
+      const firstSessionDate = resolveFirstSelectedSessionDate(flowState.prepare);
+      if (!classId || !studentIds.length) return;
+
+      const priorById = new Map(
+        flowState.students.map((s) => [clean(s.studentId), s])
+      );
+      const loadingToken = beginEnrollLoading('Checking program registrations…');
+      try {
+        const response = await postJson('/school/schedules/api/enroll-students/program-registrations/auto-ensure', {
+          classId,
+          studentIds,
+          firstSessionDate
+        });
+        const data = response?.data && typeof response.data === 'object' ? response.data : {};
+        rememberScheduleEnrollActionStateId(response.actionStateId);
+        flowState.programRegActionStateId = clean(response.actionStateId);
+
+        const eligibleSet = new Set(
+          (Array.isArray(data.eligibleStudentIds) ? data.eligibleStudentIds : []).map((id) => clean(id))
+        );
+        flowState.students = studentIds
+          .filter((id) => eligibleSet.has(id))
+          .map((id) => {
+            const prior = priorById.get(id) || {};
+            return {
+              studentId: id,
+              studentLabel: clean(prior.studentLabel) || id,
+              status: 'registered'
+            };
+          });
+
+        flowState.programRegOutcome = {
+          alreadyRegistered: data.alreadyRegistered,
+          created: data.created,
+          failed: data.failed,
+          eligibleCount: flowState.students.length
+        };
+        flowState.programRegOutcomeShown = false;
+
+        if (!flowState.students.length) {
+          await showFinalEnrollmentOutcomeAlert(
+            'No students are ready for class enrollment.',
+            resolveProgramRegOutcomeIcon(flowState.programRegOutcome),
+            { forceProgramReg: true }
+          );
+          return;
+        }
+
+        buildQueueFromStudents();
+        renderQueueModal();
+      } catch (error) {
+        await deps.uiAlert?.(error.message || 'Unable to prepare enrollments.', 'Enroll students', { icon: 'warning' });
+      } finally {
+        endEnrollLoading(loadingToken);
+      }
     }
 
     function allProgramRowsRegistered(rows) {
@@ -1162,17 +1328,22 @@
 
       dismissEnrollStudentModals();
       let proceed = false;
-      const confirmMessage = draftPendingOnly
-        ? 'Enrollment is queued as draft. Stage class sessions now? Both will be saved together when you save staged work.'
+      const confirmMessagePlain = draftPendingOnly
+        ? 'Enrollment is queued as draft. Stage class sessions now?\n\nBoth will be saved together when you save staged work.'
         : 'Enrollment saved. Stage class sessions for this student now? Session limits will match the enrollment cap you set.';
+      const confirmMessageHtml = draftPendingOnly
+        ? '<p class="mb-2">Enrollment is queued as draft. Stage class sessions now?</p>'
+          + '<p class="mb-0 text-muted">Both will be saved together when you save staged work.</p>'
+        : confirmMessagePlain;
       if (typeof deps.uiConfirm === 'function') {
-        proceed = await deps.uiConfirm(confirmMessage, 'Stage sessions', {
+        proceed = await deps.uiConfirm(confirmMessageHtml, 'Stage sessions', {
           icon: 'info',
+          html: true,
           cancelText: 'Not now',
           confirmText: 'Stage sessions'
         });
       } else {
-        proceed = window.confirm(confirmMessage);
+        proceed = window.confirm(confirmMessagePlain);
       }
       if (!proceed) return { openedStaging: false };
 
@@ -1248,7 +1419,7 @@
           const message = isClassOnlyPrepare()
             ? 'Enrollment queued as draft. Stage sessions for this class, then save staged work to apply enrollments.'
             : 'Enrollment queued as draft. It will be saved when you save staged sessions.';
-          await deps.uiAlert?.(message, 'Enroll students', { icon: 'info' });
+          await showFinalEnrollmentOutcomeAlert(message, 'info');
         }
         return { ok: true, staged: true, openedStaging };
       }
@@ -1300,10 +1471,9 @@
             const issueLines = (Array.isArray(data.issues) ? data.issues : [])
               .map((issue) => clean(issue?.message))
               .filter(Boolean);
-            await deps.uiAlert?.(
+            await showFinalEnrollmentOutcomeAlert(
               [data.message || 'Enrollment finished with warnings.', ...issueLines, ...warningLines].filter(Boolean).join('\n'),
-              'Enroll students',
-              { icon: 'warning' }
+              'warning'
             );
           }
           if (!options.deferSessionRefresh && row.enrollmentStatus === 'completed') {
@@ -1326,7 +1496,7 @@
         }
         if (stagingResult.openedStaging) suppressQueueModalRender = true;
         if (!silent && !stagingResult.openedStaging) {
-          await deps.uiAlert?.(data.message || 'Enrollment completed.', 'Enroll students', { icon: 'success' });
+          await showFinalEnrollmentOutcomeAlert(data.message || 'Enrollment completed.', 'success');
         }
         if (!options.deferSessionRefresh) {
           await refreshPromise;
@@ -1391,21 +1561,19 @@
       const refreshPromise = (!staged && completed > 0) ? refreshEnrolledSessionsInView() : Promise.resolve();
       if (!failures.length && !openedStagingAny) {
         const noun = completed === 1 ? 'enrollment' : 'enrollments';
-        await deps.uiAlert?.(
+        await showFinalEnrollmentOutcomeAlert(
           staged
             ? `${completed} ${noun} queued as draft. They will be saved when you save staged sessions.`
             : `${completed} ${noun} completed.`,
-          'Enroll students',
-          { icon: staged ? 'info' : 'success' }
+          staged ? 'info' : 'success'
         );
         await refreshPromise;
         return;
       }
       const detail = failures.map((entry) => `${entry.label}: ${entry.message}`).join(' ');
-      await deps.uiAlert?.(
+      await showFinalEnrollmentOutcomeAlert(
         `${completed} enrolled. ${failures.length} failed. ${detail}`,
-        'Enroll students',
-        { icon: 'warning' }
+        'warning'
       );
       await refreshPromise;
     }
@@ -1441,7 +1609,7 @@
             studentId: clean(row.id),
             studentLabel: studentLabelFromPickerItem(row)
           })).filter((row) => row.studentId);
-          void openProgramRegistrationStep();
+          void autoEnsureProgramRegistrationsAndContinue();
         },
         itemFilter: (item) => !excludeSet.has(clean(item?.id))
       }) || {
@@ -1641,6 +1809,8 @@
     async function startEnrollStudentsFlow() {
       flowState.scheduleEnrollActionStateId = '';
       flowState.programRegActionStateId = '';
+      flowState.programRegOutcome = null;
+      flowState.programRegOutcomeShown = false;
       const ctx = resolveSelectionContext();
       if (ctx.error === 'mixed') {
         await deps.uiAlert?.(

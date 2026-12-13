@@ -16,6 +16,7 @@
   const schedulePrintBtn = '<button type="button" id="btn_printSchedule" class="btn btn-filled btn-edit btn-md schedule-viewer-header-print me-2 mb-2" disabled title="Load a schedule first">🖨 Print</button>';
   const scheduleAdminManageBtns = canUseGlobalComparison ? [
     '<a href="/school/schedules/global" class="btn btn-outline-primary btn-md mb-2"><i class="bi bi-layers me-1"></i> Global Comparison</a>',
+    '<button type="button" class="btn btn-outline-primary btn-md mb-2" id="btn_teacherProgramSlotAvailability" onclick="openTeacherProgramSlotAvailabilityModal()"><i class="bi bi-calendar-check me-1"></i> Teacher availability</button>',
     '<a href="/school/classes" class="btn btn-outline-secondary btn-md mb-2"><i class="bi bi-collection me-1"></i> Classes</a>'
   ] : [];
 %>
@@ -140,6 +141,9 @@
 <%- include('school/schedule/partials/scheduleAddCoTeacherModal') %>
 <% if (showCreateClassFromTemplateModal) { %>
 <%- include('school/class/partials/classCreateFromTemplateModal') %>
+<% } %>
+<% if (canUseGlobalComparison) { %>
+<%- include('school/schedule/partials/teacherProgramSlotAvailabilityModal') %>
 <% } %>
 
 <%- include('partials/tablePages-end') %>

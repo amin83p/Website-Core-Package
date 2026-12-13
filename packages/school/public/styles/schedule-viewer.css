@@ -1,13 +1,35 @@
-/* Master Schedule Viewer: content width as % of available viewport (page-only). */
-html.schedule-master-schedule-page {
+/* Master Schedule admin: fixed content width (% of viewport); not controlled by Display settings. */
+html.schedule-master-schedule-page.schedule-master-admin-viewer {
+    --sections-page-max-width: 100%;
     --schedule-page-width-pct: 95%;
 }
 
-html.schedule-master-schedule-page.app-page-width-full {
+html.schedule-master-schedule-page.schedule-master-admin-viewer main.container {
+    width: var(--schedule-page-width-pct) !important;
+    max-width: var(--schedule-page-width-pct) !important;
+    margin-left: auto !important;
+    margin-right: auto !important;
+    padding-left: var(--spacing-md, 1rem) !important;
+    padding-right: var(--spacing-md, 1rem) !important;
+    box-sizing: border-box;
+}
+
+@media (min-width: 992px) {
+    html.schedule-master-schedule-page.schedule-master-admin-viewer {
+        --schedule-page-width-pct: 90%;
+    }
+}
+
+/* Master Schedule (non-admin): ephemeral full layout with responsive % width (Display settings unchanged). */
+html.schedule-master-schedule-page.schedule-master-self-viewer {
+    --schedule-page-width-pct: 95%;
+}
+
+html.schedule-master-schedule-page.schedule-master-self-viewer.app-page-width-full {
     --sections-page-max-width: 100%;
 }
 
-html.schedule-master-schedule-page.app-page-width-full main.container {
+html.schedule-master-schedule-page.schedule-master-self-viewer.app-page-width-full main.container {
     width: var(--schedule-page-width-pct) !important;
     max-width: var(--schedule-page-width-pct) !important;
     margin-left: auto !important;
@@ -18,13 +40,13 @@ html.schedule-master-schedule-page.app-page-width-full main.container {
 }
 
 @media (max-width: 576px) {
-    html.schedule-master-schedule-page {
+    html.schedule-master-schedule-page.schedule-master-self-viewer {
         --schedule-page-width-pct: 97%;
     }
 }
 
 @media (min-width: 992px) {
-    html.schedule-master-schedule-page {
+    html.schedule-master-schedule-page.schedule-master-self-viewer {
         --schedule-page-width-pct: 90%;
     }
 }
@@ -716,6 +738,34 @@ html.schedule-master-schedule-page .session-cal-week-row-continuous .session-cal
 .schedule-enroll-cap-value-stack .schedule-enroll-cap-value {
     max-width: 9.75rem;
 }
+
+.schedule-enroll-outcome-summary {
+    text-align: left;
+}
+
+.schedule-enroll-outcome-summary .alert {
+    border-radius: 0.5rem;
+}
+
+.schedule-enroll-outcome-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.schedule-enroll-outcome-item {
+    font-size: 0.875rem;
+    line-height: 1.35;
+}
+
+.schedule-enroll-outcome-date {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.8rem;
+}
+
 .schedule-date-range-menu {
     position: fixed;
     z-index: 1080;

@@ -70,6 +70,14 @@ router.get('/api/active-teachers',
   requireAccess(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL),
   trackActionState(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL, { requireToken: false, keepActive: true }),
   ctrl.listActiveTeacherSchedulePersons);
+router.get('/api/teacher-program-slot-availability/bootstrap',
+  requireAccess(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL),
+  trackActionState(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL, { requireToken: false, keepActive: true }),
+  ctrl.getTeacherProgramSlotAvailabilityBootstrap);
+router.post('/api/teacher-program-slot-availability',
+  requireAccess(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL),
+  trackActionState(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL, { requireToken: false, keepActive: true }),
+  ctrl.postTeacherProgramSlotAvailability);
 router.get('/api/instructor-classes',
   requireAccess(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL),
   trackActionState(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL, { requireToken: false, keepActive: true }),
@@ -136,6 +144,10 @@ router.post('/api/enroll-students/program-registrations/finalize',
   ...enrollStudentsProgramAccess,
   trackActionState(SECTIONS.SCHOOL_PROGRAM_REGISTRATIONS, OPERATIONS.CREATE, enrollStudentsProgramMutationActionState),
   ctrl.postEnrollStudentsProgramRegistrationFinalize);
+router.post('/api/enroll-students/program-registrations/auto-ensure',
+  ...enrollStudentsProgramAccess,
+  trackActionState(SECTIONS.SCHOOL_PROGRAM_REGISTRATIONS, OPERATIONS.CREATE, enrollStudentsProgramMutationActionState),
+  ctrl.postEnrollStudentsProgramRegistrationsAutoEnsure);
 router.post('/api/enroll-students/validate-pending-commit',
   ...enrollStudentsRollingAccess,
   trackActionState(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL, { requireToken: false, keepActive: true }),

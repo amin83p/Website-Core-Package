@@ -596,6 +596,125 @@ async function finalizeProgramRegistration({
   return { status: 'error', message: 'Unexpected program registration result.' };
 }
 
+async function autoEnsureProgramRegistrationsForStudents({
+  classId = '',
+  studentIds = [],
+  firstSessionDate = '',
+  reqUser = null,
+  req = null
+} = {}) {
+  const accessContext = schoolDataService.buildRouteAccessContext(req);
+  const sessionDate = normalizeDateOnly(firstSessionDate);
+  const built = await buildProgramRegistrationRows({
+    classId,
+    studentIds,
+    firstSessionDate: sessionDate,
+    reqUser,
+    accessContext
+  });
+  const alreadyRegistered = [];
+  const created = [];
+  const failed = [];
+  const rows = Array.isArray(built?.rows) ? built.rows : [];
+  const effectiveFirstSession = normalizeDateOnly(built.firstSessionDate) || sessionDate;
+  const autoNote = 'Auto-registered from Master Schedule Enroll Students';
+
+  for (const row of rows) {
+    const studentId = toPublicId(row?.studentId);
+    const studentLabel = String(row?.studentLabel || studentId || '').trim();
+    if (!studentId) continue;
+    if (String(row?.status || '').trim() === 'error') {
+      failed.push({
+        studentId,
+        studentLabel,
+        message: String(row?.message || 'Student could not be processed.').trim()
+      });
+      continue;
+    }
+    if (String(row?.status || '').trim() === 'registered') {
+      alreadyRegistered.push({
+        studentId,
+        studentLabel,
+        programId: toPublicId(row?.programId),
+        programLabel: String(row?.programLabel || '').trim(),
+        registrationDate: normalizeDateOnly(row?.registrationDate),
+        registrationId: toPublicId(row?.registrationId)
+      });
+      continue;
+    }
+    const programId = toPublicId(row?.programId);
+    const registrationDate = normalizeDateOnly(row?.registrationDate || row?.suggestedRegistrationDate)
+      || effectiveFirstSession;
+    if (!programId) {
+      failed.push({
+        studentId,
+        studentLabel,
+        message: 'No allowed program is configured for this class.'
+      });
+      continue;
+    }
+    try {
+      const result = await finalizeProgramRegistration({
+        classId: built.classId || classId,
+        studentId,
+        programId,
+        registrationDate,
+        note: autoNote,
+        reqUser,
+        req: {
+          ...req,
+          body: {
+            ...(req?.body && typeof req.body === 'object' ? req.body : {}),
+            firstSessionDate: effectiveFirstSession
+          }
+        }
+      });
+      if (result.status === 'registered') {
+        created.push({
+          studentId,
+          studentLabel,
+          programId: toPublicId(result.programId) || programId,
+          programLabel: String(row?.programLabel || '').trim(),
+          registrationDate,
+          registrationId: toPublicId(result.registrationId),
+          message: String(result.message || 'Program registration finalized.').trim()
+        });
+      } else {
+        failed.push({
+          studentId,
+          studentLabel,
+          programId,
+          programLabel: String(row?.programLabel || '').trim(),
+          message: String(result?.message || 'Program registration failed.').trim(),
+          issues: Array.isArray(result?.issues) ? result.issues : []
+        });
+      }
+    } catch (error) {
+      failed.push({
+        studentId,
+        studentLabel,
+        programId,
+        programLabel: String(row?.programLabel || '').trim(),
+        message: error?.message || 'Program registration failed.'
+      });
+    }
+  }
+
+  const eligibleStudentIds = [
+    ...alreadyRegistered.map((row) => row.studentId),
+    ...created.map((row) => row.studentId)
+  ].filter(Boolean);
+
+  return {
+    classId: built.classId || toPublicId(classId),
+    firstSessionDate: effectiveFirstSession,
+    eligibleStudentIds,
+    alreadyRegistered,
+    created,
+    failed
+  };
+}
+
 function parsePendingEnrollmentsFromBody(body = {}) {
   const raw = body?.pendingEnrollments ?? body?.pendingEnrollmentDrafts;
   if (!Array.isArray(raw)) return [];
@@ -983,6 +1102,7 @@ module.exports = {
   listStudentPickerExclusions,
   buildProgramRegistrationRows,
   finalizeProgramRegistration,
+  autoEnsureProgramRegistrationsForStudents,
   parsePendingEnrollmentsFromBody,
   pendingEntryStudentId,
   buildRollingProgramChoices,

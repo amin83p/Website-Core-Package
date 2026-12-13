@@ -30,9 +30,15 @@ test('schedule routes expose enroll-students API endpoints', () => {
   assert.match(routeSource, /\/api\/enroll-students\/student-picker-exclusions/);
   assert.match(routeSource, /\/api\/enroll-students\/program-registrations/);
   assert.match(routeSource, /\/api\/enroll-students\/program-registrations\/finalize/);
+  assert.match(routeSource, /\/api\/enroll-students\/program-registrations\/auto-ensure/);
+  assert.match(routeSource, /postEnrollStudentsProgramRegistrationsAutoEnsure/);
   assert.match(
     routeSource,
     /\/api\/enroll-students\/program-registrations'[\s\S]*SCHOOL_PROGRAM_REGISTRATIONS,\s*OPERATIONS\.CREATE[\s\S]*requireToken:\s*false/
+  );
+  assert.match(
+    routeSource,
+    /\/api\/enroll-students\/program-registrations\/auto-ensure'[\s\S]*enrollStudentsProgramMutationActionState/
   );
   assert.match(
     routeSource,
@@ -702,4 +708,67 @@ test('draft enrollment manage UI is wired in viewer, staging, and modals', () =>
   assert.match(enroll, /status === 'draft'/);
   assert.match(enroll, /enrollLocked/);
   assert.match(calendar, /buildScheduleDraftEnrollmentBadge/);
+});
+
+test('masterScheduleEnrollStudents auto-ensures program registrations without manual modal', () => {
+  const enroll = read('public/scripts/masterScheduleEnrollStudents.js');
+  const controller = read('MVC/controllers/school/scheduleController.js');
+  assert.match(enroll, /autoEnsureProgramRegistrationsAndContinue/);
+  assert.match(enroll, /program-registrations\/auto-ensure/);
+  assert.match(enroll, /buildProgramRegOutcomeHtml/);
+  assert.match(enroll, /schedule-enroll-outcome-summary/);
+  assert.match(enroll, /showFinalEnrollmentOutcomeAlert/);
+  assert.match(enroll, /programRegOutcome/);
+  assert.doesNotMatch(enroll, /showProgramRegOutcomeAlert/);
+  assert.doesNotMatch(enroll, /void openProgramRegistrationStep\(\)/);
+  assert.match(controller, /postEnrollStudentsProgramRegistrationsAutoEnsure/);
+  const viewerCss = read('public/styles/schedule-viewer.css');
+  assert.match(viewerCss, /\.schedule-enroll-outcome-summary/);
+});
+
+test('autoEnsureProgramRegistrationsForStudents treats existing registrations as eligible', async () => {
+  const originalGetById = schoolDataService.getDataById;
+  const originalFetch = schoolDataService.fetchData;
+  const classData = {
+    id: 'CLASS/1',
+    orgId: 'ORG-1',
+    registrationMode: 'rolling',
+    allowedProgramTerms: [{ programId: 'PROG/1', programName: 'Program A' }]
+  };
+  schoolDataService.getDataById = async (entityType, id) => {
+    if (entityType === 'classes') return classData;
+    if (entityType === 'students') {
+      return { id, orgId: 'ORG-1', personId: 'PERSON/1' };
+    }
+    return null;
+  };
+  schoolDataService.fetchData = async (entityType) => {
+    if (entityType === 'studentProgramRegistrations') {
+      return [{
+        id: 'REG/1',
+        orgId: 'ORG-1',
+        studentId: 'STU/1',
+        programId: 'PROG/1',
+        status: 'registered',
+        registrationDate: '2026-04-01'
+      }];
+    }
+    return [];
+  };
+  try {
+    const result = await scheduleEnrollStudentsService.autoEnsureProgramRegistrationsForStudents({
+      classId: 'CLASS/1',
+      studentIds: ['STU/1'],
+      firstSessionDate: '2026-04-01',
+      reqUser: { id: 'USER-1', activeOrgId: 'ORG-1' },
+      req: { body: {} }
+    });
+    assert.equal(result.alreadyRegistered.length, 1);
+    assert.equal(result.created.length, 0);
+    assert.equal(result.failed.length, 0);
+    assert.equal(result.eligibleStudentIds.length, 1);
+  } finally {
+    schoolDataService.getDataById = originalGetById;
+    schoolDataService.fetchData = originalFetch;
+  }
 });

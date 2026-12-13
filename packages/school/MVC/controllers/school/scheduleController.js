@@ -45,6 +45,8 @@ const scheduleBuildTimingService = require('../../services/school/scheduleBuildT
 const schedulePersonIndexCacheService = require('../../services/school/schedulePersonIndexCacheService');
 const schedulePersonPrefetchService = require('../../services/school/schedulePersonPrefetchService');
 const timesheetSessionStudentLabelService = require('../../services/school/timesheetSessionStudentLabelService');
+const teacherAvailabilityService = require('../../services/school/teacherAvailabilityService');
+const { buildHubProgramChoicesFromPrograms } = require('../../services/school/programRegistrationChoiceUtils');
 const reportAssignmentSessionUtils = requireCoreModule('MVC/utils/reportAssignmentSessionUtils');
 const PERIOD_KEYS = Object.freeze(['day', 'week', 'month', 'season', 'year']);
 const PERIOD_LABELS = Object.freeze({
@@ -4207,6 +4209,26 @@ async function postEnrollStudentsProgramRegistrationFinalize(req, res) {
     }
 }
 
+async function postEnrollStudentsProgramRegistrationsAutoEnsure(req, res) {
+    try {
+        const studentIds = Array.isArray(req.body?.studentIds) ? req.body.studentIds : [];
+        const payload = await scheduleEnrollStudentsService.autoEnsureProgramRegistrationsForStudents({
+            classId: req.body?.classId,
+            studentIds,
+            firstSessionDate: req.body?.firstSessionDate,
+            reqUser: req.user,
+            req
+        });
+        return res.json({
+            status: 'success',
+            data: payload,
+            actionStateId: req.actionStateId || ''
+        });
+    } catch (error) {
+        return res.status(400).json({ status: 'error', message: error.message || 'Unable to auto-ensure program registrations.' });
+    }
+}
+
 function parseBulkDeleteSessionsFromBody(body = {}) {
     const classId = normalizeId(body?.classId);
     let raw = body?.sessions ?? body?.sessionTargets ?? [];
@@ -4475,6 +4497,69 @@ async function postScheduleViewerRefreshSessions(req, res) {
     }
 }
 
+async function getTeacherProgramSlotAvailabilityBootstrap(req, res) {
+    try {
+        const activeOrgId = getActiveScheduleOrgId(req.user);
+        if (!activeOrgId) {
+            return res.status(400).json({ status: 'error', message: 'Active organization is required.' });
+        }
+        const programs = await schoolDataService.fetchAllData('programs', {}, req.user);
+        const programChoices = buildHubProgramChoicesFromPrograms(programs, activeOrgId);
+        const defaultDurationMinutes = teacherAvailabilityService.SLOT_DURATION_DEFAULT_MINUTES;
+        return res.json({
+            status: 'success',
+            orgId: activeOrgId,
+            programChoices,
+            defaultDurationMinutes
+        });
+    } catch (error) {
+        return res.status(Number(error?.statusCode) || 400).json({
+            status: 'error',
+            message: error?.message || 'Unable to load program choices.'
+        });
+    }
+}
+
+async function postTeacherProgramSlotAvailability(req, res) {
+    try {
+        const activeOrgId = getActiveScheduleOrgId(req.user);
+        if (!activeOrgId) {
+            return res.status(400).json({ status: 'error', message: 'Active organization is required.' });
+        }
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        let weekdays = body.weekdays;
+        if (typeof weekdays === 'string' && weekdays.trim()) {
+            try {
+                weekdays = JSON.parse(weekdays);
+            } catch (_) {
+                weekdays = weekdays.split(/[,;\s]+/).filter(Boolean);
+            }
+        }
+        const limitModeRaw = String(body.limitMode || '').trim().toLowerCase();
+        const limitMode = limitModeRaw === 'count' ? 'count' : 'endDate';
+        const result = await teacherAvailabilityService.evaluateTeachersProgramSlotAvailability({
+            orgId: activeOrgId,
+            programId: String(body.programId || '').trim(),
+            departmentId: String(body.departmentId || '').trim(),
+            startDate: String(body.startDate || '').trim(),
+            endDate: String(body.endDate || '').trim(),
+            limitMode,
+            sessionCount: body.sessionCount,
+            skipHolidays: body.skipHolidays,
+            weekdays,
+            startTime: String(body.startTime || '').trim(),
+            durationMinutes: body.durationMinutes,
+            reqUser: req.user
+        });
+        return res.json({ status: 'success', ...result });
+    } catch (error) {
+        return res.status(Number(error?.statusCode) || 400).json({
+            status: 'error',
+            message: error?.message || 'Unable to evaluate teacher availability.'
+        });
+    }
+}
+
 module.exports = {
     showSchedulePage,
     getScheduleViewerPreferences,
@@ -4490,6 +4575,8 @@ module.exports = {
     postScheduleViewerRefreshSessions,
     pickerSchoolSchedulePersons,
     listActiveTeacherSchedulePersons,
+    getTeacherProgramSlotAvailabilityBootstrap,
+    postTeacherProgramSlotAvailability,
     listInstructorClassesForSchedule,
     getSessionAttendanceList,
     getSessionEnrollmentList,
@@ -4516,6 +4603,7 @@ module.exports = {
     postEnrollStudentsStudentPickerExclusions,
     postEnrollStudentsProgramRegistrations,
     postEnrollStudentsProgramRegistrationFinalize,
+    postEnrollStudentsProgramRegistrationsAutoEnsure,
     postBulkDeleteSessionsPreview,
     postBulkDeleteSessions,
     getSessionManagementPolicy,
