@@ -93,6 +93,22 @@
   .rolling-enrollment-page tr.conflict-session-row > td {
     background-color: var(--bs-danger-bg-subtle, #f8d7da);
   }
+  .rolling-enrollment-page tr.rolling-period-row-planning > td {
+    background-color: #fff8e6;
+  }
+  .rolling-enrollment-page tr.rolling-period-row-planning:hover > td {
+    background-color: #fff3cd;
+  }
+  #addEnrollmentPeriodModal .modal-content.enroll-modal-planning,
+  #editPeriodModal .modal-content.enroll-modal-planning {
+    background-color: #fffbf0;
+    border-color: #ffe69c;
+  }
+  #addEnrollmentPeriodModal .modal-content.enroll-modal-planning .modal-header,
+  #editPeriodModal .modal-content.enroll-modal-planning .modal-header {
+    background-color: #fff3cd;
+    border-bottom-color: #ffe69c;
+  }
   .rolling-enrollment-page tr.rolling-period-row-ended > td {
     background-color: var(--bs-secondary-bg-subtle, #e9ecef);
   }
@@ -1131,7 +1147,8 @@
   ];
   const rollingOptionalToolbarSecondRow = [
     `<button type="button" id="btn_openClassMoveWizard" class="btn btn-outline-primary btn-md me-2 mb-2"${isRolling && (typeof canManageEnrollmentOffice !== 'undefined' && canManageEnrollmentOffice) ? '' : ' disabled'}><i class="bi bi-arrow-left-right me-1"></i>Move Class</button>`,
-    `<button type="button" id="btn_toggleValidEnrollment" class="btn btn-outline-primary btn-md me-2 mb-2" aria-pressed="false"${isRolling ? '' : ' disabled'}><i class="bi bi-person-check me-1"></i>Valid Enrollment</button>`
+    `<button type="button" id="btn_toggleValidEnrollment" class="btn btn-outline-primary btn-md me-2 mb-2" aria-pressed="false"${isRolling ? '' : ' disabled'}><i class="bi bi-person-check me-1"></i>Valid Enrollment</button>`,
+    `<button type="button" id="btn_openPlanningEnrollment" class="btn btn-outline-warning btn-md me-2 mb-2"${isRolling && !isClosedForNewEnrollment ? '' : ' disabled'}><i class="bi bi-calendar2-range me-1"></i>Planning</button>`
   ];
 %>
 
@@ -1365,7 +1382,7 @@
               </select>
               <div class="form-text compact-help mb-0 mt-1">Self Fund posts to the student account. Other funders post to the funder account with student detail.</div>
             </div>
-            <div class="col-12 col-md-6 col-lg-3">
+            <div class="col-12 col-md-6 col-lg-3" id="wrap_inp_status">
               <label class="form-label">Status</label>
               <select id="inp_status" class="form-select">
                 <option value="active" selected>Active</option>
@@ -3260,6 +3277,8 @@
   let groupEnrollmentLastResults = [];
   let groupEnrollmentResultRepairContext = null;
   let groupEnrollmentInProgress = false;
+  let enrollmentWizardMode = 'standard'; // standard | planning | apply-planning
+  let applyPlanningTargetPeriodId = '';
 
   const qs = (id) => document.getElementById(id);
   const tbody = qs('tbody_periods');
@@ -6704,6 +6723,26 @@
     groupEnrollmentModal?.show();
   }
 
+  function syncEnrollmentWizardPlanningMode() {
+    const isPlanning = enrollmentWizardMode === 'planning';
+    const isApplyPlanning = enrollmentWizardMode === 'apply-planning';
+    const modalContent = document.querySelector('#addEnrollmentPeriodModal .modal-content');
+    modalContent?.classList.toggle('enroll-modal-planning', isPlanning);
+    const titleEl = qs('addEnrollmentPeriodModalLabel');
+    if (titleEl) {
+      if (isPlanning) {
+        titleEl.innerHTML = '<i class="bi bi-calendar2-range me-1"></i>Planning Enrollment';
+      } else if (isApplyPlanning) {
+        titleEl.innerHTML = '<i class="bi bi-check2-circle me-1"></i>Apply as Enrollment';
+      } else {
+        titleEl.innerHTML = '<i class="bi bi-person-plus me-1"></i>New Enrollment Period';
+      }
+    }
+    qs('wrap_inp_status')?.classList.toggle('d-none', isPlanning || isApplyPlanning);
+    if (isPlanning && qs('inp_status')) qs('inp_status').value = 'planning';
+    if (isApplyPlanning && qs('inp_status')) qs('inp_status').value = 'active';
+  }
+
   async function openAddEnrollmentModal() {
     const opener = qs('btn_openAddEnrollmentModal');
     if (opener && opener.disabled) return;
@@ -6715,16 +6754,85 @@
       );
       return;
     }
+    enrollmentWizardMode = 'standard';
+    resetApplyPlanningWizardState();
     clearEntryDraft();
     applyTargetSessionCountUi();
     resetEnrollmentWizard();
+    syncEnrollmentWizardPlanningMode();
     setRollingRegistrationPanelHtml('<span class="text-muted">Select a student to verify program registration and prerequisites.</span>');
     addEnrollmentModal?.show();
   }
 
+  async function openPlanningEnrollmentModal() {
+    const opener = qs('btn_openPlanningEnrollment');
+    if (opener && opener.disabled) return;
+    if (!Array.isArray(enrollmentProgramChoices) || !enrollmentProgramChoices.length) {
+      await showMsg(
+        'Programs not configured',
+        'warning',
+        'This class has no allowed programs. Add at least one program on the class Program / terms tab, then try again.'
+      );
+      return;
+    }
+    enrollmentWizardMode = 'planning';
+    resetApplyPlanningWizardState();
+    clearEntryDraft();
+    applyTargetSessionCountUi();
+    resetEnrollmentWizard();
+    syncEnrollmentWizardPlanningMode();
+    setRollingRegistrationPanelHtml('<span class="text-muted">Save planning details only. Session and eligibility steps run when you choose <strong>Apply as Enrollment</strong> from the row menu.</span>');
+    addEnrollmentModal?.show();
+  }
+
+  async function openApplyPlanningAsEnrollment(periodId) {
+    const row = (Array.isArray(periodRows) ? periodRows : []).find((item) => String(item?.id || '') === String(periodId || ''));
+    if (!row || !addEnrollmentModal) return;
+    const studentRecordId = resolveEnrollmentPeriodStudentId(row);
+    if (!studentRecordId) {
+      await showMsg('Missing student', 'warning', 'This planning enrollment has no linked student.');
+      return;
+    }
+    enrollmentWizardMode = 'apply-planning';
+    applyPlanningTargetPeriodId = String(row.id || '').trim();
+    clearEntryDraft();
+    applyTargetSessionCountUi();
+    resetEnrollmentWizard();
+    if (qs('inp_studentId')) qs('inp_studentId').value = studentRecordId;
+    if (qs('inp_studentLabel')) {
+      qs('inp_studentLabel').value = String(row.studentLabel || row.studentName || studentRecordId).trim();
+    }
+    if (qs('inp_startDate')) qs('inp_startDate').value = String(row.startDate || '').trim();
+    if (qs('inp_endDate')) qs('inp_endDate').value = String(row.endDate || '').trim();
+    setSessionCapacitySelectValue('inp_sessionCapacityType', row.sessionCapacityType);
+    setFunderSelectValue('inp_funder', row);
+    if (qs('inp_reasonStart')) qs('inp_reasonStart').value = String(row.reasonStart || '').trim();
+    if (qs('inp_targetSessionCount')) {
+      qs('inp_targetSessionCount').value = row?.targetSessionCount ? String(row.targetSessionCount) : '';
+    }
+    if (qs('inp_targetHours')) qs('inp_targetHours').value = row?.targetHours ? String(row.targetHours) : '';
+    applyEnrollmentCapUi();
+    await refreshClaimNumberSelect('inp_claimNumber', studentRecordId, resolveClaimSelectToken(row));
+    syncEnrollmentWizardPlanningMode();
+    setRollingRegistrationPanelHtml('<span class="text-muted">Complete session and eligibility steps, then apply this planning enrollment as an active registration.</span>');
+    addEnrollmentModal.show();
+  }
+
+  function isPlanningWizardMode() {
+    return enrollmentWizardMode === 'planning';
+  }
+
+  function isApplyPlanningWizardMode() {
+    return enrollmentWizardMode === 'apply-planning';
+  }
+
+  function resetApplyPlanningWizardState() {
+    applyPlanningTargetPeriodId = '';
+  }
+
   function isOpenStatus(status) {
     const s = String(status || '').trim().toLowerCase();
-    return ['draft', 'planned', 'to_be_confirmed', 'waiting_list', 'active'].includes(s);
+    return ['draft', 'planning', 'planned', 'to_be_confirmed', 'waiting_list', 'active'].includes(s);
   }
 
   const ENDED_ENROLLMENT_STATUSES = new Set([
@@ -6756,6 +6864,7 @@
 
   function formatPeriodStatusLabel(status) {
     const s = String(status || '').trim().toLowerCase();
+    if (s === 'planning') return 'Planning';
     if (s === 'to_be_confirmed') return 'To be Confirmed';
     if (s === 'waiting_list') return 'Waiting list';
     if (!s) return '-';
@@ -7452,7 +7561,9 @@
       studentId: String(qs('inp_studentId')?.value || '').trim(),
       startDate: String(qs('inp_startDate')?.value || '').trim(),
       endDate: String(qs('inp_endDate')?.value || '').trim(),
-      status: String(qs('inp_status')?.value || 'active').trim(),
+      status: isPlanningWizardMode()
+        ? 'planning'
+        : String(qs('inp_status')?.value || 'active').trim(),
       funderType: funder.funderType,
       funderId: funder.funderId,
       ...readEnrollmentClaimPayload('inp_claimNumber'),
@@ -7512,8 +7623,15 @@
       sessionCountPolicy: base.sessionCountPolicy,
       sessionCapacityType: base.sessionCapacityType,
       sessionsToCreate: pendingStagedSessions.map((row) => ({ ...row })),
-      extendCycleEndDate: base.extendCycleEndDate === true || pendingGapBatch?.extendCycleEndDate === true
+      extendCycleEndDate: base.extendCycleEndDate === true || pendingGapBatch?.extendCycleEndDate === true,
+      planningMode: isPlanningWizardMode() === true
     };
+    if (isApplyPlanningWizardMode() && applyPlanningTargetPeriodId) {
+      enginePayload.applyPlanningPeriodId = applyPlanningTargetPeriodId;
+      enginePayload.planningMode = false;
+      enginePayload.status = 'active';
+    }
+    if (enginePayload.planningMode) enginePayload.status = 'planning';
     if (base.targetSessionCount) enginePayload.targetSessionCount = base.targetSessionCount;
     if (base.targetHours) enginePayload.targetHours = base.targetHours;
     if (pendingPlannedNaSessionIds.length) {
@@ -8532,8 +8650,11 @@
     const iconPlus = '<i class="bi bi-plus-circle me-1"></i>';
     const iconNext = '<i class="bi bi-arrow-right me-1"></i>';
     if (enrollWizardStep === 'form') {
-      const needsNext = isOneOnOneSessionCapacityEnrollment();
-      btn.innerHTML = needsNext ? `${iconNext}Next` : `${iconPlus}Add Enrollment Period`;
+      const needsNext = !isPlanningWizardMode() && isOneOnOneSessionCapacityEnrollment();
+      const primaryLabel = isPlanningWizardMode()
+        ? 'Save Planning Enrollment'
+        : (isApplyPlanningWizardMode() ? 'Next' : 'Add Enrollment Period');
+      btn.innerHTML = needsNext ? `${iconNext}Next` : `${iconPlus}${primaryLabel}`;
       if (isRollingClass()) btn.disabled = false;
       return;
     }
@@ -8561,8 +8682,11 @@
       return;
     }
     if (enrollWizardStep === 'conflicts') {
-      btn.innerHTML = `${iconPlus}Add Enrollment Period`;
-      btn.disabled = conflictReviewHasConflicts === true;
+      const finishLabel = isPlanningWizardMode()
+        ? 'Save Planning Enrollment'
+        : (isApplyPlanningWizardMode() ? 'Apply as Enrollment' : 'Add Enrollment Period');
+      btn.innerHTML = `${iconPlus}${finishLabel}`;
+      btn.disabled = !isPlanningWizardMode() && conflictReviewHasConflicts === true;
     }
   }
 
@@ -9598,17 +9722,25 @@
       await showMsg('Missing Required Fields', 'warning', 'Student and Start Date are required.');
       return;
     }
-    if (cycleWindow?.isClosedForNewEnrollment) {
+    const planningSave = isPlanningWizardMode();
+    const applyPlanningSave = isApplyPlanningWizardMode();
+    if (!planningSave && !applyPlanningSave && cycleWindow?.isClosedForNewEnrollment) {
       await showMsg('Cycle closed', 'warning', 'This cycle is closed for new enrollment.');
       return;
     }
-    const cycleDateIssue = validateCycleEnrollmentDates(payload.startDate, payload.endDate);
-    if (cycleDateIssue) {
-      await showMsg('Date out of range', 'warning', cycleDateIssue);
-      return;
+    if (!planningSave) {
+      const cycleDateIssue = validateCycleEnrollmentDates(payload.startDate, payload.endDate);
+      if (cycleDateIssue) {
+        await showMsg('Date out of range', 'warning', cycleDateIssue);
+        return;
+      }
     }
-    if (!beginEnrollmentModalWork('Checking enrollment eligibility...')) return;
+    const busyLabel = planningSave
+      ? 'Saving planning enrollment...'
+      : (applyPlanningSave ? 'Applying planning enrollment...' : 'Checking enrollment eligibility...');
+    if (!beginEnrollmentModalWork(busyLabel)) return;
     try {
+      if (!planningSave) {
       await refreshRollingEligibility();
       if (!lastRollingEligibility || lastRollingEligibility.eligible !== true) {
         const issues = lastRollingEligibility?.prerequisite?.issues || [];
@@ -9625,15 +9757,20 @@
         );
         return;
       }
-      showBusy('Preparing enrollment...');
-      const preview = await requestJson('/school/classes/api/enrollment-periods/preview-create', 'POST', payload);
-      if (!preview) return;
-      if (String(preview.mode || '').toLowerCase() === 'chargeable' && preview.requiresDraft) {
-        openChargeModalWithDraft(payload, preview.draft || {});
-        return;
+      }
+      if (!planningSave) {
+        showBusy('Preparing enrollment...');
+        const preview = await requestJson('/school/classes/api/enrollment-periods/preview-create', 'POST', payload);
+        if (!preview) return;
+        if (String(preview.mode || '').toLowerCase() === 'chargeable' && preview.requiresDraft) {
+          openChargeModalWithDraft(payload, preview.draft || {});
+          return;
+        }
       }
 
-      showBusy('Saving enrollment...');
+      showBusy(planningSave
+        ? 'Saving planning enrollment...'
+        : (applyPlanningSave ? 'Applying planning enrollment...' : 'Saving enrollment...'));
       const enginePayload = buildRollingEnrollmentEnginePayload();
       const result = await requestJson(
         `/school/classes/api/${encodeURIComponent(classId)}/rolling-enrollment/execute`,
@@ -9644,8 +9781,14 @@
       const period = result.period || result.data?.results?.find((row) => row?.ok)?.period || result.data?.period;
       await finalizeEnrollmentWorkflowDismissal();
       const ledgerNote = academicLedgerHtmlNote(result.academicLedger);
-      await showMsg('Success', 'success', (result.message || 'Enrollment period created.') + ledgerNote, { html: true });
+      const successMessage = planningSave
+        ? 'Planning enrollment saved.'
+        : (applyPlanningSave ? 'Planning enrollment applied as active enrollment.' : 'Enrollment period created.');
+      await showMsg('Success', 'success', (result.message || successMessage) + ledgerNote, { html: true });
       cleanupRollingModalLayer();
+      enrollmentWizardMode = 'standard';
+      resetApplyPlanningWizardState();
+      syncEnrollmentWizardPlanningMode();
       await loadRows();
       clearEntryDraft();
       pendingPlannedNaSessionIds = [];
@@ -10109,6 +10252,35 @@
     }
   }
 
+  async function approvePlanningEnrollmentPeriod(periodId) {
+    const normalizedId = String(periodId || '').trim();
+    if (!normalizedId) return;
+    const confirmed = await uiConfirm(
+      'Approve this planning enrollment? Full eligibility, overlap, alignment, and schedule checks run now. On success the period becomes Active.',
+      'Approve planning',
+      { confirmText: 'Approve', icon: 'question' }
+    );
+    if (!confirmed) return;
+    try {
+      showBusy('Approving planning enrollment...');
+      const result = await requestJson(
+        `/school/classes/api/enrollment-periods/${encodeURIComponent(normalizedId)}/approve-planning`,
+        'POST',
+        {}
+      );
+      if (!result) return;
+      const ledgerNote = academicLedgerHtmlNote(result.academicLedger);
+      await showMsg('Approved', 'success', (result.message || 'Planning enrollment approved.') + ledgerNote, { html: true });
+      await loadRows();
+    } catch (error) {
+      const issues = Array.isArray(error?.issues) ? error.issues : [];
+      const detail = issues.map((row) => String(row?.message || row || '').trim()).filter(Boolean).join('\n');
+      await showMsg('Approve blocked', 'warning', detail || error.message || 'Unable to approve planning enrollment.');
+    } finally {
+      hideBusy();
+    }
+  }
+
   async function approveDraftEnrollment() {
     if (chargeActionInProgress) return;
     const draftContext = readChargeModalDraftContext();
@@ -10244,6 +10416,7 @@
       if (result?.status) err.status = result.status;
       if (result?.partial) err.partial = result.partial;
       if (result?.rollbackSummary) err.rollbackSummary = result.rollbackSummary;
+      if (Array.isArray(result?.issues)) err.issues = result.issues;
       throw err;
     }
     return result;
@@ -10528,9 +10701,10 @@
         : htmlEscape(studentDisplay.label));
       const status = String(row?.status || '').trim().toLowerCase();
       const badgeClass = status === 'active' ? 'bg-success'
-        : (status === 'to_be_confirmed' ? 'bg-info text-dark'
-          : (status === 'waiting_list' ? 'bg-primary'
-            : (status === 'planned' ? 'bg-primary' : (status === 'draft' ? 'bg-warning text-dark' : 'bg-secondary'))));
+        : (status === 'planning' ? 'bg-warning text-dark'
+          : (status === 'to_be_confirmed' ? 'bg-info text-dark'
+            : (status === 'waiting_list' ? 'bg-primary'
+              : (status === 'planned' ? 'bg-primary' : (status === 'draft' ? 'bg-warning text-dark' : 'bg-secondary')))));
       const canClose = isOpenStatus(status);
       const canMove = canManageEnrollmentOffice && canClose;
       const canOnHold = canManageEnrollmentOffice && ON_HOLD_ELIGIBLE_STATUSES.includes(status);
@@ -10579,13 +10753,22 @@
       const consumedSortValue = consumedDisplay || '';
       const remainingSortValue = remainingDisplay || '';
       const isVoid = status === 'void';
-      const rowClass = isEndedEnrollmentRow(row) ? 'rolling-period-row-ended' : '';
+      const rowClass = [
+        isEndedEnrollmentRow(row) ? 'rolling-period-row-ended' : '',
+        status === 'planning' ? 'rolling-period-row-planning' : ''
+      ].filter(Boolean).join(' ');
       const periodStudentId = resolveEnrollmentPeriodStudentId(row);
       const clbEntriesBtn = `<button type="button" class="btn btn-outline-secondary btn-sm btn-row-clb-entries" data-period-id="${htmlEscape(String(row?.id || ''))}" data-student-id="${htmlEscape(periodStudentId)}"><i class="bi bi-bar-chart-steps me-1"></i>CLB entries</button>`;
+      const planningActionsMenuHtml = `
+                <button type="button" class="btn btn-outline-primary btn-sm btn-row-edit" data-period-id="${htmlEscape(String(row?.id || ''))}"><i class="bi bi-pencil-square me-1"></i>Edit</button>
+                ${canManageEnrollmentOffice ? `<button type="button" class="btn btn-outline-success btn-sm btn-row-apply-planning-enrollment" data-period-id="${htmlEscape(String(row?.id || ''))}"><i class="bi bi-check2-circle me-1"></i>Apply as Enrollment</button>` : ''}
+                <button type="button" class="btn btn-outline-danger btn-sm btn-row-remove" data-period-id="${htmlEscape(String(row?.id || ''))}"><i class="bi bi-trash me-1"></i>Delete</button>`;
       const actionsMenuHtml = isVoid
         ? `${clbEntriesBtn}
                 <button type="button" class="btn btn-outline-primary btn-sm btn-row-details" data-period-id="${htmlEscape(String(row?.id || ''))}"><i class="bi bi-eye me-1"></i>Details</button>`
-        : `
+        : (status === 'planning'
+          ? planningActionsMenuHtml
+          : `
                 ${clbEntriesBtn}
                 <button type="button" class="btn btn-outline-primary btn-sm btn-row-attendance-report" data-period-id="${htmlEscape(String(row?.id || ''))}"><i class="bi bi-clipboard-data me-1"></i>Attendance report</button>
                 <button type="button" class="btn btn-outline-primary btn-sm btn-row-edit" data-period-id="${htmlEscape(String(row?.id || ''))}"><i class="bi bi-pencil-square me-1"></i>Edit</button>
@@ -10600,7 +10783,7 @@
                 ${canClose ? `<button type="button" class="btn btn-outline-danger btn-sm btn-row-close" data-period-id="${htmlEscape(String(row?.id || ''))}"><i class="bi bi-x-circle me-1"></i>Close</button>` : ''}
                 ${canArchive ? `<button type="button" class="btn btn-outline-secondary btn-sm btn-row-archive" data-period-id="${htmlEscape(String(row?.id || ''))}"><i class="bi bi-archive me-1"></i>Archive</button>` : ''}
                 ${canSyncAcademicLedger ? `<button type="button" class="btn btn-outline-info btn-sm btn-row-sync-ledger" data-period-id="${htmlEscape(String(row?.id || ''))}"><i class="bi bi-journal-bookmark me-1"></i>Sync academic ledger</button>` : ''}
-                <button type="button" class="btn btn-outline-danger btn-sm btn-row-remove" data-period-id="${htmlEscape(String(row?.id || ''))}"><i class="bi bi-trash me-1"></i>${removeLabel}</button>`;
+                <button type="button" class="btn btn-outline-danger btn-sm btn-row-remove" data-period-id="${htmlEscape(String(row?.id || ''))}"><i class="bi bi-trash me-1"></i>${removeLabel}</button>`);
       return `
         <tr class="${rowClass}">
           <td class="ps-4" data-column="student" data-sort-value="${htmlEscape(studentSortValue)}">
@@ -10756,8 +10939,18 @@
         await showMsg('Validation', 'warning', 'Set either a session target or an hour target, not both.');
         return;
       }
+      if (isPlanningWizardMode()) {
+        const studentId = String(qs('inp_studentId')?.value || '').trim();
+        const startDate = String(qs('inp_startDate')?.value || '').trim();
+        if (!studentId || !startDate) {
+          await showMsg('Missing Required Fields', 'warning', 'Student and Start Date are required.');
+          return;
+        }
+        await proceedWithEnrollmentAfterAlignment();
+        return;
+      }
       if (isGroupSessionCapacityEnrollment()) {
-        if (hasEnrollmentCap()) {
+        if (hasEnrollmentCap() && !isPlanningWizardMode()) {
           if (!beginEnrollmentModalWork('Checking session alignment...')) return;
           try {
             const alignmentGate = await ensureEnrollmentSessionAlignment();
@@ -10849,7 +11042,7 @@
     }
 
     if (enrollWizardStep === 'conflicts') {
-      if (conflictReviewHasConflicts) {
+      if (!isPlanningWizardMode() && conflictReviewHasConflicts) {
         await showMsg('Conflicts remain', 'warning', 'Go Back to the add-sessions step and resolve conflicts before adding the enrollment period.');
         return;
       }
@@ -12455,7 +12648,14 @@
     reentryModal.show();
   }
 
+  function syncEditModalPlanningStyle(row = editModalCurrentRow) {
+    const isPlanning = String(row?.status || '').trim().toLowerCase() === 'planning';
+    const modalContent = editModalEl?.querySelector('.modal-content');
+    modalContent?.classList.toggle('enroll-modal-planning', isPlanning);
+  }
+
   function syncEditStatusUi(row = editModalCurrentRow) {
+    syncEditModalPlanningStyle(row);
     const currentStatus = String(row?.status || '').trim().toLowerCase();
     const editable = isOpenEditableEnrollmentStatus(currentStatus);
     const statusWrap = qs('wrap_edit_status');
@@ -12472,9 +12672,11 @@
       if (qs('edit_statusReadonly')) qs('edit_statusReadonly').value = formatPeriodStatusLabel(currentStatus);
       const helpEl = qs('edit_statusReadonlyHelp');
       if (helpEl) {
-        helpEl.textContent = ['draft', 'planned', 'error'].includes(currentStatus)
-          ? 'Use Review Draft or the dedicated workflow to change this status.'
-          : 'Status changes for ended enrollments use the Close action or re-entry workflow.';
+        helpEl.textContent = currentStatus === 'planning'
+          ? 'Use Apply as Enrollment on the row menu when you are ready for sessions, eligibility, and activation.'
+          : (['draft', 'planned', 'error'].includes(currentStatus)
+            ? 'Use Review Draft or the dedicated workflow to change this status.'
+            : 'Status changes for ended enrollments use the Close action or re-entry workflow.');
       }
       closeReasonWrap?.classList.add('d-none');
       closeFieldsWrap?.classList.add('d-none');
@@ -12696,6 +12898,9 @@
     reentryModalEl?.addEventListener('shown.bs.modal', () => {
       qs('reentry_startDate')?.focus();
     });
+    editModalEl?.addEventListener('hidden.bs.modal', () => {
+      editModalEl?.querySelector('.modal-content')?.classList.remove('enroll-modal-planning');
+    });
     editModalEl?.addEventListener('shown.bs.modal', () => {
       qs('edit_startDate')?.focus();
     });
@@ -12715,15 +12920,17 @@
       await showMsg('Missing Fields', 'warning', 'Period and Start Date are required.');
       return;
     }
-    const cycleDateIssue = validateCycleEnrollmentDates(startDate, endDate);
-    if (cycleDateIssue) {
-      await showMsg('Date out of range', 'warning', cycleDateIssue);
-      return;
-    }
     const row = (Array.isArray(periodRows) ? periodRows : []).find((item) => String(item?.id || '') === periodId)
       || editModalCurrentRow
       || {};
     const priorStatus = String(row?.status || '').trim().toLowerCase();
+    if (priorStatus !== 'planning') {
+      const cycleDateIssue = validateCycleEnrollmentDates(startDate, endDate);
+      if (cycleDateIssue) {
+        await showMsg('Date out of range', 'warning', cycleDateIssue);
+        return;
+      }
+    }
     const statusPayload = readEditStatusPayload();
     const nextOpenStatus = statusPayload.mode === 'open' ? statusPayload.status : priorStatus;
 
@@ -13911,6 +14118,13 @@
       return;
     }
 
+    const applyPlanningBtn = event.target.closest('.btn-row-apply-planning-enrollment');
+    if (applyPlanningBtn) {
+      closeAllActionMenus();
+      void openApplyPlanningAsEnrollment(applyPlanningBtn.getAttribute('data-period-id'));
+      return;
+    }
+
     const reviewBtn = event.target.closest('.btn-row-review-draft');
     if (reviewBtn) {
       closeAllActionMenus();
@@ -13986,6 +14200,9 @@
   });
 
   qs('btn_openAddEnrollmentModal')?.addEventListener('click', openAddEnrollmentModal);
+  qs('btn_openPlanningEnrollment')?.addEventListener('click', () => {
+    openPlanningEnrollmentModal().catch((error) => console.error(error));
+  });
   qs('btn_openRollingClassPicker')?.addEventListener('click', () => {
     openRollingClassPicker().catch((error) => {
       console.error('Unable to open rolling class picker.', error);

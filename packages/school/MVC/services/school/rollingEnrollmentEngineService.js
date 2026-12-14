@@ -10,6 +10,7 @@ const sessionConflictDetectionService = require('./sessionConflictDetectionServi
 const sessionStatusPolicyService = require('./sessionStatusPolicyService');
 const classSessionCapacityService = require('./classSessionCapacityService');
 const classEnrollmentPeriodModel = require('../../models/school/classEnrollmentPeriodModel');
+const classEnrollmentPlanningService = require('./classEnrollmentPlanningService');
 const studentClaimNumberService = require('./studentClaimNumberService');
 const { requireCoreModule } = require('./schoolCoreContracts');
 const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
@@ -137,9 +138,21 @@ function normalizeEnrollmentEngineRequest(input = {}, classData = null) {
       : { funderId: input.funderId, funderType: input.funderType }
   );
 
+  const applyPlanningPeriodId = toPublicId(input.applyPlanningPeriodId || '');
+  let planningMode = parseBoolean(input.planningMode, false)
+    || classEnrollmentPlanningService.isPlanningStatus(input.status);
+  let resolvedStatus = planningMode
+    ? classEnrollmentPlanningService.PLANNING_STATUS
+    : String(input.status || 'active').trim();
+  if (applyPlanningPeriodId) {
+    planningMode = false;
+    resolvedStatus = 'active';
+  }
+
   return {
     classId,
     students,
+    applyPlanningPeriodId,
     enrollmentMode,
     startDate,
     endDate: String(input.endDate || '').trim(),
@@ -150,7 +163,8 @@ function normalizeEnrollmentEngineRequest(input = {}, classData = null) {
     extendCycleEndDate: parseBoolean(input.extendCycleEndDate, false),
     pendingGapBatch: rollingEnrollmentSessionAlignmentService.parseGapBatchSpec(input),
     funder,
-    status: String(input.status || 'active').trim(),
+    status: resolvedStatus,
+    planningMode,
     reasonStart: String(input.reasonStart || '').trim(),
     reasonEnd: String(input.reasonEnd || '').trim(),
     claimNumber: String(input.claimNumber || '').trim(),
@@ -569,7 +583,12 @@ async function enrollStudentNoCharge({
   reqUser,
   hooks = {}
 } = {}) {
-  const result = await schoolDataService.createClassEnrollmentPeriod(enrollmentPayload, reqUser);
+  const skipGuards = classEnrollmentPlanningService.shouldSkipEnrollmentGuards({
+    status: enrollmentPayload?.status || normalized?.status,
+    mode: 'create'
+  });
+  const createOptions = skipGuards ? { skipEnrollmentGuards: true, skipCyclePolicyCheck: true } : {};
+  const result = await schoolDataService.createClassEnrollmentPeriod(enrollmentPayload, reqUser, createOptions);
   const createdPeriod = result?.period || null;
   let academicLedger = null;
   let classAfter = classData;
@@ -609,6 +628,101 @@ async function enrollStudentNoCharge({
     period: createdPeriod,
     academicLedger,
     mode: 'no_charge'
+  };
+}
+
+async function applyExistingPlanningEnrollment({
+  classData,
+  normalized,
+  student,
+  studentEntry,
+  enrollmentPayload,
+  reqUser,
+  hooks = {}
+} = {}) {
+  const periodId = toPublicId(normalized?.applyPlanningPeriodId || '');
+  if (!periodId) throw new Error('applyPlanningPeriodId is required.');
+  if (typeof hooks.activatePlanningPeriod !== 'function') {
+    throw new Error('Planning activation is not configured for this enrollment workflow.');
+  }
+
+  const period = await schoolDataService.getDataById('classEnrollmentPeriods', periodId, reqUser);
+  if (!period) throw new Error('Planning enrollment period not found.');
+  if (!classEnrollmentPlanningService.isPlanningStatus(period?.status)) {
+    throw new Error('Only planning enrollment periods can be applied from this workflow.');
+  }
+  if (!idsEqual(period?.studentId, student?.id || studentEntry?.studentId)) {
+    throw new Error('Planning enrollment student does not match the selected student.');
+  }
+  if (!idsEqual(period?.classId, classData?.id)) {
+    throw new Error('Planning enrollment does not belong to this class.');
+  }
+
+  const updatedPlanning = await schoolDataService.updateClassEnrollmentPeriod(periodId, {
+    startDate: enrollmentPayload.startDate,
+    endDate: enrollmentPayload.endDate,
+    funderType: enrollmentPayload.funderType,
+    funderId: enrollmentPayload.funderId,
+    claimNumber: enrollmentPayload.claimNumber,
+    claimNumberId: enrollmentPayload.claimNumberId,
+    reasonStart: enrollmentPayload.reasonStart,
+    targetSessionCount: enrollmentPayload.targetSessionCount,
+    targetHours: enrollmentPayload.targetHours,
+    sessionCountPolicy: enrollmentPayload.sessionCountPolicy,
+    sessionCapacityType: enrollmentPayload.sessionCapacityType,
+    plannedNotApplicableSessionIds: rollingEnrollmentSessionAlignmentService.sanitizePlannedNaSessionIds(
+      normalized.plannedNotApplicableSessionIds
+    ),
+    notes: enrollmentPayload.notes
+  }, reqUser, { skipEnrollmentGuards: true, skipCyclePolicyCheck: true });
+
+  const periodRow = updatedPlanning || period;
+  let classAfter = classData;
+
+  await materializeEnrollmentPlannedNa({
+    classData: classAfter,
+    period: periodRow,
+    student,
+    reqUser
+  });
+  await materializeEnrollmentSessionUnmarks({
+    classData: classAfter,
+    period: periodRow,
+    student,
+    studentEntry,
+    normalized,
+    reqUser
+  });
+  await refreshTargetSessionEnrollmentProgress({
+    classData: classAfter,
+    period: periodRow,
+    reqUser
+  });
+
+  await schoolDataService.assertClassEnrollmentPeriodGuardsForActivate({
+    classRow: classAfter,
+    studentId: periodRow.studentId,
+    startDate: periodRow.startDate,
+    endDate: periodRow.endDate,
+    excludePeriodId: periodId,
+    programRegistrationId: periodRow?.programRegistrationId,
+    previousStatus: periodRow?.status,
+    targetStatus: 'active',
+    allowOverlap: periodRow?.allowOverlap === true
+  });
+
+  const activation = await hooks.activatePlanningPeriod({
+    period: periodRow,
+    classData: classAfter,
+    student,
+    enrollmentPayload,
+    normalized
+  });
+
+  return {
+    period: activation?.period || periodRow,
+    academicLedger: activation?.academicLedger || null,
+    mode: activation?.mode || 'no_charge'
   };
 }
 
@@ -733,11 +847,16 @@ async function execute({
 
       const programId = toPublicId(resolution.programId || studentEntry.programId || '');
       const termId = toPublicId(resolution.termId || studentEntry.termId || '');
-      if (hooks.assertPrerequisites) {
+      const isPlanningEnrollment = normalized.planningMode === true
+        || classEnrollmentPlanningService.isPlanningStatus(normalized.status);
+
+      if (!isPlanningEnrollment && hooks.assertPrerequisites) {
         await hooks.assertPrerequisites(student, programId, termId, normalized.startDate);
       }
 
-      await assertEnrollmentAlignmentForCreate(classDataCurrent, normalized, reqUser);
+      if (!isPlanningEnrollment) {
+        await assertEnrollmentAlignmentForCreate(classDataCurrent, normalized, reqUser);
+      }
 
       const claimFields = await studentClaimNumberService.resolveEnrollmentClaimFieldsForStudent(
         studentId,
@@ -766,7 +885,17 @@ async function execute({
       });
 
       let enrollResult;
-      if (billingMode === 'no_charge') {
+      if (normalized.applyPlanningPeriodId) {
+        enrollResult = await applyExistingPlanningEnrollment({
+          classData: classDataCurrent,
+          normalized,
+          student,
+          studentEntry,
+          enrollmentPayload,
+          reqUser,
+          hooks
+        });
+      } else if (billingMode === 'no_charge' || isPlanningEnrollment) {
         enrollResult = await enrollStudentNoCharge({
           classData: classDataCurrent,
           normalized,

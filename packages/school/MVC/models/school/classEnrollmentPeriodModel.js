@@ -16,6 +16,7 @@ if (!fsSync.existsSync(dataPath)) {
 
 const PERIOD_STATUSES = new Set([
   'draft',
+  'planning',
   'planned',
   'to_be_confirmed',
   'waiting_list',

@@ -9,8 +9,8 @@ const { requireCoreModule } = require('./schoolCoreContracts');
 const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 
 const UNDOABLE_CLOSE_STATUSES = new Set(['withdrawn', 'completed', 'cancelled', 'archived']);
-const OPEN_ENROLLMENT_STATUSES = new Set(['draft', 'planned', 'to_be_confirmed', 'waiting_list', 'active']);
-const RESTORABLE_OPEN_STATUSES = new Set(['active', 'to_be_confirmed', 'waiting_list', 'planned', 'draft']);
+const OPEN_ENROLLMENT_STATUSES = new Set(['draft', 'planning', 'planned', 'to_be_confirmed', 'waiting_list', 'active']);
+const RESTORABLE_OPEN_STATUSES = new Set(['active', 'to_be_confirmed', 'waiting_list', 'planned', 'planning', 'draft']);
 
 function normalizeStatus(value, fallback = '') {
   const token = String(value || fallback).trim().toLowerCase();

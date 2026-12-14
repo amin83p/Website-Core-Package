@@ -7,6 +7,7 @@ const reportViewService = require('./reportViewService');
 const weeklyReportsHubService = require('./weeklyReportsHubService');
 const studentProgressReportService = require('./studentProgressReportService');
 const enrollmentCompletionsHubService = require('./enrollmentCompletionsHubService');
+const classListHubService = require('./classListHubService');
 const studentContactInfoHubService = require('./studentContactInfoHubService');
 const personDisplayNameService = require('./personDisplayNameService');
 const sessionStatusPolicyService = require('./sessionStatusPolicyService');
@@ -1326,6 +1327,82 @@ async function getWorkspaceSection(sectionKey, queryInput, req) {
       },
       rows: report.rows,
       total: report.rows.length,
+      filters: report.filters,
+      summary: report.summary,
+      monthLabel: report.monthLabel,
+      departmentOptions: filterOptions.departmentOptions,
+      programOptions: filterOptions.programOptions,
+      programCatalog: filterOptions.programCatalog,
+      funderOptions: filterOptions.funderOptions,
+      refreshedAt: report.refreshedAt
+    };
+  }
+
+  if (key === 'class-list') {
+    const access = await evaluateModuleAccess(req, {
+      label: 'Class List',
+      sectionId: SECTIONS.SCHOOL_CLASSES
+    });
+    if (!access.allowed) {
+      const error = new Error('You do not have access to Class List.');
+      error.statusCode = 403;
+      throw error;
+    }
+    const filterOptionsOnly = ['1', 'true', 'yes'].includes(lower(queryInput?.filterOptionsOnly || ''));
+    if (filterOptionsOnly) {
+      const filterDepartmentIds = weeklyReportsHubService.parseFilterIdList(
+        queryInput?.departmentIds || queryInput?.departmentId || ''
+      );
+      const filterOptions = await classListHubService.resolveFilterOptions(req.user, {
+        departmentIds: filterDepartmentIds
+      });
+      return {
+        section: {
+          key: 'class-list',
+          label: 'Class List',
+          icon: 'bi bi-table',
+          sourceUrl: '/school/report-hub'
+        },
+        classes: [],
+        total: 0,
+        departmentOptions: filterOptions.departmentOptions,
+        programOptions: filterOptions.programOptions,
+        programCatalog: filterOptions.programCatalog,
+        funderOptions: filterOptions.funderOptions,
+        refreshedAt: new Date().toISOString()
+      };
+    }
+    const orgToday = resolveOrgTodayFromContext(req);
+    const month = normalizeText(queryInput?.month || '');
+    const departmentIds = weeklyReportsHubService.parseFilterIdList(
+      queryInput?.departmentIds || queryInput?.departmentId || ''
+    );
+    const programIds = weeklyReportsHubService.parseFilterIdList(
+      queryInput?.programIds || queryInput?.programId || ''
+    );
+    const funderIds = enrollmentCompletionsHubService.parseFunderFilterIdList(
+      queryInput?.funderIds || queryInput?.funderId || ''
+    );
+    const enrollmentScope = classListHubService.normalizeEnrollmentScope(queryInput?.enrollmentScope || '');
+    const report = await classListHubService.buildClassListReport({
+      reqUser: req.user,
+      orgToday,
+      month,
+      departmentIds,
+      programIds,
+      funderIds,
+      enrollmentScope
+    });
+    const filterOptions = await classListHubService.resolveFilterOptions(req.user, { departmentIds });
+    return {
+      section: {
+        key: 'class-list',
+        label: 'Class List',
+        icon: 'bi bi-table',
+        sourceUrl: '/school/report-hub'
+      },
+      classes: report.classes,
+      total: report.summary?.totalRows || 0,
       filters: report.filters,
       summary: report.summary,
       monthLabel: report.monthLabel,

@@ -440,6 +440,11 @@ router.post('/api/enrollment-periods/:periodId/approve',
   trackActionState(SECTIONS.SCHOOL_ROLLING_ENROLLMENT, OPERATIONS.UPDATE, rollingEnrollmentMutationActionState),
   rollingCtrl.approveClassEnrollmentDraft);
 
+router.post('/api/enrollment-periods/:periodId/approve-planning',
+  requireAccess(SECTIONS.SCHOOL_ROLLING_ENROLLMENT, OPERATIONS.UPDATE),
+  trackActionState(SECTIONS.SCHOOL_ROLLING_ENROLLMENT, OPERATIONS.UPDATE, rollingEnrollmentMutationActionState),
+  rollingCtrl.approvePlanningEnrollmentPeriod);
+
 router.post('/api/enrollment-periods/:periodId/sync-academic-ledger',
   requireAccess(SECTIONS.SCHOOL_ROLLING_ENROLLMENT, OPERATIONS.UPDATE),
   trackActionState(SECTIONS.SCHOOL_ROLLING_ENROLLMENT, OPERATIONS.UPDATE, rollingEnrollmentMutationActionState),

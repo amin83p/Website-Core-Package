@@ -8,6 +8,7 @@ const settingService = requireCoreModule('MVC/services/settingService');
 
 const OPEN_WORKFLOW_STATUSES = new Set([
   'draft',
+  'planning',
   'planned',
   'to_be_confirmed',
   'waiting_list',
@@ -16,6 +17,7 @@ const OPEN_WORKFLOW_STATUSES = new Set([
 
 const PRE_START_WORKFLOW_STATUSES = new Set([
   'draft',
+  'planning',
   'planned',
   'to_be_confirmed',
   'waiting_list'
@@ -43,6 +45,7 @@ const ENROLLMENT_GROUP_OPTIONS = Object.freeze([
 
 const PERIOD_STATUS_OPTIONS = Object.freeze([
   'draft',
+  'planning',
   'planned',
   'to_be_confirmed',
   'waiting_list',

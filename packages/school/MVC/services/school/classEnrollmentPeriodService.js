@@ -7,12 +7,13 @@ const rollingEnrollmentSessionAlignmentService = require('./rollingEnrollmentSes
 const classEnrollmentPeriodModel = require('../../models/school/classEnrollmentPeriodModel');
 const registrationIntegrityService = require('./registrationIntegrityService');
 const classEnrollmentUndoCloseService = require('./classEnrollmentUndoCloseService');
+const classEnrollmentPlanningService = require('./classEnrollmentPlanningService');
 const subjectPrerequisiteEngineService = require('./subjectPrerequisiteEngineService');
 const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 const { resolveOrgTodayFromContext } = requireCoreModule('MVC/utils/timezoneUtils');
 
 const TERMINAL_STATUSES = new Set(['cancelled', 'archived', 'error', 'void', 'rolled_back']);
-const OPEN_STATUSES = new Set(['draft', 'planned', 'to_be_confirmed', 'waiting_list', 'active']);
+const OPEN_STATUSES = new Set(['draft', 'planning', 'planned', 'to_be_confirmed', 'waiting_list', 'active']);
 const REENTRY_SOURCE_STATUSES = new Set(['completed', 'withdrawn', 'cancelled', 'archived']);
 
 function todayISO(orgToday = '', reqUser = null) {
@@ -129,6 +130,7 @@ async function checkOverlap({
     .filter((row) => idsEqual(row?.studentId, normalizedStudentId))
     .filter((row) => !excludedId || !idsEqual(row?.id, excludedId))
     .filter((row) => !TERMINAL_STATUSES.has(normalizeStatus(row?.status)))
+    .filter((row) => !classEnrollmentPlanningService.isExcludedFromOverlapBlocking(row?.status))
     .filter((row) => rangesOverlap(row?.startDate, row?.endDate, normalizedStart, normalizedEnd));
 
   return {
@@ -205,7 +207,12 @@ async function createPeriod(input = {}, requestingUser = null, options = {}) {
   const requestedStatus = normalizeStatus(input.status, 'active');
   const sessionCap = classEnrollmentSessionApplicabilityService.sanitizeSessionCapFields(input);
 
-  const skipCyclePolicyCheck = options.skipCyclePolicyCheck === true || input.skipCyclePolicyCheck === true;
+  const skipEnrollmentGuards = options.skipEnrollmentGuards === true
+    || input.skipEnrollmentGuards === true
+    || classEnrollmentPlanningService.shouldSkipEnrollmentGuards({ status: requestedStatus, mode: 'create' });
+  const skipCyclePolicyCheck = options.skipCyclePolicyCheck === true
+    || input.skipCyclePolicyCheck === true
+    || skipEnrollmentGuards;
   if (!skipCyclePolicyCheck) {
     classCycleEnrollmentPolicyService.assertNewEnrollmentAllowed({ classRow, targetStatus: requestedStatus });
     classCycleEnrollmentPolicyService.assertEnrollmentDatesWithinCycle({
@@ -229,25 +236,29 @@ async function createPeriod(input = {}, requestingUser = null, options = {}) {
     }
   }
 
-  const overlapCheck = await checkOverlap({
-    classId: classRow.id,
-    studentId,
-    startDate,
-    endDate,
-    excludePeriodId: input.excludePeriodId
-  }, options);
-  if (overlapCheck.hasOverlap && input.allowOverlap !== true) {
-    const sampleIds = overlapCheck.overlaps.slice(0, 5).map((row) => row.id).filter(Boolean).join(', ');
-    throw new Error(`Overlapping enrollment period exists${sampleIds ? `: ${sampleIds}` : ''}.`);
-  }
+  let overlapCheck = { hasOverlap: false, overlaps: [] };
+  let reentryCheck = { ok: true, violations: [] };
+  if (!skipEnrollmentGuards) {
+    overlapCheck = await checkOverlap({
+      classId: classRow.id,
+      studentId,
+      startDate,
+      endDate,
+      excludePeriodId: input.excludePeriodId
+    }, options);
+    if (overlapCheck.hasOverlap && input.allowOverlap !== true) {
+      const sampleIds = overlapCheck.overlaps.slice(0, 5).map((row) => row.id).filter(Boolean).join(', ');
+      throw new Error(`Overlapping enrollment period exists${sampleIds ? `: ${sampleIds}` : ''}.`);
+    }
 
-  const reentryCheck = await evaluateReentryRules({
-    classId: classRow.id,
-    studentId,
-    startDate,
-    excludePeriodId: input.excludePeriodId
-  }, options);
-  if (!reentryCheck.ok) throw new Error(reentryCheck.violations.join(' '));
+    reentryCheck = await evaluateReentryRules({
+      classId: classRow.id,
+      studentId,
+      startDate,
+      excludePeriodId: input.excludePeriodId
+    }, options);
+    if (!reentryCheck.ok) throw new Error(reentryCheck.violations.join(' '));
+  }
 
   const existingRows = await listStudentClassPeriods(classRow.id, studentId, options);
   const maxSequenceNo = existingRows.reduce((max, row) => {
@@ -489,8 +500,6 @@ async function updatePeriod(periodId, input = {}, requestingUser = null, options
   const normalizedPeriodId = toPublicId(periodId);
   if (!normalizedPeriodId) throw new Error('periodId is required.');
   const actor = resolveActor(requestingUser);
-  const skipCyclePolicyCheck = options.skipCyclePolicyCheck === true || input.skipCyclePolicyCheck === true;
-
   const existing = await dependencies.repositories.classEnrollmentPeriods.getById(normalizedPeriodId, options);
   if (!existing) throw new Error('Enrollment period not found.');
 
@@ -507,6 +516,16 @@ async function updatePeriod(periodId, input = {}, requestingUser = null, options
   const nextStatus = input.status !== undefined
     ? normalizeStatus(input.status, previousStatus)
     : previousStatus;
+
+  const previousStatusForGuards = previousStatus;
+  const skipEnrollmentGuards = options.skipEnrollmentGuards === true
+    || input.skipEnrollmentGuards === true
+    || (classEnrollmentPlanningService.isPlanningStatus(previousStatusForGuards)
+      && classEnrollmentPlanningService.isPlanningStatus(nextStatus)
+      && classEnrollmentPlanningService.shouldSkipEnrollmentGuards({ status: previousStatusForGuards, mode: 'update' }));
+  const skipCyclePolicyCheck = options.skipCyclePolicyCheck === true
+    || input.skipCyclePolicyCheck === true
+    || skipEnrollmentGuards;
 
   const programRegistrationId = input.programRegistrationId !== undefined
     ? toPublicId(input.programRegistrationId)
@@ -579,6 +598,69 @@ async function updatePeriod(periodId, input = {}, requestingUser = null, options
   return updated;
 }
 
+async function assertEnrollmentPeriodGuardsForActivate({
+  classRow,
+  studentId,
+  startDate,
+  endDate = '',
+  excludePeriodId = '',
+  programRegistrationId = '',
+  previousStatus = '',
+  targetStatus = 'active',
+  allowOverlap = false
+} = {}, options = {}) {
+  if (!classRow?.id) throw new Error('classRow is required.');
+  classCycleEnrollmentPolicyService.assertNewEnrollmentAllowed({ classRow, targetStatus });
+  classCycleEnrollmentPolicyService.assertEnrollmentDatesWithinCycle({
+    classRow,
+    startDate,
+    endDate
+  });
+  if (programRegistrationId) {
+    const progReg = await dependencies.repositories.studentProgramRegistrations.getById(
+      toPublicId(programRegistrationId),
+      options
+    );
+    if (progReg) {
+      classCycleEnrollmentPolicyService.assertProgramRegistrationDateWithinCycle({
+        classRow,
+        registrationDate: progReg.registrationDate
+      });
+      classCycleEnrollmentPolicyService.assertEnrollmentNotBeforeProgramRegistration({
+        enrollmentStartDate: startDate,
+        programRegistrationDate: progReg.registrationDate
+      });
+    }
+  }
+  classCycleEnrollmentPolicyService.assertClosedCycleEnrollmentTransitionAllowed({
+    classRow,
+    previousStatus,
+    nextStatus: targetStatus
+  });
+
+  const overlapCheck = await checkOverlap({
+    classId: classRow.id,
+    studentId,
+    startDate,
+    endDate,
+    excludePeriodId
+  }, options);
+  if (overlapCheck.hasOverlap && allowOverlap !== true) {
+    const sampleIds = overlapCheck.overlaps.slice(0, 5).map((row) => row.id).filter(Boolean).join(', ');
+    throw new Error(`Overlapping enrollment period exists${sampleIds ? `: ${sampleIds}` : ''}.`);
+  }
+
+  const reentryCheck = await evaluateReentryRules({
+    classId: classRow.id,
+    studentId,
+    startDate,
+    excludePeriodId
+  }, options);
+  if (!reentryCheck.ok) throw new Error(reentryCheck.violations.join(' '));
+
+  return { overlapCheck, reentryCheck };
+}
+
 function __setDependenciesForTest(nextDeps = {}) {
   dependencies = {
     ...dependencies,
@@ -600,6 +682,7 @@ module.exports = {
   updatePeriod,
   checkOverlap,
   evaluateReentryRules,
+  assertEnrollmentPeriodGuardsForActivate,
   __setDependenciesForTest,
   __resetDependenciesForTest
 };

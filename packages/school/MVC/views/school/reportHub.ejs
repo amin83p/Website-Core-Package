@@ -12,7 +12,7 @@
   ).trim();
   const hubPrintBrand = (typeof appBrand !== 'undefined' && appBrand && typeof appBrand === 'object') ? appBrand : {};
   const hubPrintLogoUrl = String(hubPrintBrand.logoUrl || '/uploads/GLOBAL/logo/Logo1.png').trim();
-  const hubReportSectionCount = 6 + (typeof canOpenAttendanceMatrix !== 'undefined' && canOpenAttendanceMatrix ? 1 : 0);
+  const hubReportSectionCount = 7 + (typeof canOpenAttendanceMatrix !== 'undefined' && canOpenAttendanceMatrix ? 1 : 0);
 %>
 
 <style>
@@ -2249,6 +2249,29 @@
     line-height: 1.3;
   }
 
+  .school-master-hub .hub-class-list-class-section {
+    margin-bottom: 1.25rem;
+  }
+
+  .school-master-hub .hub-class-list-class-section:last-child {
+    margin-bottom: 0;
+  }
+
+  .school-master-hub .hub-class-list-class-header {
+    margin-bottom: 0.35rem;
+  }
+
+  .school-master-hub .hub-class-list-data-table .col-cl-name { width: 18%; }
+  .school-master-hub .hub-class-list-data-table .col-cl-claim { width: 8%; }
+  .school-master-hub .hub-class-list-data-table .col-cl-date { width: 9%; }
+  .school-master-hub .hub-class-list-data-table .col-cl-consumed { width: 8%; }
+  .school-master-hub .hub-class-list-data-table .col-cl-clb { width: 14%; }
+  .school-master-hub .hub-class-list-data-table .col-cl-comment { width: 22%; }
+
+  .school-master-hub .hub-class-list-scope-note {
+    font-size: 0.75rem;
+  }
+
   .school-master-hub .hub-student-contact-table-wrap {
     width: 100%;
   }
@@ -3577,6 +3600,9 @@
       <button type="button" class="hub-section-segment" data-hub-workspace-section="enrollment-completions">
         <span><i class="bi bi-calendar-check-fill me-1"></i> Enrollment</span>
       </button>
+      <button type="button" class="hub-section-segment" data-hub-workspace-section="class-list">
+        <span><i class="bi bi-table me-1"></i> Class List</span>
+      </button>
       <button type="button" class="hub-section-segment" data-hub-workspace-section="student-contact-info">
         <span><i class="bi bi-person-lines-fill me-1"></i> Contacts</span>
       </button>
@@ -3932,6 +3958,12 @@
       endpoint: '/school/report-hub/api/workspace/enrollment-completions',
       sourceUrl: '/school/report-hub',
       icon: 'bi bi-calendar-check'
+    },
+    'class-list': {
+      label: 'Class List',
+      endpoint: '/school/report-hub/api/workspace/class-list',
+      sourceUrl: '/school/report-hub',
+      icon: 'bi bi-table'
     },
     'student-contact-info': {
       label: 'Student Contact Info',
@@ -15471,6 +15503,618 @@
     void ensureEnrollmentCompletionsFilterOptionsLoaded();
   }
 
+  const HUB_CLASS_LIST_LABEL = 'Class List';
+
+  let hubClassListDepartmentOptions = [];
+  let hubClassListProgramCatalog = [];
+  let hubClassListFunderOptions = [];
+  let hubClassListLoading = false;
+  let hubClassListPayload = null;
+  let hubClassListFilterOptionsAttempted = false;
+
+  function hubClassListDefaultMonth() {
+    const today = hubTodayDate();
+    const y = today.getFullYear();
+    const m = String(today.getMonth() + 1).padStart(2, '0');
+    return y + '-' + m;
+  }
+
+  function classListResultsEl() {
+    return document.getElementById('hubClassListResults');
+  }
+
+  function renderClassListWaitingState() {
+    return [
+      '<div class="hub-empty">',
+      '<div class="text-center text-muted">',
+      '<i class="bi bi-table display-6 d-block mb-3"></i>',
+      '<div class="fw-semibold text-dark">' + escapeHtml(HUB_CLASS_LIST_LABEL) + '</div>',
+      '<p class="mb-0 small mt-1">Set filters and choose <strong>Generate</strong> to list students by rolling class.</p>',
+      '</div>',
+      '</div>'
+    ].join('');
+  }
+
+  function classListProgramsForSelectedDepartments() {
+    const departmentIds = readHubMultiSelectValues('hubClassListDepartmentIds');
+    if (!departmentIds.length) return [];
+    const deptSet = new Set(departmentIds.map(function (id) { return String(id || '').trim(); }).filter(Boolean));
+    return (Array.isArray(hubClassListProgramCatalog) ? hubClassListProgramCatalog : []).filter(function (row) {
+      const programDeptId = String(row.departmentId || '').trim();
+      return programDeptId && deptSet.has(programDeptId);
+    });
+  }
+
+  function renderClassListProgramSelect() {
+    const departmentIds = readHubMultiSelectValues('hubClassListDepartmentIds');
+    const programRows = classListProgramsForSelectedDepartments();
+    const previous = readHubMultiSelectValues('hubClassListProgramIds');
+    const allowed = new Set(programRows.map(function (row) { return String(row.id || '').trim(); }));
+    const selectedIds = previous.filter(function (id) { return allowed.has(id); });
+    const placeholder = departmentIds.length ? 'Programs (optional)' : 'Select department(s) first';
+    renderEnrollmentCompletionsMultiSelect('hubClassListProgramIds', placeholder, programRows, selectedIds);
+  }
+
+  function renderClassListFunderSelect() {
+    renderEnrollmentCompletionsMultiSelect(
+      'hubClassListFunderIds',
+      'Funders (optional)',
+      hubClassListFunderOptions,
+      readHubMultiSelectValues('hubClassListFunderIds')
+    );
+  }
+
+  function cacheClassListFilterOptions(payload) {
+    const data = payload || {};
+    if (Array.isArray(data.departmentOptions)) hubClassListDepartmentOptions = data.departmentOptions;
+    if (Array.isArray(data.programCatalog)) hubClassListProgramCatalog = data.programCatalog;
+    if (Array.isArray(data.funderOptions)) hubClassListFunderOptions = data.funderOptions;
+  }
+
+  async function ensureClassListFilterOptionsLoaded() {
+    if (hubClassListFilterOptionsAttempted) return;
+    hubClassListFilterOptionsAttempted = true;
+    try {
+      const response = await fetch('/school/report-hub/api/workspace/class-list?filterOptionsOnly=1', {
+        headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+        credentials: 'same-origin'
+      });
+      const payload = await response.json().catch(function () { return {}; });
+      if (response.ok && payload.status === 'success') {
+        cacheClassListFilterOptions(payload);
+        renderEnrollmentCompletionsMultiSelect(
+          'hubClassListDepartmentIds',
+          'Departments (optional)',
+          hubClassListDepartmentOptions,
+          readHubMultiSelectValues('hubClassListDepartmentIds')
+        );
+        renderClassListProgramSelect();
+        renderClassListFunderSelect();
+      }
+    } catch (error) {
+      // ignore — filters may populate on generate
+    }
+  }
+
+  function readClassListEnrollmentScope() {
+    const selected = document.querySelector('input[name="hubClassListEnrollmentScope"]:checked');
+    return selected ? String(selected.value || 'valid_in_month').trim() : 'valid_in_month';
+  }
+
+  function syncClassListMonthFieldState() {
+    const monthEl = document.getElementById('hubClassListMonth');
+    const noteEl = document.getElementById('hubClassListMonthScopeNote');
+    const scope = readClassListEnrollmentScope();
+    const disabled = scope === 'all';
+    if (monthEl) {
+      monthEl.disabled = disabled;
+      monthEl.classList.toggle('text-muted', disabled);
+    }
+    if (noteEl) {
+      noteEl.textContent = disabled
+        ? 'All enrollments ignores the month for listing; rows are sorted by start and end date.'
+        : 'Valid enrollments require overlap with this month and at least one applicable session.';
+    }
+  }
+
+  function formatClassListStudentCell(row) {
+    const name = String(row.studentName || '').trim() || '—';
+    const gender = String(row.genderLabel || '').trim();
+  const label = gender ? name + ' (' + gender + ')' : name;
+    if (row.studentRecordId && typeof schoolRenderStudentNameHtml === 'function') {
+      return schoolRenderStudentNameHtml(label, row.studentRecordId, { className: 'text-decoration-none fw-semibold' });
+    }
+    return escapeHtml(label);
+  }
+
+  function renderClassListClbCell(row) {
+    return [
+      '<div class="small">' + escapeHtml(row.clbGoalLabel || '—') + '</div>',
+      '<div class="small text-muted">' + escapeHtml(row.clbCurrentLabel || '—') + '</div>'
+    ].join('');
+  }
+
+  function renderClassListCommentCell(row) {
+    const text = String(row.comment || '').trim();
+    if (!text) {
+      return '<div class="hub-enrollment-completions-comment-cell small mb-0" aria-hidden="true">&nbsp;</div>';
+    }
+    return '<div class="small">' + escapeHtml(text) + '</div>';
+  }
+
+  function renderClassListClassSection(classRow, index, total) {
+    const rows = Array.isArray(classRow.rows) ? classRow.rows : [];
+    if (!rows.length) return '';
+    const breakClass = index > 0 && index < total - 1 ? ' hub-class-list-print-page' : '';
+    const body = rows.map(function (row) {
+      return [
+        '<tr>',
+        '<td class="ps-3 small align-middle col-cl-name">', formatClassListStudentCell(row), '</td>',
+        '<td class="small align-middle col-cl-claim">', escapeHtml(row.claimNumber || '—'), '</td>',
+        '<td class="small align-middle col-cl-date">', escapeHtml(row.startDate || '—'), '</td>',
+        '<td class="small align-middle col-cl-date">', escapeHtml(row.endDate || '—'), '</td>',
+        '<td class="small align-middle col-cl-consumed">', escapeHtml(row.consumedLabel || '—'), '</td>',
+        '<td class="small align-middle col-cl-clb">', renderClassListClbCell(row), '</td>',
+        '<td class="small align-middle col-cl-comment">', renderClassListCommentCell(row), '</td>',
+        '</tr>'
+      ].join('');
+    }).join('');
+    return [
+      '<section class="hub-class-list-class-section hub-class-list-print-sheet' + breakClass + '">',
+      '<div class="hub-class-list-class-header">',
+      '<h3 class="h6 mb-0 fw-bold">', escapeHtml(classRow.className || 'Class'), '</h3>',
+      '<div class="small text-muted">', escapeHtml(classRow.teacherNames || 'Unassigned'), '</div>',
+      '</div>',
+      '<div class="hub-table-wrap border rounded">',
+      '<table class="table table-sm table-striped table-hover hub-weekly-reports-data-table align-middle mb-0 hub-class-list-data-table">',
+      '<thead><tr>',
+      '<th class="ps-3 col-cl-name">Name</th>',
+      '<th class="col-cl-claim">Claim</th>',
+      '<th class="col-cl-date">Start</th>',
+      '<th class="col-cl-date">End</th>',
+      '<th class="col-cl-consumed">Consumed</th>',
+      '<th class="col-cl-clb">CLB</th>',
+      '<th class="col-cl-comment">Comment</th>',
+      '</tr></thead>',
+      '<tbody>', body, '</tbody>',
+      '</table>',
+      '</div>',
+      '</section>'
+    ].join('');
+  }
+
+  function renderClassListResults(payload) {
+    const classes = payload && Array.isArray(payload.classes) ? payload.classes : [];
+    const summary = payload && payload.summary ? payload.summary : {};
+    const monthLabel = payload && payload.monthLabel ? payload.monthLabel : '';
+    const scope = payload && payload.filters && payload.filters.enrollmentScope
+      ? String(payload.filters.enrollmentScope)
+      : 'valid_in_month';
+    const scopeLabel = scope === 'all' ? 'All enrollments' : 'Valid enrollments';
+    if (!classes.length) {
+      return [
+        '<div class="hub-empty">',
+        '<div class="text-center text-muted py-2">',
+        '<i class="bi bi-inbox display-6 d-block mb-2"></i>',
+        '<div class="fw-semibold text-dark">No classes with matching students</div>',
+        '<p class="mb-0 small">Try different filters or enrollment scope.</p>',
+        '</div>',
+        '</div>'
+      ].join('');
+    }
+    const sections = classes.map(function (classRow, index) {
+      return renderClassListClassSection(classRow, index, classes.length);
+    }).join('');
+    return [
+      '<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 hub-no-print">',
+      '<div class="small text-muted">',
+      '<span class="fw-semibold text-dark">' + escapeHtml(scopeLabel) + '</span>',
+      scope === 'valid_in_month' && monthLabel ? ' · ' + escapeHtml(monthLabel) : '',
+      ' · <strong>' + escapeHtml(String(summary.classCount != null ? summary.classCount : classes.length)) + '</strong> classes',
+      ' · <strong>' + escapeHtml(String(summary.totalRows != null ? summary.totalRows : '')) + '</strong> students',
+      '</div>',
+      '<button type="button" class="btn btn-outline-secondary btn-sm" id="hubClassListPrint"><i class="bi bi-printer me-1"></i> Print</button>',
+      '</div>',
+      sections
+    ].join('');
+  }
+
+  function bindClassListControls() {
+    const runBtn = document.getElementById('hubClassListRun');
+    const resetBtn = document.getElementById('hubClassListReset');
+    const deptEl = document.getElementById('hubClassListDepartmentIds');
+    const scopeInputs = document.querySelectorAll('input[name="hubClassListEnrollmentScope"]');
+    if (deptEl) {
+      deptEl.addEventListener('change', function () {
+        renderClassListProgramSelect();
+      });
+    }
+    scopeInputs.forEach(function (input) {
+      input.addEventListener('change', syncClassListMonthFieldState);
+    });
+    syncClassListMonthFieldState();
+    if (runBtn) runBtn.addEventListener('click', function () { void loadClassListReport(); });
+    if (resetBtn) {
+      resetBtn.addEventListener('click', function () {
+        const monthEl = document.getElementById('hubClassListMonth');
+        if (monthEl) monthEl.value = hubClassListDefaultMonth();
+        renderEnrollmentCompletionsMultiSelect('hubClassListDepartmentIds', 'Departments (optional)', hubClassListDepartmentOptions, []);
+        renderClassListProgramSelect();
+        renderClassListFunderSelect();
+        const validScope = document.getElementById('hubClassListScopeValid');
+        if (validScope) validScope.checked = true;
+        syncClassListMonthFieldState();
+        hubClassListPayload = null;
+        const target = classListResultsEl();
+        if (target) target.innerHTML = renderClassListWaitingState();
+      });
+    }
+    const resultsRoot = document.getElementById('hubClassListWorkspace');
+    if (resultsRoot) {
+      resultsRoot.addEventListener('click', function (event) {
+        const printBtn = event.target && event.target.closest ? event.target.closest('#hubClassListPrint') : null;
+        if (printBtn) {
+          event.preventDefault();
+          printClassListHub();
+        }
+      });
+    }
+  }
+
+  async function loadClassListReport() {
+    if (hubClassListLoading) return;
+    const enrollmentScope = readClassListEnrollmentScope();
+    const month = hubInputValue('hubClassListMonth');
+    if (enrollmentScope === 'valid_in_month' && !month) {
+      showHubMessage({ title: HUB_CLASS_LIST_LABEL, icon: 'warning', message: 'Choose a calendar month.' });
+      return;
+    }
+    const departmentIds = readHubMultiSelectValues('hubClassListDepartmentIds');
+    const programIds = readHubMultiSelectValues('hubClassListProgramIds');
+    const funderIds = readHubMultiSelectValues('hubClassListFunderIds');
+    const requestQuery = new URLSearchParams();
+    if (month) requestQuery.set('month', month);
+    requestQuery.set('enrollmentScope', enrollmentScope);
+    if (departmentIds.length) requestQuery.set('departmentIds', departmentIds.join(','));
+    if (programIds.length) requestQuery.set('programIds', programIds.join(','));
+    if (funderIds.length) requestQuery.set('funderIds', funderIds.join(','));
+
+    hubClassListLoading = true;
+    const resultsEl = classListResultsEl();
+    if (typeof window.showLoading === 'function') {
+      window.showLoading('Building ' + HUB_CLASS_LIST_LABEL + ' report...');
+    }
+    try {
+      const response = await fetch('/school/report-hub/api/workspace/class-list?' + requestQuery.toString(), {
+        headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+        credentials: 'same-origin'
+      });
+      const payload = await response.json().catch(function () {
+        return { status: 'error', message: 'Unable to build this report.' };
+      });
+      if (!response.ok || payload.status !== 'success') {
+        throw new Error(payload.message || 'Unable to build this report.');
+      }
+      hubClassListPayload = payload;
+      cacheClassListFilterOptions(payload);
+      if (resultsEl) resultsEl.innerHTML = renderClassListResults(payload);
+    } catch (error) {
+      if (resultsEl) {
+        resultsEl.innerHTML = [
+          '<div class="hub-empty text-danger"><div class="fw-semibold">',
+          escapeHtml(error.message || 'Unable to build this report.'),
+          '</div></div>'
+        ].join('');
+      }
+    } finally {
+      hubClassListLoading = false;
+      if (typeof window.hideLoading === 'function') {
+        window.hideLoading({ force: true });
+      }
+    }
+  }
+
+  function renderClassListPrintClassIdentityBlock(classRow, payload, options) {
+    const opts = options || {};
+    const orgName = String(opts.orgName || '').trim();
+    const logoUrl = String(opts.logoUrl || '').trim();
+    const orgHtml = orgName ? '<div class="org-name">' + escapeHtml(orgName) + '</div>' : '';
+    const scope = payload && payload.filters && payload.filters.enrollmentScope === 'all'
+      ? 'All enrollments'
+      : 'Valid enrollments';
+    const monthLabel = payload && payload.monthLabel ? payload.monthLabel : '';
+    const metaRows = [
+      '<span><strong>Class:</strong> ' + escapeHtml(String(classRow && classRow.className || 'Class')) + '</span>',
+      '<span><strong>Teacher(s):</strong> ' + escapeHtml(String(classRow && classRow.teacherNames || 'Unassigned')) + '</span>',
+      '<span><strong>Scope:</strong> ' + escapeHtml(scope) + '</span>'
+    ];
+    if (!(payload && payload.filters && payload.filters.enrollmentScope === 'all') && monthLabel) {
+      metaRows.push('<span><strong>Month:</strong> ' + escapeHtml(monthLabel) + '</span>');
+    }
+    const studentCount = Array.isArray(classRow && classRow.rows) ? classRow.rows.length : 0;
+    if (studentCount) {
+      metaRows.push('<span><strong>Students:</strong> ' + escapeHtml(String(studentCount)) + '</span>');
+    }
+    const logoHtml = logoUrl
+      ? '<img class="print-logo" src="' + escapeHtml(logoUrl) + '" alt="Organization logo" onerror="this.style.display=\'none\'">'
+      : '';
+    return [
+      '<div class="identity-block">',
+      '<div class="identity-copy">',
+      '<header class="doc-header">',
+      orgHtml,
+      '<h1>', escapeHtml(HUB_CLASS_LIST_LABEL), '</h1>',
+      '<div class="meta-row">', metaRows.join(''), '</div>',
+      '</header>',
+      '</div>',
+      logoHtml,
+      '</div>'
+    ].join('');
+  }
+
+  function renderClassListPrintClassTable(classRow) {
+    const rows = Array.isArray(classRow && classRow.rows) ? classRow.rows : [];
+    const body = rows.map(function (row) {
+      const gender = String(row.genderLabel || '').trim();
+      const name = String(row.studentName || '').trim() + (gender ? ' (' + gender + ')' : '');
+      return [
+        '<tr>',
+        '<td>', escapeHtml(name), '</td>',
+        '<td>', escapeHtml(row.claimNumber || '—'), '</td>',
+        '<td>', escapeHtml(row.startDate || '—'), '</td>',
+        '<td>', escapeHtml(row.endDate || '—'), '</td>',
+        '<td>', escapeHtml(row.consumedLabel || '—'), '</td>',
+        '<td><div>', escapeHtml(row.clbGoalLabel || '—'), '</div><div class="text-muted">', escapeHtml(row.clbCurrentLabel || '—'), '</div></td>',
+        '<td class="comment-col">', escapeHtml(row.comment || ''), '</td>',
+        '</tr>'
+      ].join('');
+    }).join('');
+    return [
+      '<table class="matrix hub-class-list-print-matrix">',
+      '<thead><tr>',
+      '<th>Name</th><th>Claim</th><th>Start</th><th>End</th><th>Consumed</th><th>CLB</th><th>Comment</th>',
+      '</tr></thead>',
+      '<tbody>', body, '</tbody>',
+      '</table>'
+    ].join('');
+  }
+
+  function renderClassListPrintClassSheets(payload, identityOptions, printNoteHtml) {
+    const classes = payload && Array.isArray(payload.classes) ? payload.classes : [];
+    if (!classes.length) {
+      return '<div class="empty-msg">No classes to print.</div>';
+    }
+    const noteHtml = String(printNoteHtml || '');
+    return classes.map(function (classRow, index) {
+      const pageBreakClass = index > 0 ? ' hub-class-list-print-page' : '';
+      const noteBlock = index === 0 && noteHtml ? noteHtml : '';
+      return [
+        '<div class="hub-class-list-print-sheet' + pageBreakClass + '">',
+        renderClassListPrintClassIdentityBlock(classRow, payload, identityOptions),
+        noteBlock,
+        renderClassListPrintClassTable(classRow),
+        '</div>'
+      ].join('');
+    }).join('');
+  }
+
+  function buildClassListPrintHtmlDocument(options) {
+    const opts = options || {};
+    const payload = opts.payload || hubClassListPayload || {};
+    const fallbackSettings = {
+      includeOrg: true,
+      orgName: resolveHubPrintOrgName(),
+      orientation: 'portrait',
+      density: 'compact',
+      logoUrl: resolveHubPrintBrandLogoUrl()
+    };
+    const settings = window.AppPrintManager && typeof window.AppPrintManager.normalizeSettings === 'function'
+      ? window.AppPrintManager.normalizeSettings(Object.assign({}, fallbackSettings, opts.printSettings || {}))
+      : fallbackSettings;
+    const displayOrgName = settings.includeOrg !== false
+      ? String(settings.orgName || resolveHubPrintOrgName() || '').trim()
+      : '';
+    const logoUrl = String(settings.logoUrl || resolveHubPrintBrandLogoUrl() || '').trim();
+    const orientation = String(settings.orientation || 'portrait').trim().toLowerCase() === 'landscape' ? 'landscape' : 'portrait';
+    const density = String(settings.density || 'compact').trim().toLowerCase() === 'normal' ? 'normal' : 'compact';
+    const pageCss = window.PrintDocumentBuilder && typeof window.PrintDocumentBuilder.buildPageCss === 'function'
+      ? window.PrintDocumentBuilder.buildPageCss(orientation)
+      : '@page { margin: 10mm; size: portrait; }';
+    const previewControlsHtml = window.AppPrintManager && typeof window.AppPrintManager.buildPreviewControlsHtml === 'function'
+      ? window.AppPrintManager.buildPreviewControlsHtml(settings)
+      : '<div class="screen-actions no-print"><button type="button" onclick="window.print()">Print</button><button type="button" onclick="window.close()">Close</button></div>';
+    const printNoteHtml = window.AppPrintManager && typeof window.AppPrintManager.buildPrintNoteHtml === 'function'
+      ? window.AppPrintManager.buildPrintNoteHtml(settings)
+      : '';
+    const orientationScript = window.PrintDocumentBuilder && typeof window.PrintDocumentBuilder.buildPreviewOrientationScript === 'function'
+      ? window.PrintDocumentBuilder.buildPreviewOrientationScript({
+        orientation: orientation,
+        sourcePath: location.pathname,
+        mode: 'class-list'
+      })
+      : '';
+    const identityOptions = { orgName: displayOrgName, logoUrl: logoUrl };
+    const sheetsHtml = renderClassListPrintClassSheets(payload, identityOptions, printNoteHtml);
+    const footerLabel = 'Generated from Report Hub · ' + escapeHtml(HUB_CLASS_LIST_LABEL);
+    return [
+      '<!DOCTYPE html>',
+      '<html lang="en">',
+      '<head>',
+      '<meta charset="utf-8">',
+      '<title>', escapeHtml(HUB_CLASS_LIST_LABEL), '</title>',
+      '<style id="print-page-orientation-css">', pageCss, '</style>',
+      '<style>',
+      '* { box-sizing: border-box; }',
+      'body { margin: 0; font-family: "Segoe UI", Arial, sans-serif; font-size: 10px; color: #111; line-height: 1.25; }',
+      'body.print-density-normal { font-size: 11px; line-height: 1.35; }',
+      '.sheet { padding: 0; }',
+      '.identity-block { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 8px; }',
+      '.identity-copy { min-width: 0; flex: 1 1 auto; }',
+      '.print-logo { display: block; flex: 0 0 auto; width: auto; height: 58px; max-width: 180px; object-fit: contain; object-position: right top; }',
+      '.doc-header { margin-bottom: 8px; }',
+      '.doc-header h1 { margin: 0 0 2px 0; font-size: 16px; font-weight: 700; }',
+      '.org-name { font-size: 13px; font-weight: 700; margin: 0 0 4px 0; }',
+      '.print-note { margin: 0 0 8px; border: 1px solid #cfd7e3; background: #f4f7fb; padding: 6px 8px; color: #333; white-space: pre-wrap; }',
+      '.meta-row { display: flex; flex-wrap: wrap; gap: 8px 18px; color: #333; margin-bottom: 6px; }',
+      '.meta-row span strong { font-weight: 600; }',
+      'table.matrix { width: 100%; border-collapse: collapse; table-layout: fixed; }',
+      '.comment-col { min-height: 1.1em; }',
+      '.hub-class-list-print-sheet { page-break-inside: avoid; break-inside: avoid-page; }',
+      '.hub-class-list-print-page { page-break-before: always; break-before: page; }',
+      'table.matrix th, table.matrix td { border: 1px solid #bbb; padding: 3px 4px; vertical-align: middle; }',
+      'table.matrix thead { display: table-header-group; }',
+      'table.matrix thead th { background: #eef1f4; font-weight: 700; text-align: left; }',
+      'table.matrix tbody tr { page-break-inside: avoid; break-inside: avoid-page; }',
+      'table.matrix tbody tr:nth-child(even) td { background: #f8f9fa; }',
+      '.text-muted { color: #666; }',
+      '.empty-msg { text-align: center; color: #666; padding: 16px 0; }',
+      '.doc-footer { margin-top: 10px; padding-top: 4px; border-top: 1px solid #ddd; color: #666; font-size: 9px; }',
+      '@media print { body { margin: 0; } .no-print { display: none !important; } a { color: inherit; text-decoration: none; } }',
+      '@media screen { body { background: #e9ecef; padding: 16px; } .sheet { background: #fff; padding: 14px 16px; box-shadow: 0 1px 6px rgba(0,0,0,0.12); max-width: 100%; } }',
+      '</style>',
+      '</head>',
+      '<body class="print-density-', density, '" data-print-orientation="', escapeHtml(orientation), '">',
+      previewControlsHtml,
+      '<div class="sheet">',
+      sheetsHtml,
+      '<footer class="doc-footer">', footerLabel, '</footer>',
+      '</div>',
+      orientationScript,
+      '</body></html>'
+    ].join('');
+  }
+
+  function printClassListHub() {
+    if (!hubClassListPayload || !Array.isArray(hubClassListPayload.classes) || !hubClassListPayload.classes.length) {
+      void showHubMessage({ title: HUB_CLASS_LIST_LABEL, icon: 'info', message: 'Generate the report before printing.' });
+      return;
+    }
+    const defaults = {
+      orgName: resolveHubPrintOrgName(),
+      orientation: 'portrait',
+      density: 'compact',
+      logoUrl: resolveHubPrintBrandLogoUrl()
+    };
+    const openPreview = function (settings, existingWindow) {
+      const html = buildClassListPrintHtmlDocument({
+        payload: hubClassListPayload,
+        printSettings: settings
+      });
+      const previewWindow = window.AppPrintManager && typeof window.AppPrintManager.openHtmlPreview === 'function'
+        ? window.AppPrintManager.openHtmlPreview({
+          title: HUB_CLASS_LIST_LABEL,
+          html: html,
+          settings: settings,
+          sourcePath: location.pathname,
+          view: 'class-list',
+          autoPrint: false,
+          existingWindow: existingWindow
+        })
+        : null;
+      if (!previewWindow) {
+        const missingPrintManager = !(window.AppPrintManager && typeof window.AppPrintManager.openHtmlPreview === 'function');
+        void showHubMessage({
+          title: 'Print',
+          icon: 'warning',
+          message: missingPrintManager
+            ? 'Print tools did not load on Report Hub. Refresh the page and try again.'
+            : 'Allow pop-ups for this site to open the print preview (same as Attendance Matrix).'
+        });
+      }
+    };
+    if (window.AppPrintManager && typeof window.AppPrintManager.openSettings === 'function') {
+      window.AppPrintManager.openSettings({
+        mode: 'class-list',
+        defaults: defaults,
+        onConfirm: openPreview
+      });
+    } else {
+      openPreview(defaults);
+    }
+  }
+
+  function renderClassListWorkspace(payload) {
+    const section = payload && payload.section ? payload.section : {
+      key: 'class-list',
+      label: HUB_CLASS_LIST_LABEL,
+      icon: 'bi bi-table',
+      sourceUrl: '/school/report-hub'
+    };
+    const sectionLabel = escapeHtml(section.label || HUB_CLASS_LIST_LABEL);
+    els.workspace.innerHTML = [
+      '<section class="hub-workspace" id="hubClassListWorkspace">',
+      '<div class="hub-workspace-card">',
+      '<div class="hub-workspace-header d-flex justify-content-between align-items-start flex-wrap gap-3">',
+      '<div>',
+      '<div class="text-uppercase text-muted small fw-bold">Report Hub Section</div>',
+      '<h2 class="h5 mb-0"><i class="' + escapeHtml(section.icon || 'bi bi-table') + ' me-2"></i>' + sectionLabel + '</h2>',
+      '</div>',
+      '</div>',
+      '<div class="hub-workspace-toolbar hub-no-print">',
+      '<div class="hub-weekly-reports-filter-grid hub-weekly-reports-filter-grid--4 mb-3">',
+      '<div class="hub-weekly-reports-filter-field">',
+      '<label class="form-label fw-bold small" for="hubClassListDepartmentIds">Departments</label>',
+      '<select id="hubClassListDepartmentIds" class="form-select form-select-sm" multiple size="5" aria-label="Departments"></select>',
+      '<div class="form-text">Leave empty for all departments.</div>',
+      '</div>',
+      '<div class="hub-weekly-reports-filter-field">',
+      '<label class="form-label fw-bold small" for="hubClassListProgramIds">Programs</label>',
+      '<select id="hubClassListProgramIds" class="form-select form-select-sm" multiple size="5" aria-label="Programs"></select>',
+      '<div class="form-text">Select department(s) first. Leave empty for all programs in those departments.</div>',
+      '</div>',
+      '<div class="hub-weekly-reports-filter-field">',
+      '<label class="form-label fw-bold small" for="hubClassListFunderIds">Funders</label>',
+      '<select id="hubClassListFunderIds" class="form-select form-select-sm" multiple size="5" aria-label="Funders"></select>',
+      '<div class="form-text">Leave empty for all funders (including self fund).</div>',
+      '</div>',
+      '<div class="hub-weekly-reports-filter-field">',
+      '<label class="form-label fw-bold small" for="hubClassListMonth">Month</label>',
+      '<input type="month" id="hubClassListMonth" class="form-control form-control-sm">',
+      '<div id="hubClassListMonthScopeNote" class="form-text hub-class-list-scope-note"></div>',
+      '</div>',
+      '</div>',
+      '<div class="mb-3">',
+      '<div class="small fw-bold mb-1">Enrollment scope</div>',
+      '<div class="d-flex flex-wrap gap-3">',
+      '<div class="form-check">',
+      '<input class="form-check-input" type="radio" name="hubClassListEnrollmentScope" id="hubClassListScopeValid" value="valid_in_month" checked>',
+      '<label class="form-check-label small" for="hubClassListScopeValid">Valid enrollments</label>',
+      '</div>',
+      '<div class="form-check">',
+      '<input class="form-check-input" type="radio" name="hubClassListEnrollmentScope" id="hubClassListScopeAll" value="all">',
+      '<label class="form-check-label small" for="hubClassListScopeAll">All enrollments</label>',
+      '</div>',
+      '</div>',
+      '</div>',
+      '<div class="row g-3 align-items-end">',
+      '<div class="col-12 d-flex gap-2 justify-content-end">',
+      '<button type="button" id="hubClassListRun" class="btn btn-primary btn-sm flex-fill flex-md-grow-0 fw-bold"><i class="bi bi-funnel-fill me-1"></i> Generate</button>',
+      '<button type="button" id="hubClassListReset" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-counterclockwise me-1"></i> Reset</button>',
+      '</div>',
+      '</div>',
+      '</div>',
+      '<div class="p-3" id="hubClassListResults">',
+      renderClassListWaitingState(),
+      '</div>',
+      '</div>',
+      '</section>'
+    ].join('');
+
+    const monthEl = document.getElementById('hubClassListMonth');
+    if (monthEl && !monthEl.value) monthEl.value = hubClassListDefaultMonth();
+    cacheClassListFilterOptions(payload || {});
+    renderEnrollmentCompletionsMultiSelect(
+      'hubClassListDepartmentIds',
+      'Departments (optional)',
+      hubClassListDepartmentOptions,
+      []
+    );
+    renderClassListProgramSelect();
+    renderClassListFunderSelect();
+    bindClassListControls();
+    void ensureClassListFilterOptionsLoaded();
+  }
+
   const HUB_STUDENT_CONTACT_LABEL = 'Student Contact Info';
 
   let hubStudentContactGenderOptions = [];
@@ -16302,6 +16946,19 @@
           key: 'enrollment-completions',
           label: HUB_ENROLLMENT_COMPLETION_LABEL,
           icon: 'bi bi-calendar-check',
+          sourceUrl: '/school/report-hub'
+        }
+      });
+      return;
+    }
+
+    if (key === 'class-list') {
+      renderClassListWorkspace({
+        status: 'success',
+        section: {
+          key: 'class-list',
+          label: HUB_CLASS_LIST_LABEL,
+          icon: 'bi bi-table',
           sourceUrl: '/school/report-hub'
         }
       });

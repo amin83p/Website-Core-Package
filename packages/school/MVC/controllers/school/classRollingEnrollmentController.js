@@ -38,6 +38,7 @@ const academicSnapshotService = require('../../services/school/academicSnapshotS
 const classEnrollmentReadService = require('../../services/school/classEnrollmentReadService');
 const classEnrollmentSessionApplicabilityService = require('../../services/school/classEnrollmentSessionApplicabilityService');
 const classEnrollmentPeriodModel = require('../../models/school/classEnrollmentPeriodModel');
+const classEnrollmentPlanningService = require('../../services/school/classEnrollmentPlanningService');
 const rollingEnrollmentSessionAlignmentService = require('../../services/school/rollingEnrollmentSessionAlignmentService');
 const rollingEnrollmentWorkspaceService = require('../../services/school/rollingEnrollmentWorkspaceService');
 const rollingEnrollmentFunderService = require('../../services/school/rollingEnrollmentFunderService');
@@ -2691,7 +2692,10 @@ function buildClassEnrollmentCreatePayloadFromRequest(classData, req) {
     studentId: toPublicId(req.body?.studentId || ''),
     startDate: String(req.body?.startDate || '').trim(),
     endDate: String(req.body?.endDate || '').trim(),
-    status: String(req.body?.status || '').trim(),
+    status: (classEnrollmentPlanningService.isPlanningStatus(req.body?.status)
+      || parseBoolean(req.body?.planningMode, false))
+      ? classEnrollmentPlanningService.PLANNING_STATUS
+      : String(req.body?.status || '').trim(),
     funderType: funder.funderType,
     funderId: funder.funderId,
     claimNumber: String(req.body?.claimNumber || '').trim(),
@@ -2911,7 +2915,7 @@ async function refreshTargetSessionEnrollmentProgress({ classData, period, reqUs
 }
 
 function buildRollingEnrollmentEngineHooks(req, classData) {
-  return {
+  const hooks = {
     applyResolution: async (student, studentEntry = {}, resolution = {}) => {
       if (!req.body || typeof req.body !== 'object') req.body = {};
       if (studentEntry.programId) req.body.programId = studentEntry.programId;
@@ -3032,6 +3036,92 @@ function buildRollingEnrollmentEngineHooks(req, classData) {
       );
     }
   };
+  hooks.activatePlanningPeriod = async ({ period, classData: classRow, student, enrollmentPayload }) => {
+    const periodId = toPublicId(period?.id || '');
+    if (!periodId) throw new Error('Planning enrollment period id is required.');
+    const billingMode = normalizeClassBillingMode(classRow?.billingMode);
+    let transactionSummaryPatch = period?.transactionSummary;
+    const startDate = String(enrollmentPayload?.startDate || period?.startDate || '').trim();
+    const programId = toPublicId(enrollmentPayload?.programId || period?.programId || '');
+    const termId = toPublicId(enrollmentPayload?.termId || period?.termId || '');
+
+    if (billingMode === 'chargeable') {
+      const draftBundle = await hooks.buildChargeableDraft({
+        classData: classRow,
+        student,
+        enrollmentPayload: {
+          startDate,
+          endDate: String(enrollmentPayload?.endDate || period?.endDate || '').trim(),
+          programId,
+          termId,
+          funderId: enrollmentPayload?.funderId,
+          funderType: enrollmentPayload?.funderType,
+          notes: enrollmentPayload?.notes
+        },
+        finance: req.body?.finance || null
+      });
+      const approvalDraftFinance = await hooks.ensureDraftTransactions({
+        period,
+        draftItems: draftBundle.items,
+        classData: classRow
+      });
+      const postedTransactions = await registrationFinanceLifecycleService.postCycleTransactions(
+        approvalDraftFinance.items,
+        { requestingUser: req.user }
+      );
+      const postedRows = Array.isArray(postedTransactions) ? postedTransactions : [postedTransactions];
+      const postedTransactionIds = postedRows.map((row) => toPublicId(row?.id || '')).filter(Boolean);
+      const currency = String(draftBundle.previewRows[0]?.currency || 'CAD').trim().toUpperCase() || 'CAD';
+      transactionSummaryPatch = registrationFinanceLifecycleService.updatePostingCycle({
+        ...approvalDraftFinance.summary,
+        mode: 'chargeable',
+        currency,
+        totalAmount: roundMoney(draftBundle.totalAmount || 0),
+        transactionCount: draftBundle.previewRows.length,
+        draftTransactionItems: approvalDraftFinance.items,
+        draftPreviewRows: draftBundle.previewRows,
+        postedTransactionIds,
+        postedAt: new Date().toISOString(),
+        note: 'Posted when planning enrollment was applied.'
+      }, approvalDraftFinance.cycle?.cycleNo || 1, {
+        status: 'posted',
+        postedAt: new Date().toISOString(),
+        transactionIds: postedTransactionIds,
+        reversalIds: [],
+        unresolvedTransactionIds: [],
+        issues: []
+      }, { registrationType: 'class', registrationId: periodId });
+    }
+
+    const updated = await schoolDataService.updateClassEnrollmentPeriod(periodId, {
+      status: 'active',
+      transactionSummary: transactionSummaryPatch
+    }, req.user);
+
+    const periodForLedger = updated || period;
+    const { classData: classAfterApprove } = await getClassByIdWithOrgCheck(
+      period.classId,
+      req.user,
+      buildRouteAccessContext(req)
+    );
+    const academicLedger = await tryPostAcademicLedgerForRollingClassEnrollment({
+      req,
+      period: periodForLedger,
+      classData: classAfterApprove,
+      student,
+      effectiveDate: startDate,
+      note: String(periodForLedger?.notes || '').trim()
+    });
+    if (academicLedger?.status === 'error') {
+      throw new Error(academicLedger.message || 'Academic ledger post failed.');
+    }
+    return {
+      period: updated || periodForLedger,
+      academicLedger,
+      mode: billingMode === 'chargeable' ? 'chargeable' : 'no_charge'
+    };
+  };
+  return hooks;
 }
 
 async function postExecuteRollingEnrollment(req, res) {
@@ -4291,6 +4381,209 @@ async function approveClassEnrollmentDraft(req, res) {
   }
 }
 
+async function approvePlanningEnrollmentPeriod(req, res) {
+  let guardKey = '';
+  try {
+    const periodId = toPublicId(req.params?.periodId || req.body?.periodId || '');
+    if (!periodId) throw new Error('periodId is required.');
+    const period = await schoolDataService.getDataById('classEnrollmentPeriods', periodId, req.user);
+    if (!period) throw new Error('Enrollment period not found.');
+    if (!classEnrollmentPlanningService.isPlanningStatus(period?.status)) {
+      throw new Error('Only planning enrollment periods can be approved from this action.');
+    }
+
+    const { classData } = await getClassByIdWithOrgCheck(period.classId, req.user, buildRouteAccessContext(req));
+    assertRollingWorkflowEnabledForClass(req, classData);
+
+    guardKey = idempotencyGuardService.createGuardKey([
+      'class_enrollment_planning_approve',
+      String(classData?.orgId || '').trim(),
+      String(classData?.id || '').trim(),
+      periodId
+    ]);
+    const guardResult = idempotencyGuardService.beginGuard({
+      key: guardKey,
+      runningTtlMs: 120000,
+      replayTtlMs: 20000
+    });
+    if (sendGuardedResponse(req, res, guardResult, 'Planning approval is already in progress. Please wait.')) return;
+
+    const student = await schoolDataService.getDataById('students', period.studentId, req.user);
+    if (!student) throw new Error('Student not found for this planning enrollment.');
+
+    const startDate = String(period?.startDate || '').trim();
+    const endDate = String(period?.endDate || '').trim();
+    const programId = toPublicId(period?.programId || req.body?.programId || '');
+    const termId = toPublicId(period?.termId || req.body?.termId || '');
+    const issues = [];
+
+    try {
+      await assertRollingEnrollmentPrerequisitesOrThrow(req, classData, student, programId, termId, startDate);
+    } catch (err) {
+      issues.push(String(err?.message || err || 'Prerequisite check failed.'));
+    }
+
+    const targetSessionCount = classEnrollmentSessionApplicabilityService.normalizeTargetSessionCount(period?.targetSessionCount);
+    const targetHours = classEnrollmentSessionApplicabilityService.normalizeTargetHours(period?.targetHours);
+    if (targetSessionCount > 0 || targetHours > 0) {
+      try {
+        await assertEnrollmentSessionAlignmentForCreate({
+          classData,
+          body: {
+            startDate,
+            endDate,
+            targetSessionCount,
+            targetHours,
+            plannedNotApplicableSessionIds: period?.plannedNotApplicableSessionIds
+          },
+          reqUser: req.user
+        });
+      } catch (err) {
+        issues.push(String(err?.message || err || 'Session alignment check failed.'));
+      }
+    }
+
+    try {
+      await schoolDataService.assertClassEnrollmentPeriodGuardsForActivate({
+        classRow: classData,
+        studentId: period.studentId,
+        startDate,
+        endDate,
+        excludePeriodId: periodId,
+        programRegistrationId: period?.programRegistrationId,
+        previousStatus: period?.status,
+        targetStatus: 'active',
+        allowOverlap: period?.allowOverlap === true
+      });
+    } catch (err) {
+      issues.push(String(err?.message || err || 'Enrollment period policy check failed.'));
+    }
+
+    try {
+      const conflictSlice = await detectRollingEnrollmentScheduleConflicts(req, classData, student, {
+        startDate,
+        endDate,
+        workspaceSessions: null,
+        extraSessions: []
+      });
+      if (conflictSlice.hasConflicts) {
+        issues.push(conflictSlice.message || 'Scheduling conflicts detected.');
+      }
+    } catch (err) {
+      issues.push(String(err?.message || err || 'Schedule conflict check failed.'));
+    }
+
+    if (issues.length) {
+      idempotencyGuardService.failGuard(guardKey);
+      return res.status(409).json({
+        status: 'blocked',
+        message: issues[0] || 'Resolve the listed issues before approving this planning enrollment.',
+        issues: issues.map((message) => ({ message }))
+      });
+    }
+
+    const billingMode = normalizeClassBillingMode(classData?.billingMode);
+    const hooks = buildRollingEnrollmentEngineHooks(req, classData);
+    let transactionSummaryPatch = period?.transactionSummary;
+    let postedTransactionIds = [];
+
+    if (billingMode === 'chargeable') {
+      const enrollmentPayload = {
+        startDate,
+        endDate,
+        programId,
+        termId,
+        funderId: period?.funderId,
+        funderType: period?.funderType,
+        notes: period?.notes
+      };
+      const draftBundle = await hooks.buildChargeableDraft({
+        classData,
+        student,
+        enrollmentPayload,
+        finance: req.body?.finance || null
+      });
+      const approvalDraftFinance = await hooks.ensureDraftTransactions({
+        period,
+        draftItems: draftBundle.items,
+        classData
+      });
+      const postedTransactions = await registrationFinanceLifecycleService.postCycleTransactions(
+        approvalDraftFinance.items,
+        { requestingUser: req.user }
+      );
+      const postedRows = Array.isArray(postedTransactions) ? postedTransactions : [postedTransactions];
+      postedTransactionIds = postedRows.map((row) => toPublicId(row?.id || '')).filter(Boolean);
+      const currency = String(draftBundle.previewRows[0]?.currency || 'CAD').trim().toUpperCase() || 'CAD';
+      transactionSummaryPatch = registrationFinanceLifecycleService.updatePostingCycle({
+        ...approvalDraftFinance.summary,
+        mode: 'chargeable',
+        currency,
+        totalAmount: roundMoney(draftBundle.totalAmount || 0),
+        transactionCount: draftBundle.previewRows.length,
+        draftTransactionItems: approvalDraftFinance.items,
+        draftPreviewRows: draftBundle.previewRows,
+        postedTransactionIds,
+        postedAt: new Date().toISOString(),
+        note: 'Posted when planning enrollment was approved.'
+      }, approvalDraftFinance.cycle?.cycleNo || 1, {
+        status: 'posted',
+        postedAt: new Date().toISOString(),
+        transactionIds: postedTransactionIds,
+        reversalIds: [],
+        unresolvedTransactionIds: [],
+        issues: []
+      }, { registrationType: 'class', registrationId: periodId });
+    }
+
+    const updated = await schoolDataService.updateClassEnrollmentPeriod(periodId, {
+      status: 'active',
+      transactionSummary: transactionSummaryPatch
+    }, req.user);
+
+    const periodForLedger = updated || period;
+    let { classData: classAfterApprove } = await getClassByIdWithOrgCheck(period.classId, req.user, buildRouteAccessContext(req));
+    const academicLedger = await tryPostAcademicLedgerForRollingClassEnrollment({
+      req,
+      period: periodForLedger,
+      classData: classAfterApprove,
+      student,
+      effectiveDate: startDate,
+      note: String(periodForLedger?.notes || '').trim()
+    });
+    if (academicLedger?.status === 'error') throw new Error(academicLedger.message || 'Academic ledger post failed.');
+
+    await materializeEnrollmentPlannedNa({
+      classData: classAfterApprove,
+      period: periodForLedger,
+      student,
+      reqUser: req.user
+    });
+    await refreshTargetSessionEnrollmentProgress({
+      classData: classAfterApprove,
+      period: periodForLedger,
+      reqUser: req.user
+    });
+
+    const payloadOut = {
+      status: 'success',
+      message: billingMode === 'chargeable'
+        ? 'Planning enrollment approved, charges posted, and student activated.'
+        : 'Planning enrollment approved and student activated.',
+      academicLedger,
+      data: {
+        period: updated || null,
+        transactionCount: postedTransactionIds.length
+      }
+    };
+    idempotencyGuardService.completeGuard(guardKey, payloadOut);
+    return res.json(payloadOut);
+  } catch (error) {
+    if (guardKey) idempotencyGuardService.failGuard(guardKey);
+    return res.status(400).json({ status: 'error', message: error.message });
+  }
+}
+
 async function updateEnrollmentPeriodNotes(req, res) {
   try {
     const periodId = toPublicId(req.params?.periodId || req.body?.periodId || '');
@@ -4419,10 +4712,14 @@ async function editClassEnrollmentPeriod(req, res) {
     if (!startDate) throw new Error('startDate is required.');
     const endDate = String(req.body?.endDate || '').trim();
     const statusInput = String(req.body?.status || periodRow?.status || 'active').trim().toLowerCase();
-    const status = ['draft', 'planned', 'to_be_confirmed', 'waiting_list', 'active', 'completed', 'withdrawn', 'cancelled', 'archived', 'error'].includes(statusInput)
+    const status = ['draft', 'planning', 'planned', 'to_be_confirmed', 'waiting_list', 'active', 'completed', 'withdrawn', 'cancelled', 'archived', 'error'].includes(statusInput)
       ? statusInput
       : String(periodRow?.status || 'active').trim().toLowerCase();
     const currentStatus = String(periodRow?.status || '').trim().toLowerCase();
+    const isPlanningPeriod = classEnrollmentPlanningService.isPlanningStatus(currentStatus);
+    if (isPlanningPeriod && status !== currentStatus) {
+      throw new Error('Planning enrollments must be approved before the status can change.');
+    }
     if (status !== currentStatus) {
       const openEditableStatuses = classEnrollmentSessionApplicabilityService.OPEN_EDITABLE_STATUSES;
       if (!openEditableStatuses.has(currentStatus) || !openEditableStatuses.has(status)) {
@@ -4458,8 +4755,9 @@ async function editClassEnrollmentPeriod(req, res) {
       throw new Error('Set either a session target or an hour target, not both.');
     }
 
-    if (rollingEnrollmentSessionAlignmentService.isTargetSessionCountEnforced(targetSessionCount)
-      || rollingEnrollmentSessionAlignmentService.isTargetHoursEnforced(targetHours)) {
+    if (!isPlanningPeriod
+      && (rollingEnrollmentSessionAlignmentService.isTargetSessionCountEnforced(targetSessionCount)
+        || rollingEnrollmentSessionAlignmentService.isTargetHoursEnforced(targetHours))) {
       const alignmentPayload = await buildEnrollmentSessionAlignmentPayload(classData, {
         startDate,
         endDate: endDate || periodRow?.endDate || '',
@@ -4504,12 +4802,14 @@ async function editClassEnrollmentPeriod(req, res) {
         req.body?.sessionCapacityType !== undefined ? req.body.sessionCapacityType : periodRow?.sessionCapacityType,
         { defaultValue: 'group' }
       )
-    }, req.user);
-    await refreshTargetSessionEnrollmentProgress({
-      classData,
-      period: updated || { ...periodRow, startDate, endDate, status, targetSessionCount, targetHours },
-      reqUser: req.user
-    });
+    }, req.user, isPlanningPeriod ? { skipEnrollmentGuards: true, skipCyclePolicyCheck: true } : {});
+    if (!isPlanningPeriod) {
+      await refreshTargetSessionEnrollmentProgress({
+        classData,
+        period: updated || { ...periodRow, startDate, endDate, status, targetSessionCount, targetHours },
+        reqUser: req.user
+      });
+    }
 
     const payloadOut = {
       status: 'success',
@@ -4757,12 +5057,17 @@ async function createClassEnrollmentPeriod(req, res) {
       await loadFunderRecordOrThrow(req.user, classData.orgId, enrollmentPayload.funderId);
     }
     const effDate = String(enrollmentPayload.startDate || '').trim() || resolveOrgTodayFromRequest(req);
-    await assertRollingEnrollmentPrerequisitesOrThrow(req, classData, studentRow, req.body?.programId, req.body?.termId, effDate);
-    await assertEnrollmentSessionAlignmentForCreate({ classData, body: req.body, reqUser: req.user });
+    const isPlanningCreate = classEnrollmentPlanningService.isPlanningStatus(enrollmentPayload.status);
+    if (!isPlanningCreate) {
+      await assertRollingEnrollmentPrerequisitesOrThrow(req, classData, studentRow, req.body?.programId, req.body?.termId, effDate);
+      await assertEnrollmentSessionAlignmentForCreate({ classData, body: req.body, reqUser: req.user });
+    }
 
+    const createOptions = isPlanningCreate ? { skipEnrollmentGuards: true, skipCyclePolicyCheck: true } : {};
     const result = await schoolDataService.createClassEnrollmentPeriod(
       enrollmentPayload,
-      req.user
+      req.user,
+      createOptions
     );
     const createdPeriod = result?.period || null;
     let academicLedger = null;
@@ -5983,6 +6288,7 @@ module.exports = {
   createClassEnrollmentWithTransactions,
   saveClassEnrollmentDraft,
   approveClassEnrollmentDraft,
+  approvePlanningEnrollmentPeriod,
   syncAcademicLedgerForEnrollmentPeriod,
   editClassEnrollmentPeriod,
   updateEnrollmentPeriodNotes,

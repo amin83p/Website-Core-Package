@@ -702,6 +702,8 @@ const schoolDataService = {
     getClassEnrollmentPeriodService().checkOverlap(input, options),
   evaluateClassEnrollmentReentryRules: async (input, requestingUser, options = {}) =>
     getClassEnrollmentPeriodService().evaluateReentryRules(input, options),
+  assertClassEnrollmentPeriodGuardsForActivate: async (input, options = {}) =>
+    getClassEnrollmentPeriodService().assertEnrollmentPeriodGuardsForActivate(input, options),
   closeClassCycle: async (classId, input, requestingUser, options = {}) =>
     getClassCycleService().closeCycle(classId, input, requestingUser, options),
   createNextClassCycleFromTemplate: async (classId, input, requestingUser, options = {}) =>
