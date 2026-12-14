@@ -1187,6 +1187,46 @@ async function getClassRowForScheduleScan(classId, reqUser, accessContext, { all
     return scopedRow;
 }
 
+async function getClassEnrollmentPeriodsForScheduleScan({
+    classId,
+    classRow = null,
+    reqUser,
+    accessContext,
+    candidateClassIds = null,
+    buildContext = null
+} = {}) {
+    const normalizedClassId = normalizeId(classId);
+    if (!normalizedClassId) return [];
+    const cache = buildContext?.enrollmentPeriodsByClassId;
+    const cached = cache?.get(normalizedClassId);
+    if (Array.isArray(cached) && cached.length) {
+        return cached;
+    }
+    let rows = await schoolDataService.getClassEnrollmentPeriodsByClassId(
+        normalizedClassId,
+        reqUser,
+        accessContext
+    );
+    rows = Array.isArray(rows) ? rows : [];
+    const mayUseOrgScope = (
+        !rows.length
+        && candidateClassIds instanceof Set
+        && candidateClassIds.has(normalizedClassId)
+    );
+    if (mayUseOrgScope) {
+        const orgRows = await schoolDataService.getClassEnrollmentPeriodsByClassId(
+            normalizedClassId,
+            reqUser,
+            SCHEDULE_ORG_SCAN_ACCESS_CONTEXT
+        );
+        rows = Array.isArray(orgRows) ? orgRows : [];
+    }
+    if (cache) {
+        cache.set(normalizedClassId, rows);
+    }
+    return rows;
+}
+
 async function expandScheduleCandidateClassIdsForMergeLinks({
     candidateClassIds,
     classMap = new Map(),
@@ -1237,6 +1277,24 @@ function isOpaqueDisplayLabel(label, ...candidateIds) {
     return candidates.some((id) => idsEqual(cleaned, id));
 }
 
+function isSyntheticScheduleEntityLabel(label) {
+    const cleaned = String(label || '').trim();
+    if (!cleaned) return true;
+    if (/^CEP-/i.test(cleaned)) return true;
+    if (/^SES[-_]/i.test(cleaned)) return true;
+    if (/^CLS[-_]/i.test(cleaned)) return true;
+    if (/^STU[-_]/i.test(cleaned) && /\d/.test(cleaned)) return true;
+    return false;
+}
+
+function isEnrollmentPeriodRow(entry = {}) {
+    return Boolean(
+        normalizeId(entry?.classId)
+        && normalizeId(entry?.studentId)
+        && (entry?.startDate || entry?.endDate)
+    );
+}
+
 function isNumericOnlyLabel(label) {
     return /^[0-9]+$/.test(String(label || '').trim());
 }
@@ -1245,6 +1303,7 @@ function resolveReadableStudentLabel(name, studentId = '', personId = '', person
     const fromPerson = personId ? String(personNameById.get(normalizeId(personId)) || '').trim() : '';
     const direct = String(name || '').trim();
     const directUsable = direct
+        && !isSyntheticScheduleEntityLabel(direct)
         && !isOpaqueDisplayLabel(direct, studentId, personId)
         && !isNumericOnlyLabel(direct);
     if (fromPerson && !isOpaqueDisplayLabel(fromPerson, studentId, personId)) {
@@ -1260,7 +1319,8 @@ async function buildSchedulePersonNameById({
     students = [],
     persons = [],
     enrollmentPeriods = [],
-    classes = []
+    classes = [],
+    extraPersonIds = []
 } = {}) {
     const personNameById = new Map(
         (Array.isArray(persons) ? persons : [])
@@ -1281,6 +1341,7 @@ async function buildSchedulePersonNameById({
             addPersonId(entry?.personId);
         });
     });
+    (Array.isArray(extraPersonIds) ? extraPersonIds : []).forEach((personId) => addPersonId(personId));
 
     const missingPersonIds = [...personIds].filter((personId) => {
         const existing = personNameById.get(personId);
@@ -1296,6 +1357,32 @@ async function buildSchedulePersonNameById({
             const person = personById.get(personId);
             const name = schoolPersonAccessService.formatPersonName(person, '');
             if (name && !isOpaqueDisplayLabel(name, personId)) {
+                personNameById.set(personId, name);
+            }
+        });
+    }
+
+    const unresolvedPersonIds = [...personIds].filter((personId) => {
+        const existing = personNameById.get(personId);
+        return !existing || isOpaqueDisplayLabel(existing, personId);
+    });
+    if (unresolvedPersonIds.length) {
+        await runWithConcurrency(unresolvedPersonIds, SCHEDULE_CLASS_FETCH_CONCURRENCY, async (personId) => {
+            let person = await getSchoolPersonRecordById(personId, reqUser);
+            if (!person) {
+                try {
+                    person = await schoolDataService.getDataById(
+                        'persons',
+                        personId,
+                        reqUser,
+                        SCHEDULE_ORG_SCAN_ACCESS_CONTEXT
+                    );
+                } catch (_error) {
+                    person = null;
+                }
+            }
+            const name = buildPersonDisplayName(person, '');
+            if (name && !isOpaqueDisplayLabel(name, personId) && !isSyntheticScheduleEntityLabel(name)) {
                 personNameById.set(personId, name);
             }
         });
@@ -1333,10 +1420,12 @@ function resolveEnrollmentStudentRowDisplayName(entry = {}) {
         || entry.name
         || ''
     ).trim();
-    if (direct && direct !== '[object Object]') return direct;
+    if (direct && direct !== '[object Object]' && !isSyntheticScheduleEntityLabel(direct)) return direct;
     const fromParts = `${entry.firstName || entry.name?.first || ''} ${entry.lastName || entry.name?.last || ''}`.trim();
-    if (fromParts) return fromParts;
-    return buildPersonDisplayName(entry, '');
+    if (fromParts && !isSyntheticScheduleEntityLabel(fromParts)) return fromParts;
+    if (isEnrollmentPeriodRow(entry)) return '';
+    const personFallback = buildPersonDisplayName(entry, '');
+    return isSyntheticScheduleEntityLabel(personFallback) ? '' : personFallback;
 }
 
 function enrichStudentNameMaps({
@@ -1360,7 +1449,7 @@ function enrichStudentNameMaps({
         const name = resolveEnrollmentStudentRowDisplayName(row);
         const studentId = normalizeId(row?.studentId);
         const personId = normalizeId(row?.personId);
-        if (name && !isOpaqueDisplayLabel(name, studentId, personId)) {
+        if (name && !isSyntheticScheduleEntityLabel(name) && !isOpaqueDisplayLabel(name, studentId, personId)) {
             if (studentId) studentNameByStudentId.set(studentId, name);
             if (personId) personNameById.set(personId, name);
         } else if (personId && personNameById.has(personId) && studentId) {
@@ -1388,6 +1477,109 @@ function resolveStudentNameFromSessionRoster(session = {}, soloStudent = {}) {
         return rowId && candidateIds.some((candidateId) => idsEqual(rowId, candidateId));
     });
     return resolveEnrollmentStudentRowDisplayName(row);
+}
+
+function resolveSoloStudentFromSessionRoster(session = {}) {
+    const roster = (Array.isArray(session?.roster) ? session.roster : []).filter(Boolean);
+    if (!roster.length) return null;
+    const row = roster.length === 1
+        ? roster[0]
+        : roster.find((entry) => {
+            const name = resolveEnrollmentStudentRowDisplayName(entry);
+            return name && !isSyntheticScheduleEntityLabel(name);
+        });
+    if (!row) return null;
+    return normalizeSoloStudentIdentity({
+        soloStudentId: normalizeId(row?.studentId || row?.id),
+        soloStudentPersonId: normalizeId(row?.personId),
+        soloStudentName: resolveEnrollmentStudentRowDisplayName(row)
+    });
+}
+
+function normalizeSoloStudentIdentity(candidate) {
+    if (!candidate || typeof candidate !== 'object') return null;
+    const soloStudentId = normalizeId(candidate.soloStudentId);
+    const soloStudentPersonId = normalizeId(candidate.soloStudentPersonId);
+    let soloStudentName = String(candidate.soloStudentName || '').trim();
+    if (isSyntheticScheduleEntityLabel(soloStudentName)) soloStudentName = '';
+    if (!soloStudentId && !soloStudentPersonId && !soloStudentName) return null;
+    return {
+        soloStudentId,
+        soloStudentPersonId,
+        soloStudentName
+    };
+}
+
+function attachSoloStudentPersonIdFromMap(soloStudentForName, scheduleStudentToPersonMap) {
+    const base = normalizeSoloStudentIdentity(soloStudentForName);
+    if (!base || base.soloStudentPersonId || !base.soloStudentId) return base;
+    const personId = normalizeId(scheduleStudentToPersonMap.get(base.soloStudentId));
+    if (!personId) return base;
+    return normalizeSoloStudentIdentity({
+        ...base,
+        soloStudentPersonId: personId
+    });
+}
+
+function mergeSoloStudentWithExpectedEnrollmentPerson(
+    soloStudentForName,
+    expectedPersonIds,
+    scheduleStudentToPersonMap
+) {
+    if (!(expectedPersonIds instanceof Set) || expectedPersonIds.size < 1) {
+        return normalizeSoloStudentIdentity(soloStudentForName);
+    }
+    const onlyPersonId = normalizeId(Array.from(expectedPersonIds)[0]);
+    if (!onlyPersonId) return normalizeSoloStudentIdentity(soloStudentForName);
+    const base = normalizeSoloStudentIdentity(soloStudentForName) || {
+        soloStudentId: '',
+        soloStudentPersonId: '',
+        soloStudentName: ''
+    };
+    if (normalizeId(base.soloStudentPersonId)) return base;
+    let soloStudentId = normalizeId(base.soloStudentId);
+    if (!soloStudentId) {
+        scheduleStudentToPersonMap.forEach((personId, studentId) => {
+            if (!soloStudentId && idsEqual(personId, onlyPersonId)) {
+                soloStudentId = normalizeId(studentId);
+            }
+        });
+    }
+    return normalizeSoloStudentIdentity({
+        soloStudentId,
+        soloStudentPersonId: onlyPersonId,
+        soloStudentName: base.soloStudentName || ''
+    });
+}
+
+async function ensureSchedulePersonNameInMap(personId, personNameById, reqUser, buildContext = null) {
+    const normalizedPersonId = normalizeId(personId);
+    if (!normalizedPersonId) return;
+    const existing = String(personNameById.get(normalizedPersonId) || '').trim();
+    if (existing && !isOpaqueDisplayLabel(existing, normalizedPersonId)) return;
+    if (buildContext?.schedulePersonNamesResolved instanceof Set) {
+        if (buildContext.schedulePersonNamesResolved.has(normalizedPersonId)) return;
+        buildContext.schedulePersonNamesResolved.add(normalizedPersonId);
+    } else if (buildContext) {
+        buildContext.schedulePersonNamesResolved = new Set([normalizedPersonId]);
+    }
+    let person = await getSchoolPersonRecordById(normalizedPersonId, reqUser);
+    if (!person) {
+        try {
+            person = await schoolDataService.getDataById(
+                'persons',
+                normalizedPersonId,
+                reqUser,
+                SCHEDULE_ORG_SCAN_ACCESS_CONTEXT
+            );
+        } catch (_error) {
+            person = null;
+        }
+    }
+    const name = buildPersonDisplayName(person, '');
+    if (name && !isOpaqueDisplayLabel(name, normalizedPersonId) && !isSyntheticScheduleEntityLabel(name)) {
+        personNameById.set(normalizedPersonId, name);
+    }
 }
 
 function buildSoloStudentResolver({
@@ -2098,15 +2290,15 @@ async function buildEventsForPersonAndRange({
                 let periodRows = canonicalPeriodsByStudent.get(studentId) || [];
                 periodRows = periodRows.filter((row) => idsEqual(row?.classId, normalizedClassId));
                 if (!periodRows.length) {
-                    let fetched = buildContext.enrollmentPeriodsByClassId.get(normalizedClassId);
-                    if (!fetched) {
-                        // eslint-disable-next-line no-await-in-loop
-                        fetched = await schoolDataService.getClassEnrollmentPeriodsByClassId(normalizedClassId, reqUser);
-                        buildContext.enrollmentPeriodsByClassId.set(
-                            normalizedClassId,
-                            Array.isArray(fetched) ? fetched : []
-                        );
-                    }
+                    // eslint-disable-next-line no-await-in-loop
+                    const fetched = await getClassEnrollmentPeriodsForScheduleScan({
+                        classId: normalizedClassId,
+                        classRow: classDef,
+                        reqUser,
+                        accessContext,
+                        candidateClassIds,
+                        buildContext
+                    });
                     periodRows = (Array.isArray(fetched) ? fetched : [])
                         .filter((row) => idsEqual(row?.studentId, studentId));
                 }
@@ -2339,25 +2531,157 @@ async function buildEventsForPersonAndRange({
         scheduleSessionMgmtCanRevertCompleted = await schoolAdminAccessService.canRevertCompletedSessionStatusAsync(reqUser);
     }
 
+    const classIdsToScan = candidateClassIds.size
+        ? [...candidateClassIds]
+        : [...classMap.keys()];
+
+    const scheduleEnrollmentPeriods = [...allEnrollmentPeriods];
+    const scheduleEnrollmentPeriodKeys = new Set(
+        scheduleEnrollmentPeriods.map((row) => normalizeId(row?.id)).filter(Boolean)
+    );
+    await runWithConcurrency(classIdsToScan, SCHEDULE_CLASS_FETCH_CONCURRENCY, async (classId) => {
+        const normalizedClassId = normalizeId(classId);
+        if (!normalizedClassId) return;
+        const rows = await getClassEnrollmentPeriodsForScheduleScan({
+            classId: normalizedClassId,
+            classRow: classMap.get(normalizedClassId) || null,
+            reqUser,
+            accessContext,
+            candidateClassIds,
+            buildContext
+        });
+        (Array.isArray(rows) ? rows : []).forEach((row) => {
+            const periodId = normalizeId(row?.id);
+            if (periodId && scheduleEnrollmentPeriodKeys.has(periodId)) return;
+            if (periodId) scheduleEnrollmentPeriodKeys.add(periodId);
+            scheduleEnrollmentPeriods.push(row);
+        });
+    });
+
+    const scheduleStudentIdsForLabels = new Set();
+    scheduleEnrollmentPeriods.forEach((row) => {
+        const studentId = normalizeId(row?.studentId);
+        if (studentId) scheduleStudentIdsForLabels.add(studentId);
+    });
+    [...classMap.values()].forEach((classRow) => {
+        (Array.isArray(classRow?.enrollment?.students) ? classRow.enrollment.students : []).forEach((entry) => {
+            const studentId = normalizeId(entry?.studentId || entry?.id || entry?._id);
+            if (studentId) scheduleStudentIdsForLabels.add(studentId);
+        });
+    });
+
+    const scheduleStudentsForLabels = Array.isArray(allStudents) ? [...allStudents] : [];
+    const knownScheduleStudentIds = new Set(
+        scheduleStudentsForLabels.map((row) => normalizeId(row?.id || row?._id)).filter(Boolean)
+    );
+    const missingScheduleStudentIds = [...scheduleStudentIdsForLabels]
+        .filter((studentId) => !knownScheduleStudentIds.has(studentId));
+    if (missingScheduleStudentIds.length) {
+        const fetchedStudents = await runWithConcurrency(
+            missingScheduleStudentIds,
+            SCHEDULE_CLASS_FETCH_CONCURRENCY,
+            async (studentId) => {
+                try {
+                    let row = await schoolDataService.getDataById('students', studentId, reqUser, accessContext);
+                    if (!row && candidateClassIds.size) {
+                        row = await schoolDataService.getDataById(
+                            'students',
+                            studentId,
+                            reqUser,
+                            SCHEDULE_ORG_SCAN_ACCESS_CONTEXT
+                        );
+                    }
+                    return row;
+                } catch (_error) {
+                    return null;
+                }
+            }
+        );
+        (Array.isArray(fetchedStudents) ? fetchedStudents : []).forEach((row) => {
+            const studentId = normalizeId(row?.id || row?._id);
+            if (!studentId || knownScheduleStudentIds.has(studentId)) return;
+            knownScheduleStudentIds.add(studentId);
+            scheduleStudentsForLabels.push(row);
+        });
+    }
+
+    scheduleEnrollmentPeriods.forEach((row) => {
+        const studentId = normalizeId(row?.studentId);
+        const personId = normalizeId(row?.personId);
+        if (studentId && personId) scheduleStudentToPersonMap.set(studentId, personId);
+    });
+    scheduleStudentsForLabels.forEach((row) => {
+        const studentId = normalizeId(row?.id || row?._id);
+        const personId = normalizeId(row?.personId);
+        if (studentId && personId) scheduleStudentToPersonMap.set(studentId, personId);
+    });
+
+    const scheduleLabelPersonIds = new Set();
+    await runWithConcurrency(classIdsToScan, SCHEDULE_CLASS_FETCH_CONCURRENCY, async (classId) => {
+        const classDef = classMap.get(classId) || null;
+        if (classSessionCapacityService.resolveClassMaxCapacity(classDef) !== 1) return;
+        const sessions = await resolveClassSessionsForScheduleScan(classId, classDef, reqUser, accessContext, {
+            allowOrgScopeFallback: orgScopeFallbackClassIds.has(classId),
+            buildContext
+        });
+        (Array.isArray(sessions) ? sessions : []).forEach((session) => {
+            (Array.isArray(session?.roster) ? session.roster : []).forEach((entry) => {
+                const personId = normalizeId(entry?.personId);
+                const studentId = normalizeId(entry?.studentId || entry?.id);
+                if (personId) scheduleLabelPersonIds.add(personId);
+                if (studentId) scheduleStudentIdsForLabels.add(studentId);
+            });
+        });
+    });
+    const rosterStudentIdsMissing = [...scheduleStudentIdsForLabels]
+        .filter((studentId) => !knownScheduleStudentIds.has(studentId));
+    if (rosterStudentIdsMissing.length) {
+        const fetchedRosterStudents = await runWithConcurrency(
+            rosterStudentIdsMissing,
+            SCHEDULE_CLASS_FETCH_CONCURRENCY,
+            async (studentId) => {
+                try {
+                    let row = await schoolDataService.getDataById('students', studentId, reqUser, accessContext);
+                    if (!row) {
+                        row = await schoolDataService.getDataById(
+                            'students',
+                            studentId,
+                            reqUser,
+                            SCHEDULE_ORG_SCAN_ACCESS_CONTEXT
+                        );
+                    }
+                    return row;
+                } catch (_error) {
+                    return null;
+                }
+            }
+        );
+        (Array.isArray(fetchedRosterStudents) ? fetchedRosterStudents : []).forEach((row) => {
+            const studentId = normalizeId(row?.id || row?._id);
+            if (!studentId || knownScheduleStudentIds.has(studentId)) return;
+            knownScheduleStudentIds.add(studentId);
+            scheduleStudentsForLabels.push(row);
+            const personId = normalizeId(row?.personId);
+            if (personId) scheduleStudentToPersonMap.set(studentId, personId);
+        });
+    }
+
     const schedulePersonNameById = await buildSchedulePersonNameById({
         reqUser,
-        students: allStudents,
+        students: scheduleStudentsForLabels,
         persons: [person].filter(Boolean),
-        enrollmentPeriods: allEnrollmentPeriods,
-        classes: [...classMap.values()]
+        enrollmentPeriods: scheduleEnrollmentPeriods,
+        classes: [...classMap.values()],
+        extraPersonIds: [...scheduleLabelPersonIds]
     });
     const resolveSoloStudentForSession = buildSoloStudentResolver({
-        students: allStudents,
+        students: scheduleStudentsForLabels,
         persons: [person].filter(Boolean),
-        enrollmentPeriods: allEnrollmentPeriods,
+        enrollmentPeriods: scheduleEnrollmentPeriods,
         classes: [...classMap.values()],
         activeOrgId,
         personNameByIdSeed: schedulePersonNameById
     });
-
-    const classIdsToScan = candidateClassIds.size
-        ? [...candidateClassIds]
-        : [...classMap.keys()];
 
     const departmentRows = await schoolDataService.fetchAllData('departments', {}, reqUser, accessContext);
     const departmentCodeById = timesheetSessionStudentLabelService.buildDepartmentCodeMap(departmentRows);
@@ -2377,7 +2701,7 @@ async function buildEventsForPersonAndRange({
         if (classSessionCapacityService.getClassRegistrationModeKey(classDef) === 'rolling') {
             const applicabilityByClass = await classSessionCapacityService.buildRollingApplicabilityByClassId([classDef], {
                 sessionsByClassId: new Map([[String(classDef?.id || classId).trim(), normalizedSessions]]),
-                students: allStudents,
+                students: scheduleStudentsForLabels,
                 activeOrgId,
                 reqUser
             });
@@ -2479,21 +2803,118 @@ async function buildEventsForPersonAndRange({
                 rollingApplicability
             });
             const hasExpectedEnrollment = expectedPersonIds.size > 0;
-            let soloStudent = resolveSoloStudentForSession(classDef, sessionDate);
-            if (soloStudent && rollingApplicability) {
+            const classMaxCapacity = classSessionCapacityService.resolveClassMaxCapacity(classDef);
+            const classIsOneOnOne = classMaxCapacity === 1;
+            const soloStudentResolved = resolveSoloStudentForSession(classDef, sessionDate);
+            let soloStudentApplicable = soloStudentResolved;
+            if (soloStudentApplicable && rollingApplicability) {
                 const expectedOnSession = Array.from(expectedPersonIds).some((personId) => (
-                    idsEqual(personId, soloStudent.soloStudentPersonId)
+                    idsEqual(personId, soloStudentApplicable.soloStudentPersonId)
                 ));
-                if (!expectedOnSession) soloStudent = null;
+                if (!expectedOnSession) soloStudentApplicable = null;
             }
-            const resolvedSoloStudentName = soloStudent
+            let soloStudentForName = normalizeSoloStudentIdentity(soloStudentApplicable || soloStudentResolved);
+            if (!soloStudentForName && classIsOneOnOne && expectedPersonIds.size >= 1) {
+                soloStudentForName = mergeSoloStudentWithExpectedEnrollmentPerson(
+                    null,
+                    expectedPersonIds,
+                    scheduleStudentToPersonMap
+                );
+            }
+            if (!soloStudentForName && classIsOneOnOne) {
+                soloStudentForName = resolveSoloStudentFromSessionRoster(session);
+            }
+            if (!soloStudentForName && classIsOneOnOne && isStudentEvent) {
+                let soloStudentId = '';
+                (Array.isArray(linkedStudentIds) ? linkedStudentIds : []).forEach((studentId) => {
+                    if (soloStudentId) return;
+                    const personId = scheduleStudentToPersonMap.get(normalizeId(studentId));
+                    if (idsEqual(personId, normalizedPersonId)) {
+                        soloStudentId = normalizeId(studentId);
+                    }
+                });
+                if (!soloStudentId && studentClassIds.has(classId) && linkedStudentIds.length === 1) {
+                    soloStudentId = normalizeId(linkedStudentIds[0]);
+                }
+                soloStudentForName = normalizeSoloStudentIdentity({
+                    soloStudentId,
+                    soloStudentPersonId: normalizedPersonId,
+                    soloStudentName: ''
+                });
+            }
+            if (!soloStudentForName && classIsOneOnOne) {
+                const enrollmentStudents = (Array.isArray(classDef?.enrollment?.students)
+                    ? classDef.enrollment.students
+                    : [])
+                    .map((entry) => normalizeSoloStudentIdentity({
+                        soloStudentId: normalizeId(entry?.studentId || entry?.id || entry?._id),
+                        soloStudentPersonId: normalizeId(entry?.personId),
+                        soloStudentName: resolveEnrollmentStudentRowDisplayName(entry)
+                    }))
+                    .filter(Boolean);
+                if (enrollmentStudents.length === 1) {
+                    soloStudentForName = enrollmentStudents[0];
+                }
+            }
+            if (classIsOneOnOne) {
+                soloStudentForName = attachSoloStudentPersonIdFromMap(
+                    soloStudentForName,
+                    scheduleStudentToPersonMap
+                );
+                soloStudentForName = mergeSoloStudentWithExpectedEnrollmentPerson(
+                    soloStudentForName,
+                    expectedPersonIds,
+                    scheduleStudentToPersonMap
+                );
+            }
+            if (soloStudentForName?.soloStudentPersonId) {
+                // eslint-disable-next-line no-await-in-loop
+                await ensureSchedulePersonNameInMap(
+                    soloStudentForName.soloStudentPersonId,
+                    schedulePersonNameById,
+                    reqUser,
+                    buildContext
+                );
+            }
+            let resolvedSoloStudentName = soloStudentForName
                 ? resolveReadableStudentLabel(
-                    soloStudent.soloStudentName || resolveStudentNameFromSessionRoster(session, soloStudent) || '',
-                    soloStudent.soloStudentId,
-                    soloStudent.soloStudentPersonId,
+                    soloStudentForName.soloStudentName || resolveStudentNameFromSessionRoster(session, soloStudentForName) || '',
+                    soloStudentForName.soloStudentId,
+                    soloStudentForName.soloStudentPersonId,
                     schedulePersonNameById
                 )
                 : '';
+            if (!resolvedSoloStudentName && soloStudentForName?.soloStudentId) {
+                const studentRow = scheduleStudentsForLabels.find((row) => (
+                    idsEqual(row?.id || row?._id, soloStudentForName.soloStudentId)
+                ));
+                if (studentRow) {
+                    resolvedSoloStudentName = resolveReadableStudentLabel(
+                        buildStudentDisplayName(
+                            studentRow,
+                            schedulePersonNameById,
+                            soloStudentForName.soloStudentId,
+                            new Map()
+                        ),
+                        soloStudentForName.soloStudentId,
+                        soloStudentForName.soloStudentPersonId,
+                        schedulePersonNameById
+                    );
+                }
+            }
+            if (isSyntheticScheduleEntityLabel(resolvedSoloStudentName)) {
+                resolvedSoloStudentName = '';
+            }
+            if (!resolvedSoloStudentName && soloStudentForName?.soloStudentPersonId) {
+                const personLabel = String(schedulePersonNameById.get(soloStudentForName.soloStudentPersonId) || '').trim();
+                if (
+                    personLabel
+                    && !isSyntheticScheduleEntityLabel(personLabel)
+                    && !isOpaqueDisplayLabel(personLabel, soloStudentForName.soloStudentPersonId)
+                ) {
+                    resolvedSoloStudentName = personLabel;
+                }
+            }
 
             classEvents.push({
                 id: eventId,
@@ -2525,9 +2946,10 @@ async function buildEventsForPersonAndRange({
                 eventType: 'class_session',
                 detailsUrl,
                 hasExpectedEnrollment,
-                isOneOnOneClass: Boolean(soloStudent),
-                soloStudentId: soloStudent?.soloStudentId || '',
-                soloStudentPersonId: soloStudent?.soloStudentPersonId || '',
+                classMaxCapacity,
+                isOneOnOneClass: classIsOneOnOne,
+                soloStudentId: soloStudentForName?.soloStudentId || '',
+                soloStudentPersonId: soloStudentForName?.soloStudentPersonId || '',
                 soloStudentName: resolvedSoloStudentName,
                 singleStudentName: resolvedSoloStudentName,
                 merged: session?.merged && typeof session.merged === 'object' ? { ...session.merged } : null,
@@ -3458,6 +3880,7 @@ function buildScheduleClassPickerItem(classRow = {}, departmentCodeById = new Ma
         departmentCode: timesheetSessionStudentLabelService.resolveDepartmentCode(classRow, departmentCodeById),
         departmentName: String(classRow?.deliveryDepartmentName || '').trim(),
         registrationMode: lifecycle.registrationMode,
+        maxCapacity: classSessionCapacityService.resolveClassMaxCapacity(classRow),
         lifecycle,
         cycleStartDate: lifecycle.cycleStartDate,
         cycleEndDate: lifecycle.cycleEndDate

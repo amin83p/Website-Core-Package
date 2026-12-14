@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const schoolRepositories = require('../MVC/repositories/school');
 const registrationIntegrityService = require('../MVC/services/school/registrationIntegrityService');
 const programRegistrationViewService = require('../MVC/services/school/programRegistrationViewService');
+const programRegistrationClassEnrollmentReviewService = require('../MVC/services/school/programRegistrationClassEnrollmentReviewService');
 
 const { isBlockingClassEnrollmentForProgramRollback } = schoolRepositories.__scopeTestHelpers;
 
@@ -42,10 +43,10 @@ test('isBlockingClassEnrollmentForProgramRollback excludes terminal enrollments'
 
 test('assertProgramRollbackAllowed allows rollback without dependents', async () => {
   const originalTermCount = schoolRepositories.studentTermRegistrations.countActiveByProgramRegistrationId;
-  const originalClassCount = schoolRepositories.classEnrollmentPeriods.countBlockingByStudentAndProgram;
+  const originalClassCount = programRegistrationClassEnrollmentReviewService.countBlockingClassEnrollments;
 
   schoolRepositories.studentTermRegistrations.countActiveByProgramRegistrationId = async () => 0;
-  schoolRepositories.classEnrollmentPeriods.countBlockingByStudentAndProgram = async () => 0;
+  programRegistrationClassEnrollmentReviewService.countBlockingClassEnrollments = async () => 0;
 
   try {
     await assert.doesNotReject(() => registrationIntegrityService.assertProgramRollbackAllowed(
@@ -54,20 +55,20 @@ test('assertProgramRollbackAllowed allows rollback without dependents', async ()
     ));
   } finally {
     schoolRepositories.studentTermRegistrations.countActiveByProgramRegistrationId = originalTermCount;
-    schoolRepositories.classEnrollmentPeriods.countBlockingByStudentAndProgram = originalClassCount;
+    programRegistrationClassEnrollmentReviewService.countBlockingClassEnrollments = originalClassCount;
   }
 });
 
 test('assertProgramRollbackAllowed blocks rollback when term registrations exist', async () => {
   const originalTermCount = schoolRepositories.studentTermRegistrations.countActiveByProgramRegistrationId;
   const originalTermFind = schoolRepositories.studentTermRegistrations.findActiveByProgramRegistrationId;
-  const originalClassCount = schoolRepositories.classEnrollmentPeriods.countBlockingByStudentAndProgram;
+  const originalClassCount = programRegistrationClassEnrollmentReviewService.countBlockingClassEnrollments;
 
   schoolRepositories.studentTermRegistrations.countActiveByProgramRegistrationId = async () => 1;
   schoolRepositories.studentTermRegistrations.findActiveByProgramRegistrationId = async () => ([
     { id: 'STR-100', termId: 'TRM-1', status: 'registered' }
   ]);
-  schoolRepositories.classEnrollmentPeriods.countBlockingByStudentAndProgram = async () => 0;
+  programRegistrationClassEnrollmentReviewService.countBlockingClassEnrollments = async () => 0;
 
   try {
     await assert.rejects(
@@ -77,18 +78,18 @@ test('assertProgramRollbackAllowed blocks rollback when term registrations exist
   } finally {
     schoolRepositories.studentTermRegistrations.countActiveByProgramRegistrationId = originalTermCount;
     schoolRepositories.studentTermRegistrations.findActiveByProgramRegistrationId = originalTermFind;
-    schoolRepositories.classEnrollmentPeriods.countBlockingByStudentAndProgram = originalClassCount;
+    programRegistrationClassEnrollmentReviewService.countBlockingClassEnrollments = originalClassCount;
   }
 });
 
 test('assertProgramRollbackAllowed blocks rollback when class enrollments exist', async () => {
   const originalTermCount = schoolRepositories.studentTermRegistrations.countActiveByProgramRegistrationId;
-  const originalClassCount = schoolRepositories.classEnrollmentPeriods.countBlockingByStudentAndProgram;
-  const originalClassFind = schoolRepositories.classEnrollmentPeriods.findBlockingByStudentAndProgram;
+  const originalClassCount = programRegistrationClassEnrollmentReviewService.countBlockingClassEnrollments;
+  const originalClassFind = programRegistrationClassEnrollmentReviewService.findBlockingClassEnrollments;
 
   schoolRepositories.studentTermRegistrations.countActiveByProgramRegistrationId = async () => 0;
-  schoolRepositories.classEnrollmentPeriods.countBlockingByStudentAndProgram = async () => 1;
-  schoolRepositories.classEnrollmentPeriods.findBlockingByStudentAndProgram = async () => ([
+  programRegistrationClassEnrollmentReviewService.countBlockingClassEnrollments = async () => 1;
+  programRegistrationClassEnrollmentReviewService.findBlockingClassEnrollments = async () => ([
     { id: 'CEP-100', classId: 'CLS-609077', status: 'active' }
   ]);
 
@@ -99,17 +100,17 @@ test('assertProgramRollbackAllowed blocks rollback when class enrollments exist'
     );
   } finally {
     schoolRepositories.studentTermRegistrations.countActiveByProgramRegistrationId = originalTermCount;
-    schoolRepositories.classEnrollmentPeriods.countBlockingByStudentAndProgram = originalClassCount;
-    schoolRepositories.classEnrollmentPeriods.findBlockingByStudentAndProgram = originalClassFind;
+    programRegistrationClassEnrollmentReviewService.countBlockingClassEnrollments = originalClassCount;
+    programRegistrationClassEnrollmentReviewService.findBlockingClassEnrollments = originalClassFind;
   }
 });
 
 test('assertProgramRollbackAllowed allows rollback when only withdrawn class enrollments remain', async () => {
   const originalTermCount = schoolRepositories.studentTermRegistrations.countActiveByProgramRegistrationId;
-  const originalClassCount = schoolRepositories.classEnrollmentPeriods.countBlockingByStudentAndProgram;
+  const originalClassCount = programRegistrationClassEnrollmentReviewService.countBlockingClassEnrollments;
 
   schoolRepositories.studentTermRegistrations.countActiveByProgramRegistrationId = async () => 0;
-  schoolRepositories.classEnrollmentPeriods.countBlockingByStudentAndProgram = async () => 0;
+  programRegistrationClassEnrollmentReviewService.countBlockingClassEnrollments = async () => 0;
 
   try {
     await assert.doesNotReject(() => registrationIntegrityService.assertProgramRollbackAllowed(
@@ -118,7 +119,7 @@ test('assertProgramRollbackAllowed allows rollback when only withdrawn class enr
     ));
   } finally {
     schoolRepositories.studentTermRegistrations.countActiveByProgramRegistrationId = originalTermCount;
-    schoolRepositories.classEnrollmentPeriods.countBlockingByStudentAndProgram = originalClassCount;
+    programRegistrationClassEnrollmentReviewService.countBlockingClassEnrollments = originalClassCount;
   }
 });
 
@@ -129,7 +130,7 @@ test('buildRegistrationSummaries sets canRollback false when class enrollments e
   const originalTxnList = schoolRepositories.globalTransactions.list;
   const originalLedgerList = schoolRepositories.academicLedger.list;
   const dataService = require('../MVC/services/school/schoolDataService');
-  const originalFetch = dataService.fetchData;
+  const originalFetch = dataService.fetchAllData;
   const schoolPersonAccessService = require('../MVC/services/school/schoolPersonAccessService');
   const originalPersonMap = schoolPersonAccessService.buildPersonByIdMap;
 
@@ -145,12 +146,20 @@ test('buildRegistrationSummaries sets canRollback false when class enrollments e
   }]);
   schoolRepositories.globalTransactions.list = async () => ([]);
   schoolRepositories.academicLedger.list = async () => ([]);
-  dataService.fetchData = async (type) => {
+  dataService.fetchAllData = async (type) => {
     if (type === 'students') {
       return [{ id: STUDENT_ID, personId: 'PER-1', orgId: ORG_ID }];
     }
     if (type === 'programs') {
       return [{ id: PROGRAM_ID, code: 'LINC', name: 'LINC Program', orgId: ORG_ID }];
+    }
+    if (type === 'classes') {
+      return [{
+        id: 'CLS-609077',
+        title: 'Class A',
+        orgId: ORG_ID,
+        allowedProgramTerms: [{ programId: PROGRAM_ID, programCode: 'LINC', programName: 'LINC Program' }]
+      }];
     }
     return [];
   };
@@ -172,7 +181,73 @@ test('buildRegistrationSummaries sets canRollback false when class enrollments e
     schoolRepositories.classEnrollmentPeriods.list = originalClassList;
     schoolRepositories.globalTransactions.list = originalTxnList;
     schoolRepositories.academicLedger.list = originalLedgerList;
-    dataService.fetchData = originalFetch;
+    dataService.fetchAllData = originalFetch;
+    schoolPersonAccessService.buildPersonByIdMap = originalPersonMap;
+  }
+});
+
+test('buildRegistrationSummaries ignores stale class enrollments when class program changed', async () => {
+  const originalProgramList = schoolRepositories.studentProgramRegistrations.list;
+  const originalTermList = schoolRepositories.studentTermRegistrations.list;
+  const originalClassList = schoolRepositories.classEnrollmentPeriods.list;
+  const originalTxnList = schoolRepositories.globalTransactions.list;
+  const originalLedgerList = schoolRepositories.academicLedger.list;
+  const dataService = require('../MVC/services/school/schoolDataService');
+  const originalFetch = dataService.fetchAllData;
+  const schoolPersonAccessService = require('../MVC/services/school/schoolPersonAccessService');
+  const originalPersonMap = schoolPersonAccessService.buildPersonByIdMap;
+  const OTHER_PROGRAM = 'PRG-OTHER';
+
+  schoolRepositories.studentProgramRegistrations.list = async () => ([buildRegistration()]);
+  schoolRepositories.studentTermRegistrations.list = async () => ([]);
+  schoolRepositories.classEnrollmentPeriods.list = async () => ([{
+    id: 'CEP-100',
+    orgId: ORG_ID,
+    studentId: STUDENT_ID,
+    programId: PROGRAM_ID,
+    classId: 'CLS-609077',
+    status: 'active'
+  }]);
+  schoolRepositories.globalTransactions.list = async () => ([]);
+  schoolRepositories.academicLedger.list = async () => ([]);
+  dataService.fetchAllData = async (type) => {
+    if (type === 'students') {
+      return [{ id: STUDENT_ID, personId: 'PER-1', orgId: ORG_ID }];
+    }
+    if (type === 'programs') {
+      return [
+        { id: PROGRAM_ID, code: 'LINC', name: 'LINC Program', orgId: ORG_ID },
+        { id: OTHER_PROGRAM, code: 'ESL', name: 'ESL Program', orgId: ORG_ID }
+      ];
+    }
+    if (type === 'classes') {
+      return [{
+        id: 'CLS-609077',
+        title: 'Class A',
+        orgId: ORG_ID,
+        allowedProgramTerms: [{ programId: OTHER_PROGRAM, programCode: 'ESL', programName: 'ESL Program' }]
+      }];
+    }
+    return [];
+  };
+  schoolPersonAccessService.buildPersonByIdMap = async () => new Map();
+
+  try {
+    const rows = await programRegistrationViewService.buildRegistrationSummaries(
+      { id: 'USR-1', activeOrgId: ORG_ID },
+      ORG_ID,
+      { registrationId: PROGRAM_REG_ID, limit: 1 }
+    );
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].classEnrollmentsCount, 0);
+    assert.equal(rows[0].canRollback, true);
+  } finally {
+    schoolRepositories.studentProgramRegistrations.list = originalProgramList;
+    schoolRepositories.studentTermRegistrations.list = originalTermList;
+    schoolRepositories.classEnrollmentPeriods.list = originalClassList;
+    schoolRepositories.globalTransactions.list = originalTxnList;
+    schoolRepositories.academicLedger.list = originalLedgerList;
+    dataService.fetchAllData = originalFetch;
     schoolPersonAccessService.buildPersonByIdMap = originalPersonMap;
   }
 });

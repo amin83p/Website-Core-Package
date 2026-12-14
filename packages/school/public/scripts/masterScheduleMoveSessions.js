@@ -9,7 +9,9 @@
       sessions: [],
       targetClassId: '',
       targetClassTitle: '',
-      preview: null
+      preview: null,
+      previewStale: true,
+      lastPreviewHash: ''
     };
 
     function clean(value) {
@@ -70,17 +72,7 @@
     function setMoveStartTimeInput(value) {
       const timeInput = document.getElementById('scheduleMoveStartTime');
       if (!timeInput) return;
-      const normalized = normalizeTimeInputValue(value);
-      timeInput.value = normalized;
-    }
-
-    function formatSessionListItem(session) {
-      const date = formatSessionDate(session?.date);
-      const start = normalizeTimeInputValue(session?.startTime || session?.start);
-      const end = normalizeTimeInputValue(session?.endTime || session?.end);
-      if (date && start && end) return `${date} · ${start}–${end}`;
-      if (date && start) return `${date} · ${start}`;
-      return date || clean(session?.sessionId);
+      timeInput.value = normalizeTimeInputValue(value);
     }
 
     function setAlert(id, rows, kind) {
@@ -92,17 +84,41 @@
         el.innerHTML = '';
         return;
       }
-      el.classList.remove('d-none', 'alert-warning', 'alert-info', 'alert-danger');
-      const alertKind = kind === 'info' ? 'alert-info' : (kind === 'danger' ? 'alert-danger' : 'alert-warning');
+      el.classList.remove('d-none', 'alert-warning', 'alert-info', 'alert-danger', 'alert-success');
+      const alertKind = kind === 'info' ? 'alert-info' : (kind === 'danger' ? 'alert-danger' : (kind === 'success' ? 'alert-success' : 'alert-warning'));
       el.classList.add(alertKind);
       el.innerHTML = list.map((row, index) => {
         const message = escapeHtml(typeof row === 'string' ? row : (row.message || ''));
         const sessions = Array.isArray(row?.sessions) ? row.sessions : [];
         const gap = index < list.length - 1 ? ' class="mb-2"' : '';
         if (!sessions.length) return `<div${gap}>${message}</div>`;
-        const items = sessions.map((session) => `<li>${escapeHtml(formatSessionListItem(session))}</li>`).join('');
+        const items = sessions.map((session) => {
+          const detail = session.detail ? ` — ${escapeHtml(session.detail)}` : '';
+          const dateLabel = session.date ? escapeHtml(formatSessionDate(session.date)) : '';
+          return `<li>${dateLabel}${detail}</li>`;
+        }).join('');
         return `<div${gap}>${message}<ul class="mb-0 mt-1 ps-3">${items}</ul></div>`;
       }).join('');
+    }
+
+    function syncFooterButtons() {
+      const back = document.getElementById('btn_scheduleMoveBack');
+      const next = document.getElementById('btn_scheduleMoveNext');
+      const previewBtn = document.getElementById('btn_scheduleMovePreview');
+      const applyBtn = document.getElementById('btn_scheduleMoveApply');
+      if (back) back.classList.toggle('d-none', state.step === 'class');
+      if (next) {
+        next.classList.toggle('d-none', state.step !== 'class');
+        next.textContent = 'Next';
+        next.disabled = state.step === 'class' && !state.targetClassId;
+      }
+      if (previewBtn) previewBtn.classList.toggle('d-none', state.step !== 'summary');
+      if (applyBtn) {
+        applyBtn.classList.toggle('d-none', state.step !== 'preview');
+        const ready = state.preview && state.preview.canContinue === true && !state.previewStale
+          && state.preview.previewHash === state.lastPreviewHash;
+        applyBtn.disabled = !ready;
+      }
     }
 
     function showStep(step) {
@@ -116,26 +132,18 @@
         el.classList.toggle('text-bg-light', !active);
         el.classList.toggle('border', !active);
       });
-      const back = document.getElementById('btn_scheduleMoveBack');
-      const next = document.getElementById('btn_scheduleMoveNext');
-      if (back) back.classList.toggle('d-none', step === 'class');
-      if (next) next.textContent = step === 'enrollments' ? 'Move' : 'Next';
-      syncMoveButtonState(state.preview);
+      syncFooterButtons();
     }
 
-    function syncMoveButtonState(preview) {
-      const next = document.getElementById('btn_scheduleMoveNext');
-      if (!next) return;
-      if (state.step !== 'enrollments') {
-        next.disabled = false;
-        return;
-      }
-      next.disabled = !preview || preview.canContinue !== true;
+    function markPreviewStale() {
+      state.previewStale = true;
+      state.lastPreviewHash = '';
+      syncFooterButtons();
     }
 
     function enrollmentReviewBlockers(preview) {
       const blockers = Array.isArray(preview?.blockers) ? preview.blockers : [];
-      return blockers.filter((row) => row?.periodId || row?.studentLabel);
+      return blockers;
     }
 
     function selectionContext() {
@@ -164,16 +172,17 @@
       };
     }
 
-    async function refreshPreview(options = {}) {
-      const startTime = options.ignoreStartTime
-        ? ''
-        : clean(document.getElementById('scheduleMoveStartTime')?.value);
-      const data = await postJson('/school/schedules/api/move-sessions/preview', {
+    function previewRequestBody() {
+      return {
         classId: state.classId,
         targetClassId: state.targetClassId,
-        startTime,
+        startTime: clean(document.getElementById('scheduleMoveStartTime')?.value),
         sessions: state.sessions
-      });
+      };
+    }
+
+    async function refreshPreview() {
+      const data = await postJson('/school/schedules/api/move-sessions/preview', previewRequestBody());
       state.preview = data.data || null;
       return state.preview;
     }
@@ -187,34 +196,89 @@
       } else if (summary) {
         summary.textContent = '';
       }
-      setAlert('scheduleMoveClassBlockers', preview?.blockers || [], 'warning');
+      const classBlockers = (preview?.blockers || []).filter((row) => (
+        !row?.periodId && !row?.studentLabel
+      ));
+      setAlert('scheduleMoveClassBlockers', classBlockers, 'warning');
     }
 
-    function renderTimeStep(preview) {
-      setAlert('scheduleMoveTimeBlockers', preview?.blockers || [], 'warning');
-      setAlert('scheduleMoveTimeNotices', preview?.notices || [], 'info');
+    function renderSummaryStep(preview) {
+      const summary = preview?.summary || {};
+      const setText = (id, value) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = clean(value) || '—';
+      };
+      setText('scheduleMoveSummarySourceClass', summary.sourceClass?.title);
+      setText('scheduleMoveSummarySourceTeacher', summary.sourceTeacherName);
+      setText('scheduleMoveSummaryTargetClass', summary.targetClass?.title || state.targetClassTitle);
+      setText('scheduleMoveSummaryTargetTeacher', summary.targetTeacherName);
+
+      const enrollWrap = document.getElementById('scheduleMoveSummaryEnrollments');
+      const enrollments = Array.isArray(summary.enrollments) ? summary.enrollments : [];
+      const firstDate = summary.firstSelectedDate ? formatSessionDate(summary.firstSelectedDate) : '—';
+      if (enrollWrap) {
+        enrollWrap.innerHTML = enrollments.length
+          ? enrollments.map((row) => {
+            const name = escapeHtml(row.studentLabel || row.studentId || 'Student');
+            const anchor = row.anchorDate ? formatSessionDate(row.anchorDate) : firstDate;
+            const transferCount = Number(row.transferCount) || Number(preview?.transferSessionCount) || 0;
+            const retained = Number(row.retainedCount) || 0;
+            const retainedRange = retained && row.retainedDateFrom
+              ? ` (${formatSessionDate(row.retainedDateFrom)}${row.retainedDateTo && row.retainedDateTo !== row.retainedDateFrom ? ' – ' + formatSessionDate(row.retainedDateTo) : ''}, ${retained} session${retained === 1 ? '' : 's'})`
+              : '';
+            return `<div class="border rounded p-2 mb-2 small bg-white">
+              <div class="fw-semibold">${name}</div>
+              <div>Sessions from <span class="fw-semibold">${escapeHtml(anchor)}</span>: <span class="fw-semibold">${transferCount}</span></div>
+              ${retained ? `<div class="text-muted mt-1">Stays on source${escapeHtml(retainedRange)}</div>` : ''}
+            </div>`;
+          }).join('')
+          : `<div class="small text-muted">No enrollments cover the selected sessions. Session instances may still transfer.</div>`;
+      }
+
+      const retainNotice = document.getElementById('scheduleMoveRetainNotice');
+      if (retainNotice) {
+        retainNotice.classList.toggle('d-none', preview?.moveMode !== 'one_on_one');
+      }
+      const timeWrap = document.getElementById('scheduleMoveGroupTimeWrap');
+      if (timeWrap) {
+        timeWrap.classList.toggle('d-none', preview?.moveMode === 'one_on_one');
+      }
     }
 
-    function renderEnrollmentStep(preview) {
+    function renderPreviewStep(preview) {
+      const blockers = enrollmentReviewBlockers(preview);
+      setAlert('scheduleMovePreviewBlockers', blockers.filter((row) => row.code !== 'PARTIAL_CREATE'), 'danger');
+      const warnings = [
+        ...(blockers.filter((row) => row.code === 'PARTIAL_CREATE')),
+        ...(Array.isArray(preview?.notices) ? preview.notices : [])
+      ];
+      setAlert('scheduleMovePreviewWarnings', warnings, 'warning');
+      const readyEl = document.getElementById('scheduleMovePreviewReady');
+      if (readyEl) {
+        const ok = preview && preview.canContinue === true && !state.previewStale;
+        readyEl.classList.toggle('d-none', !ok);
+      }
+
       const planSummary = document.getElementById('scheduleMoveSessionPlanSummary');
       const summary = preview?.sessionPlanSummary || {};
       const plans = Array.isArray(preview?.sessionPlans) ? preview.sessionPlans : [];
       const reuseCount = Number(summary.reuseCount) || plans.filter((row) => row.action === 'reuse').length;
       const createCount = Number(summary.createCount) || plans.filter((row) => row.action === 'create').length;
       if (planSummary) {
+        const transferCount = Number(preview?.transferSessionCount) || state.sessions.length;
         planSummary.textContent = plans.length
-          ? `On the target class: ${reuseCount} session(s) reuse existing slots, ${createCount} new session(s) will be created.`
+          ? `Transferring ${transferCount} session(s). Target: ${reuseCount} reuse existing slot(s), ${createCount} new session(s) created.`
           : '';
       }
-      setAlert('scheduleMoveEnrollmentBlockers', enrollmentReviewBlockers(preview), 'danger');
+
       const tbody = document.getElementById('scheduleMoveEnrollmentTbody');
       const rows = Array.isArray(preview?.enrollments) ? preview.enrollments : [];
       if (tbody) {
         tbody.innerHTML = rows.length
           ? rows.map((row) => {
             const action = row.action === 'close_and_open'
-              ? 'Close original and open on target'
-              : 'Update onto target class';
+              ? 'Close on source and open on target'
+              : 'Move enrollment to target';
             const dates = row.action === 'close_and_open'
               ? `Close ${row.closeDate || '—'} · Start ${row.newStartDate || '—'}`
               : `Starts ${row.startDate || row.newStartDate || '—'}`;
@@ -223,17 +287,17 @@
               : '<span class="text-success">Ready</span>';
             return `<tr><td>${escapeHtml(row.studentLabel || row.studentId)}</td><td>${escapeHtml(action)}</td><td>${escapeHtml(dates)}</td><td>${status}</td></tr>`;
           }).join('')
-          : '<tr><td colspan="4" class="text-muted">No open enrollments cover the selected sessions. The sessions will still be moved.</td></tr>';
+          : '<tr><td colspan="4" class="text-muted">No open enrollments cover the selected sessions.</td></tr>';
       }
       const infoNotices = (Array.isArray(preview?.notices) ? preview.notices : [])
-        .filter((row) => String(row?.code || '').toUpperCase() !== 'SESSION_TRANSFER_ALREADY_APPLIED');
+        .filter((row) => String(row?.code || '').toUpperCase() === 'SOURCE_SESSIONS_RETAINED');
       setAlert('scheduleMoveApplyNotices', infoNotices, 'info');
-      syncMoveButtonState(preview);
+      syncFooterButtons();
     }
 
     function openClassPicker() {
       if (!global.GenericPicker || typeof global.GenericPicker.open !== 'function' || !global.GenericPickerPresets?.class) {
-        void deps.uiAlert?.('Class picker is unavailable.', 'Move Sessions/Enrollments', { icon: 'warning' });
+        void deps.uiAlert?.('Class picker is unavailable.', 'Transfer / Move', { icon: 'warning' });
         return;
       }
       const pickerEl = document.getElementById('genericPickerModal');
@@ -262,125 +326,131 @@
           if (!id || id === state.classId) return;
           state.targetClassId = id;
           state.targetClassTitle = clean(item?.title || item?.label || id);
+          markPreviewStale();
           void (async () => {
             try {
-              const preview = await refreshPreview({ ignoreStartTime: true });
+              const preview = await refreshPreview();
               renderClassStep(preview);
             } catch (error) {
-              await deps.uiAlert?.(error.message || 'Unable to check the target class.', 'Move Sessions/Enrollments', { icon: 'warning' });
+              await deps.uiAlert?.(error.message || 'Unable to check the target class.', 'Transfer / Move', { icon: 'warning' });
             }
           })();
         }
       }));
     }
 
-    async function goNext() {
+    async function goToSummary() {
+      if (!state.targetClassId) {
+        await deps.uiAlert?.('Choose a target class.', 'Transfer / Move', { icon: 'info' });
+        return;
+      }
       try {
-        if (state.step === 'class') {
-          if (!state.targetClassId) {
-            await deps.uiAlert?.('Choose a target class.', 'Move Sessions/Enrollments', { icon: 'info' });
-            return;
-          }
-          const preview = await refreshPreview({ ignoreStartTime: true });
-          renderClassStep(preview);
-          if (preview?.blockers?.length) return;
-          setMoveStartTimeInput(defaultStartTimeFromSessions(state.sessions));
-          showStep('time');
-          return;
-        }
-        if (state.step === 'time') {
-          const startTime = clean(document.getElementById('scheduleMoveStartTime')?.value);
-          if (!startTime) {
-            await deps.uiAlert?.('Enter a start time.', 'Move Sessions/Enrollments', { icon: 'info' });
-            return;
-          }
-          const preview = await refreshPreview();
-          renderTimeStep(preview);
-          if (preview?.blockers?.length) return;
-          if (preview?.canContinue !== true) {
-            await deps.uiAlert?.(
-              preview.blockers?.[0]?.message || 'Resolve the listed issues before continuing.',
-              'Move Sessions/Enrollments',
-              { icon: 'warning' }
-            );
-            return;
-          }
-          renderEnrollmentStep(preview);
-          showStep('enrollments');
-          return;
-        }
-        const next = document.getElementById('btn_scheduleMoveNext');
-        let preview;
-        try {
-          preview = await refreshPreview();
-          renderEnrollmentStep(preview);
-        } catch (error) {
-          await deps.uiAlert?.(error.message || 'Unable to refresh the move preview.', 'Move Sessions/Enrollments', { icon: 'warning' });
-          return;
-        }
-        if (!preview?.previewHash || preview.canContinue !== true) {
+        const preview = await refreshPreview();
+        renderClassStep(preview);
+        const gateBlockers = (preview?.blockers || []).filter((row) => !row?.periodId && !row?.studentLabel);
+        if (gateBlockers.length) return;
+        renderSummaryStep(preview);
+        state.preview = preview;
+        showStep('summary');
+      } catch (error) {
+        await deps.uiAlert?.(error.message || 'Unable to load move summary.', 'Transfer / Move', { icon: 'warning' });
+      }
+    }
+
+    async function runPreview() {
+      try {
+        const preview = await refreshPreview();
+        state.preview = preview;
+        state.previewStale = false;
+        state.lastPreviewHash = clean(preview?.previewHash);
+        renderPreviewStep(preview);
+        showStep('preview');
+        if (preview.canContinue !== true) {
           await deps.uiAlert?.(
-            preview?.blockers?.[0]?.message || 'Resolve the listed issues before moving.',
-            'Move Sessions/Enrollments',
+            preview.blockers?.[0]?.message || 'Resolve the listed issues before applying the move.',
+            'Transfer / Move',
             { icon: 'warning' }
           );
-          return;
-        }
-        if (next) next.disabled = true;
-        try {
-          const applyRes = await postJson('/school/schedules/api/move-sessions/apply', {
-            classId: state.classId,
-            targetClassId: state.targetClassId,
-            startTime: clean(document.getElementById('scheduleMoveStartTime')?.value),
-            sessions: state.sessions,
-            previewHash: preview.previewHash
-          });
-          deps.hideBootstrapModal?.(document.getElementById('scheduleMoveSessionsModal'));
-          const applyData = applyRes?.data || {};
-          let refreshPromise = Promise.resolve();
-          if (typeof deps.applyScheduleSessionChangesInView === 'function') {
-            refreshPromise = deps.applyScheduleSessionChangesInView({
-              removed: applyData.removedSessions || [],
-              upsertRefs: applyData.upsertedSessions || [],
-              showProgress: true
-            }).catch(async () => {
-              if (typeof deps.reloadLoadedSchedulePersons === 'function') {
-                await deps.reloadLoadedSchedulePersons({ silent: true });
-              } else {
-                deps.refreshScheduleViewWithHolidays?.();
-              }
-            });
-          } else if (typeof deps.reloadLoadedSchedulePersons === 'function') {
-            refreshPromise = deps.reloadLoadedSchedulePersons({ silent: true });
-          } else {
-            deps.refreshScheduleViewWithHolidays?.();
-          }
-          await deps.uiAlert?.('Sessions and enrollments were moved.', 'Move Sessions/Enrollments', { icon: 'success' });
-          await refreshPromise;
-        } finally {
-          if (next) next.disabled = false;
         }
       } catch (error) {
-        await deps.uiAlert?.(error.message || 'Unable to move sessions.', 'Move Sessions/Enrollments', { icon: 'warning' });
+        markPreviewStale();
+        await deps.uiAlert?.(error.message || 'Unable to preview the move.', 'Transfer / Move', { icon: 'warning' });
+      }
+    }
+
+    async function applyMove() {
+      const applyBtn = document.getElementById('btn_scheduleMoveApply');
+      let preview;
+      try {
+        preview = await refreshPreview();
+        renderPreviewStep(preview);
+      } catch (error) {
+        await deps.uiAlert?.(error.message || 'Unable to refresh the move preview.', 'Transfer / Move', { icon: 'warning' });
+        return;
+      }
+      if (!preview?.previewHash || preview.canContinue !== true) {
+        markPreviewStale();
+        await deps.uiAlert?.(
+          preview?.blockers?.[0]?.message || 'Run Preview and resolve all issues before applying.',
+          'Transfer / Move',
+          { icon: 'warning' }
+        );
+        return;
+      }
+      if (state.previewStale || state.lastPreviewHash !== preview.previewHash) {
+        await deps.uiAlert?.('Preview is stale. Run Preview again before applying.', 'Transfer / Move', { icon: 'warning' });
+        markPreviewStale();
+        return;
+      }
+      if (applyBtn) applyBtn.disabled = true;
+      try {
+        const applyRes = await postJson('/school/schedules/api/move-sessions/apply', {
+          ...previewRequestBody(),
+          previewHash: preview.previewHash
+        });
+        deps.hideBootstrapModal?.(document.getElementById('scheduleMoveSessionsModal'));
+        const applyData = applyRes?.data || {};
+        let refreshPromise = Promise.resolve();
+        if (typeof deps.applyScheduleSessionChangesInView === 'function') {
+          refreshPromise = deps.applyScheduleSessionChangesInView({
+            removed: applyData.removedSessions || [],
+            upsertRefs: applyData.upsertedSessions || [],
+            showProgress: true
+          }).catch(async () => {
+            if (typeof deps.reloadLoadedSchedulePersons === 'function') {
+              await deps.reloadLoadedSchedulePersons({ silent: true });
+            } else {
+              deps.refreshScheduleViewWithHolidays?.();
+            }
+          });
+        } else if (typeof deps.reloadLoadedSchedulePersons === 'function') {
+          refreshPromise = deps.reloadLoadedSchedulePersons({ silent: true });
+        } else {
+          deps.refreshScheduleViewWithHolidays?.();
+        }
+        await deps.uiAlert?.('Sessions and enrollments were moved.', 'Transfer / Move', { icon: 'success' });
+        await refreshPromise;
+      } finally {
+        syncFooterButtons();
       }
     }
 
     function openWizard() {
       const ctx = selectionContext();
       if (ctx.error === 'mixed') {
-        void deps.uiAlert?.('Clear staged session selections before moving saved sessions.', 'Move Sessions/Enrollments', { icon: 'info' });
+        void deps.uiAlert?.('Clear staged session selections before moving saved sessions.', 'Transfer / Move', { icon: 'info' });
         return;
       }
       if (ctx.error === 'staged') {
-        void deps.uiAlert?.('Save staged sessions before moving them.', 'Move Sessions/Enrollments', { icon: 'info' });
+        void deps.uiAlert?.('Save staged sessions before moving them.', 'Transfer / Move', { icon: 'info' });
         return;
       }
       if (ctx.error === 'mixed-class') {
-        void deps.uiAlert?.('Select sessions from a single class.', 'Move Sessions/Enrollments', { icon: 'info' });
+        void deps.uiAlert?.('Select sessions from a single class.', 'Transfer / Move', { icon: 'info' });
         return;
       }
       if (ctx.error) {
-        void deps.uiAlert?.('Select at least one saved class session.', 'Move Sessions/Enrollments', { icon: 'info' });
+        void deps.uiAlert?.('Select at least one saved class session.', 'Transfer / Move', { icon: 'info' });
         return;
       }
       state.classId = ctx.classId;
@@ -388,23 +458,35 @@
       state.targetClassId = '';
       state.targetClassTitle = '';
       state.preview = null;
+      state.previewStale = true;
+      state.lastPreviewHash = '';
       setMoveStartTimeInput(defaultStartTimeFromSessions(ctx.sessions));
       renderClassStep(null);
-      setAlert('scheduleMoveTimeBlockers', [], 'warning');
-      setAlert('scheduleMoveTimeNotices', [], 'info');
-      setAlert('scheduleMoveEnrollmentBlockers', [], 'danger');
+      setAlert('scheduleMovePreviewBlockers', [], 'danger');
+      setAlert('scheduleMovePreviewWarnings', [], 'warning');
+      const readyEl = document.getElementById('scheduleMovePreviewReady');
+      if (readyEl) readyEl.classList.add('d-none');
       const planSummary = document.getElementById('scheduleMoveSessionPlanSummary');
       if (planSummary) planSummary.textContent = '';
+      const enrollWrap = document.getElementById('scheduleMoveSummaryEnrollments');
+      if (enrollWrap) enrollWrap.innerHTML = '';
       showStep('class');
       deps.showBootstrapModal?.(document.getElementById('scheduleMoveSessionsModal'));
     }
 
     document.getElementById('btn_scheduleMovePickClass')?.addEventListener('click', () => openClassPicker());
-    document.getElementById('btn_scheduleMoveNext')?.addEventListener('click', () => { void goNext(); });
+    document.getElementById('btn_scheduleMoveNext')?.addEventListener('click', () => { void goToSummary(); });
+    document.getElementById('btn_scheduleMovePreview')?.addEventListener('click', () => { void runPreview(); });
+    document.getElementById('btn_scheduleMoveApply')?.addEventListener('click', () => { void applyMove(); });
     document.getElementById('btn_scheduleMoveBack')?.addEventListener('click', () => {
-      if (state.step === 'enrollments') showStep('time');
-      else if (state.step === 'time') showStep('class');
+      if (state.step === 'preview') {
+        showStep('summary');
+        return;
+      }
+      if (state.step === 'summary') showStep('class');
     });
+    document.getElementById('scheduleMoveStartTime')?.addEventListener('change', () => markPreviewStale());
+
     deps.bindMoveSessionsRail?.(openWizard);
   }
 

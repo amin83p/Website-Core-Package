@@ -19,12 +19,14 @@ test('create class from template rail is wired on master schedule', () => {
 
   const toggleAt = view.indexOf('data-schedule-admin-action="toggle-on-screen-manage"');
   const createAt = view.indexOf('data-schedule-admin-action="create-class-from-template"');
+  const teacherClassesAt = view.indexOf('data-schedule-admin-action="list-teacher-classes"');
   const enrollAt = view.indexOf('data-schedule-admin-action="enroll-students"');
   const addCoAt = view.indexOf('data-schedule-admin-action="add-co-teacher"');
   const claimAt = view.indexOf('data-schedule-admin-action="claim-numbers"');
   assert.ok(toggleAt >= 0);
   assert.ok(createAt > toggleAt);
-  assert.ok(enrollAt > createAt);
+  assert.ok(teacherClassesAt > createAt);
+  assert.ok(enrollAt > teacherClassesAt);
   assert.ok(addCoAt > enrollAt);
   assert.ok(claimAt > addCoAt);
 
@@ -40,6 +42,8 @@ test('create class from template rail is wired on master schedule', () => {
   assert.match(controller, /canCreateOrgScopedItem/);
 
   assert.match(viewer, /create-class-from-template/);
+  assert.match(viewer, /list-teacher-classes/);
+  assert.match(viewer, /bindTeacherClassesRail/);
   assert.match(viewer, /toggle-on-screen-manage/);
   assert.match(viewer, /isScheduleOnScreenManageEnabled/);
   assert.match(viewer, /installMasterScheduleCreateClassFromTemplate/);
@@ -49,6 +53,8 @@ test('create class from template rail is wired on master schedule', () => {
   assert.match(script, /activeSchedulePerson/);
   assert.match(script, /teacherPersonId/);
   assert.match(script, /redirectOnSuccess:\s*false/);
+  assert.match(script, /bindTeacherClassesRail/);
+  assert.match(script, /openTeacherClassesList/);
 
   assert.match(modalScript, /openOptions\.teacherPersonId/);
 });

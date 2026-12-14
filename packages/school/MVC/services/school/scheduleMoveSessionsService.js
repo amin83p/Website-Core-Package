@@ -6,6 +6,7 @@ const schoolRepositories = require('../../repositories/school');
 const classSessionCapacityService = require('./classSessionCapacityService');
 const classEnrollmentSessionApplicabilityService = require('./classEnrollmentSessionApplicabilityService');
 const sessionIdService = require('./sessionIdService');
+const sessionConflictDetectionService = require('./sessionConflictDetectionService');
 const { requireCoreModule } = require('./schoolCoreContracts');
 const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 
@@ -17,7 +18,8 @@ let dependencies = {
   classSessionCapacityService,
   classEnrollmentSessionApplicabilityService,
   enrollmentMoveService: null,
-  sessionIdService
+  sessionIdService,
+  sessionConflictDetectionService
 };
 
 function resolveEnrollmentMoveService() {
@@ -174,6 +176,95 @@ function groupSessionBlockers(rows, targetCapacity) {
     message: sessionBlockerMessage(group.code, group.sessions.length, targetCapacity),
     sessions: group.sessions
   }));
+}
+
+function resolveMoveMode(sourceClass) {
+  return dependencies.classSessionCapacityService.isRollingCapacityOneClass(sourceClass)
+    ? 'one_on_one'
+    : 'group';
+}
+
+function expandSessionsForMove({
+  sourceSessions = [],
+  selectedSessions = [],
+  sourcePeriods = [],
+  selectedDates = [],
+  mode = 'group'
+} = {}) {
+  const sortedDates = (Array.isArray(selectedDates) ? selectedDates : [])
+    .map(normalizeDateOnly)
+    .filter(Boolean)
+    .sort();
+  const firstSelectedDate = sortedDates[0] || '';
+
+  if (mode !== 'one_on_one') {
+    return {
+      moveMode: 'group',
+      firstSelectedDate,
+      transferSessions: (Array.isArray(selectedSessions) ? selectedSessions : []).slice(),
+      enrollmentDetails: []
+    };
+  }
+
+  const allSource = Array.isArray(sourceSessions) ? sourceSessions : [];
+  const transferIdSet = new Set();
+  const enrollmentDetails = [];
+
+  (Array.isArray(sourcePeriods) ? sourcePeriods : []).forEach((period) => {
+    const status = String(period?.status || '').trim().toLowerCase();
+    if (!OPEN_STATUSES.has(status)) return;
+    const coveredDates = sortedDates.filter((date) => (
+      dependencies.classEnrollmentSessionApplicabilityService.periodCoversSession(period, { date })
+    ));
+    if (!coveredDates.length) return;
+    const anchor = coveredDates[0];
+    const periodEnd = normalizeDateOnly(period?.endDate) || '';
+    const retained = [];
+    const transfer = [];
+
+    allSource.forEach((session) => {
+      const date = sessionDate(session);
+      if (!date) return;
+      if (!dependencies.classEnrollmentSessionApplicabilityService.periodCoversSession(period, session)) return;
+      if (periodEnd && date > periodEnd) return;
+      if (date < anchor) {
+        retained.push(session);
+        return;
+      }
+      transfer.push(session);
+      transferIdSet.add(sessionIdentity(session));
+    });
+
+    retained.sort((a, b) => sessionDate(a).localeCompare(sessionDate(b)));
+    transfer.sort((a, b) => sessionDate(a).localeCompare(sessionDate(b)));
+
+    enrollmentDetails.push({
+      periodId: toPublicId(period.id),
+      studentId: toPublicId(period.studentId),
+      anchorDate: anchor,
+      transferCount: transfer.length,
+      retainedCount: retained.length,
+      retainedDateFrom: retained.length ? sessionDate(retained[0]) : '',
+      retainedDateTo: retained.length ? sessionDate(retained[retained.length - 1]) : '',
+      retainedSessions: retained.slice(0, 8).map((session) => ({
+        sessionId: sessionIdentity(session),
+        date: sessionDate(session),
+        startTime: sessionStart(session),
+        endTime: sessionEnd(session)
+      }))
+    });
+  });
+
+  const transferSessions = allSource
+    .filter((session) => transferIdSet.has(sessionIdentity(session)))
+    .sort((a, b) => sessionDate(a).localeCompare(sessionDate(b)) || sessionIdentity(a).localeCompare(sessionIdentity(b)));
+
+  return {
+    moveMode: 'one_on_one',
+    firstSelectedDate,
+    transferSessions,
+    enrollmentDetails
+  };
 }
 
 function studentsCoveringDate(periods, date) {
@@ -494,10 +585,10 @@ function classifyMoveEnrollments({
     const coveredDates = dates.filter((date) => (
       dependencies.classEnrollmentSessionApplicabilityService.periodCoversSession(period, { date })
     ));
-    if (!coveredDates.length || !firstSelectedDate) return;
+    if (!coveredDates.length) return;
     const startDate = normalizeDateOnly(period.startDate);
     const anchorDate = coveredDates[0];
-    const moveAnchor = startDate && startDate > firstSelectedDate ? anchorDate : firstSelectedDate;
+    const moveAnchor = startDate && startDate > anchorDate ? startDate : anchorDate;
     const termsBase = { periodId: toPublicId(period.id), studentId: toPublicId(period.studentId), startDate };
     if (startDate && startDate === moveAnchor) {
       rows.push({
@@ -764,6 +855,97 @@ function studentDisplayName(student, fallback) {
   return fallback;
 }
 
+async function resolveTeacherDisplayName(classData, reqUser, accessContext) {
+  const meta = resolveTargetTeacher(classData || {});
+  const fromClass = String(meta.teacherName || '').trim();
+  if (fromClass) return fromClass;
+  const teacherId = toPublicId(meta.teacherId);
+  if (!teacherId || !dependencies.schoolDataService?.getDataById) return teacherId || '—';
+  try {
+    const person = await dependencies.schoolDataService.getDataById('persons', teacherId, reqUser, accessContext);
+    const label = String(person?.displayName || person?.name || '').trim();
+    if (label) return label;
+  } catch (error) {
+    void error;
+  }
+  return teacherId;
+}
+
+function buildProposedSessionsForTeacherCheck({
+  transferSessions = [],
+  sessionPlans = []
+} = {}) {
+  const sourceById = new Map(
+    (Array.isArray(transferSessions) ? transferSessions : []).map((session) => [sessionIdentity(session), session])
+  );
+  return (Array.isArray(sessionPlans) ? sessionPlans : []).map((plan) => {
+    const sourceSession = sourceById.get(toPublicId(plan.sourceSessionId || ''));
+    return {
+      sessionId: toPublicId(plan.targetSessionId || plan.sourceSessionId || ''),
+      date: normalizeDateOnly(plan.date) || sessionDate(sourceSession),
+      startTime: String(plan.startTime || sessionStart(sourceSession) || '').trim(),
+      endTime: String(plan.endTime || sessionEnd(sourceSession) || '').trim(),
+      delivery: { deliveredBy: '', coTeachers: [] }
+    };
+  }).filter((row) => row.date && row.startTime && row.endTime);
+}
+
+async function detectTargetTeacherConflicts({
+  targetClass,
+  transferSessions = [],
+  sessionPlans = [],
+  reqUser,
+  accessContext
+} = {}) {
+  const detector = dependencies.sessionConflictDetectionService;
+  if (!targetClass || !detector || typeof detector.detectSessionConflicts !== 'function') {
+    return [];
+  }
+  const teacherId = toPublicId(resolveTargetTeacher(targetClass).teacherId);
+  const proposed = buildProposedSessionsForTeacherCheck({ transferSessions, sessionPlans });
+  if (!teacherId || !proposed.length) return [];
+
+  const dates = proposed.map((row) => row.date).filter(Boolean).sort();
+  const conflicts = await detector.detectSessionConflicts({
+    classId: toPublicId(targetClass.id),
+    sessions: proposed.map((row) => ({
+      ...row,
+      delivery: {
+        deliveredBy: teacherId,
+        deliveredByName: '',
+        coTeachers: []
+      }
+    })),
+    activeOrgId: toPublicId(targetClass.orgId),
+    reqUser,
+    includeExternalScheduleConflicts: true,
+    excludeSessionKeys: (Array.isArray(transferSessions) ? transferSessions : []).map((session) => (
+      `${toPublicId(targetClass.id)}::${sessionIdentity(session)}`
+    )),
+    startDate: dates[0] || '',
+    endDate: dates[dates.length - 1] || ''
+  });
+
+  const filtered = (Array.isArray(conflicts) ? conflicts : []).filter((row) => {
+    const conflictType = String(row?.conflictType || '').trim();
+    if (conflictType === 'student_approved_leave' || conflictType === 'student_schedule') return false;
+    return String(row?.conflictClass || '').trim() !== 'Another unsaved session in this list';
+  });
+  if (!filtered.length) return [];
+  return [{
+    code: 'TEACHER_CONFLICT',
+    message: filtered.length === 1
+      ? 'The target teacher has a schedule conflict for 1 moved session.'
+      : `The target teacher has schedule conflicts for ${filtered.length} moved sessions.`,
+    sessions: filtered.slice(0, 12).map((row) => ({
+      date: normalizeDateOnly(row?.date) || '',
+      startTime: '',
+      endTime: '',
+      detail: `${String(row?.conflictClass || 'Conflict').trim()} ${String(row?.existTime || '').trim()}`.trim()
+    }))
+  }];
+}
+
 async function loadMoveContext({
   classId,
   targetClassId,
@@ -826,24 +1008,47 @@ async function buildMovePreview({
     ? dependencies.classSessionCapacityService.resolveClassMaxCapacity(context.targetClass)
     : 0;
   const sourceCapacity = dependencies.classSessionCapacityService.resolveClassMaxCapacity(context.sourceClass);
+  const moveMode = resolveMoveMode(context.sourceClass);
   const selectedDates = context.selectedSessions.map(sessionDate).filter(Boolean).sort();
+  const expansion = expandSessionsForMove({
+    sourceSessions: context.sourceSessions,
+    selectedSessions: context.selectedSessions,
+    sourcePeriods: context.sourcePeriods,
+    selectedDates,
+    mode: moveMode
+  });
+  const transferSessions = expansion.transferSessions;
+  const transferSessionIds = transferSessions.map(sessionIdentity).filter(Boolean).sort();
   const enrollments = classifyMoveEnrollments({
     periods: context.sourcePeriods,
     selectedDates,
     sourceSessions: context.sourceSessions
   });
   let conflict = { blockers: [], notices: [], plans: [] };
-  if (context.targetClass && String(startTime || '').trim()) {
-    conflict = evaluateSessionConflicts({
-      selectedSessions: context.selectedSessions,
-      targetSessions: context.targetSessions,
-      startTime,
-      targetCapacity,
-      sourcePeriods: context.sourcePeriods,
-      targetPeriods: context.targetPeriods,
-      cycleStartDate: context.targetClass.cycleStartDate,
-      cycleEndDate: context.targetClass.cycleEndDate
-    });
+  const startToken = String(startTime || '').trim();
+  if (context.targetClass) {
+    if (startToken) {
+      conflict = evaluateSessionConflicts({
+        selectedSessions: transferSessions,
+        targetSessions: context.targetSessions,
+        startTime,
+        targetCapacity,
+        sourcePeriods: context.sourcePeriods,
+        targetPeriods: context.targetPeriods,
+        cycleStartDate: context.targetClass.cycleStartDate,
+        cycleEndDate: context.targetClass.cycleEndDate
+      });
+    } else {
+      conflict = evaluateSessionTransferPlans({
+        selectedSessions: transferSessions,
+        targetSessions: context.targetSessions,
+        targetCapacity,
+        sourcePeriods: context.sourcePeriods,
+        targetPeriods: context.targetPeriods,
+        cycleStartDate: context.targetClass.cycleStartDate,
+        cycleEndDate: context.targetClass.cycleEndDate
+      });
+    }
   }
   let blockers = [...capacityBlockers, ...conflict.blockers];
   const labeled = [];
@@ -860,10 +1065,24 @@ async function buildMovePreview({
 
   let enrollmentPreviews = [];
   let enrollmentWarnings = [];
-  const startToken = String(startTime || '').trim();
-  if (context.targetClass && startToken && blockers.length === 0) {
+  if (context.targetClass && blockers.length === 0) {
+    const teacherConflictBlockers = await detectTargetTeacherConflicts({
+      targetClass: context.targetClass,
+      transferSessions,
+      sessionPlans: conflict.plans,
+      reqUser,
+      accessContext
+    });
+    if (teacherConflictBlockers.length) {
+      blockers = [...blockers, ...teacherConflictBlockers];
+    }
+  }
+  if (context.targetClass && blockers.length === 0) {
     const enrollmentPreview = await previewScheduleMoveEnrollments({
-      context,
+      context: {
+        ...context,
+        selectedSessions: transferSessions
+      },
       enrollments: labeled,
       sessionPlans: conflict.plans,
       reqUser,
@@ -897,11 +1116,25 @@ async function buildMovePreview({
     reuseCount: conflict.plans.filter((plan) => plan.action === 'reuse').length
   };
 
+  const labelByPeriodId = new Map(labeled.map((row) => [toPublicId(row.periodId), row.studentLabel]));
+  const summaryEnrollments = (Array.isArray(expansion.enrollmentDetails) ? expansion.enrollmentDetails : []).map((row) => ({
+    ...row,
+    studentLabel: labelByPeriodId.get(toPublicId(row.periodId)) || row.studentId || ''
+  }));
+  const [sourceTeacherName, targetTeacherName] = await Promise.all([
+    resolveTeacherDisplayName(context.sourceClass, reqUser, accessContext),
+    context.targetClass
+      ? resolveTeacherDisplayName(context.targetClass, reqUser, accessContext)
+      : Promise.resolve('')
+  ]);
+
   const hashPayload = {
     sourceClassId: toPublicId(context.sourceClass.id),
     targetClassId: toPublicId(context.targetClass?.id),
+    moveMode,
     startTime: startToken,
     sessionIds: context.selectedSessions.map(sessionIdentity).sort(),
+    transferSessionIds,
     plans: conflict.plans,
     enrollments: labeledWithPreview.map((row) => ({
       periodId: row.periodId,
@@ -915,22 +1148,60 @@ async function buildMovePreview({
       blockerCodes: (row.blockers || []).map((blocker) => String(blocker.code || '').trim()).filter(Boolean).sort()
     }))
   };
-  const notices = [...(conflict.notices || []), ...enrollmentWarnings];
+  const notices = [
+    ...(conflict.notices || []),
+    ...enrollmentWarnings,
+    ...(moveMode === 'one_on_one' ? [{
+      code: 'SOURCE_SESSIONS_RETAINED',
+      message: 'Sessions before the move date stay on the source class. Only sessions from the move date forward transfer to the target class.'
+    }] : [])
+  ];
   return {
     canContinue: blockers.length === 0 && Boolean(context.targetClass),
     blockers,
     notices,
+    moveMode,
     sourceCapacity,
     targetCapacity,
+    transferSessionIds,
+    transferSessionCount: transferSessions.length,
     targetClass: context.targetClass ? {
       id: toPublicId(context.targetClass.id),
       title: String(context.targetClass.title || context.targetClass.id || '').trim()
     } : null,
-    firstSelectedDate: selectedDates[0] || '',
+    firstSelectedDate: expansion.firstSelectedDate || selectedDates[0] || '',
     sessionPlans: conflict.plans,
     sessionPlanSummary,
     enrollments: labeledWithPreview,
-    previewHash: buildMovePreviewHash(hashPayload)
+    previewHash: buildMovePreviewHash(hashPayload),
+    summary: {
+      sourceClass: {
+        id: toPublicId(context.sourceClass.id),
+        title: String(context.sourceClass.title || context.sourceClass.id || '').trim()
+      },
+      sourceTeacherName,
+      targetClass: context.targetClass ? {
+        id: toPublicId(context.targetClass.id),
+        title: String(context.targetClass.title || context.targetClass.id || '').trim()
+      } : null,
+      targetTeacherName,
+      moveMode,
+      firstSelectedDate: expansion.firstSelectedDate || selectedDates[0] || '',
+      transferSessionCount: transferSessions.length,
+      enrollments: summaryEnrollments.length
+        ? summaryEnrollments
+        : labeledWithPreview.map((row) => ({
+          periodId: toPublicId(row.periodId),
+          studentId: toPublicId(row.studentId),
+          studentLabel: row.studentLabel || '',
+          anchorDate: row.newStartDate || expansion.firstSelectedDate || '',
+          transferCount: transferSessions.length,
+          retainedCount: 0,
+          retainedDateFrom: '',
+          retainedDateTo: '',
+          retainedSessions: []
+        }))
+    }
   };
 }
 
@@ -1155,7 +1426,6 @@ async function applyMoveSessions({
     reqUser,
     accessContext
   });
-  if (!String(startTime || '').trim()) throw new Error('Enter a start time for the sessions on the target class.');
   if (!preview.canContinue) {
     const error = new Error(preview.blockers[0]?.message || 'Resolve the listed issues before moving sessions.');
     error.preview = preview;
@@ -1181,6 +1451,17 @@ async function applyMoveSessions({
     throw error;
   }
 
+  const transferIdSet = new Set(
+    (Array.isArray(preview.transferSessionIds) ? preview.transferSessionIds : [])
+      .map((id) => toPublicId(id))
+      .filter(Boolean)
+  );
+  const transferSessions = (Array.isArray(context.sourceSessions) ? context.sourceSessions : [])
+    .filter((session) => transferIdSet.has(sessionIdentity(session)));
+  const sessionsToTransfer = transferSessions.length
+    ? transferSessions
+    : context.selectedSessions;
+
   let rollbackTargetSessions = JSON.parse(JSON.stringify(context.targetSessions));
   let targetSessionsAfter = context.targetSessions.slice();
   let created = [];
@@ -1188,7 +1469,7 @@ async function applyMoveSessions({
     const transfer = await applySessionTransferPlans({
       sourceClass: context.sourceClass,
       targetClass: context.targetClass,
-      sourceSessions: context.selectedSessions,
+      sourceSessions: sessionsToTransfer,
       targetSessions: context.targetSessions,
       sessionPlans: preview.sessionPlans,
       reqUser,
@@ -1200,7 +1481,7 @@ async function applyMoveSessions({
 
     const orgId = toPublicId(context.sourceClass.orgId);
     const scheduleMoveContext = buildScheduleMoveContext({
-      selectedSessions: context.selectedSessions,
+      selectedSessions: sessionsToTransfer,
       sessionPlans: preview.sessionPlans,
       targetSessionsAfter
     });
@@ -1225,7 +1506,7 @@ async function applyMoveSessions({
     await removeSourceSessionsAfterTransfer({
       sourceClassId: context.sourceClass.id,
       sourceSessions: context.sourceSessions,
-      sourceSessionIdsToRemove: context.selectedSessions.map(sessionIdentity),
+      sourceSessionIdsToRemove: sessionsToTransfer.map(sessionIdentity),
       reqUser,
       accessContext
     });
@@ -1240,7 +1521,7 @@ async function applyMoveSessions({
     throw error;
   }
 
-  const sourceById = new Map(context.selectedSessions.map((session) => [sessionIdentity(session), session]));
+  const sourceById = new Map(sessionsToTransfer.map((session) => [sessionIdentity(session), session]));
   const targetClassIdToken = toPublicId(context.targetClass.id);
   const createIds = Array.isArray(created) ? created.slice() : [];
   const upsertedSessions = [];
@@ -1261,12 +1542,12 @@ async function applyMoveSessions({
   });
 
   const sourceClassId = toPublicId(context.sourceClass.id);
-  const removedSessions = context.selectedSessions.map((session) => ({
+  const removedSessions = sessionsToTransfer.map((session) => ({
     classId: sourceClassId,
     sessionId: toPublicId(sessionIdentity(session)),
     date: sessionDate(session)
   })).filter((row) => row.sessionId && row.date);
-  const removeIds = new Set(context.selectedSessions.map(sessionIdentity));
+  const removeIds = new Set(sessionsToTransfer.map(sessionIdentity));
 
   return {
     createdSessionIds: created,
@@ -1289,13 +1570,16 @@ function __resetDependenciesForTest() {
     classSessionCapacityService,
     classEnrollmentSessionApplicabilityService,
     enrollmentMoveService: null,
-    sessionIdService
+    sessionIdService,
+    sessionConflictDetectionService
   };
 }
 
 module.exports = {
   OPEN_STATUSES,
   addDaysIso,
+  resolveMoveMode,
+  expandSessionsForMove,
   evaluateCapacityGate,
   evaluateSessionConflicts,
   evaluateSessionTransferPlans,

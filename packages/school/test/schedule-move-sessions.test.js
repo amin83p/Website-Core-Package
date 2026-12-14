@@ -391,6 +391,136 @@ test('apply creates only missing sessions, keeps matches, moves enrollments, and
   ]);
 });
 
+test('one-on-one move expands transfer sessions from anchor through enrollment end', () => {
+  const oneOnOneClass = { ...sourceClass, maxCapacity: 1, registrationMode: 'rolling' };
+  assert.equal(moveService.resolveMoveMode(oneOnOneClass), 'one_on_one');
+  const sessions = [
+    { sessionId: 'SES_MAY', date: '2026-05-20', startTime: '09:00', endTime: '10:00' },
+    { sessionId: 'SES_JUN1', date: '2026-06-01', startTime: '09:00', endTime: '10:00' },
+    { sessionId: 'SES_JUN8', date: '2026-06-08', startTime: '09:00', endTime: '10:00' },
+    { sessionId: 'SES_JUN15', date: '2026-06-15', startTime: '09:00', endTime: '10:00' }
+  ];
+  const expansion = moveService.expandSessionsForMove({
+    sourceSessions: sessions,
+    selectedSessions: [sessions[1]],
+    sourcePeriods: [period({ id: 'PER_1', startDate: '2026-05-01', endDate: '2026-06-30' })],
+    selectedDates: ['2026-06-01'],
+    mode: 'one_on_one'
+  });
+  assert.deepEqual(expansion.transferSessions.map((row) => row.sessionId), ['SES_JUN1', 'SES_JUN8', 'SES_JUN15']);
+  assert.equal(expansion.enrollmentDetails[0].retainedCount, 1);
+  assert.equal(expansion.enrollmentDetails[0].retainedSessions[0].sessionId, 'SES_MAY');
+});
+
+test('group move keeps only selected sessions for transfer', () => {
+  const sessions = [
+    { sessionId: 'SES_A', date: '2026-06-01', startTime: '09:00', endTime: '10:00' },
+    { sessionId: 'SES_B', date: '2026-06-08', startTime: '09:00', endTime: '10:00' }
+  ];
+  const expansion = moveService.expandSessionsForMove({
+    sourceSessions: sessions,
+    selectedSessions: [sessions[0]],
+    sourcePeriods: [period()],
+    selectedDates: ['2026-06-01'],
+    mode: 'group'
+  });
+  assert.equal(expansion.transferSessions.length, 1);
+  assert.equal(expansion.transferSessions[0].sessionId, 'SES_A');
+});
+
+test('buildMovePreview includes transferSessionIds in preview hash for one-on-one expansion', async (t) => {
+  const sourceSessions = [
+    { sessionId: 'SES_1', date: '2026-06-01', startTime: '09:00', endTime: '10:00', roster: [] },
+    { sessionId: 'SES_2', date: '2026-06-08', startTime: '09:00', endTime: '10:00', roster: [] }
+  ];
+  const sourcePeriods = [period({ id: 'PER_1', studentId: 'STU_1', startDate: '2026-06-01' })];
+  moveService.__setDependenciesForTest({
+    schoolDataService: {
+      getDataById: async (collection, id) => {
+        if (collection === 'classes' && id === 'CLS_SOURCE') {
+          return { ...sourceClass, maxCapacity: 1, registrationMode: 'rolling' };
+        }
+        if (collection === 'classes' && id === 'CLS_TARGET') return targetClass;
+        if (collection === 'students') return { id: 'STU_1', displayName: 'Student One' };
+        if (collection === 'persons') return { displayName: 'Teacher One' };
+        return null;
+      },
+      getClassSessions: async (id) => (id === 'CLS_SOURCE' ? sourceSessions : []),
+      getClassEnrollmentPeriodsByClassId: async (id) => (id === 'CLS_SOURCE' ? sourcePeriods : [])
+    },
+    sessionConflictDetectionService: {
+      detectSessionConflicts: async () => []
+    },
+    enrollmentMoveService: {
+      previewMoveEnrollment: async () => ({
+        canApply: true,
+        blockers: [],
+        warnings: [],
+        previewHash: 'ok',
+        summary: 'ok'
+      })
+    }
+  });
+  t.after(() => moveService.__resetDependenciesForTest());
+
+  const preview = await moveService.buildMovePreview({
+    classId: 'CLS_SOURCE',
+    targetClassId: 'CLS_TARGET',
+    startTime: '',
+    sessionIds: ['SES_1'],
+    reqUser: { id: 'USER_1' }
+  });
+  assert.equal(preview.moveMode, 'one_on_one');
+  assert.deepEqual(preview.transferSessionIds, ['SES_1', 'SES_2']);
+  assert.ok(preview.summary?.sourceTeacherName);
+});
+
+test('buildMovePreview surfaces target teacher schedule conflicts', async (t) => {
+  const sourceSessions = [
+    { sessionId: 'SES_1', date: '2026-06-01', startTime: '09:00', endTime: '10:00', roster: [] }
+  ];
+  moveService.__setDependenciesForTest({
+    schoolDataService: {
+      getDataById: async (collection, id) => {
+        if (collection === 'classes' && id === 'CLS_SOURCE') return sourceClass;
+        if (collection === 'classes' && id === 'CLS_TARGET') return targetClass;
+        if (collection === 'students') return { id: 'STU_1', displayName: 'Student One' };
+        return null;
+      },
+      getClassSessions: async (id) => (id === 'CLS_SOURCE' ? sourceSessions : []),
+      getClassEnrollmentPeriodsByClassId: async (id) => (id === 'CLS_SOURCE' ? [period()] : [])
+    },
+    sessionConflictDetectionService: {
+      detectSessionConflicts: async () => [{
+        date: '2026-06-01',
+        conflictClass: 'Other Class',
+        existTime: '9:00-10:00',
+        conflictType: 'teacher_schedule'
+      }]
+    },
+    enrollmentMoveService: {
+      previewMoveEnrollment: async () => ({
+        canApply: true,
+        blockers: [],
+        warnings: [],
+        previewHash: 'ok',
+        summary: 'ok'
+      })
+    }
+  });
+  t.after(() => moveService.__resetDependenciesForTest());
+
+  const preview = await moveService.buildMovePreview({
+    classId: 'CLS_SOURCE',
+    targetClassId: 'CLS_TARGET',
+    startTime: '09:00',
+    sessionIds: ['SES_1'],
+    reqUser: { id: 'USER_1' }
+  });
+  assert.equal(preview.canContinue, false);
+  assert.equal(preview.blockers.some((row) => row.code === 'TEACHER_CONFLICT'), true);
+});
+
 test('resolveEnrollmentMoveService recovers from circular-require stub', () => {
   moveService.__setDependenciesForTest({ enrollmentMoveService: {} });
   try {
@@ -416,7 +546,9 @@ test('move sessions wizard is wired to the schedule rail', () => {
   const viewer = fs.readFileSync(path.join(__dirname, '../public/scripts/masterScheduleViewer.js'), 'utf8');
   assert.match(view, /scheduleMoveSessionsModal/);
   assert.match(adminScripts, /masterScheduleMoveSessions\.js/);
-  assert.match(moveModal, /scheduleMoveEnrollmentBlockers/);
+  assert.match(moveModal, /btn_scheduleMovePreview/);
+  assert.match(moveModal, /btn_scheduleMoveApply/);
+  assert.match(moveModal, /data-move-step-pill="summary"/);
   assert.match(routes, /\/api\/move-sessions\/preview/);
   assert.match(routes, /\/api\/move-sessions\/apply/);
   assert.match(viewer, /move-enrollments/);
@@ -428,6 +560,12 @@ test('move sessions wizard is wired to the schedule rail', () => {
   assert.match(moveScript, /upsertedSessions/);
   assert.match(moveScript, /defaultStartTimeFromSessions/);
   assert.match(moveScript, /setMoveStartTimeInput\(defaultStartTimeFromSessions/);
-  assert.match(moveScript, /scheduleMoveEnrollmentBlockers/);
-  assert.match(moveScript, /refreshPreview/);
+  assert.match(moveScript, /btn_scheduleMovePreview/);
+  assert.match(moveScript, /btn_scheduleMoveApply/);
+  assert.match(moveScript, /runPreview/);
+  const shell = fs.readFileSync(
+    path.join(__dirname, '../MVC/views/school/schedule/partials/personScheduleCalendarShell.ejs'),
+    'utf8'
+  );
+  assert.match(shell, /Transfer\/Move Enrollment\(s\) and Session\(s\)/);
 });

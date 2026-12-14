@@ -90,7 +90,7 @@
                 Move back to draft is blocked because this program registration has <%= rollbackBlockers.join(' and ') %>.
               <% } %>
               <% if (registration.termRegistrationsCount) { %> Remove the term registrations first.<% } %>
-              <% if (registration.classEnrollmentsCount) { %> Withdraw or rollback class enrollments under this program first.<% } %>
+              <% if (registration.classEnrollmentsCount) { %> Withdraw or rollback class enrollments that still use this program on the class first.<% } %>
             </div>
           <% } %>
 
@@ -237,6 +237,63 @@
                   </button>
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+      <% } %>
+
+      <% const classEnrollmentReviewRows = (registration.classEnrollmentRollbackReview && registration.classEnrollmentRollbackReview.rows) || []; %>
+      <% if (classEnrollmentReviewRows.length) { %>
+        <div class="card border-0 shadow-sm mb-4">
+          <div class="card-body">
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+              <div>
+                <div class="fw-bold">Class enrollments tied to this program registration</div>
+                <div class="small text-muted">Rollback checks use each class&apos;s <strong>current</strong> allowed program(s), not only the program stored on the enrollment period.</div>
+              </div>
+              <% if (registration.classEnrollmentsStaleCount) { %>
+                <span class="badge bg-warning text-dark"><%= registration.classEnrollmentsStaleCount %> outdated enrollment record<%= registration.classEnrollmentsStaleCount === 1 ? '' : 's' %></span>
+              <% } %>
+            </div>
+            <div class="table-responsive">
+              <table class="table table-sm align-middle mb-0">
+                <thead>
+                  <tr>
+                    <th>Class</th>
+                    <th>Enrollment program (record)</th>
+                    <th>Class program(s) now</th>
+                    <th>Status</th>
+                    <th>Rollback impact</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <% classEnrollmentReviewRows.forEach(function (row) { %>
+                    <tr class="<%= row.rollbackImpact === 'stale' ? 'table-warning-subtle' : '' %>">
+                      <td>
+                        <div class="fw-bold"><%= row.classLabel || row.classId %></div>
+                        <div class="font-monospace small text-muted"><%= row.classId || '-' %></div>
+                      </td>
+                      <td>
+                        <div><%= row.enrollmentProgramLabel || '-' %></div>
+                        <div class="font-monospace small text-muted"><%= row.enrollmentProgramId || '-' %></div>
+                      </td>
+                      <td class="small"><%= row.classCurrentProgramsLabel || '-' %></td>
+                      <td><span class="badge bg-light text-dark border text-capitalize"><%= row.status || '-' %></span></td>
+                      <td>
+                        <% if (row.rollbackImpact === 'blocks') { %>
+                          <span class="badge bg-danger">Blocks rollback</span>
+                        <% } else if (row.rollbackImpact === 'stale') { %>
+                          <span class="badge bg-warning text-dark">Outdated — class no longer uses this program</span>
+                        <% } else if (!row.isBlockingStatus) { %>
+                          <span class="badge bg-secondary">Inactive enrollment</span>
+                        <% } else { %>
+                          <span class="text-muted">—</span>
+                        <% } %>
+                      </td>
+                    </tr>
+                  <% }) %>
+                </tbody>
+              </table>
             </div>
           </div>
         </div>

@@ -3,6 +3,8 @@
   const scheduleAccess = (typeof viewerScheduleAccess !== 'undefined' && viewerScheduleAccess) ? viewerScheduleAccess : {};
   const canDragCreateSessions = caps.canDragCreateSessions === true || scheduleAccess.canDragCreateSessions === true;
   const canDeleteClassSessions = caps.canDeleteClassSessions === true || scheduleAccess.canDeleteClassSessions === true;
+  const includeTeacherClassPickerModal = (typeof showTeacherClassListModal !== 'undefined' && showTeacherClassListModal === true)
+    || (typeof includeClassCreateFromTemplateModal !== 'undefined' && includeClassCreateFromTemplateModal === true);
 %>
 <% if (canDragCreateSessions) { %>
 <%- include('school/partials/scheduleDraftSessionContextMenu') %>
@@ -101,33 +103,10 @@
   </div>
 </div>
 
-<div class="modal fade" id="scheduleClassPickerModal" tabindex="-1" aria-hidden="true" aria-labelledby="scheduleClassPickerModalTitle">
-  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable schedule-class-picker-dialog">
-    <div class="modal-content schedule-class-picker-content">
-      <div class="modal-header schedule-class-picker-header border-0 pb-0">
-        <div class="pe-3">
-          <h5 class="modal-title mb-1" id="scheduleClassPickerModalTitle">
-            <i class="bi bi-easel-fill text-primary me-2" aria-hidden="true"></i>Select class
-          </h5>
-          <p class="small text-muted mb-0" id="scheduleClassPickerSubtitle">Choose a class to stage sessions for.</p>
-        </div>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-      </div>
-      <div class="modal-body schedule-class-picker-body pt-3">
-        <div class="schedule-class-picker-search-wrap mb-3">
-          <i class="bi bi-search schedule-class-picker-search-icon" aria-hidden="true"></i>
-          <input type="search" class="form-control schedule-class-picker-search" id="scheduleClassPickerSearch" placeholder="Search by title, code, program, or ID..." autocomplete="off">
-        </div>
-        <div id="scheduleClassPickerEmpty" class="d-none schedule-class-picker-empty text-center text-muted">
-          <i class="bi bi-inbox fs-2 opacity-25 d-block mb-2" aria-hidden="true"></i>
-          <div class="fw-semibold">No active classes found</div>
-          <div class="small mt-1">This teacher has no active instructor classes in the current organization.</div>
-        </div>
-        <div id="scheduleClassPickerList" class="schedule-class-picker-list" role="listbox" aria-label="Classes"></div>
-      </div>
-    </div>
-  </div>
-</div>
+<% } %>
+
+<% if (canDragCreateSessions || includeTeacherClassPickerModal) { %>
+<%- include('school/schedule/partials/scheduleClassPickerModal') %>
 <% } %>
 
 <% if (canDeleteClassSessions) { %>

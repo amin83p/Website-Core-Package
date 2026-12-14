@@ -2,6 +2,7 @@ function getSchoolDataService() {
   return require('./schoolDataService');
 }
 const schoolRepositories = require('../../repositories/school');
+const programRegistrationClassEnrollmentReviewService = require('./programRegistrationClassEnrollmentReviewService');
 const postingPolicyService = require('./postingPolicyService');
 const academicSnapshotService = require('./academicSnapshotService');
 const indexService = require('./schoolIndexService');
@@ -1328,14 +1329,14 @@ const registrationIntegrityService = {
 
     const studentId = String(registration?.studentId || '').trim();
     const programId = String(registration?.programId || '').trim();
-    const classDependentCount = await schoolRepositories.classEnrollmentPeriods.countBlockingByStudentAndProgram(
+    const classDependentCount = await programRegistrationClassEnrollmentReviewService.countBlockingClassEnrollments(
       studentId,
       programId,
       { orgId: activeOrgId }
     );
     if (classDependentCount <= 0) return;
 
-    const classDependentPreview = await schoolRepositories.classEnrollmentPeriods.findBlockingByStudentAndProgram(
+    const classDependentPreview = await programRegistrationClassEnrollmentReviewService.findBlockingClassEnrollments(
       studentId,
       programId,
       { orgId: activeOrgId, limit: 5 }
@@ -1410,16 +1411,16 @@ const registrationIntegrityService = {
 
     const studentId = String(registration?.studentId || '').trim();
     const programId = String(registration?.programId || '').trim();
-    const classDependentCount = await schoolRepositories.classEnrollmentPeriods.countBlockingByStudentAndProgram(
+    const classDependentCount = await programRegistrationClassEnrollmentReviewService.countBlockingClassEnrollments(
       studentId,
       programId,
-      { orgId: orgScope }
+      { orgId: orgScope, reqUser }
     );
     if (classDependentCount > 0) {
-      const classDependentPreview = await schoolRepositories.classEnrollmentPeriods.findBlockingByStudentAndProgram(
+      const classDependentPreview = await programRegistrationClassEnrollmentReviewService.findBlockingClassEnrollments(
         studentId,
         programId,
-        { orgId: orgScope, limit: 5 }
+        { orgId: orgScope, reqUser, limit: 5 }
       );
       const classExamples = formatDependentClassEnrollmentExamples(classDependentPreview);
       throw new Error(

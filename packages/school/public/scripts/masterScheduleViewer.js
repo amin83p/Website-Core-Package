@@ -599,11 +599,46 @@
         return '';
     }
 
+    function resolveScheduleSoloStudentDisplayName(event) {
+        if (event?.isDraft === true && stagedSessionHasPendingEnrollment(event)) return '';
+        const rawName = normalizeScheduleTooltipValue(event?.soloStudentName || event?.singleStudentName);
+        if (!rawName || isScheduleOpaqueLabel(rawName, event?.soloStudentId, event?.soloStudentPersonId)) return '';
+        return rawName;
+    }
+
+    function resolveScheduleEventClassMaxCapacity(event) {
+        const fromEvent = Number(event?.classMaxCapacity);
+        if (fromEvent === 1) return 1;
+        const classId = String(event?.classId || '').trim();
+        if (!classId) return Number.NaN;
+        const match = (scheduleState.activeClasses || []).find((row) => String(row?.id || '').trim() === classId);
+        const cap = Number(match?.maxCapacity ?? match?.lifecycle?.maxCapacity);
+        return Number.isFinite(cap) ? cap : Number.NaN;
+    }
+
+    function scheduleEventShowsOneOnOneStudentName(event) {
+        if (event?.isOneOnOneClass === true) return true;
+        if (Boolean(String(event?.soloStudentId || '').trim())) return true;
+        return resolveScheduleEventClassMaxCapacity(event) === 1;
+    }
+
+    function appendOneOnOneStudentToCardTitle(baseTitle, event) {
+        if (!scheduleEventShowsOneOnOneStudentName(event)) return String(baseTitle || '').trim();
+        const studentName = resolveScheduleSoloStudentDisplayName(event);
+        if (!studentName) return String(baseTitle || '').trim();
+        const base = String(baseTitle || '').trim();
+        if (!base) return studentName;
+        if (base === studentName || base.includes(studentName)) return base;
+        return `${base} · ${studentName}`;
+    }
+
     function getScheduleEventCardDisplayTitle(event) {
         if (isReportScheduleEvent(event)) return getEventTitle(event);
         if (isClassSessionScheduleEvent(event) || event?.isDraft === true) {
             const dept = resolveScheduleEventDepartmentLabel(event);
             if (dept) return dept;
+            const classLabel = String(event?.className || event?.title || '').trim();
+            if (classLabel) return classLabel;
         }
         return getEventTitle(event);
     }
@@ -723,9 +758,8 @@
         return text;
     }
     function scheduleSoloStudentHtml(event) {
-        if (event?.isDraft === true && stagedSessionHasPendingEnrollment(event)) return '';
-        const rawName = normalizeScheduleTooltipValue(event?.soloStudentName || event?.singleStudentName);
-        const name = rawName && !isScheduleOpaqueLabel(rawName, event?.soloStudentId, event?.soloStudentPersonId) ? rawName : '';
+        if (scheduleEventShowsOneOnOneStudentName(event)) return '';
+        const name = resolveScheduleSoloStudentDisplayName(event);
         if (!name) return '';
         return `<div class="schedule-event-student"><i class="bi bi-person-check-fill" aria-hidden="true"></i><span>${escapeHtml(name)}</span></div>`;
     }
@@ -795,15 +829,28 @@
         return `${start} – ${end}`;
     }
 
-    function buildScheduleEventTimeRangeHtml(startStr, endStr) {
+    function buildScheduleEventTimeRangeHtml(startStr, endStr, event = null) {
         const start = formatScheduleCardClockTime(startStr);
         const end = formatScheduleCardClockTime(endStr);
         const rangeLabel = formatScheduleClockRange(startStr, endStr);
         const startHtml = escapeHtml(start || '-');
+        const studentLine = event && scheduleEventShowsOneOnOneStudentName(event)
+            ? resolveScheduleSoloStudentDisplayName(event)
+            : '';
+        const studentHtml = studentLine
+            ? `<span class="schedule-event-time-student-line">${escapeHtml(studentLine)}</span>`
+            : '';
         if (!end || end === start) {
-            return `<span class="schedule-event-time schedule-event-time-stacked" aria-label="${escapeHtml(rangeLabel)}"><span class="schedule-event-time-start">${startHtml}</span></span>`;
+            return `<span class="schedule-event-time-wrap"><span class="schedule-event-time schedule-event-time-stacked" aria-label="${escapeHtml(rangeLabel)}"><span class="schedule-event-time-start">${startHtml}</span></span>${studentHtml}</span>`;
         }
-        return `<span class="schedule-event-time schedule-event-time-stacked" aria-label="${escapeHtml(rangeLabel)}"><span class="schedule-event-time-start">${startHtml}</span><span class="schedule-event-time-end">${escapeHtml(end)}</span></span>`;
+        return `<span class="schedule-event-time-wrap"><span class="schedule-event-time schedule-event-time-stacked" aria-label="${escapeHtml(rangeLabel)}"><span class="schedule-event-time-start">${startHtml}</span><span class="schedule-event-time-end">${escapeHtml(end)}</span></span>${studentHtml}</span>`;
+    }
+
+    function buildScheduleSessionTooltipSessionLabel(event) {
+        if (!isClassSessionScheduleEvent(event) && event?.isDraft !== true) return getEventTitle(event);
+        const classLabel = String(event?.className || event?.title || '').trim();
+        const dept = resolveScheduleEventDepartmentLabel(event);
+        return dept || classLabel || getEventTitle(event);
     }
 
     function formatScheduleDateLabel(dateStr) {
@@ -856,7 +903,7 @@
             const classLabel = getScheduleReportClassLabel(event);
             if (classLabel) addDetail('Class', classLabel);
         } else {
-            addDetail('Session', getEventTitle(event));
+            addDetail('Session', buildScheduleSessionTooltipSessionLabel(event));
             const embeddedReports = getEmbeddedReportTooltipLine(event);
             if (embeddedReports) addDetail('Reports', embeddedReports);
         }
@@ -868,7 +915,9 @@
         addDetail('Status', scan?.scanLabel || formatStatusLabel(event?.status));
         addDetail('Role', role);
         addDetail('Person', event?.personName || event?.teacherName || event?.studentName);
-        addDetail('Student', event?.soloStudentName || event?.singleStudentName);
+        if (scheduleEventShowsOneOnOneStudentName(event)) {
+            addDetail('Student', resolveScheduleSoloStudentDisplayName(event));
+        }
         addDetail('Room', event?.room || event?.roomName || event?.location);
         addDetail('Cases', caseSummary);
         if (event?.hasOverlap) addDetail('Conflict', 'Overlaps another scheduled item');
@@ -1343,9 +1392,19 @@
         refreshScheduleActiveView();
     }
 
+    function isScheduleSyntheticEntityLabel(label) {
+        const cleaned = String(label || '').trim();
+        if (!cleaned) return true;
+        if (/^CEP-/i.test(cleaned)) return true;
+        if (/^SES[-_]/i.test(cleaned)) return true;
+        if (/^CLS[-_]/i.test(cleaned)) return true;
+        return false;
+    }
+
     function isScheduleOpaqueLabel(label, ...candidateIds) {
         const cleaned = String(label || '').trim();
         if (!cleaned) return true;
+        if (isScheduleSyntheticEntityLabel(cleaned)) return true;
         if (/^[0-9]+$/.test(cleaned)) return true;
         return candidateIds.some((id) => {
             const candidate = String(id || '').trim();
@@ -5442,6 +5501,11 @@
         createClassFromTemplateRailHandler = typeof handler === 'function' ? handler : null;
     }
 
+    let teacherClassesRailHandler = null;
+    function bindTeacherClassesRail(handler) {
+        teacherClassesRailHandler = typeof handler === 'function' ? handler : null;
+    }
+
     let claimNumbersRailHandler = null;
     function bindClaimNumbersRail(handler) {
         claimNumbersRailHandler = typeof handler === 'function' ? handler : null;
@@ -6893,6 +6957,9 @@
             }
             if (action === 'create-class-from-template' && typeof createClassFromTemplateRailHandler === 'function') {
                 void createClassFromTemplateRailHandler();
+            }
+            if (action === 'list-teacher-classes' && typeof teacherClassesRailHandler === 'function') {
+                void teacherClassesRailHandler();
             }
             if (action === 'claim-numbers' && typeof claimNumbersRailHandler === 'function') {
                 void claimNumbersRailHandler();
@@ -8698,7 +8765,9 @@ if (canLoadAllSchedules) {
     function renderSingleDayListEventRow(ev, { hideTime = false } = {}) {
         const scd = window.ScheduleCompletionDisplay;
         const leaveEvent = isLeaveEvent(ev);
-        const eventTitle = getEventTitle(ev);
+        const eventTitle = isClassSessionScheduleEvent(ev) || ev?.isDraft === true
+            ? getScheduleEventCardDisplayTitle(ev)
+            : getEventTitle(ev);
         const scan = scd ? scd.resolveScheduleCompletionScan(ev, sessionStatusMetaMap) : null;
         const rowClasses = scd
             ? scd.buildScheduleRowClasses(scan, `event-row ${ev?.hasOverlap ? 'overlap' : ''}`)
@@ -8905,7 +8974,7 @@ if (canLoadAllSchedules) {
                              ${embeddedReportBadges}
                              ${caseBadge ? `<div class="mt-1">${caseBadge}</div>` : ''}
                              <div class="event-meta x-small">
-                    ${buildScheduleEventTimeRangeHtml(ev.start, ev.end)}
+                    ${buildScheduleEventTimeRangeHtml(ev.start, ev.end, ev)}
                                 ${makeupBadge}
                              </div>
                              ${soloStudentHtml}
@@ -8958,7 +9027,7 @@ if (canLoadAllSchedules) {
                          ${embeddedReportBadges}
                          ${caseBadge ? `<div class="mt-1">${caseBadge}</div>` : ''}
                          <div class="event-meta x-small">
-                    ${buildScheduleEventTimeRangeHtml(ev.start, ev.end)}
+                    ${buildScheduleEventTimeRangeHtml(ev.start, ev.end, ev)}
                             ${makeupBadge}
                          </div>
                          ${soloStudentHtml}
@@ -8993,6 +9062,9 @@ if (canLoadAllSchedules) {
         const selectionControl = buildScheduleSelectionControlHtml(ev, { corner: 'top-right' });
         const tipLabel = buildScheduleEventTooltip(ev, sessionStatusMetaMap, scan);
         const tipStyle = scheduleStatusTipStyle(ev, sessionStatusMetaMap);
+        const compactStudentLabel = scheduleEventShowsOneOnOneStudentName(ev)
+            ? resolveScheduleSoloStudentDisplayName(ev)
+            : '';
         const inset = isTimeline ? 'position:absolute;inset:2px 2px 2px 2px;' : 'position:absolute;inset:2px;';
         return `
             <div class="${blockClasses}${selectedClass}${unselectableClass}${mutedClass}"
@@ -9007,6 +9079,7 @@ if (canLoadAllSchedules) {
                  ${clickHandler}>
                  ${selectionControl}
                  ${buildSchedulePartialClassReviewTimeHtml(ev.start, ev.end)}
+                 ${compactStudentLabel ? `<div class="schedule-event-title session-cal-class-review-student">${escapeHtml(compactStudentLabel)}</div>` : ''}
             </div>
         `;
     }
@@ -9839,9 +9912,16 @@ if (canLoadAllSchedules) {
     if (canSelectAnyPerson && typeof global.installMasterScheduleCreateClassFromTemplate === 'function') {
         global.installMasterScheduleCreateClassFromTemplate({
             uiAlert,
+            escapeHtml,
             bindCreateClassFromTemplateRail,
+            bindTeacherClassesRail,
             selectedScheduleRole,
-            activeSchedulePerson
+            activeSchedulePerson,
+            scheduleState,
+            canDragCreateSessions,
+            openScheduleClassPickerForEnroll,
+            setScheduleActiveClassFilter,
+            syncScheduleActiveClassChipAfterStaging
         });
     }
     if (canSelectAnyPerson && typeof global.installMasterSchedulePersonNote === 'function') {

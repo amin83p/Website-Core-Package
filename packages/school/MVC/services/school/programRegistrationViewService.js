@@ -4,6 +4,7 @@ const schoolRepositories = require('../../repositories/school');
 const programTransactionService = require('./programTransactionService');
 const registrationIntegrityService = require('./registrationIntegrityService');
 const programRegistrationDraftService = require('./programRegistrationDraftService');
+const programRegistrationClassEnrollmentReviewService = require('./programRegistrationClassEnrollmentReviewService');
 const schoolPersonAccessService = require('./schoolPersonAccessService');
 const { normalizeTransactionSummary } = require('../../models/school/registrationTransactionSummary');
 const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
@@ -106,10 +107,11 @@ function buildStudentProgramKey(studentId, programId) {
 }
 
 async function buildRegistrationSummaries(reqUser, activeOrgId, { limit = null, registrationId = '', filters = {} } = {}) {
-  const [registrations, students, programs, allTransactions, allEntries, termRegistrations, classEnrollmentPeriods] = await Promise.all([
+  const [registrations, students, programs, classes, allTransactions, allEntries, termRegistrations, classEnrollmentPeriods] = await Promise.all([
     schoolRepositories.studentProgramRegistrations.list({ query: {}, scope: { canViewAll: true } }),
     dataService.fetchAllData('students', {}, reqUser),
     dataService.fetchAllData('programs', {}, reqUser),
+    dataService.fetchAllData('classes', {}, reqUser),
     schoolRepositories.globalTransactions.list({ query: {}, scope: { canViewAll: true } }),
     schoolRepositories.academicLedger.list({ query: {}, scope: { canViewAll: true } }),
     schoolRepositories.studentTermRegistrations.list({ query: {}, scope: { canViewAll: true } }),
@@ -122,6 +124,7 @@ async function buildRegistrationSummaries(reqUser, activeOrgId, { limit = null, 
     personIds: (Array.isArray(students) ? students : []).map((student) => student.personId)
   });
   const programMap = new Map(programs.map((row) => [toPublicId(row.id), row]));
+  const classMap = new Map((Array.isArray(classes) ? classes : []).map((row) => [toPublicId(row.id), row]));
   const transactionMap = new Map(allTransactions.map((row) => [toPublicId(row.id), row]));
   const academicMap = new Map(allEntries.map((row) => [toPublicId(row.id), row]));
 
@@ -136,14 +139,16 @@ async function buildRegistrationSummaries(reqUser, activeOrgId, { limit = null, 
     });
 
   const classEnrollmentCountsByStudentProgram = new Map();
-  const isBlockingClassEnrollment = schoolRepositories.isBlockingClassEnrollmentForProgramRollback
-    || ((status) => !['withdrawn', 'cancelled', 'archived', 'error'].includes(normalizeStatus(status)));
   (classEnrollmentPeriods || [])
     .filter((row) => idsEqual(row?.orgId, activeOrgId))
     .forEach((row) => {
-      if (!isBlockingClassEnrollment(row?.status)) return;
       const key = buildStudentProgramKey(row?.studentId, row?.programId);
       if (!key) return;
+      if (!programRegistrationClassEnrollmentReviewService.enrollmentPeriodBlocksProgramRollback(
+        row,
+        row?.programId,
+        classMap
+      )) return;
       classEnrollmentCountsByStudentProgram.set(
         key,
         (classEnrollmentCountsByStudentProgram.get(key) || 0) + 1
@@ -328,8 +333,30 @@ async function buildRegistrationDetail(reqUser, activeOrgId, registrationId) {
     .map((id) => academicMap.get(toPublicId(id)))
     .filter(Boolean);
 
+  const [programsForReview, classesForReview] = await Promise.all([
+    dataService.fetchAllData('programs', {}, reqUser),
+    dataService.fetchAllData('classes', {}, reqUser)
+  ]);
+  const programMapForReview = new Map((Array.isArray(programsForReview) ? programsForReview : [])
+    .map((row) => [toPublicId(row.id), row]));
+  const classMapForReview = new Map((Array.isArray(classesForReview) ? classesForReview : [])
+    .map((row) => [toPublicId(row.id), row]));
+  const classEnrollmentRollbackReview = await programRegistrationClassEnrollmentReviewService
+    .reviewClassEnrollmentsForProgramRollback(
+      summary.studentId,
+      summary.programId,
+      {
+        orgId: activeOrgId,
+        reqUser,
+        programMap: programMapForReview,
+        classById: classMapForReview
+      }
+    );
+
   return {
     ...summary,
+    classEnrollmentRollbackReview,
+    classEnrollmentsStaleCount: classEnrollmentRollbackReview.staleCount || 0,
     postedTransactions: recordedTransactions.filter((row) => normalizeStatus(row.status) === 'posted'),
     currentTransactions: recordedTransactions,
     pendingDraftTransactions,

@@ -332,6 +332,31 @@ html.schedule-master-schedule-page .session-cal-week-row-continuous .session-cal
     content: '–';
     margin-right: 0.15rem;
 }
+.schedule-event-time-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.12rem;
+    max-width: 100%;
+}
+.schedule-event-time-student-line {
+    display: block;
+    max-width: 100%;
+    font-size: 0.68rem;
+    font-weight: 600;
+    line-height: 1.15;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.vertical-event-block.is-partial-class-review-compact .session-cal-class-review-student,
+.event-block.is-partial-class-review-compact .session-cal-class-review-student {
+    font-size: 0.62rem;
+    font-weight: 600;
+    line-height: 1.15;
+    text-align: center;
+    width: 100%;
+    overflow-wrap: anywhere;
+}
 .schedule-event-student {
     display: flex;
     align-items: center;
@@ -1876,7 +1901,11 @@ button.schedule-loaded-at-chip.is-stale:focus {
     border-color: var(--bs-primary, #0d6efd);
     color: #fff;
 }
-.schedule-admin-week-rail-inner .schedule-admin-week-rail-class-tools-start {
+.schedule-admin-week-rail-inner .schedule-admin-week-rail-class-tools-start,
+.schedule-admin-week-rail-inner .schedule-admin-week-rail-class-tools {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
     margin-bottom: 0.35rem;
 }
 .schedule-admin-week-rail-inner .schedule-admin-week-rail-group-start {
