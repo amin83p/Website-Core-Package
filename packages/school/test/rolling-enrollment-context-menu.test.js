@@ -74,6 +74,11 @@ test('SAR/CCR/semi-monthly services attach registrationMode to class rows', () =
   const sar = read('packages/school/MVC/services/school/studentAttendanceReportService.js');
   assert.match(sar, /registrationMode:\s*payload\.registrationMode\s*\|\|\s*registrationModeKeyFromClassRow/);
   assert.match(sar, /registrationMode:\s*registrationModeKeyFromClassRow/);
+  assert.match(
+    sar,
+    /const students = \[\.\.\.studentMap\.values\(\)\]\.map\(\(row\) => finalizeStudentSummary\(row, orgPolicyCatalog/
+  );
+  assert.match(sar, /const rankByStudentId = new Map\(\)/);
   const ccr = read('packages/school/MVC/services/school/classConductReportService.js');
   assert.match(ccr, /registrationMode:\s*payload\.registrationMode\s*\|\|\s*registrationModeKeyFromClassRow/);
   const smmr = read('packages/school/MVC/services/school/schoolSemiMonthlyReportService.js');

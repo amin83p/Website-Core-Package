@@ -531,6 +531,12 @@ async function buildStudentAttendanceReportPayload(req, options = {}) {
       studentRow.classes.push(classEntry);
     });
   });
+  const students = [...studentMap.values()].map((row) => finalizeStudentSummary(row, orgPolicyCatalog, { summaryOnly }));
+  const rankByStudentId = new Map();
+  studentIds.forEach((studentId, index) => {
+    const key = String(studentId || '').trim();
+    if (key) rankByStudentId.set(key, index);
+  });
   students.sort((a, b) => {
     const aKey = String(a.studentRecordId || '').trim();
     const bKey = String(b.studentRecordId || '').trim();
