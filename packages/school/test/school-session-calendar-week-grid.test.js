@@ -31,6 +31,36 @@ test('buildWeekBlocks pads partial weeks with inRange flags', () => {
   assert.equal(week.days[4].inRange, true);
 });
 
+test('resolveFortnightGridSpan covers full padded grid for partial fortnights', () => {
+  const core = loadSessionCalendarCore();
+  const span = core.resolveFortnightGridSpan('2026-12-01', '2026-12-15');
+  assert.equal(span.startDate, '2026-11-30');
+  assert.equal(span.endDate, '2026-12-27');
+});
+
+test('buildFortnightRangeBlocks uses fixed Monday-aligned 14-day rows', () => {
+  const core = loadSessionCalendarCore();
+  const blocks = core.buildFortnightRangeBlocks(
+    { startDate: '2026-01-10', endDate: '2026-01-24' },
+    { filterStartDate: '2026-01-10', filterEndDate: '2026-01-24' }
+  );
+  assert.equal(blocks.length, 2);
+  blocks.forEach((block) => {
+    assert.equal(block.days.length, 14);
+    assert.equal(block.weekStart, block.days[0].date);
+    assert.equal(block.weekEnd, block.days[13].date);
+  });
+  assert.equal(blocks[0].weekStart, '2026-01-05');
+  const single = core.buildFortnightRangeBlocks(
+    { startDate: '2026-01-13', endDate: '2026-01-16' },
+    { filterStartDate: '2026-01-13', filterEndDate: '2026-01-16' }
+  );
+  assert.equal(single.length, 1);
+  assert.equal(single[0].days.length, 14);
+  assert.equal(single[0].days.filter((d) => d.inRange).length, 4);
+  assert.equal(single[0].days[0].inRange, false);
+});
+
 test('filterWeekDaysForDisplay keeps out-of-range padding when hiding empty days', () => {
   const core = loadSessionCalendarCore();
   const days = [
@@ -141,6 +171,31 @@ test('renderVerticalWeekGrid gives solo sessions full width when other overlaps 
   assert.match(soloC, /width:calc\(100% - 4px\)/);
   assert.match(overlapA, /data-track-count="2"/);
   assert.match(overlapA, /is-overlap-lane/);
+});
+
+test('renderHorizontalWeekGrid uses fortnight blocks when fortnightRangeBlocks is set', () => {
+  const core = loadSessionCalendarCore();
+  const container = {
+    style: { setProperty() {} },
+    classList: { toggle() {} },
+    dataset: {},
+    innerHTML: ''
+  };
+  const eventsByDate = {
+    '2026-01-13': [{ sessionId: 'A', date: '2026-01-13', start: '09:00', end: '10:00' }],
+    '2026-01-20': [{ sessionId: 'B', date: '2026-01-20', start: '10:00', end: '11:00' }]
+  };
+  const ok = core.renderHorizontalWeekGrid(eventsByDate, container, null, {
+    viewRange: { startDate: '2026-01-05', endDate: '2026-01-25' },
+    filterStartDate: '2026-01-13',
+    filterEndDate: '2026-01-20',
+    fortnightRangeBlocks: true,
+    enableTimeHover: false,
+    buildPositionedBlockHtml: (ev) => `<span data-test-session="${ev.sessionId}"></span>`
+  });
+  assert.equal(ok, true);
+  assert.match(container.innerHTML, /session-cal-week-row-continuous/);
+  assert.equal(container.dataset.sessionVisibleDayCount, '14');
 });
 
 test('renderVerticalWeekGrid uses custom block builder callback', () => {

@@ -192,23 +192,95 @@
         return 76;
     }
 
-    function computeAdminFortnightFitDayWidth(container) {
+    function readFortnightVisibleDayCount(container) {
+        const fromDataset = Number(container?.dataset?.sessionVisibleDayCount || '');
+        if (Number.isFinite(fromDataset) && fromDataset > 0) {
+            return Math.max(1, Math.min(SCHEDULE_FORTNIGHT_DAY_COUNT, Math.floor(fromDataset)));
+        }
+        return SCHEDULE_FORTNIGHT_DAY_COUNT;
+    }
+
+    function computeAdminHorizontalFortnightTrackStep(eventsByDate, gridOptions = {}) {
+        const core = scheduleCalendarCore;
+        if (!core?.assignTracks || !core?.buildFortnightRangeBlocks) {
+            return 42;
+        }
+        const viewRange = gridOptions.viewRange || {};
+        const blockOptions = {
+            filterStartDate: gridOptions.filterStartDate || viewRange.startDate,
+            filterEndDate: gridOptions.filterEndDate || viewRange.endDate
+        };
+        const blocks = core.buildFortnightRangeBlocks(viewRange, blockOptions);
+        if (!blocks.length) return 42;
+        const bounds = {
+            timelineStartHour: gridOptions.timelineStartHour,
+            timelineEndHour: gridOptions.timelineEndHour
+        };
+        const filterEmptyDays = gridOptions.filterEmptyDays === true;
+        const hideAllEmpty = gridOptions.fortnightHideAllEmptyDays === true;
+        const fortnightOverhead = 118;
+        const dayRowPad = 6;
+        const available = Math.max(200, getScheduleFortnightRowHeight('timeline') - fortnightOverhead - 8);
+        const minStep = 28;
+        const maxStep = 64;
+
+        const resolveDays = (week) => {
+            if (hideAllEmpty) {
+                return (Array.isArray(week.days) ? week.days : []).filter(
+                    (day) => ((eventsByDate || {})[day?.date] || []).length > 0
+                );
+            }
+            if (filterEmptyDays && core.filterWeekDaysForDisplay) {
+                return core.filterWeekDaysForDisplay(week.days, eventsByDate, true);
+            }
+            return Array.isArray(week.days) ? week.days : [];
+        };
+
+        for (let step = maxStep; step >= minStep; step -= 1) {
+            let fitsAllBlocks = true;
+            let worstTotal = 0;
+            blocks.forEach((week) => {
+                let blockTotal = 0;
+                resolveDays(week).forEach((day) => {
+                    const dayEvents = ((eventsByDate || {})[day.date] || []).slice();
+                    const tracks = core.assignTracks(dayEvents, bounds);
+                    const trackCount = Math.max(1, tracks.length);
+                    blockTotal += (trackCount * step) + dayRowPad;
+                });
+                worstTotal = Math.max(worstTotal, blockTotal);
+                if (blockTotal > available) fitsAllBlocks = false;
+            });
+            if (fitsAllBlocks) {
+                return step;
+            }
+        }
+        return minStep;
+    }
+
+    function computeAdminFortnightFitDayWidth(container, dayCountOverride) {
         const narrowViewport = isScheduleNarrowViewport();
         const width = measureScheduleWeekGridHostWidth(container);
-        if (!width) return { fits: true, dayWidth: SCHEDULE_MIN_DAY_WIDTH, available: 0 };
+        const dayCount = Math.max(
+            1,
+            Math.min(
+                SCHEDULE_FORTNIGHT_DAY_COUNT,
+                Number(dayCountOverride) || readFortnightVisibleDayCount(container)
+            )
+        );
+        if (!width) return { fits: true, dayWidth: SCHEDULE_MIN_DAY_WIDTH, available: 0, dayCount };
         const gutter = resolveScheduleFortnightGutterWidth(narrowViewport);
         const padding = narrowViewport ? 6 : 24;
         const minDay = SCHEDULE_FORTNIGHT_MIN_DAY_WIDTH;
         const available = Math.max(0, width - gutter - padding);
-        const dayWidth = Math.max(minDay, Math.floor(available / SCHEDULE_FORTNIGHT_DAY_COUNT));
-        const fits = Math.floor(available / SCHEDULE_FORTNIGHT_DAY_COUNT) >= minDay;
-        return { fits, dayWidth, available, gutter, minDay };
+        const dayWidth = Math.max(minDay, Math.floor(available / dayCount));
+        const fits = Math.floor(available / dayCount) >= minDay;
+        return { fits, dayWidth, available, gutter, minDay, dayCount };
     }
 
     function adminFortnightRangeEligibleForMode(mode) {
         if (!canSelectAnyPerson) return false;
         const viewMode = String(mode || normalizedScheduleViewMode() || '').trim();
-        if (viewMode !== 'verticalTimeline') return false;
+        if (viewMode !== 'verticalTimeline' && viewMode !== 'timeline') return false;
         return estimateScheduleWeekCountForRange() >= 2;
     }
 
@@ -217,9 +289,7 @@
     }
 
     function shouldUseAdminFortnightRangeLayout(mode) {
-        if (!adminFortnightRangeEligibleForMode(mode)) return false;
-        const container = document.getElementById('visualDisplayArea');
-        return adminFortnightWouldFitAtCurrentWidth(container);
+        return adminFortnightRangeEligibleForMode(mode);
     }
 
     function readScheduleDateRangeMenuToken() {
@@ -231,7 +301,8 @@
     function syncResponsiveAdminScheduleRange() {
         if (!canSelectAnyPerson) return false;
         const mode = normalizedScheduleViewMode();
-        if (mode !== 'verticalTimeline') return false;
+        if (mode !== 'verticalTimeline' && mode !== 'timeline') return false;
+        if (adminFortnightRangeEligibleForMode(mode)) return false;
         const container = document.getElementById('visualDisplayArea');
         const days = scheduleRangeInclusiveDayCount();
         const fortnightWouldFit = adminFortnightWouldFitAtCurrentWidth(container);
@@ -264,9 +335,31 @@
         return false;
     }
 
+    function resolveScheduleFortnightGridRange(range) {
+        if (scheduleCalendarCore?.resolveFortnightGridSpan) {
+            return scheduleCalendarCore.resolveFortnightGridSpan(range?.startDate, range?.endDate);
+        }
+        const filterStart = scheduleCalendarCore?.normalizeDateOnly?.(range?.startDate) || String(range?.startDate || '').trim();
+        const filterEnd = scheduleCalendarCore?.normalizeDateOnly?.(range?.endDate) || String(range?.endDate || '').trim();
+        return { startDate: filterStart, endDate: filterEnd };
+    }
+
+    function getSchedulePersonFetchRange() {
+        const filter = getScheduleRange();
+        if (!shouldUseAdminFortnightRangeLayout(normalizedScheduleViewMode())) {
+            return { startDate: filter.startDate, endDate: filter.endDate };
+        }
+        return resolveScheduleFortnightGridRange(filter);
+    }
+
     function estimateAdminFortnightRowCount() {
-        const days = scheduleRangeInclusiveDayCount();
-        return Math.max(1, Math.ceil(days / 14));
+        const grid = resolveScheduleFortnightGridRange(getScheduleRange());
+        if (!grid.startDate || !grid.endDate || !scheduleCalendarCore?.daysBetweenInclusive) {
+            const days = scheduleRangeInclusiveDayCount();
+            return Math.max(1, Math.ceil(days / 14));
+        }
+        const totalDays = scheduleCalendarCore.daysBetweenInclusive(grid.startDate, grid.endDate);
+        return Math.max(1, Math.ceil(totalDays / 14));
     }
 
     function resolveScheduleGridWeekMetrics(weekCountOverride, mode) {
@@ -658,10 +751,17 @@
 
     function applyHorizontalTimelineTrackLayout(container, trackStep) {
         if (!container) return false;
-        const step = Math.max(60, Math.min(140, Math.round(Number(trackStep) || 76)));
+        const compact = container.classList.contains('schedule-horizontal-timeline-compact');
+        const stepMin = compact ? 28 : 60;
+        const step = Math.max(stepMin, Math.min(140, Math.round(Number(trackStep) || 76)));
         container.style.setProperty('--session-timeline-track-step', `${step}px`);
         const tracks = container.querySelectorAll('.session-cal-timeline-track');
         if (!tracks.length) return false;
+        const dayRowMin = compact ? 26 : 72;
+        const lanePad = compact ? 6 : 12;
+        const topInset = compact ? 2 : 4;
+        const blockMin = compact ? 22 : 48;
+        const blockInset = compact ? 4 : 8;
         tracks.forEach((track) => {
             const blocks = track.querySelectorAll('.session-cal-positioned-horizontal');
             let maxTrackIndex = 0;
@@ -669,13 +769,13 @@
                 const idx = Number(block.getAttribute('data-track-index'));
                 const trackIndex = Number.isFinite(idx) ? idx : 0;
                 maxTrackIndex = Math.max(maxTrackIndex, trackIndex);
-                const blockHeight = Math.max(48, step - 8);
-                block.style.top = `${(trackIndex * step) + 4}px`;
+                const blockHeight = Math.max(blockMin, step - blockInset);
+                block.style.top = `${(trackIndex * step) + topInset}px`;
                 block.style.height = `${blockHeight}px`;
                 block.style.minHeight = `${blockHeight}px`;
             });
             const trackCount = Math.max(1, maxTrackIndex + 1);
-            track.style.height = `${Math.max(72, trackCount * step + 12)}px`;
+            track.style.height = `${Math.max(dayRowMin, trackCount * step + lanePad)}px`;
         });
         return true;
     }
@@ -1183,6 +1283,33 @@
     const SCHEDULE_GRID_WEEK_OVERHEAD = 112;
     const SCHEDULE_GRID_TARGET_HOUR_HEIGHT = 48;
     const SCHEDULE_GRID_PER_WEEK_HEIGHT = SCHEDULE_GRID_WEEK_OVERHEAD + (SCHEDULE_DEFAULT_HOUR_SLOTS * SCHEDULE_GRID_TARGET_HOUR_HEIGHT);
+    /** Fixed pixel height per admin fortnight card — vertical (display hours resize slots, not the card). */
+    const SCHEDULE_FORTNIGHT_ROW_TARGET_HOUR_HEIGHT = 44;
+    const SCHEDULE_FORTNIGHT_ROW_HEIGHT = SCHEDULE_GRID_WEEK_OVERHEAD
+        + (SCHEDULE_DEFAULT_HOUR_SLOTS * SCHEDULE_FORTNIGHT_ROW_TARGET_HOUR_HEIGHT);
+    /** Taller fortnight card for horizontal timeline (14 day rows + time header). */
+    const SCHEDULE_FORTNIGHT_HORIZONTAL_DAY_ROW_HEIGHT = 56;
+    const SCHEDULE_FORTNIGHT_HORIZONTAL_TIMELINE_CHROME = 96;
+    const SCHEDULE_FORTNIGHT_HORIZONTAL_ROW_HEIGHT = SCHEDULE_GRID_WEEK_OVERHEAD
+        + (SCHEDULE_FORTNIGHT_DAY_COUNT * SCHEDULE_FORTNIGHT_HORIZONTAL_DAY_ROW_HEIGHT)
+        + SCHEDULE_FORTNIGHT_HORIZONTAL_TIMELINE_CHROME;
+    const SCHEDULE_FORTNIGHT_STACK_GAP = 14;
+    const SCHEDULE_FORTNIGHT_STACK_PAD = 32;
+
+    function getScheduleFortnightRowHeight(mode = normalizedScheduleViewMode()) {
+        const resolvedMode = resolveScheduleViewMode(mode);
+        if (resolvedMode === 'timeline' && shouldUseAdminFortnightRangeLayout(resolvedMode)) {
+            return SCHEDULE_FORTNIGHT_HORIZONTAL_ROW_HEIGHT;
+        }
+        return SCHEDULE_FORTNIGHT_ROW_HEIGHT;
+    }
+
+    function computeAdminFortnightGridHostHeight(layoutWeekRows = 1, mode = normalizedScheduleViewMode()) {
+        const rows = Math.max(1, Number(layoutWeekRows) || 1);
+        const rowHeight = getScheduleFortnightRowHeight(mode);
+        if (rows <= 1) return rowHeight;
+        return (rows * rowHeight) + ((rows - 1) * SCHEDULE_FORTNIGHT_STACK_GAP) + SCHEDULE_FORTNIGHT_STACK_PAD;
+    }
     let scheduleGridResizeObserver = null;
 
     function readTimelinePresetFromPrefs(prefs = {}) {
@@ -1557,8 +1684,16 @@
         }
     }
 
+    function getScheduleHolidayFetchRange() {
+        const filter = getScheduleRange();
+        if (shouldUseAdminFortnightRangeLayout(normalizedScheduleViewMode())) {
+            return resolveScheduleFortnightGridRange(filter);
+        }
+        return { startDate: filter.startDate, endDate: filter.endDate };
+    }
+
     async function syncScheduleHolidayDates() {
-        const range = getScheduleRange();
+        const range = getScheduleHolidayFetchRange();
         const key = scheduleHolidayRangeKey(range.startDate, range.endDate);
         if (!key) {
             scheduleState.holidayDateSet = new Set();
@@ -2793,7 +2928,7 @@
             .map(normalizeScheduleSessionRefRow)
             .filter((row) => row.classId && row.sessionId);
         if (!ids.length || !refs.length) return { updates: [] };
-        const range = getScheduleRange();
+        const fetchRange = getSchedulePersonFetchRange();
         const rolesByPersonId = {};
         scheduleState.persons.forEach((person) => {
             if (!person?.id || !ids.includes(person.id)) return;
@@ -2810,8 +2945,8 @@
             },
             body: JSON.stringify({
                 personIds: ids,
-                startDate: range.startDate,
-                endDate: range.endDate,
+                startDate: fetchRange.startDate,
+                endDate: fetchRange.endDate,
                 sessionRefs: refs,
                 rolesByPersonId
             })
@@ -6509,7 +6644,42 @@
             container.classList.add('session-cal-auto-day-width');
             container.classList.remove('schedule-week-grid-manual-day-width');
             container.classList.remove('schedule-week-grid-manual-track-height');
+            clearFortnightManualDayColumnSizing(container);
         }
+    }
+
+    function applyScheduleDaySizeAutoFit() {
+        resetScheduleWeekGridUserSizing();
+        const mode = normalizedScheduleViewMode();
+        const container = document.getElementById('visualDisplayArea');
+        if (isAdminHorizontalFortnightCompactMode(mode)) {
+            scheduleState.adminHorizontalFortnightTrackStep = null;
+            refreshScheduleActiveView();
+            requestAnimationFrame(() => {
+                applyScheduleWeekGridLayout(mode);
+                syncScheduleWidthControlDisplay(undefined, mode);
+            });
+            closeScheduleDaySizePopover();
+            return;
+        }
+        if (container?.classList.contains('schedule-week-grid-host')) {
+            if (shouldUseAdminFortnightRangeLayout(mode) && mode === 'verticalTimeline') {
+                refreshScheduleActiveView();
+                requestAnimationFrame(() => applyScheduleWeekGridLayout(mode));
+            } else {
+                applyScheduleWeekGridLayout(mode);
+            }
+            const fitWidth = Number(String(container.style.getPropertyValue('--session-day-width') || '').replace('px', '').trim());
+            if (Number.isFinite(fitWidth) && fitWidth > 0) {
+                syncScheduleWidthControlDisplay(fitWidth, mode);
+            } else {
+                syncScheduleWidthControlDisplay(undefined, mode);
+            }
+        } else {
+            refreshScheduleActiveView();
+            syncScheduleWidthControlDisplay(undefined, mode);
+        }
+        closeScheduleDaySizePopover();
     }
 
     function readScheduleVerticalDayWidth() {
@@ -6555,7 +6725,7 @@
     if (scheduleState.verticalDayWidthUserAdjusted && isScheduleWeekGridMode(scheduleState.viewMode) && scheduleState.viewMode !== 'timeline') {
         applyScheduleDayWidth(readScheduleVerticalDayWidth(), { mode: 'verticalTimeline' });
     }
-    if (scheduleState.horizontalSliderUserAdjusted && scheduleState.viewMode === 'timeline') {
+    if (scheduleState.horizontalSliderUserAdjusted && scheduleState.viewMode === 'timeline' && !isAdminHorizontalFortnightCompactMode('timeline')) {
         applyScheduleDayWidth(readScheduleHorizontalSliderWidth(), { mode: 'timeline' });
     }
 
@@ -6567,10 +6737,122 @@
         return saveScheduleSliderValueForMode(normalizedScheduleViewMode(), width);
     }
 
+    function clearFortnightManualDayColumnSizing(container) {
+        if (!container) return;
+        const selectors = [
+            '.session-cal-week-row-continuous .session-cal-day-header',
+            '.session-cal-week-row-continuous .session-cal-day-cell',
+            '.session-cal-week-row-continuous .session-cal-day-header-row',
+            '.session-cal-week-row-continuous .session-cal-days-row'
+        ];
+        selectors.forEach((selector) => {
+            container.querySelectorAll(selector).forEach((el) => {
+                el.style.removeProperty('flex');
+                el.style.removeProperty('min-width');
+                el.style.removeProperty('width');
+                el.style.removeProperty('max-width');
+            });
+        });
+    }
+
+    function syncFortnightManualDayColumnSizing(container, widthPx) {
+        if (!container?.classList.contains('schedule-week-grid-continuous-range')) return;
+        if (!container.classList.contains('schedule-week-grid-manual-day-width')) {
+            clearFortnightManualDayColumnSizing(container);
+            return;
+        }
+        const w = `${clampScheduleSliderValue(widthPx)}px`;
+        container.querySelectorAll('.session-cal-week-row-continuous .session-cal-day-header, .session-cal-week-row-continuous .session-cal-day-cell').forEach((el) => {
+            el.style.flex = `0 0 ${w}`;
+            el.style.minWidth = w;
+            el.style.width = w;
+        });
+        container.querySelectorAll('.session-cal-week-row-continuous .session-cal-day-header-row, .session-cal-week-row-continuous .session-cal-days-row').forEach((row) => {
+            row.style.width = 'auto';
+            row.style.minWidth = 'max-content';
+        });
+    }
+
+    function isAdminHorizontalFortnightCompactMode(mode = normalizedScheduleViewMode()) {
+        return resolveScheduleViewMode(mode) === 'timeline' && shouldUseAdminFortnightRangeLayout(mode);
+    }
+
+    function syncFortnightVerticalManualDayScroll(container, mode) {
+        if (resolveScheduleViewMode(mode) !== 'verticalTimeline') return;
+        if (!container?.classList.contains('schedule-week-grid-manual-day-width')) return;
+        const scrollEl = container.querySelector('.session-cal-vertical-scroll');
+        const stack = container.querySelector('.session-cal-week-stack');
+        if (!scrollEl || !stack) return;
+        scrollEl.style.overflowX = 'auto';
+        scrollEl.style.overflowY = 'hidden';
+        scrollEl.style.maxWidth = '100%';
+        stack.style.width = 'max-content';
+        stack.style.minWidth = '100%';
+        container.querySelectorAll('.session-cal-week-row-continuous .session-cal-week-grid-vertical').forEach((grid) => {
+            grid.style.overflowX = 'visible';
+            grid.style.width = 'max-content';
+            grid.style.minWidth = '100%';
+        });
+    }
+
+    function tightenAdminHorizontalFortnightTrackStepIfNeeded(container) {
+        if (!container?.classList.contains('schedule-horizontal-timeline-compact')) return;
+        let step = Number(scheduleState.adminHorizontalFortnightTrackStep);
+        if (!Number.isFinite(step) || step <= 0) step = 33;
+        const rowHeight = getScheduleFortnightRowHeight('timeline');
+        const shells = container.querySelectorAll('.session-cal-week-row-continuous .session-cal-timeline-hover-shell');
+        if (!shells.length) return;
+
+        const hasOverflow = () => {
+            let overflow = false;
+            shells.forEach((shell) => {
+                if (shell.scrollHeight > shell.clientHeight + 2) overflow = true;
+            });
+            container.querySelectorAll('.session-cal-week-row-continuous.session-cal-week-row-timeline').forEach((row) => {
+                if (row.scrollHeight > rowHeight + 2) overflow = true;
+            });
+            return overflow;
+        };
+
+        for (let attempt = 0; attempt < 10 && step >= 26; attempt += 1) {
+            applyHorizontalTimelineTrackLayout(container, step);
+            if (!hasOverflow()) {
+                scheduleState.adminHorizontalFortnightTrackStep = step;
+                container.style.setProperty('--session-timeline-track-step', `${step}px`);
+                syncScheduleWidthControlDisplay(undefined, 'timeline');
+                return;
+            }
+            step -= 1;
+        }
+    }
+
     function applyScheduleDayWidth(width, options = {}) {
         const userInitiated = options.userInitiated === true;
         const mode = resolveScheduleViewMode(options.mode || normalizedScheduleViewMode());
         const resolved = clampScheduleSliderValue(width);
+        if (isAdminHorizontalFortnightCompactMode(mode)) {
+            const container = document.getElementById('visualDisplayArea');
+            if (userInitiated) {
+                saveScheduleSliderValueForMode(mode, resolved);
+                saveScheduleHorizontalSliderUserAdjusted(true);
+                container?.classList.add('schedule-week-grid-manual-track-height');
+            } else if (scheduleState.horizontalSliderUserAdjusted) {
+                container?.classList.add('schedule-week-grid-manual-track-height');
+            }
+            if (userInitiated || scheduleState.horizontalSliderUserAdjusted) {
+                const sliderWidth = userInitiated ? resolved : readScheduleHorizontalSliderWidth();
+                const step = readScheduleTrackStepFromSlider(sliderWidth, 'timeline');
+                scheduleState.adminHorizontalFortnightTrackStep = step;
+                applyHorizontalTimelineTrackLayout(container, step);
+                syncScheduleWidthControlDisplay(sliderWidth, mode);
+                return resolved;
+            }
+            const fitted = Number(scheduleState.adminHorizontalFortnightTrackStep);
+            const step = Number.isFinite(fitted) && fitted > 0 ? fitted : 33;
+            applyHorizontalTimelineTrackLayout(container, step);
+            syncScheduleWidthControlDisplay(undefined, mode);
+            return resolved;
+        }
         if (userInitiated) {
             saveScheduleSliderValueForMode(mode, resolved);
             if (mode === 'timeline') {
@@ -6585,13 +6867,17 @@
             }
         }
         if (mode === 'verticalTimeline') {
-        document.querySelector('.schedule-shell')?.style.setProperty('--schedule-day-width', `${resolved}px`);
+            document.querySelector('.schedule-shell')?.style.setProperty('--schedule-day-width', `${resolved}px`);
             const container = document.getElementById('visualDisplayArea');
-            if (container) container.style.setProperty('--session-day-width', `${resolved}px`);
+            if (container) {
+                container.style.setProperty('--session-day-width', `${resolved}px`);
+                syncFortnightManualDayColumnSizing(container, resolved);
+            }
         }
         if (mode === 'timeline') {
             const container = document.getElementById('visualDisplayArea');
-            applyHorizontalTimelineTrackLayout(container, readScheduleTrackStepFromSlider(resolved, 'timeline'));
+            const step = readScheduleTrackStepFromSlider(resolved, 'timeline');
+            applyHorizontalTimelineTrackLayout(container, step);
         }
         syncScheduleWidthControlDisplay(resolved, mode);
         return resolved;
@@ -6603,6 +6889,21 @@
         if (!input || !value) return;
         const mode = resolveScheduleViewMode(modeOverride || normalizedScheduleViewMode());
         const container = document.getElementById('visualDisplayArea');
+        if (isAdminHorizontalFortnightCompactMode(mode) && container) {
+            if (scheduleState.horizontalSliderUserAdjusted) {
+                const width = readScheduleHorizontalSliderWidth();
+                input.value = String(width);
+                value.textContent = `${readScheduleTrackStepFromSlider(width, 'timeline')}px`;
+                return;
+            }
+            const fitted = Number(scheduleState.adminHorizontalFortnightTrackStep);
+            const cssStep = Number(String(container.style.getPropertyValue('--session-timeline-track-step') || '').replace('px', '').trim());
+            const step = Number.isFinite(fitted) && fitted > 0
+                ? fitted
+                : (Number.isFinite(cssStep) && cssStep > 0 ? cssStep : 33);
+            value.textContent = `${step}px`;
+            return;
+        }
         let width = Number(widthOverride);
         if (!Number.isFinite(width)) {
             if (mode === 'timeline') {
@@ -6651,17 +6952,20 @@
     const SCHEDULE_MOBILE_DAY_WIDTH = 62;
     const SCHEDULE_MOBILE_TIME_GUTTER_WIDTH = 44;
 
-    function computeScheduleGridViewportHeight(container, weekCount = 1, layoutWeekRowsOverride) {
+    function computeScheduleGridViewportHeight(container, weekCount = 1, layoutWeekRowsOverride, mode = normalizedScheduleViewMode()) {
         const el = container || document.getElementById('visualDisplayArea');
         if (!el) return SCHEDULE_GRID_MIN_HEIGHT;
         const top = el.getBoundingClientRect().top || 0;
-        const metrics = resolveScheduleGridWeekMetrics(weekCount);
+        const metrics = resolveScheduleGridWeekMetrics(weekCount, mode);
         const weeks = Math.max(
             1,
             Number(layoutWeekRowsOverride ?? metrics.layoutWeekRows) || metrics.weekCount || 1
         );
-        const viewportRemainder = Math.max(SCHEDULE_GRID_MIN_HEIGHT, scheduleLayoutViewportHeight() - top - 16);
+        const viewportRemainder = Math.max(SCHEDULE_GRID_MIN_HEIGHT, scheduleLayoutViewportHeight() - top - 8);
         const singleWeekHeight = Math.min(viewportRemainder, SCHEDULE_GRID_SINGLE_WEEK_MAX);
+        if (metrics.fortnight) {
+            return Math.max(computeAdminFortnightGridHostHeight(weeks, mode), SCHEDULE_GRID_MIN_HEIGHT);
+        }
         if (weeks <= 1) {
             return singleWeekHeight;
         }
@@ -6692,13 +6996,25 @@
         container?.classList.remove('schedule-week-grid-fortnight-stack');
     }
 
-    function syncScheduleCalendarCardBody(weekCount, gridHeight) {
+    function syncScheduleCalendarCardBody(weekCount, gridHeight, mode) {
         const body = document.querySelector('.schedule-calendar-card-body');
         if (!body) return;
         const weeks = Math.max(1, Number(weekCount) || 1);
         const minBody = Math.max(SCHEDULE_GRID_MIN_HEIGHT, Number(gridHeight) || 0) + 16;
         body.style.minHeight = `${minBody}px`;
         body.classList.toggle('schedule-calendar-card-body-multi-week', weeks > 1);
+        const fortnightLayout = shouldUseAdminFortnightRangeLayout(mode);
+        const fortnightStack = fortnightLayout && weeks > 1;
+        body.classList.toggle('schedule-calendar-card-body-fortnight-stack', fortnightStack);
+        body.classList.toggle('schedule-calendar-card-body-fortnight-fixed', fortnightLayout);
+        if (fortnightLayout) {
+            body.style.overflow = 'hidden';
+            body.style.removeProperty('max-height');
+        } else {
+            body.style.removeProperty('max-height');
+            body.style.removeProperty('overflow');
+            body.classList.remove('schedule-calendar-card-body-fortnight-fixed');
+        }
     }
 
     function applyScheduleWeekGridHostSize(container, weekCountOverride, mode) {
@@ -6706,11 +7022,22 @@
         const height = computeScheduleGridViewportHeight(
             container,
             metrics.weekCount,
-            metrics.layoutWeekRows
+            metrics.layoutWeekRows,
+            mode
         );
+        const fortnightLayout = shouldUseAdminFortnightRangeLayout(mode);
+        const fortnightRowHeight = getScheduleFortnightRowHeight(mode);
+        container.style.removeProperty('flex');
         container.style.height = `${height}px`;
         container.style.minHeight = `${height}px`;
-        syncScheduleCalendarCardBody(metrics.layoutWeekRows, height);
+        if (fortnightLayout) {
+            container.style.maxHeight = `${height}px`;
+            container.style.setProperty('--schedule-fortnight-row-height', `${fortnightRowHeight}px`);
+        } else {
+            container.style.removeProperty('max-height');
+            container.style.removeProperty('--schedule-fortnight-row-height');
+        }
+        syncScheduleCalendarCardBody(metrics.layoutWeekRows, height, mode);
         return height;
     }
 
@@ -6730,8 +7057,11 @@
             : Math.max(1, Number(el?.dataset?.sessionVisibleDayCount || options.dayCountOverride || 7));
 
         let dayWidth;
-        if (fortnightLayout && autoFit) {
-            dayWidth = computeAdminFortnightFitDayWidth(el).dayWidth;
+        if (fortnightLayout && isVertical && scheduleState.verticalDayWidthUserAdjusted) {
+            dayWidth = readScheduleVerticalDayWidth();
+        } else if (fortnightLayout && isVertical && autoFit) {
+            const fitDays = readFortnightVisibleDayCount(el);
+            dayWidth = computeAdminFortnightFitDayWidth(el, fitDays).dayWidth;
         } else if (autoFit && scheduleCalendarCore?.computeAutoDayWidth) {
             dayWidth = scheduleCalendarCore.computeAutoDayWidth(el, {
                 gutterWidth: narrowViewport ? SCHEDULE_MOBILE_TIME_GUTTER_WIDTH : 64,
@@ -6747,17 +7077,29 @@
             dayWidth = readScheduleVerticalDayWidth();
         }
 
-        const scrollHeight = scrollEl?.clientHeight || Math.max(320, gridHeight - 12);
         const overheadPerWeek = SCHEDULE_GRID_WEEK_OVERHEAD;
         const layoutWeekRowsForOverhead = metrics.layoutWeekRows || weekCount;
-        const availableForGrid = Math.max(220, scrollHeight - layoutWeekRowsForOverhead * overheadPerWeek);
         const hourSlots = getScheduleMaxHourSlotsForLayout();
         const hourHeightMin = narrowViewport ? 22 : 34;
-        const hourHeightMax = narrowViewport ? 40 : 72;
-        const layoutWeekRows = metrics.layoutWeekRows || weekCount;
-        const hourHeight = Math.max(hourHeightMin, Math.min(hourHeightMax, Math.floor(availableForGrid / (hourSlots * layoutWeekRows))));
+        let hourHeight;
+        if (fortnightLayout) {
+            const gridBodyHeight = Math.max(180, getScheduleFortnightRowHeight(mode) - overheadPerWeek);
+            hourHeight = Math.max(hourHeightMin, Math.floor(gridBodyHeight / hourSlots));
+        } else {
+            const scrollHeight = scrollEl?.clientHeight || Math.max(320, gridHeight - 12);
+            const availableForGrid = Math.max(220, scrollHeight - layoutWeekRowsForOverhead * overheadPerWeek);
+            const hourHeightMax = narrowViewport ? 40 : 72;
+            const layoutWeekRows = metrics.layoutWeekRows || weekCount;
+            hourHeight = Math.max(hourHeightMin, Math.min(hourHeightMax, Math.floor(availableForGrid / (hourSlots * layoutWeekRows))));
+        }
         let trackStep = Math.max(76, Math.min(132, Math.round(hourHeight * 2.35)));
-        if (mode === 'timeline' && scheduleState.horizontalSliderUserAdjusted) {
+        const horizontalFortnightCompact = fortnightLayout && mode === 'timeline';
+        if (horizontalFortnightCompact) {
+            const fitted = Number(scheduleState.adminHorizontalFortnightTrackStep);
+            trackStep = Number.isFinite(fitted) && fitted > 0
+                ? fitted
+                : Math.max(28, Math.min(64, Math.floor((getScheduleFortnightRowHeight('timeline') - 92) / Math.max(1, readFortnightVisibleDayCount(el)))));
+        } else if (mode === 'timeline' && scheduleState.horizontalSliderUserAdjusted && !horizontalFortnightCompact) {
             trackStep = readScheduleTrackStepFromSlider(undefined, 'timeline');
         }
 
@@ -6774,11 +7116,40 @@
         container.classList.toggle('schedule-week-grid-narrow', narrowViewport && isVertical);
         container.classList.toggle('schedule-cal-horizontal-mode', mode === 'timeline');
         container.classList.toggle('schedule-week-grid-manual-day-width', isVertical && scheduleState.verticalDayWidthUserAdjusted);
-        container.classList.toggle('schedule-week-grid-manual-track-height', mode === 'timeline' && scheduleState.horizontalSliderUserAdjusted);
         const layout = computeScheduleWeekGridLayout(mode, container);
-        container.style.setProperty('--session-day-width', `${layout.dayWidth}px`);
+        const horizontalFortnightCompact = layout.fortnightLayout && mode === 'timeline';
+        container.classList.toggle('schedule-horizontal-timeline-compact', horizontalFortnightCompact);
+        container.classList.toggle(
+            'schedule-week-grid-manual-track-height',
+            mode === 'timeline' && scheduleState.horizontalSliderUserAdjusted
+        );
+        const appliedDayWidth = (layout.fortnightLayout && isVertical && scheduleState.verticalDayWidthUserAdjusted)
+            ? readScheduleVerticalDayWidth()
+            : layout.dayWidth;
+        if (isVertical || !layout.fortnightLayout) {
+            container.style.setProperty('--session-day-width', `${appliedDayWidth}px`);
+        }
+        if (layout.fortnightLayout && isVertical) {
+            syncFortnightManualDayColumnSizing(container, appliedDayWidth);
+        } else {
+            clearFortnightManualDayColumnSizing(container);
+        }
         container.style.setProperty('--session-hour-height', `${layout.hourHeight}px`);
         container.style.setProperty('--session-hour-slot-count', String(getScheduleMaxHourSlotsForLayout()));
+        if (layout.fortnightLayout) {
+            container.querySelectorAll('.session-cal-week-row-continuous').forEach((row) => {
+                const rowHeight = getScheduleFortnightRowHeight(mode);
+                row.style.flex = '0 0 auto';
+                row.style.height = `${rowHeight}px`;
+                row.style.minHeight = `${rowHeight}px`;
+                row.style.maxHeight = `${rowHeight}px`;
+                if (mode === 'timeline') {
+                    row.style.display = 'flex';
+                    row.style.flexDirection = 'column';
+                    row.style.minHeight = '0';
+                }
+            });
+        }
         container.style.setProperty('--session-timeline-track-step', `${layout.trackStep}px`);
         const meridiemGutter = isVertical && container.classList.contains('session-cal-meridiem-time-gutter');
         let timeGutterWidth = narrowViewport && isVertical ? SCHEDULE_MOBILE_TIME_GUTTER_WIDTH : 76;
@@ -6789,10 +7160,20 @@
         if (mode === 'timeline') {
             applyHorizontalTimelineTrackLayout(container, layout.trackStep);
         }
-        if (mode === 'timeline' && scheduleState.horizontalSliderUserAdjusted) {
+        if (horizontalFortnightCompact) {
+            if (scheduleState.horizontalSliderUserAdjusted) {
+                applyScheduleDayWidth(readScheduleHorizontalSliderWidth(), { mode: 'timeline' });
+            } else {
+                applyHorizontalTimelineTrackLayout(container, layout.trackStep);
+                tightenAdminHorizontalFortnightTrackStepIfNeeded(container);
+            }
+        } else if (mode === 'timeline' && scheduleState.horizontalSliderUserAdjusted) {
             applyScheduleDayWidth(readScheduleHorizontalSliderWidth(), { mode: 'timeline' });
         } else if (isVertical && scheduleState.verticalDayWidthUserAdjusted && !narrowViewport) {
             applyScheduleDayWidth(readScheduleVerticalDayWidth(), { mode: 'verticalTimeline' });
+        }
+        if (isVertical && layout.fortnightLayout && scheduleState.verticalDayWidthUserAdjusted) {
+            syncFortnightVerticalManualDayScroll(container, mode);
         }
         syncScheduleWidthControlDisplay(readScheduleSliderValueForMode(mode), mode);
         return layout;
@@ -7267,10 +7648,14 @@
         const mode = normalizedScheduleViewMode();
         const width = readScheduleSliderValueForMode(mode);
         const ariaLabel = mode === 'timeline' ? 'Row height' : 'Day width';
+        const autoFitLabel = mode === 'timeline' ? 'Auto row height' : 'Auto day width';
         return `
             <div class="schedule-width-control">
                 <input type="range" class="form-range" id="scheduleDayWidth" min="${SCHEDULE_MIN_DAY_WIDTH}" max="${SCHEDULE_MAX_DAY_WIDTH}" step="10" value="${escapeHtml(width)}" aria-label="${escapeHtml(ariaLabel)}">
                 <span class="badge text-bg-light border schedule-width-value" id="scheduleDayWidthValue">${escapeHtml(mode === 'timeline' ? `${readScheduleTrackStepFromSlider(width, 'timeline')}px` : `${width}px`)}</span>
+            </div>
+            <div class="schedule-day-size-actions">
+                <button type="button" class="btn btn-sm btn-outline-primary" data-schedule-day-size-auto-fit>${escapeHtml(autoFitLabel)}</button>
             </div>
         `;
     }
@@ -7280,7 +7665,7 @@
         const title = mode === 'timeline' ? 'Adjust row height' : 'Adjust day width';
         return `
             <div class="schedule-day-size-popover-host">
-                <button type="button" class="btn btn-sm btn-outline-secondary schedule-view-icon-btn" data-schedule-day-size-toggle aria-label="${escapeHtml(title)}" title="${escapeHtml(title)}" aria-expanded="false" aria-controls="scheduleDaySizePopover">
+                <button type="button" class="btn btn-sm btn-outline-secondary schedule-view-icon-btn${scheduleState.verticalDayWidthUserAdjusted || scheduleState.horizontalSliderUserAdjusted ? '' : ' active'}" data-schedule-day-size-toggle aria-label="${escapeHtml(title)}" title="${escapeHtml(title)}" aria-expanded="false" aria-controls="scheduleDaySizePopover">
                     <i class="bi bi-sliders" aria-hidden="true"></i>
                 </button>
                 <div class="schedule-day-size-popover" id="scheduleDaySizePopover" role="dialog" aria-label="${escapeHtml(label)}">
@@ -8225,7 +8610,8 @@
             if (person.id === scheduleState.activePersonId) {
                 renderScheduleControls(normalizedScheduleViewMode());
             }
-            const params = new URLSearchParams({ personId: person.id, startDate: range.startDate, endDate: range.endDate });
+            const fetchRange = getSchedulePersonFetchRange();
+            const params = new URLSearchParams({ personId: person.id, startDate: fetchRange.startDate, endDate: fetchRange.endDate });
             if (role) params.set('role', role);
             params.set('enrichment', 'minimal');
             const res = await fetch(`/school/schedules/api/person-schedule?${params.toString()}`, {
@@ -8598,8 +8984,8 @@ if (canLoadAllSchedules) {
         }
         const slider = event.target.closest('#scheduleDayWidth');
         if (slider) {
-            applyScheduleDayWidth(slider.value, { userInitiated: true });
             const mode = normalizedScheduleViewMode();
+            applyScheduleDayWidth(slider.value, { userInitiated: true });
             if (mode === 'verticalTimeline' || mode === 'timeline') applyScheduleWeekGridLayout(mode);
         }
     });
@@ -8673,6 +9059,12 @@ if (canLoadAllSchedules) {
             event.preventDefault();
             event.stopPropagation();
             toggleScheduleDaySizePopover();
+            return;
+        }
+        const daySizeAutoFit = event.target.closest('[data-schedule-day-size-auto-fit]');
+        if (daySizeAutoFit) {
+            event.preventDefault();
+            applyScheduleDaySizeAutoFit();
             return;
         }
         const hideEmptyButton = event.target.closest('[data-schedule-hide-empty-days]');
@@ -8892,15 +9284,21 @@ if (canLoadAllSchedules) {
     function buildScheduleWeekGridOptions() {
         const range = getScheduleRange();
         const filterEmptyDays = scheduleShouldFilterEmptyDays();
+        const mode = normalizedScheduleViewMode();
+        const fortnight = shouldUseAdminFortnightRangeLayout(mode);
+        const gridRange = fortnight ? resolveScheduleFortnightGridRange(range) : range;
         return {
             viewRange: {
-                startDate: range.startDate,
-                endDate: range.endDate,
+                startDate: gridRange.startDate,
+                endDate: gridRange.endDate,
                 preset: 'custom',
-                anchorDate: range.startDate
+                anchorDate: gridRange.startDate
             },
+            filterStartDate: range.startDate,
+            filterEndDate: range.endDate,
             dayWidth: readScheduleVerticalDayWidth(),
             filterEmptyDays,
+            fortnightHideAllEmptyDays: fortnight && filterEmptyDays,
             enableTimeHover: isScheduleOnScreenManageEnabled(),
             buildPositionedBlockHtml: buildSchedulePositionedBlockHtml,
             buildDayHeaderBadgeHtml: (day, dayEvents, inRange) => {
@@ -8981,6 +9379,59 @@ if (canLoadAllSchedules) {
                              ${resizeHandles}
                     </div>
                 `;
+    }
+
+    function buildScheduleHorizontalCompactBlockInner(ev, layout = {}) {
+        const scd = window.ScheduleCompletionDisplay;
+        const eventTitle = getScheduleEventCardDisplayTitle(ev);
+        const cssClass = scheduleEventRoleClass(ev);
+        const scan = scd ? scd.resolveScheduleCompletionScan(ev, sessionStatusMetaMap) : null;
+        const embeddedReportsClass = buildScheduleEmbeddedReportsClass(ev);
+        const overlapLaneClass = Number(layout?.trackCount || 1) > 1 ? ' is-schedule-overlap-lane' : '';
+        const blockClasses = scd
+            ? scd.buildScheduleBlockClasses(scan, `event-block ${cssClass}${overlapLaneClass} is-schedule-horizontal-compact ${ev.hasOverlap ? 'border-danger border-2' : ''}${ev.isDraft ? ' is-schedule-draft' : ''}${embeddedReportsClass}`)
+            : `event-block ${cssClass}${overlapLaneClass} is-schedule-horizontal-compact ${ev.hasOverlap ? 'border-danger border-2' : ''}${ev.isDraft ? ' is-schedule-draft' : ''}${embeddedReportsClass}`;
+        const statusChip = scheduleStatusChip(ev, sessionStatusMetaMap, scan);
+        const selectedClass = buildScheduleSessionSelectedClass(ev);
+        const unselectableClass = buildScheduleSessionUnselectableClass(ev);
+        const mutedClass = buildScheduleClassFilterMutedClass(ev);
+        const selectionControl = buildScheduleSelectionControlHtml(ev, { corner: 'top-right' });
+        const clickHandler = buildScheduleSessionBlockClickHandler(ev);
+        const tipLabel = buildScheduleEventTooltip(ev, sessionStatusMetaMap, scan);
+        const tipStyle = scheduleStatusTipStyle(ev, sessionStatusMetaMap);
+        const compactStart = formatScheduleCompactClock(ev?.start);
+        const compactEnd = formatScheduleCompactClock(ev?.end);
+        const compactTime = (!compactEnd || compactEnd === compactStart)
+            ? (compactStart || '-')
+            : `${compactStart}–${compactEnd}`;
+        const soloLabel = scheduleEventShowsOneOnOneStudentName(ev)
+            ? resolveScheduleSoloStudentDisplayName(ev)
+            : '';
+        const draftMark = buildScheduleDraftBadge(ev) || buildScheduleDraftEnrollmentBadge(ev);
+        return `
+            <div class="${blockClasses}${selectedClass}${unselectableClass}${mutedClass}"
+                 style="${mergeScheduleBlockLayoutStyle('position:absolute;inset:1px 1px 1px 1px;', scan)}"
+                 ${buildScheduleSessionContextDataAttrs(ev)}
+                 data-tip="${escapeHtml(tipLabel)}"
+                 data-tip-bg="${escapeHtml(tipStyle.bg)}"
+                 data-tip-fg="${escapeHtml(tipStyle.fg)}"
+                 data-tip-border="${escapeHtml(tipStyle.border)}"
+                 aria-label="${escapeHtml(tipLabel)}"
+                 tabindex="0"
+                 ${clickHandler}>
+                ${selectionControl}
+                ${buildScheduleEventInfoButtonHtml()}
+                <div class="schedule-horizontal-compact-line1">
+                    <span class="schedule-horizontal-compact-time">${escapeHtml(compactTime)}</span>
+                    <span class="schedule-horizontal-compact-title">${isReportScheduleEvent(ev) ? `${buildReportPriorityMarker(ev)} ` : ''}${escapeHtml(eventTitle)}</span>
+                </div>
+                <div class="schedule-horizontal-compact-line2">
+                    ${statusChip}
+                    ${draftMark}
+                    ${soloLabel ? `<span class="schedule-horizontal-compact-student">${escapeHtml(soloLabel)}</span>` : ''}
+                </div>
+            </div>
+        `;
     }
 
     function buildScheduleHorizontalBlockInner(ev, layout = {}) {
@@ -9123,6 +9574,9 @@ if (canLoadAllSchedules) {
             return buildSchedulePartialClassReviewCompactInner(ev, layout, mode === 'timeline' ? 'timeline' : 'vertical');
         }
         const mode = String(layout?.mode || '').trim();
+        if (mode === 'timeline' && layout?.horizontalTimelineCompact === true) {
+            return buildScheduleHorizontalCompactBlockInner(ev, layout);
+        }
         if (mode === 'timeline') return buildScheduleHorizontalBlockInner(ev, layout);
         return buildScheduleVerticalBlockInner(ev, layout);
     }
@@ -9132,9 +9586,23 @@ if (canLoadAllSchedules) {
             container.innerHTML = `<div class="alert alert-warning">Calendar layout is unavailable.</div>`;
             return false;
         }
-        applyScheduleWeekGridHostSize(container, estimateScheduleWeekCountForRange(), 'timeline');
+        const horizontalFortnight = shouldUseAdminFortnightRangeLayout('timeline');
+        applyScheduleWeekGridHostSize(
+            container,
+            horizontalFortnight ? estimateAdminFortnightRowCount() : estimateScheduleWeekCountForRange(),
+            'timeline'
+        );
         const preparedEventsByDate = prepareEventsByDateForTimelineGrid(eventsByDate);
-        return scheduleCalendarCore.renderHorizontalWeekGrid(preparedEventsByDate, container, null, buildScheduleWeekGridRenderOptions('timeline'));
+        const renderOptions = buildScheduleWeekGridRenderOptions('timeline');
+        if (horizontalFortnight) {
+            renderOptions.horizontalTimelineCompact = true;
+            const fittedStep = computeAdminHorizontalFortnightTrackStep(preparedEventsByDate, renderOptions);
+            renderOptions.timelineTrackStep = fittedStep;
+            scheduleState.adminHorizontalFortnightTrackStep = fittedStep;
+        } else {
+            scheduleState.adminHorizontalFortnightTrackStep = null;
+        }
+        return scheduleCalendarCore.renderHorizontalWeekGrid(preparedEventsByDate, container, null, renderOptions);
     }
 
     function renderVerticalTimelineView(eventsByDate, container) {

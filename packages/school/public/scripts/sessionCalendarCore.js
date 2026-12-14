@@ -635,37 +635,49 @@
     return blocks;
   }
 
+  function resolveFortnightGridSpan(filterStartDate, filterEndDate) {
+    const filterStart = normalizeDateOnly(filterStartDate);
+    const filterEnd = normalizeDateOnly(filterEndDate);
+    if (!filterStart || !filterEnd || filterEnd < filterStart) {
+      return { startDate: filterStart, endDate: filterEnd };
+    }
+    const firstWindowStart = mondayOfWeek(filterStart);
+    let windowStart = firstWindowStart;
+    let gridEnd = addDaysIso(windowStart, 13);
+    while (gridEnd < filterEnd) {
+      windowStart = addDaysIso(windowStart, 14);
+      gridEnd = addDaysIso(windowStart, 13);
+    }
+    return { startDate: firstWindowStart, endDate: gridEnd };
+  }
+
   function buildFortnightRangeBlocks(viewRange = {}, options = {}) {
-    const rangeStart = normalizeDateOnly(viewRange?.startDate);
-    const rangeEnd = normalizeDateOnly(viewRange?.endDate);
+    const filterStart = normalizeDateOnly(options.filterStartDate || viewRange?.startDate);
+    const filterEnd = normalizeDateOnly(options.filterEndDate || viewRange?.endDate);
     const displayStart = normalizeDateOnly(options.displayStartDate || '');
-    if (!rangeStart || !rangeEnd || rangeEnd < rangeStart) return [];
+    if (!filterStart || !filterEnd || filterEnd < filterStart) return [];
 
     const blocks = [];
-    let chunkStart = rangeStart;
-    while (chunkStart <= rangeEnd) {
-      let chunkEnd = addDaysIso(chunkStart, 13);
-      if (chunkEnd > rangeEnd) chunkEnd = rangeEnd;
+    let windowStart = mondayOfWeek(filterStart);
+    while (windowStart <= filterEnd) {
+      const chunkEnd = addDaysIso(windowStart, 13);
       const days = [];
-      let dateStr = chunkStart;
-      while (dateStr <= chunkEnd) {
+      for (let i = 0; i < 14; i += 1) {
+        const dateStr = addDaysIso(windowStart, i);
         const beforeEnrollmentStart = displayStart && dateStr < displayStart;
         days.push({
           date: dateStr,
-          inRange: !beforeEnrollmentStart && dateStr >= rangeStart && dateStr <= rangeEnd
-        });
-        dateStr = addDaysIso(dateStr, 1);
-      }
-      if (days.length) {
-        blocks.push({
-          weekStart: chunkStart,
-          weekEnd: chunkEnd,
-          days,
-          continuousRange: true,
-          fortnightBlock: true
+          inRange: !beforeEnrollmentStart && dateStr >= filterStart && dateStr <= filterEnd
         });
       }
-      chunkStart = addDaysIso(chunkEnd, 1);
+      blocks.push({
+        weekStart: windowStart,
+        weekEnd: chunkEnd,
+        days,
+        continuousRange: true,
+        fortnightBlock: true
+      });
+      windowStart = addDaysIso(windowStart, 14);
     }
     return blocks;
   }
@@ -2127,7 +2139,11 @@
 
   function renderVerticalWeekGrid(eventsByDate, container, selectedSet, options = {}) {
     const viewRange = options.viewRange || computeViewRange(options.viewPreset || 'week', options.anchorDate || '');
-    const blockOptions = { displayStartDate: options.enrollmentStartDate || '' };
+    const blockOptions = {
+      displayStartDate: options.enrollmentStartDate || '',
+      filterStartDate: options.filterStartDate || viewRange?.startDate,
+      filterEndDate: options.filterEndDate || viewRange?.endDate
+    };
     const useFortnightBlocks = options.fortnightRangeBlocks === true || options.continuousRangeBlock === true;
     const weekBlocks = useFortnightBlocks
       ? buildFortnightRangeBlocks(viewRange, blockOptions)
@@ -2164,9 +2180,16 @@
       ? options.buildWeekLabelExtraHtml
       : null;
 
+    const hideAllDaysWithoutSessions = useFortnightBlocks
+      && filterEmptyDays
+      && options.fortnightHideAllEmptyDays === true;
     let html = '<div class="session-cal-vertical-scroll"><div class="session-cal-week-stack">';
     weekBlocks.forEach((week) => {
-      const days = filterWeekDaysForDisplay(week.days, eventsByDate, filterEmptyDays);
+      const days = hideAllDaysWithoutSessions
+        ? (Array.isArray(week.days) ? week.days : []).filter((day) => (
+          (eventsByDate[day?.date] || []).length > 0
+        ))
+        : filterWeekDaysForDisplay(week.days, eventsByDate, filterEmptyDays);
       if (!days.length) return;
       renderedWeekCount += 1;
       visibleDayCount = Math.max(visibleDayCount, days.length);
@@ -2212,7 +2235,7 @@
               <div class="session-cal-days-row">
       `;
       days.forEach((day) => {
-        const dayEvents = day.inRange ? (eventsByDate[day.date] || []) : [];
+        const dayEvents = eventsByDate[day.date] || [];
         const fortnightWeekBoundary = isFortnightWeekBoundaryDay(day, week);
         const bodyCellOptions = fortnightWeekBoundary
           ? { ...weekCellOptions, fortnightWeekBoundary: true }
@@ -2236,8 +2259,15 @@
 
   function renderHorizontalWeekGrid(eventsByDate, container, selectedSet, options = {}) {
     const viewRange = options.viewRange || computeViewRange(options.viewPreset || 'week', options.anchorDate || '');
-    const blockOptions = { displayStartDate: options.enrollmentStartDate || '' };
-    const weekBlocks = buildWeekBlocks(viewRange, blockOptions);
+    const blockOptions = {
+      displayStartDate: options.enrollmentStartDate || '',
+      filterStartDate: options.filterStartDate || viewRange?.startDate,
+      filterEndDate: options.filterEndDate || viewRange?.endDate
+    };
+    const useFortnightBlocks = options.fortnightRangeBlocks === true || options.continuousRangeBlock === true;
+    const weekBlocks = useFortnightBlocks
+      ? buildFortnightRangeBlocks(viewRange, blockOptions)
+      : buildWeekBlocks(viewRange, blockOptions);
     if (!weekBlocks.length) {
       container.innerHTML = '<div class="alert alert-light text-center border py-4 text-muted">No sessions in this range.</div>';
       return false;
@@ -2245,12 +2275,20 @@
 
     const holidayDates = options.holidayDates || null;
     const filterEmptyDays = options.filterEmptyDays === true;
-    const timelineTrackStep = Math.max(48, Number(options.timelineTrackStep || 76));
+    const hideAllDaysWithoutSessions = useFortnightBlocks
+      && filterEmptyDays
+      && options.fortnightHideAllEmptyDays === true;
+    const horizontalCompact = options.horizontalTimelineCompact === true;
+    const timelineTrackStep = Math.max(
+      horizontalCompact ? 28 : 48,
+      Number(options.timelineTrackStep || 76)
+    );
     const hourHeight = Math.max(20, Number(options.hourHeight || 28));
     const cellOptions = { ...options, selectedSet };
     container.style.setProperty('--session-hour-height', `${hourHeight}px`);
     container.style.setProperty('--session-timeline-track-step', `${timelineTrackStep}px`);
     let renderedWeekCount = 0;
+    let visibleDayCount = 0;
 
     const defaultBounds = resolveTimelineBounds(options);
     const resolveWeekBounds = typeof options.resolveWeekTimelineBounds === 'function'
@@ -2262,19 +2300,27 @@
 
     let html = '<div class="session-cal-vertical-scroll"><div class="session-cal-week-stack session-cal-week-stack-timeline">';
     weekBlocks.forEach((week) => {
-      const days = filterWeekDaysForDisplay(week.days, eventsByDate, filterEmptyDays);
+      const days = hideAllDaysWithoutSessions
+        ? (Array.isArray(week.days) ? week.days : []).filter((day) => (
+          (eventsByDate[day?.date] || []).length > 0
+        ))
+        : filterWeekDaysForDisplay(week.days, eventsByDate, filterEmptyDays);
       if (!days.length) return;
       renderedWeekCount += 1;
+      visibleDayCount = Math.max(visibleDayCount, days.length);
       const weekBounds = resolveWeekBounds
         ? resolveWeekBounds(week.weekStart, week.weekEnd, week.days, eventsByDate)
         : defaultBounds;
       const labelExtra = buildWeekLabelExtra
         ? buildWeekLabelExtra(week.weekStart, week.weekEnd, week.days, eventsByDate, weekBounds)
         : '';
-      const weekCellOptions = { ...cellOptions, timelineBounds: weekBounds };
+      const weekCellOptions = { ...cellOptions, timelineBounds: weekBounds, horizontalTimelineCompact: horizontalCompact };
+      const weekRowClass = week.continuousRange
+        ? 'session-cal-week-row session-cal-week-row-timeline session-cal-week-row-continuous session-cal-timeline-time-track'
+        : 'session-cal-week-row session-cal-week-row-timeline session-cal-timeline-time-track';
       html += `
-        <div class="session-cal-week-row session-cal-week-row-timeline session-cal-timeline-time-track" ${weekRowTimelineAttrs(weekBounds)}>
-          ${buildWeekLabelRowHtml(week.weekStart, week.weekEnd, labelExtra, weekBounds)}
+        <div class="${weekRowClass}" ${weekRowTimelineAttrs(weekBounds)}>
+          ${buildWeekLabelRowHtml(week.weekStart, week.weekEnd, labelExtra, weekBounds, { continuousRange: week.continuousRange === true })}
           <div class="session-cal-timeline-hover-shell">
             <div class="session-cal-timeline-header-row">
               <div class="session-cal-day-label-spacer" aria-hidden="true"></div>
@@ -2284,7 +2330,7 @@
             </div>
       `;
       days.forEach((day) => {
-        const dayEvents = day.inRange ? (eventsByDate[day.date] || []) : [];
+        const dayEvents = eventsByDate[day.date] || [];
         assignTracks(dayEvents.slice(), weekBounds);
         const tracks = [];
         dayEvents.forEach((ev) => {
@@ -2292,7 +2338,10 @@
           tracks[ev.trackIndex].push(ev);
         });
         const trackCount = Math.max(1, tracks.length);
-        const bodyHeight = Math.max(72, trackCount * timelineTrackStep + 12);
+        const bodyHeight = Math.max(
+          horizontalCompact ? 26 : 72,
+          trackCount * timelineTrackStep + (horizontalCompact ? 6 : 12)
+        );
         const extraClass = resolveDayExtraClasses(day, dayEvents, day.inRange, 'timeline', weekCellOptions);
         const rowClass = buildDayCalendarClasses(
           day.date,
@@ -2304,10 +2353,11 @@
         );
         let sessionsHtml = '';
         dayEvents.forEach((ev) => {
-          const topPos = (ev.trackIndex * timelineTrackStep) + 4;
-          const blockHeight = Math.max(48, timelineTrackStep - 8);
+          const topPos = (ev.trackIndex * timelineTrackStep) + (horizontalCompact ? 2 : 4);
+          const blockHeight = Math.max(horizontalCompact ? 22 : 48, timelineTrackStep - (horizontalCompact ? 4 : 8));
           const block = resolvePositionedBlockHtml(ev, selectedSet, weekCellOptions, {
             mode: 'timeline',
+            horizontalTimelineCompact: horizontalCompact,
             topPos,
             trackIndex: ev.trackIndex,
             trackCount
@@ -2332,6 +2382,7 @@
       container.innerHTML = '<div class="alert alert-light text-center border py-4 text-muted">No sessions in this range.</div>';
       return false;
     }
+    container.dataset.sessionVisibleDayCount = String(visibleDayCount || 7);
     container.innerHTML = html;
     if (options.enableTimeHover !== false) {
       bindCalendarTimeHover(container);
@@ -3274,6 +3325,7 @@
     filterEventsByViewRange,
     buildWeekBlocks,
     buildFortnightRangeBlocks,
+    resolveFortnightGridSpan,
     formatWeekLabel,
     formatWeekLabelHtml,
     weekOfMonthWord,
@@ -3299,6 +3351,7 @@
     renderHorizontalWeekGrid,
     bindCalendarTimeHover,
     clearCalendarTimeHover,
+    assignTracks,
     filterWeekDaysForDisplay,
     summarizeSelectionFromEvents,
     sessionScheduleKey,
