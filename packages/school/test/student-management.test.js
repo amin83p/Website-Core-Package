@@ -124,6 +124,13 @@ test('student management view and client expose workspace', () => {
   assert.match(studentManagementScript, /hubStudentsIsRollingEnrollmentAncillaryUrl/);
   assert.match(studentManagementScript, /applyHubStudentProfile/);
   assert.match(studentManagementScript, /hubStudentsRefreshProfileSections/);
+  assert.match(studentManagementScript, /hubStudentsSearchRefresh/);
+  assert.match(studentManagementScript, /hubStudentsRefreshSelectedProfile/);
+  assert.match(studentManagementScript, /HUB_STUDENTS_URL_STUDENT_ID/);
+  assert.match(studentManagementScript, /HUB_STUDENTS_URL_STUDENT_NAME/);
+  assert.match(studentManagementScript, /hubStudentsSyncSelectionUrl/);
+  assert.match(studentManagementScript, /showWaitingModal:\s*true/);
+  assert.match(studentManagementScript, /hubStudentsFinishWaitingModalAfterPaint/);
   assert.match(studentManagementScript, /mode:\s*'refresh'/);
   assert.match(studentManagementScript, /hubStudentsShowBusy/);
   assert.match(studentManagementScript, /hub-students-referral-chip-meta/);

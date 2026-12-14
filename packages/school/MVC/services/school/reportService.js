@@ -463,13 +463,16 @@ function applyMarkedAttendanceExpectedSessions({
   sessionRows = [],
   targetPersonId,
   expectedSessionIds = new Set(),
-  notApplicableSessionIds = new Set()
+  notApplicableSessionIds = new Set(),
+  neverPromoteSessionIds = null
 } = {}) {
   const target = toPublicId(targetPersonId);
   if (!target) return;
+  const blockedPromotions = neverPromoteSessionIds instanceof Set ? neverPromoteSessionIds : null;
   (Array.isArray(sessionRows) ? sessionRows : []).forEach((session) => {
     const key = buildSessionMetricKey(session);
     if (!key) return;
+    if (blockedPromotions && blockedPromotions.has(key)) return;
     const roster = Array.isArray(session?.roster) ? session.roster : [];
     const row = roster.find((item) => idsEqual(item?.personId, target));
     if (!row) return;
@@ -498,8 +501,28 @@ async function buildStudentAttendanceApplicabilityContext({ classData, sessions,
   const registrationMode = String(classData?.registrationMode || '').trim().toLowerCase();
   if (registrationMode === 'rolling') {
     expectedSessionIds.clear();
+    const enrollmentWindowExcludedSessionIds = new Set();
     const periods = await schoolDataService.getClassEnrollmentPeriodsByClassId(classData?.id || '', reqUser);
     const studentToPersonMap = new Map([[toPublicId(studentRecord?.id), targetPersonId]].filter(([studentId, personId]) => studentId && personId));
+    const rollingWindowOpts = {
+      periodRows: periods,
+      studentToPersonMap,
+      personId: targetPersonId,
+      activeOrgId: orgId || classData?.orgId || reqUser?.activeOrgId || '',
+      allowedStatuses: classEnrollmentSessionApplicabilityService.ROLLING_ATTENDANCE_WINDOW_STATUSES
+    };
+    sessionRows.forEach((session) => {
+      const key = buildSessionMetricKey(session);
+      if (!key) return;
+      const enrollmentWindow = classEnrollmentSessionApplicabilityService.resolveRollingEnrollmentWindowForPerson({
+        ...rollingWindowOpts,
+        session
+      });
+      if (enrollmentWindow.withinEnrollmentWindow) return;
+      enrollmentWindowExcludedSessionIds.add(key);
+      notApplicableSessionIds.add(key);
+      expectedSessionIds.delete(key);
+    });
     const applicability = await classEnrollmentSessionApplicabilityService.resolveRollingEnrollmentApplicabilityWithLeaves({
       sessions: sessionRows,
       periodRows: periods,
@@ -513,6 +536,7 @@ async function buildStudentAttendanceApplicabilityContext({ classData, sessions,
     sessionRows.forEach((session) => {
       const key = buildSessionMetricKey(session);
       if (!key) return;
+      if (enrollmentWindowExcludedSessionIds.has(key)) return;
       const state = classEnrollmentSessionApplicabilityService.getApplicabilityState(
         applicability.stateByKey,
         targetPersonId,
@@ -526,7 +550,8 @@ async function buildStudentAttendanceApplicabilityContext({ classData, sessions,
       sessionRows,
       targetPersonId,
       expectedSessionIds,
-      notApplicableSessionIds
+      notApplicableSessionIds,
+      neverPromoteSessionIds: enrollmentWindowExcludedSessionIds
     });
     return { notApplicableSessionIds, expectedSessionIds };
   }
@@ -1759,9 +1784,12 @@ function buildOverallAttendanceDayPrefill({ sessions, studentPersonId, statusMap
           }
       };
     });
-    const selectedEntry = sessionEntries.find((entry) => entry.status !== attendanceMatrixMetricsService.ATTENDANCE_STATUS.NOT_APPLICABLE)
-      || sessionEntries[0]
-      || null;
+    const applicableEntries = sessionEntries.filter(
+      (entry) => entry.status !== attendanceMatrixMetricsService.ATTENDANCE_STATUS.NOT_APPLICABLE
+    );
+    const selectedEntry = applicableEntries.find(
+      (entry) => !attendanceMatrixMetricsService.isUnmarkedAttendanceStatus(entry.status)
+    ) || applicableEntries[0] || null;
     const present = selectedEntry?.status === attendanceMatrixMetricsService.ATTENDANCE_STATUS.PRESENT
       || selectedEntry?.status === attendanceMatrixMetricsService.ATTENDANCE_STATUS.LATE;
 
@@ -4776,5 +4804,6 @@ module.exports = {
   findFieldForSnapshotKey,
   getPrefillCatalogLabel,
   formatStudentPhonesList,
-  normalizePrefillKey
+  normalizePrefillKey,
+  buildOverallAttendanceDayPrefill
 };

@@ -1307,9 +1307,10 @@ const registrationIntegrityService = {
     return { registration, alreadyApproved: false };
   },
 
-  async assertProgramRollbackAllowed(registration, activeOrgId) {
+  async assertProgramRollbackAllowed(registration, activeOrgId, options = {}) {
     const registrationId = String(registration?.id || '').trim();
     if (!registrationId) throw new Error('Program registration not found.');
+    const reqUser = options?.reqUser || null;
 
     const termDependentCount = await schoolRepositories.studentTermRegistrations.countActiveByProgramRegistrationId(
       registrationId,
@@ -1332,14 +1333,14 @@ const registrationIntegrityService = {
     const classDependentCount = await programRegistrationClassEnrollmentReviewService.countBlockingClassEnrollments(
       studentId,
       programId,
-      { orgId: activeOrgId }
+      { orgId: activeOrgId, reqUser }
     );
     if (classDependentCount <= 0) return;
 
     const classDependentPreview = await programRegistrationClassEnrollmentReviewService.findBlockingClassEnrollments(
       studentId,
       programId,
-      { orgId: activeOrgId, limit: 5 }
+      { orgId: activeOrgId, reqUser, limit: 5 }
     );
     const classExamples = formatDependentClassEnrollmentExamples(classDependentPreview);
     throw new Error(

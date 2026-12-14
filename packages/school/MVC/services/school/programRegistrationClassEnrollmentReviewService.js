@@ -55,7 +55,9 @@ function classifyEnrollmentPeriodForProgramRollback(period, programId, classById
   let rollbackImpact = 'not_applicable';
   if (isBlockingStatus && matchesRegistrationProgram) {
     if (!classRow) {
-      rollbackImpact = 'blocks';
+      rollbackImpact = ['completed', 'cancelled', 'withdrawn', 'archived'].includes(normalizeStatus(period?.status))
+        ? 'stale'
+        : 'blocks';
     } else if (classAllowsProgramId(classRow, targetProgramId)) {
       rollbackImpact = 'blocks';
     } else {

@@ -996,7 +996,7 @@ exports.rollbackRegistration = async (req, res) => {
       throw new Error('Only posted registrations (or failed-posting errors) can be rolled back to draft.');
     }
 
-    await registrationIntegrityService.assertProgramRollbackAllowed(registration, activeOrgId);
+    await registrationIntegrityService.assertProgramRollbackAllowed(registration, activeOrgId, { reqUser: req.user });
 
     const rollbackResult = await registrationIntegrityService.rollbackProgramRegistrationSideEffects({
       registrationId: registration.id,

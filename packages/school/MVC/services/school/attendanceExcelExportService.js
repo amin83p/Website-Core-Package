@@ -2330,7 +2330,7 @@ function writeOfficialStudentAttendanceBlockOnce(sheet, exportModel = {}, option
     }
     unionSessionDates.forEach((date, sessionIdx) => {
       const cell = sheet.getCell(bodyRow, firstSessionCol + sessionIdx);
-      if (!sessionDateSet.has(date)) {
+      if (!sessionDateSet.has(date) || !isStudentEnrolledForClassSession(classRow, date)) {
         cell.value = 'X';
         applyNoClassCellStyle(cell);
         cell.note = {
@@ -2615,13 +2615,17 @@ function writeWcbSummaryMergedLegendRow(sheet, row, legend, colStart, colEnd) {
   rowRef.height = Math.max(rowRef.height || 0, OFFICIAL_ATTENDANCE_ROW_HEIGHT);
 }
 
-function isWcbSummaryEnrolledSession(classRow, date) {
+function isStudentEnrolledForClassSession(classRow, date) {
+  const record = classRow.recordsByDate instanceof Map ? classRow.recordsByDate.get(date) : null;
+  if (record?.withinEnrollmentWindow === false) return false;
   if (classRow.enrolledSessionDateSet instanceof Set) {
     return classRow.enrolledSessionDateSet.has(date);
   }
-  const record = classRow.recordsByDate instanceof Map ? classRow.recordsByDate.get(date) : null;
-  return classRow.sessionDateSet instanceof Set && classRow.sessionDateSet.has(date)
-    && record?.withinEnrollmentWindow !== false;
+  return classRow.sessionDateSet instanceof Set && classRow.sessionDateSet.has(date);
+}
+
+function isWcbSummaryEnrolledSession(classRow, date) {
+  return isStudentEnrolledForClassSession(classRow, date);
 }
 
 function writeWcbSummaryAttendanceGrid(sheet, {

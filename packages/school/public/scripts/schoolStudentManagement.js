@@ -22,7 +22,10 @@
   const HUB_STUDENTS_MIN_SEARCH = 3;
   const HUB_STUDENTS_RECENT_KEY = 'schoolStudentManagementRecent';
   const HUB_STUDENTS_RECENT_MAX = 5;
+  const HUB_STUDENTS_URL_STUDENT_ID = 'studentId';
+  const HUB_STUDENTS_URL_STUDENT_NAME = 'studentName';
   let hubStudentsSelectedId = '';
+  let hubStudentsSelectedDisplayName = '';
   let hubStudentsSearchTimer = null;
   let hubStudentsSearchAbort = null;
   let hubStudentsProfileAbort = null;
@@ -946,6 +949,77 @@
   let hubStudentsPendingDateRangeTool = '';
   const HUB_STUDENTS_EMBED_QUERY = 'smEmbed';
 
+  function hubStudentsParseSelectionFromLocation() {
+    try {
+      const search = global.location && global.location.search ? global.location.search : '';
+      const params = new URLSearchParams(search);
+      return {
+        id: String(params.get(HUB_STUDENTS_URL_STUDENT_ID) || '').trim(),
+        name: String(params.get(HUB_STUDENTS_URL_STUDENT_NAME) || '').trim()
+      };
+    } catch (error) {
+      return { id: '', name: '' };
+    }
+  }
+
+  function hubStudentsProfileDisplayName(profileOrName, fallbackId) {
+    if (profileOrName && typeof profileOrName === 'object') {
+      return String(profileOrName.name || profileOrName.id || '').trim();
+    }
+    const name = String(profileOrName || '').trim();
+    if (name) return name;
+    return String(fallbackId || '').trim();
+  }
+
+  function hubStudentsSetSearchInputDisplayName(name) {
+    const display = String(name || '').trim();
+    hubStudentsSelectedDisplayName = display;
+    const input = document.getElementById('hubStudentsSearchInput');
+    if (input && display) input.value = display;
+  }
+
+  function hubStudentsSyncSelectionUrl(studentId, nameHint) {
+    const id = String(studentId || '').trim();
+    const name = hubStudentsProfileDisplayName(nameHint, id);
+    if (!id) {
+      hubStudentsSelectedDisplayName = '';
+      hubStudentsWriteSelectionToUrl('', '');
+      return;
+    }
+    hubStudentsSelectedDisplayName = name || id;
+    hubStudentsWriteSelectionToUrl(id, hubStudentsSelectedDisplayName);
+  }
+
+  function hubStudentsWriteSelectionToUrl(studentId, studentName) {
+    if (!global.history || typeof global.history.replaceState !== 'function') return;
+    try {
+      const url = new URL(global.location.href);
+      const id = String(studentId || '').trim();
+      const name = String(studentName || '').trim();
+      if (!id) {
+        url.searchParams.delete(HUB_STUDENTS_URL_STUDENT_ID);
+        url.searchParams.delete(HUB_STUDENTS_URL_STUDENT_NAME);
+      } else {
+        url.searchParams.set(HUB_STUDENTS_URL_STUDENT_ID, id);
+        if (name) url.searchParams.set(HUB_STUDENTS_URL_STUDENT_NAME, name);
+        else url.searchParams.delete(HUB_STUDENTS_URL_STUDENT_NAME);
+      }
+      const next = url.pathname + url.search + url.hash;
+      const current = global.location.pathname + global.location.search + global.location.hash;
+      if (next !== current) {
+        global.history.replaceState(global.history.state, '', next);
+      }
+    } catch (error) { /* ignore */ }
+  }
+
+  function hubStudentsFinishWaitingModalAfterPaint() {
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () {
+        hubStudentsHideBusy();
+      });
+    });
+  }
+
   function hubStudentsWithEmbedParams(params) {
     const bag = params instanceof URLSearchParams ? params : new URLSearchParams(params || '');
     bag.set(HUB_STUDENTS_EMBED_QUERY, '1');
@@ -982,6 +1056,19 @@
     });
     const surveyQuickBtn = document.getElementById('hubStudentsPostTrainingSurveyQuickBtn');
     if (surveyQuickBtn) surveyQuickBtn.disabled = !hasStudent;
+    const refreshBtn = document.getElementById('hubStudentsSearchRefresh');
+    if (refreshBtn) refreshBtn.disabled = !hasStudent;
+  }
+
+  function hubStudentsRefreshSelectedProfile() {
+    const fromProfile = hubStudentsActiveProfile && hubStudentsActiveProfile.id
+      ? String(hubStudentsActiveProfile.id).trim()
+      : '';
+    const hidden = document.getElementById('hubStudentsSelectedId');
+    const fromHidden = hidden ? String(hidden.value || '').trim() : '';
+    const id = fromProfile || fromHidden || String(hubStudentsSelectedId || '').trim();
+    if (!id) return;
+    void loadHubStudentProfile(id, { mode: 'refresh', showWaitingModal: true });
   }
 
   const HUB_WCB_PART_ORDER = ['first', 'second', 'full'];
@@ -2205,6 +2292,7 @@
   async function loadHubStudentProfile(studentId, options) {
     const opts = options && typeof options === 'object' ? options : {};
     const mode = String(opts.mode || 'initial').trim() === 'refresh' ? 'refresh' : 'initial';
+    const showWaitingModal = opts.showWaitingModal === true;
     const sectionKeys = hubStudentsNormalizeProfileSections(opts.sections);
     const id = String(studentId || '').trim();
     hubStudentsSelectedId = id;
@@ -2216,6 +2304,9 @@
         hubStudentsProfileAbort = null;
       }
       hubStudentsActiveProfile = null;
+      hubStudentsSyncSelectionUrl('', '');
+      const input = document.getElementById('hubStudentsSearchInput');
+      if (input) input.value = '';
       renderHubStudentsEmptyHero();
       setHubStudentsWorkspaceView('logo');
       applyHubStudentProfile(null, null);
@@ -2225,8 +2316,16 @@
       try { hubStudentsProfileAbort.abort(); } catch (error) { /* ignore */ }
     }
     hubStudentsProfileAbort = new AbortController();
+    let waitingModalActive = false;
+    if (showWaitingModal) {
+      hubStudentsShowBusy('Refreshing student file…');
+      waitingModalActive = true;
+    }
+    const useCardLoading = mode === 'initial' || showWaitingModal;
     if (mode === 'initial') {
       setHubStudentsWorkspaceView('logo-loading');
+    }
+    if (useCardLoading) {
       setHubStudentsPersonalCardLoading();
       setHubStudentsProgramRegsCardLoading();
       setHubStudentsEnrollmentsCardLoading();
@@ -2245,6 +2344,10 @@
         throw new Error(payload.message || 'Unable to load student profile.');
       }
       const profile = payload.profile || null;
+      if (profile && profile.id) {
+        hubStudentsSyncSelectionUrl(profile.id, profile);
+        hubStudentsSetSearchInputDisplayName(hubStudentsProfileDisplayName(profile));
+      }
       if (mode === 'initial') {
         setHubStudentsWorkspaceView(profile && profile.id ? 'student' : 'logo');
         applyHubStudentProfile(profile, null);
@@ -2257,6 +2360,7 @@
         void hubStudentsShowSimpleMsg('Update', 'warning', error.message || 'Unable to refresh student data.');
         return;
       }
+      hubStudentsSyncSelectionUrl('', '');
       hubStudentsActiveProfile = null;
       renderHubStudentsEmptyHero();
       setHubStudentsWorkspaceView('logo');
@@ -2269,6 +2373,10 @@
       renderHubStudentsOnHoldsCard(null);
       hubStudentsUpdateQuickActionsState(false);
       hubStudentsUpdateAddProgramButtonState(false);
+    } finally {
+      if (waitingModalActive) {
+        hubStudentsFinishWaitingModalAfterPaint();
+      }
     }
   }
 
@@ -2439,6 +2547,7 @@
     if (input) input.value = name;
     clearHubStudentsSuggestList();
     rememberHubStudentsRecentSearch({ id: id, name: name });
+    hubStudentsSyncSelectionUrl(id, name);
     void loadHubStudentProfile(id);
   }
 
@@ -2482,6 +2591,7 @@
     const input = document.getElementById('hubStudentsSearchInput');
     const list = document.getElementById('hubStudentsSuggestList');
     const clearBtn = document.getElementById('hubStudentsSearchClear');
+    const refreshBtn = document.getElementById('hubStudentsSearchRefresh');
     if (!input) return;
 
     input.addEventListener('input', function () {
@@ -2542,6 +2652,13 @@
         const id = btn.getAttribute('data-hub-students-recent-id') || '';
         const name = btn.getAttribute('data-hub-students-recent-name') || id;
         hubStudentsPickRow({ id: id, name: name });
+      });
+    }
+
+    if (refreshBtn) {
+      refreshBtn.addEventListener('click', function () {
+        if (refreshBtn.disabled) return;
+        hubStudentsRefreshSelectedProfile();
       });
     }
 
@@ -3183,8 +3300,9 @@
       '<div class="hub-students-search-wrap" id="hubStudentsSearchWrap">',
       '<div class="input-group">',
       '<span class="input-group-text"><i class="bi bi-search"></i></span>',
-      '<input type="search" class="form-control" id="hubStudentsSearchInput" autocomplete="off" spellcheck="false" placeholder="Type at least 3 characters to search by name or ID..." aria-label="Search students" aria-autocomplete="list" aria-controls="hubStudentsSuggestList" aria-expanded="false">',
-      '<button type="button" class="btn btn-outline-secondary" id="hubStudentsSearchClear" title="Clear selection"><i class="bi bi-x-lg"></i></button>',
+      '<input type="search" class="form-control" id="hubStudentsSearchInput" autocomplete="off" spellcheck="false" placeholder="Type at least 3 characters to search by name or ID..." aria-label="Search students" aria-autocomplete="list" aria-controls="hubStudentsSuggestList" aria-expanded="false" value="' + escapeHtml(hubStudentsSelectedDisplayName) + '">',
+      '<button type="button" class="btn btn-outline-secondary" id="hubStudentsSearchRefresh" title="Refresh student file" aria-label="Refresh student file" disabled><i class="bi bi-arrow-clockwise" aria-hidden="true"></i></button>',
+      '<button type="button" class="btn btn-outline-secondary" id="hubStudentsSearchClear" title="Clear selection" aria-label="Clear selection"><i class="bi bi-x-lg" aria-hidden="true"></i></button>',
       '</div>',
       '<ul class="hub-students-suggest-list" id="hubStudentsSuggestList" role="listbox"></ul>',
       '</div>',
@@ -3304,6 +3422,9 @@
   }
 
   function bootStudentManagementPage() {
+    const fromUrl = hubStudentsParseSelectionFromLocation();
+    hubStudentsSelectedId = fromUrl.id;
+    hubStudentsSelectedDisplayName = fromUrl.name;
     mountStudentManagementWorkspace();
   }
   if (document.readyState === 'loading') {
