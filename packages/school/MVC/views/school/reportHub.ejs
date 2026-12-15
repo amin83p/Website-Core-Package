@@ -2272,6 +2272,77 @@
     font-size: 0.75rem;
   }
 
+  .school-master-hub .hub-class-list-summary-table {
+    font-size: 1.3rem;
+    line-height: 1.45;
+    table-layout: fixed;
+    width: 100%;
+  }
+
+  .school-master-hub .hub-class-list-summary-table th,
+  .school-master-hub .hub-class-list-summary-table td {
+    padding: 0.85rem 0.9rem;
+    vertical-align: middle;
+  }
+
+  .school-master-hub .hub-class-list-summary-table thead th {
+    font-size: 1.05rem;
+  }
+
+  .school-master-hub .hub-class-list-summary-table .col-cls-teacher {
+    width: 17%;
+  }
+
+  .school-master-hub .hub-class-list-summary-table .col-cls-class {
+    width: 46%;
+    word-break: break-word;
+  }
+
+  .school-master-hub .hub-class-list-summary-table .col-cls-count {
+    width: 6%;
+    min-width: 3.25rem;
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  .school-master-hub .hub-class-list-summary-table .col-cls-clb {
+    width: 8%;
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  .school-master-hub .hub-class-list-summary-table .col-cls-comment {
+    width: 23%;
+    min-height: 3rem;
+  }
+
+  .school-master-hub .hub-class-list-summary-schedule-section {
+    margin-bottom: 1.5rem;
+  }
+
+  .school-master-hub .hub-class-list-summary-schedule-section + .hub-class-list-summary-schedule-section {
+    border-top: 3px solid #343a40;
+    padding-top: 1rem;
+  }
+
+  .school-master-hub .hub-class-list-summary-schedule-heading {
+    font-size: 1.15rem;
+    margin-bottom: 0.65rem;
+  }
+
+  .school-master-hub .hub-class-list-summary-table tr.hub-class-list-summary-teacher-divider td {
+    border-top: 3px solid #343a40;
+  }
+
+  .school-master-hub .hub-class-list-summary-table.table-striped > tbody > tr.hub-class-list-summary-teacher-divider:nth-of-type(odd) > td {
+    border-top-color: #343a40;
+  }
+
+  .school-master-hub .hub-class-list-enrollment-scope-wrap.is-layout-locked {
+    opacity: 0.55;
+    pointer-events: none;
+  }
+
   .school-master-hub .hub-student-contact-table-wrap {
     width: 100%;
   }
@@ -15504,6 +15575,24 @@
   }
 
   const HUB_CLASS_LIST_LABEL = 'Class List';
+  const HUB_CLASS_SUMMARY_BY_TEACHER_LABEL = 'Summary by teacher';
+  const HUB_CLASS_SUMMARY_BY_SCHEDULE_LABEL = 'Summary by schedule';
+  const HUB_CLASS_LIST_LAYOUT_STUDENT_LIST = 'student_list';
+  const HUB_CLASS_LIST_LAYOUT_SUMMARY = 'class_summary';
+  const HUB_CLASS_LIST_LAYOUT_SUMMARY_SCHEDULE = 'class_summary_schedule';
+
+  function isClassListSummaryReportLayout(layout) {
+    const token = String(layout || '').trim();
+    return token === HUB_CLASS_LIST_LAYOUT_SUMMARY || token === HUB_CLASS_LIST_LAYOUT_SUMMARY_SCHEDULE;
+  }
+
+  function resolveClassListSummaryReportTitle(payload) {
+    const layout = payload && (payload.reportLayout || (payload.filters && payload.filters.reportLayout))
+      ? String(payload.reportLayout || payload.filters.reportLayout).trim()
+      : HUB_CLASS_LIST_LAYOUT_SUMMARY;
+    if (layout === HUB_CLASS_LIST_LAYOUT_SUMMARY_SCHEDULE) return HUB_CLASS_SUMMARY_BY_SCHEDULE_LABEL;
+    return HUB_CLASS_SUMMARY_BY_TEACHER_LABEL;
+  }
 
   let hubClassListDepartmentOptions = [];
   let hubClassListProgramCatalog = [];
@@ -15607,20 +15696,164 @@
     return selected ? String(selected.value || 'valid_on_date').trim() : 'valid_on_date';
   }
 
+  function readClassListReportLayout() {
+    const active = document.querySelector('[data-hub-class-list-layout].btn-primary');
+    if (active) {
+      return String(active.getAttribute('data-hub-class-list-layout') || HUB_CLASS_LIST_LAYOUT_STUDENT_LIST).trim();
+    }
+    return HUB_CLASS_LIST_LAYOUT_STUDENT_LIST;
+  }
+
+  function syncClassListLayoutControls() {
+    const layout = readClassListReportLayout();
+    const isSummary = isClassListSummaryReportLayout(layout);
+    const scopeWrap = document.getElementById('hubClassListEnrollmentScopeWrap');
+    if (scopeWrap) scopeWrap.classList.toggle('is-layout-locked', isSummary);
+    if (isSummary) {
+      const validScope = document.getElementById('hubClassListScopeValid');
+      if (validScope) validScope.checked = true;
+    }
+    const layoutButtons = document.querySelectorAll('[data-hub-class-list-layout]');
+    layoutButtons.forEach(function (btn) {
+      const token = String(btn.getAttribute('data-hub-class-list-layout') || '').trim();
+      const isActive = token === layout;
+      btn.classList.toggle('btn-primary', isActive);
+      btn.classList.toggle('btn-outline-secondary', !isActive);
+    });
+    syncClassListAsOfDateFieldState();
+  }
+
   function syncClassListAsOfDateFieldState() {
     const dateEl = document.getElementById('hubClassListAsOfDate');
     const noteEl = document.getElementById('hubClassListAsOfDateScopeNote');
+    const layout = readClassListReportLayout();
     const scope = readClassListEnrollmentScope();
-    const disabled = scope === 'all';
+    const disabled = !isClassListSummaryReportLayout(layout) && scope === 'all';
     if (dateEl) {
       dateEl.disabled = disabled;
       dateEl.classList.toggle('text-muted', disabled);
     }
     if (noteEl) {
-      noteEl.textContent = disabled
-        ? 'All enrollments ignores the date for listing; rows are sorted by start and end date.'
-        : 'Valid on date lists enrollments active that day; planning enrollments are labeled. Days without class use the enrollment window.';
+      if (isClassListSummaryReportLayout(layout)) {
+        noteEl.textContent = 'Counts students valid on this date (including planning). Classes with no enrollments show 0.';
+      } else if (disabled) {
+        noteEl.textContent = 'All enrollments ignores the date for listing; rows are sorted by start and end date.';
+      } else {
+        noteEl.textContent = 'Valid on date lists enrollments active that day; planning enrollments are labeled. Days without class use the enrollment window.';
+      }
     }
+  }
+
+  function buildClassListSummaryTableBodyHtml(teacherGroups) {
+    const groups = Array.isArray(teacherGroups) ? teacherGroups : [];
+    const rows = [];
+    groups.forEach(function (group, groupIndex) {
+      const classes = Array.isArray(group.classes) ? group.classes : [];
+      const teacherLabel = String(group.teacherLabel || 'Unassigned').trim() || 'Unassigned';
+      classes.forEach(function (classRow, index) {
+        const dividerClass = groupIndex > 0 && index === 0 ? 'hub-class-list-summary-teacher-divider' : '';
+        const teacherCell = index === 0
+          ? '<td class="col-cls-teacher fw-semibold" rowspan="' + escapeHtml(String(classes.length)) + '">' + escapeHtml(teacherLabel) + '</td>'
+          : '';
+        rows.push([
+          '<tr', dividerClass ? ' class="' + dividerClass + '"' : '', '>',
+          teacherCell,
+          '<td class="col-cls-class">', escapeHtml(classRow.className || '—'), '</td>',
+          '<td class="col-cls-count fw-semibold">', escapeHtml(String(classRow.studentCount != null ? classRow.studentCount : 0)), '</td>',
+          '<td class="col-cls-clb">', escapeHtml(classRow.clbLabel || '—'), '</td>',
+          '<td class="col-cls-comment hub-enrollment-completions-comment-cell" aria-hidden="true">&nbsp;</td>',
+          '</tr>'
+        ].join(''));
+      });
+    });
+    return rows.join('');
+  }
+
+  function renderClassListSummaryTableHtml(teacherGroups, tableClass) {
+    const body = buildClassListSummaryTableBodyHtml(teacherGroups);
+    if (!body) return '';
+    const extraClass = tableClass ? ' ' + tableClass : '';
+    return [
+      '<table class="table table-striped table-hover align-middle mb-0 hub-class-list-summary-table' + extraClass + '">',
+      '<thead><tr>',
+      '<th class="col-cls-teacher">Teacher</th>',
+      '<th class="col-cls-class">Class</th>',
+      '<th class="col-cls-count text-center">Students</th>',
+      '<th class="col-cls-clb text-center">CLB</th>',
+      '<th class="col-cls-comment">Comment</th>',
+      '</tr></thead>',
+      '<tbody>', body, '</tbody>',
+      '</table>'
+    ].join('');
+  }
+
+  function renderClassListSummaryEmptyState() {
+    return [
+      '<div class="hub-empty">',
+      '<div class="text-center text-muted py-2">',
+      '<i class="bi bi-inbox display-6 d-block mb-2"></i>',
+      '<div class="fw-semibold text-dark">No classes match these filters</div>',
+      '<p class="mb-0 small">Try different departments, programs, or funders.</p>',
+      '</div>',
+      '</div>'
+    ].join('');
+  }
+
+  function renderClassListSummaryToolbar(payload, hasData) {
+    if (!hasData) return '';
+    const summary = payload && payload.summary ? payload.summary : {};
+    const asOfDateLabel = payload && payload.asOfDateLabel ? payload.asOfDateLabel : '';
+    const reportTitle = resolveClassListSummaryReportTitle(payload);
+    const classCount = summary.classCount != null ? summary.classCount : 0;
+    const totalStudents = summary.totalStudents != null ? summary.totalStudents : (summary.totalRows != null ? summary.totalRows : 0);
+    return [
+      '<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 hub-no-print">',
+      '<div class="small text-muted">',
+      '<span class="fw-semibold text-dark">', escapeHtml(reportTitle), '</span>',
+      asOfDateLabel ? ' · ' + escapeHtml(asOfDateLabel) : '',
+      ' · <strong>', escapeHtml(String(classCount)), '</strong> classes',
+      ' · <strong>', escapeHtml(String(totalStudents)), '</strong> student slots',
+      '</div>',
+      '<button type="button" class="btn btn-outline-secondary btn-sm" id="hubClassListPrint"><i class="bi bi-printer me-1"></i> Print</button>',
+      '</div>'
+    ].join('');
+  }
+
+  function renderClassListScheduleSummaryResults(payload) {
+    const scheduleSections = payload && Array.isArray(payload.scheduleSections) ? payload.scheduleSections : [];
+    if (!scheduleSections.length) return renderClassListSummaryEmptyState();
+    const sectionsHtml = scheduleSections.map(function (section) {
+      const teacherGroups = Array.isArray(section.teacherGroups) ? section.teacherGroups : [];
+      const tableHtml = renderClassListSummaryTableHtml(teacherGroups);
+      if (!tableHtml) return '';
+      return [
+        '<section class="hub-class-list-summary-schedule-section">',
+        '<h3 class="h6 fw-bold hub-class-list-summary-schedule-heading">', escapeHtml(section.sectionLabel || 'Section'), '</h3>',
+        '<div class="hub-table-wrap border rounded">',
+        tableHtml,
+        '</div>',
+        '</section>'
+      ].join('');
+    }).join('');
+    if (!sectionsHtml) return renderClassListSummaryEmptyState();
+    return renderClassListSummaryToolbar(payload, true) + sectionsHtml;
+  }
+
+  function renderClassListSummaryResults(payload) {
+    const reportLayout = payload && (payload.reportLayout || (payload.filters && payload.filters.reportLayout))
+      ? String(payload.reportLayout || payload.filters.reportLayout).trim()
+      : HUB_CLASS_LIST_LAYOUT_SUMMARY;
+    if (reportLayout === HUB_CLASS_LIST_LAYOUT_SUMMARY_SCHEDULE) {
+      return renderClassListScheduleSummaryResults(payload);
+    }
+    const teacherGroups = payload && Array.isArray(payload.teacherGroups) ? payload.teacherGroups : [];
+    if (!teacherGroups.length) return renderClassListSummaryEmptyState();
+    return [
+      renderClassListSummaryToolbar(payload, true),
+      '<div class="hub-table-wrap border rounded">',
+      renderClassListSummaryTableHtml(teacherGroups),
+      '</div>'
+    ].join('');
   }
 
   function formatClassListPlanningBadgeHtml(row) {
@@ -15697,6 +15930,12 @@
   }
 
   function renderClassListResults(payload) {
+    const reportLayout = payload && (payload.reportLayout || (payload.filters && payload.filters.reportLayout))
+      ? String(payload.reportLayout || payload.filters.reportLayout).trim()
+      : HUB_CLASS_LIST_LAYOUT_STUDENT_LIST;
+    if (isClassListSummaryReportLayout(reportLayout)) {
+      return renderClassListSummaryResults(payload);
+    }
     const classes = payload && Array.isArray(payload.classes) ? payload.classes : [];
     const summary = payload && payload.summary ? payload.summary : {};
     const monthLabel = payload && payload.monthLabel ? payload.monthLabel : '';
@@ -15747,7 +15986,18 @@
     scopeInputs.forEach(function (input) {
       input.addEventListener('change', syncClassListAsOfDateFieldState);
     });
-    syncClassListAsOfDateFieldState();
+    document.querySelectorAll('[data-hub-class-list-layout]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        document.querySelectorAll('[data-hub-class-list-layout]').forEach(function (peer) {
+          peer.classList.remove('btn-primary');
+          peer.classList.add('btn-outline-secondary');
+        });
+        btn.classList.remove('btn-outline-secondary');
+        btn.classList.add('btn-primary');
+        syncClassListLayoutControls();
+      });
+    });
+    syncClassListLayoutControls();
     if (runBtn) runBtn.addEventListener('click', function () { void loadClassListReport(); });
     if (resetBtn) {
       resetBtn.addEventListener('click', function () {
@@ -15758,7 +16008,9 @@
         renderClassListFunderSelect();
         const validScope = document.getElementById('hubClassListScopeValid');
         if (validScope) validScope.checked = true;
-        syncClassListAsOfDateFieldState();
+        const studentLayoutBtn = document.querySelector('[data-hub-class-list-layout="' + HUB_CLASS_LIST_LAYOUT_STUDENT_LIST + '"]');
+        if (studentLayoutBtn) studentLayoutBtn.click();
+        syncClassListLayoutControls();
         hubClassListPayload = null;
         const target = classListResultsEl();
         if (target) target.innerHTML = renderClassListWaitingState();
@@ -15778,9 +16030,12 @@
 
   async function loadClassListReport() {
     if (hubClassListLoading) return;
-    const enrollmentScope = readClassListEnrollmentScope();
+    const reportLayout = readClassListReportLayout();
+    const isSummary = isClassListSummaryReportLayout(reportLayout);
+    let enrollmentScope = readClassListEnrollmentScope();
+    if (isSummary) enrollmentScope = 'valid_on_date';
     const asOfDate = hubInputValue('hubClassListAsOfDate');
-    if (enrollmentScope === 'valid_on_date' && !asOfDate) {
+    if ((isSummary || enrollmentScope === 'valid_on_date') && !asOfDate) {
       showHubMessage({ title: HUB_CLASS_LIST_LABEL, icon: 'warning', message: 'Choose a date.' });
       return;
     }
@@ -15790,6 +16045,7 @@
     const requestQuery = new URLSearchParams();
     if (asOfDate) requestQuery.set('asOfDate', asOfDate);
     requestQuery.set('enrollmentScope', enrollmentScope);
+    requestQuery.set('reportLayout', reportLayout);
     if (departmentIds.length) requestQuery.set('departmentIds', departmentIds.join(','));
     if (programIds.length) requestQuery.set('programIds', programIds.join(','));
     if (funderIds.length) requestQuery.set('funderIds', funderIds.join(','));
@@ -15902,7 +16158,98 @@
     ].join('');
   }
 
+  function renderClassListSummaryPrintIdentityBlock(payload, options) {
+    const opts = options || {};
+    const orgName = String(opts.orgName || '').trim();
+    const logoUrl = String(opts.logoUrl || '').trim();
+    const orgHtml = orgName ? '<div class="org-name">' + escapeHtml(orgName) + '</div>' : '';
+    const asOfDateLabel = payload && payload.asOfDateLabel ? payload.asOfDateLabel : '';
+    const summary = payload && payload.summary ? payload.summary : {};
+    const reportTitle = resolveClassListSummaryReportTitle(payload);
+    const metaRows = [
+      '<span><strong>Report:</strong> ' + escapeHtml(reportTitle) + '</span>'
+    ];
+    if (asOfDateLabel) metaRows.push('<span><strong>As of:</strong> ' + escapeHtml(asOfDateLabel) + '</span>');
+    if (summary.classCount != null) {
+      metaRows.push('<span><strong>Classes:</strong> ' + escapeHtml(String(summary.classCount)) + '</span>');
+    }
+    const logoHtml = logoUrl
+      ? '<img class="print-logo" src="' + escapeHtml(logoUrl) + '" alt="Organization logo" onerror="this.style.display=\'none\'">'
+      : '';
+    return [
+      '<div class="identity-block">',
+      '<div class="identity-copy">',
+      '<header class="doc-header">',
+      orgHtml,
+      '<h1>', escapeHtml(reportTitle), '</h1>',
+      '<div class="meta-row">', metaRows.join(''), '</div>',
+      '</header>',
+      '</div>',
+      logoHtml,
+      '</div>'
+    ].join('');
+  }
+
+  function renderClassListSummaryPrintTable(teacherGroups) {
+    const body = buildClassListSummaryTableBodyHtml(teacherGroups);
+    if (!body) return '<div class="empty-msg">No classes to print.</div>';
+    return [
+      '<table class="matrix hub-class-list-summary-print-matrix">',
+      '<thead><tr>',
+      '<th class="col-cls-teacher">Teacher</th>',
+      '<th class="col-cls-class">Class</th>',
+      '<th class="col-cls-count">Students</th>',
+      '<th class="col-cls-clb">CLB</th>',
+      '<th class="col-cls-comment">Comment</th>',
+      '</tr></thead>',
+      '<tbody>', body, '</tbody>',
+      '</table>'
+    ].join('');
+  }
+
+  function renderClassListScheduleSummaryPrintBlocks(payload, identityOptions, printNoteHtml) {
+    const scheduleSections = payload && Array.isArray(payload.scheduleSections) ? payload.scheduleSections : [];
+    if (!scheduleSections.length) return '<div class="empty-msg">No classes to print.</div>';
+    const noteHtml = String(printNoteHtml || '');
+    return scheduleSections.map(function (section, index) {
+      const teacherGroups = Array.isArray(section.teacherGroups) ? section.teacherGroups : [];
+      const tableHtml = renderClassListSummaryPrintTable(teacherGroups);
+      if (!tableHtml || tableHtml.indexOf('<table') === -1) return '';
+      const sectionBreak = index > 0 ? ' hub-class-list-summary-schedule-print-section' : '';
+      const noteBlock = index === 0 && noteHtml ? noteHtml : '';
+      const identityBlock = index === 0
+        ? renderClassListSummaryPrintIdentityBlock(payload, identityOptions)
+        : '';
+      return [
+        '<div class="hub-class-list-print-sheet' + sectionBreak + '">',
+        identityBlock,
+        noteBlock,
+        '<h2 class="hub-class-list-summary-schedule-print-heading">', escapeHtml(section.sectionLabel || 'Section'), '</h2>',
+        tableHtml,
+        '</div>'
+      ].join('');
+    }).filter(Boolean).join('');
+  }
+
   function renderClassListPrintClassSheets(payload, identityOptions, printNoteHtml) {
+    const reportLayout = payload && (payload.reportLayout || (payload.filters && payload.filters.reportLayout))
+      ? String(payload.reportLayout || payload.filters.reportLayout).trim()
+      : HUB_CLASS_LIST_LAYOUT_STUDENT_LIST;
+    if (reportLayout === HUB_CLASS_LIST_LAYOUT_SUMMARY_SCHEDULE) {
+      return renderClassListScheduleSummaryPrintBlocks(payload, identityOptions, printNoteHtml);
+    }
+    if (reportLayout === HUB_CLASS_LIST_LAYOUT_SUMMARY) {
+      const teacherGroups = payload && Array.isArray(payload.teacherGroups) ? payload.teacherGroups : [];
+      if (!teacherGroups.length) return '<div class="empty-msg">No classes to print.</div>';
+      const noteHtml = String(printNoteHtml || '');
+      return [
+        '<div class="hub-class-list-print-sheet">',
+        renderClassListSummaryPrintIdentityBlock(payload, identityOptions),
+        noteHtml,
+        renderClassListSummaryPrintTable(teacherGroups),
+        '</div>'
+      ].join('');
+    }
     const classes = payload && Array.isArray(payload.classes) ? payload.classes : [];
     if (!classes.length) {
       return '<div class="empty-msg">No classes to print.</div>';
@@ -15989,6 +16336,16 @@
       'table.matrix thead th { background: #eef1f4; font-weight: 700; text-align: left; }',
       'table.matrix tbody tr { page-break-inside: avoid; break-inside: avoid-page; }',
       'table.matrix tbody tr:nth-child(even) td { background: #f8f9fa; }',
+      'table.matrix.hub-class-list-summary-print-matrix { font-size: 14px; line-height: 1.4; }',
+      'table.matrix.hub-class-list-summary-print-matrix th, table.matrix.hub-class-list-summary-print-matrix td { padding: 6px 8px; }',
+      'table.matrix.hub-class-list-summary-print-matrix .col-cls-teacher { width: 17%; }',
+      'table.matrix.hub-class-list-summary-print-matrix .col-cls-class { width: 54%; }',
+      'table.matrix.hub-class-list-summary-print-matrix .col-cls-count { width: 6%; text-align: center; }',
+      'table.matrix.hub-class-list-summary-print-matrix .col-cls-clb { width: 8%; text-align: center; }',
+      'table.matrix.hub-class-list-summary-print-matrix .col-cls-comment { width: 23%; }',
+      '.hub-class-list-summary-schedule-print-section { margin-top: 14px; padding-top: 10px; border-top: 3px solid #333; }',
+      '.hub-class-list-summary-schedule-print-heading { font-size: 13px; margin: 0 0 6px 0; font-weight: 700; }',
+      'table.matrix.hub-class-list-summary-print-matrix tr.hub-class-list-summary-teacher-divider td { border-top: 3px solid #333; }',
       '.text-muted { color: #666; }',
       '.empty-msg { text-align: center; color: #666; padding: 16px 0; }',
       '.doc-footer { margin-top: 10px; padding-top: 4px; border-top: 1px solid #ddd; color: #666; font-size: 9px; }',
@@ -16007,8 +16364,20 @@
     ].join('');
   }
 
+  function classListPayloadHasPrintableData(payload) {
+    if (!payload || typeof payload !== 'object') return false;
+    const layout = String(payload.reportLayout || (payload.filters && payload.filters.reportLayout) || HUB_CLASS_LIST_LAYOUT_STUDENT_LIST).trim();
+    if (layout === HUB_CLASS_LIST_LAYOUT_SUMMARY_SCHEDULE) {
+      return Array.isArray(payload.scheduleSections) && payload.scheduleSections.length > 0;
+    }
+    if (layout === HUB_CLASS_LIST_LAYOUT_SUMMARY) {
+      return Array.isArray(payload.teacherGroups) && payload.teacherGroups.length > 0;
+    }
+    return Array.isArray(payload.classes) && payload.classes.length > 0;
+  }
+
   function printClassListHub() {
-    if (!hubClassListPayload || !Array.isArray(hubClassListPayload.classes) || !hubClassListPayload.classes.length) {
+    if (!classListPayloadHasPrintableData(hubClassListPayload)) {
       void showHubMessage({ title: HUB_CLASS_LIST_LABEL, icon: 'info', message: 'Generate the report before printing.' });
       return;
     }
@@ -16023,9 +16392,13 @@
         payload: hubClassListPayload,
         printSettings: settings
       });
+      const printLayout = hubClassListPayload && String(hubClassListPayload.reportLayout || (hubClassListPayload.filters && hubClassListPayload.filters.reportLayout) || '').trim();
+      const printTitle = isClassListSummaryReportLayout(printLayout)
+        ? resolveClassListSummaryReportTitle(hubClassListPayload)
+        : HUB_CLASS_LIST_LABEL;
       const previewWindow = window.AppPrintManager && typeof window.AppPrintManager.openHtmlPreview === 'function'
         ? window.AppPrintManager.openHtmlPreview({
-          title: HUB_CLASS_LIST_LABEL,
+          title: printTitle,
           html: html,
           settings: settings,
           sourcePath: location.pathname,
@@ -16096,7 +16469,7 @@
       '<div id="hubClassListAsOfDateScopeNote" class="form-text hub-class-list-scope-note"></div>',
       '</div>',
       '</div>',
-      '<div class="mb-3">',
+      '<div class="mb-3" id="hubClassListEnrollmentScopeWrap">',
       '<div class="small fw-bold mb-1">Enrollment scope</div>',
       '<div class="d-flex flex-wrap gap-3">',
       '<div class="form-check">',
@@ -16107,6 +16480,14 @@
       '<input class="form-check-input" type="radio" name="hubClassListEnrollmentScope" id="hubClassListScopeAll" value="all">',
       '<label class="form-check-label small" for="hubClassListScopeAll">All enrollments</label>',
       '</div>',
+      '</div>',
+      '</div>',
+      '<div class="mb-3">',
+      '<div class="small fw-bold mb-1">Report type</div>',
+      '<div class="btn-group btn-group-sm" role="group" aria-label="Class list report type">',
+      '<button type="button" class="btn btn-primary" data-hub-class-list-layout="student_list"><i class="bi bi-people me-1"></i> Student list</button>',
+      '<button type="button" class="btn btn-outline-secondary" data-hub-class-list-layout="class_summary"><i class="bi bi-person-lines-fill me-1"></i> Summary by teacher</button>',
+      '<button type="button" class="btn btn-outline-secondary" data-hub-class-list-layout="class_summary_schedule"><i class="bi bi-layout-text-window-reverse me-1"></i> Summary by schedule</button>',
       '</div>',
       '</div>',
       '<div class="row g-3 align-items-end">',

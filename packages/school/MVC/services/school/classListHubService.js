@@ -12,6 +12,9 @@ const studentClaimNumberService = require('./studentClaimNumberService');
 const scheduleEnrollStudentsService = require('./scheduleEnrollStudentsService');
 const reportHubStudentDirectoryService = require('./reportHubStudentDirectoryService');
 const enrollmentCompletionsHubService = require('./enrollmentCompletionsHubService');
+const classListHubScheduleSlotService = require('./classListHubScheduleSlotService');
+const classListHubClassClbService = require('./classListHubClassClbService');
+const teacherTeachingQualificationsService = require('./teacherTeachingQualificationsService');
 const { requireCoreModule } = require('./schoolCoreContracts');
 const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 const { formatPersonGenderLabel } = requireCoreModule('MVC/constants/personGenderConstants');
@@ -20,7 +23,6 @@ const {
   parseMonthKey,
   isRollingClass,
   isIncludedPeriodStatus,
-  formatTeacherNames,
   buildEnrollmentPeriodNotes,
   buildEnrollmentCompletionsPersonNameMap,
   formatClbGoalCurrentFields,
@@ -38,6 +40,9 @@ const ALL_ENROLLMENT_SCOPE_STATUSES = new Set(['active', 'planned', 'completed',
 const VALID_IN_MONTH_SCOPE = 'valid_in_month';
 const VALID_ON_DATE_SCOPE = 'valid_on_date';
 const ALL_ENROLLMENTS_SCOPE = 'all';
+const STUDENT_LIST_LAYOUT = 'student_list';
+const CLASS_SUMMARY_LAYOUT = 'class_summary';
+const CLASS_SUMMARY_SCHEDULE_LAYOUT = 'class_summary_schedule';
 const PLANNING_ENROLLMENT_NOTATION = 'Planning';
 
 function hubError(message, statusCode = 400) {
@@ -55,6 +60,190 @@ function normalizeEnrollmentScope(value = '') {
   if (token === ALL_ENROLLMENTS_SCOPE) return ALL_ENROLLMENTS_SCOPE;
   if (token === VALID_ON_DATE_SCOPE) return VALID_ON_DATE_SCOPE;
   return VALID_IN_MONTH_SCOPE;
+}
+
+function normalizeReportLayout(value = '') {
+  const token = String(value || '').trim().toLowerCase();
+  if (token === CLASS_SUMMARY_SCHEDULE_LAYOUT) return CLASS_SUMMARY_SCHEDULE_LAYOUT;
+  if (token === CLASS_SUMMARY_LAYOUT) return CLASS_SUMMARY_LAYOUT;
+  return STUDENT_LIST_LAYOUT;
+}
+
+function isClassSummaryReportLayout(reportLayout = '') {
+  const layout = normalizeReportLayout(reportLayout);
+  return layout === CLASS_SUMMARY_LAYOUT || layout === CLASS_SUMMARY_SCHEDULE_LAYOUT;
+}
+
+function countUniqueStudentsInClassListRows(rows = []) {
+  const ids = new Set();
+  (Array.isArray(rows) ? rows : []).forEach((row) => {
+    const pid = toPublicId(row?.studentPersonId);
+    if (pid) ids.add(pid);
+  });
+  return ids.size;
+}
+
+function buildClassSummaryTeacherGroups(classSummaryRows = []) {
+  const sorted = (Array.isArray(classSummaryRows) ? classSummaryRows : []).slice().sort((a, b) => {
+    const teacherCmp = String(a.teacherNames || 'Unassigned').localeCompare(
+      String(b.teacherNames || 'Unassigned'),
+      undefined,
+      { sensitivity: 'base' }
+    );
+    if (teacherCmp !== 0) return teacherCmp;
+    return String(a.className || '').localeCompare(String(b.className || ''), undefined, { sensitivity: 'base' });
+  });
+
+  const groups = [];
+  let currentLabel = '';
+  let currentGroup = null;
+  sorted.forEach((row) => {
+    const teacherLabel = String(row.teacherNames || 'Unassigned').trim() || 'Unassigned';
+    if (teacherLabel !== currentLabel) {
+      currentLabel = teacherLabel;
+      currentGroup = { teacherLabel, classes: [] };
+      groups.push(currentGroup);
+    }
+    currentGroup.classes.push({
+      classId: toPublicId(row.classId),
+      className: String(row.className || '').trim(),
+      studentCount: Number(row.studentCount) || 0,
+      clbLabel: String(row.clbLabel || '—').trim() || '—'
+    });
+  });
+
+  groups.forEach((group) => {
+    group.teacherRowSpan = Array.isArray(group.classes) ? group.classes.length : 0;
+  });
+  return groups;
+}
+
+function buildTeacherRecordLookupMaps(teachers = []) {
+  const byPersonId = new Map();
+  const byTeacherId = new Map();
+  (Array.isArray(teachers) ? teachers : []).forEach((teacher) => {
+    const teacherId = toPublicId(teacher?.id);
+    const personId = toPublicId(teacher?.personId);
+    if (teacherId) byTeacherId.set(teacherId, teacher);
+    if (personId) byPersonId.set(personId, teacher);
+  });
+  return { byPersonId, byTeacherId };
+}
+
+function resolveTeacherRecordForInstructor(instructorRow = {}, teacherLookup = {}) {
+  const personId = toPublicId(instructorRow?.personId);
+  if (personId && teacherLookup.byPersonId?.has(personId)) {
+    return teacherLookup.byPersonId.get(personId);
+  }
+  const teacherId = toPublicId(instructorRow?.teacherId || instructorRow?.id);
+  if (teacherId && teacherLookup.byTeacherId?.has(teacherId)) {
+    return teacherLookup.byTeacherId.get(teacherId);
+  }
+  return null;
+}
+
+function formatClassListTeacherNames(classRow = {}, personNameById = new Map(), teacherLookup = {}) {
+  const instructors = (Array.isArray(classRow?.instructors) ? classRow.instructors : [])
+    .filter((instructorRow) => {
+      if (!weeklyReportsHubService.isActiveClassInstructor(instructorRow)) return false;
+      const teacherRecord = resolveTeacherRecordForInstructor(instructorRow, teacherLookup);
+      if (!teacherRecord) return false;
+      return teacherTeachingQualificationsService.isActiveTeacherRecord(teacherRecord);
+    });
+  const names = instructors.map((instructorRow) => {
+    const personId = toPublicId(instructorRow?.personId);
+    const fromMap = personId ? String(personNameById.get(personId) || '').trim() : '';
+    if (fromMap) return fromMap;
+    return String(instructorRow?.name || instructorRow?.displayName || '').trim();
+  }).filter(Boolean);
+  return names.length ? names.join(', ') : 'Unassigned';
+}
+
+function extractTeacherFirstNamesFromLabel(teacherNamesLabel = '') {
+  return String(teacherNamesLabel || '')
+    .split(',')
+    .map((part) => String(part || '').trim().split(/\s+/)[0])
+    .filter(Boolean);
+}
+
+function resolveClassListNames(classRow = {}, personNameById = new Map(), teacherLookup = {}, fallbackId = '') {
+  const scheduleClassName = String(classRow?.title || classRow?.name || fallbackId || '').trim();
+  const teacherNames = formatClassListTeacherNames(classRow, personNameById, teacherLookup);
+  const className = classListHubScheduleSlotService.formatClassListDisplayName(scheduleClassName, {
+    teacherFirstNames: extractTeacherFirstNamesFromLabel(teacherNames)
+  });
+  return { scheduleClassName, className, teacherNames };
+}
+
+function buildClassSummaryScheduleSections(classSummaryRows = []) {
+  const rows = Array.isArray(classSummaryRows) ? classSummaryRows : [];
+  const buckets = new Map();
+  classListHubScheduleSlotService.SCHEDULE_SECTION_ORDER.forEach((section) => {
+    buckets.set(section.sectionKey, []);
+  });
+
+  rows.forEach((row) => {
+    const scheduleTitle = String(row?.scheduleClassName || row?.className || '').trim();
+    const sectionKey = String(row?.scheduleSectionKey || row?.sectionKey || '').trim()
+      || classListHubScheduleSlotService.resolveScheduleSectionKeyForClassName(scheduleTitle);
+    const sectionMeta = classListHubScheduleSlotService.SCHEDULE_SECTION_ORDER
+      .find((section) => section.sectionKey === sectionKey)
+      || {
+        classFormat: row?.scheduleClassFormat
+          || classListHubScheduleSlotService.parseClassFormatFromClassName(scheduleTitle)
+      };
+    if (!classListHubScheduleSlotService.shouldIncludeClassInScheduleSection(row, sectionMeta)) return;
+
+    const bucket = buckets.get(sectionKey);
+    if (bucket) {
+      bucket.push(row);
+      return;
+    }
+    const formatToken = String(sectionMeta?.classFormat || row?.scheduleClassFormat || '').trim()
+      || classListHubScheduleSlotService.CLASS_FORMAT_GROUP;
+    const otherKey = `${classListHubScheduleSlotService.SECTION_OTHER}_${formatToken}`;
+    const otherBucket = buckets.get(otherKey);
+    if (otherBucket) otherBucket.push(row);
+  });
+
+  return classListHubScheduleSlotService.SCHEDULE_SECTION_ORDER
+    .map((section) => {
+      const sectionRows = buckets.get(section.sectionKey) || [];
+      const teacherGroups = buildClassSummaryTeacherGroups(sectionRows);
+      return {
+        sectionKey: section.sectionKey,
+        sectionLabel: section.sectionLabel,
+        teacherGroups,
+        classCount: sectionRows.length
+      };
+    })
+    .filter((section) => section.classCount > 0);
+}
+
+function pushClassSummaryRow(classSummaryRows, {
+  classId,
+  className,
+  scheduleClassName,
+  teacherNames,
+  studentCount,
+  clbLabel,
+  classRow = {}
+} = {}) {
+  const scheduleTitle = String(scheduleClassName || className || '').trim();
+  const slot = classListHubScheduleSlotService.parseClassScheduleSlotFromClassName(scheduleTitle);
+  classSummaryRows.push({
+    classId,
+    className: String(className || '').trim() || scheduleTitle,
+    scheduleClassName: scheduleTitle,
+    teacherNames,
+    studentCount: Number(studentCount) || 0,
+    clbLabel: String(clbLabel || '—').trim() || '—',
+    scheduleSectionKey: slot.sectionKey,
+    schedulePeriod: slot.period,
+    scheduleDelivery: slot.delivery,
+    scheduleClassFormat: slot.classFormat,
+    classFormat: slot.classFormat
+  });
 }
 
 function resolveDefaultMonthKey(orgToday = '') {
@@ -296,9 +485,14 @@ async function buildClassListReport({
   departmentIds = [],
   programIds = [],
   funderIds = [],
-  enrollmentScope: enrollmentScopeInput = VALID_IN_MONTH_SCOPE
+  enrollmentScope: enrollmentScopeInput = VALID_IN_MONTH_SCOPE,
+  reportLayout: reportLayoutInput = STUDENT_LIST_LAYOUT
 } = {}) {
-  const enrollmentScope = normalizeEnrollmentScope(enrollmentScopeInput);
+  const reportLayout = normalizeReportLayout(reportLayoutInput);
+  let enrollmentScope = normalizeEnrollmentScope(enrollmentScopeInput);
+  if (isClassSummaryReportLayout(reportLayout)) {
+    enrollmentScope = VALID_ON_DATE_SCOPE;
+  }
   const activeOrgId = String(reqUser?.activeOrgId || '').trim();
   const normalizedDepartmentIds = weeklyReportsHubService.parseFilterIdList(departmentIds);
   const normalizedProgramIds = weeklyReportsHubService.parseFilterIdList(programIds);
@@ -326,13 +520,16 @@ async function buildClassListReport({
     })
     .filter(isRollingClass);
 
-  const [students, teachers, persons] = await Promise.all([
+  const [students, teachers, persons, subjects] = await Promise.all([
     schoolDataService.fetchAllData('students', {}, reqUser),
     schoolDataService.fetchAllData('teachers', {}, reqUser),
-    schoolDataService.fetchAllData('persons', {}, reqUser).catch(() => [])
+    schoolDataService.fetchAllData('persons', {}, reqUser).catch(() => []),
+    schoolDataService.fetchAllData('subjects', {}, reqUser).catch(() => [])
   ]);
+  const subjectCatalogMap = classListHubClassClbService.buildSubjectCatalogMap(subjects);
 
   const personNameById = await buildEnrollmentCompletionsPersonNameMap(reqUser, students, persons, teachers);
+  const teacherRecordLookup = buildTeacherRecordLookupMaps(teachers);
   const personById = new Map();
   (Array.isArray(persons) ? persons : []).forEach((person) => {
     const id = toPublicId(person?.id);
@@ -346,14 +543,36 @@ async function buildClassListReport({
 
   const statusMapByOrgKey = new Map();
   const classOutputs = [];
+  const classSummaryRows = [];
   let totalRows = 0;
 
   for (const classRow of classes) {
     const classId = toPublicId(classRow?.id);
     if (!classId) continue;
 
+    const {
+      scheduleClassName,
+      className,
+      teacherNames
+    } = resolveClassListNames(classRow, personNameById, teacherRecordLookup, classId);
+
     const periodRows = await schoolDataService.getClassEnrollmentPeriodsByClassId(classId, reqUser);
-    if (!Array.isArray(periodRows) || !periodRows.length) continue;
+    const hasPeriodRows = Array.isArray(periodRows) && periodRows.length > 0;
+    const clbLabel = classListHubClassClbService.formatClassCurriculumClbLabel(classRow, subjectCatalogMap);
+
+    if (!hasPeriodRows && reportLayout === STUDENT_LIST_LAYOUT) continue;
+    if (!hasPeriodRows && isClassSummaryReportLayout(reportLayout)) {
+      pushClassSummaryRow(classSummaryRows, {
+        classId,
+        className,
+        scheduleClassName: scheduleClassName || classId,
+        teacherNames,
+        studentCount: 0,
+        clbLabel,
+        classRow
+      });
+      continue;
+    }
 
     const enrichedPeriods = await classEnrollmentPeriodProgressService.attachSessionProgressToEnrollmentPeriodRows(
       periodRows,
@@ -370,8 +589,6 @@ async function buildClassListReport({
     }
 
     const sessions = await schoolDataService.getClassSessions(classId, reqUser);
-    const className = String(classRow?.title || classRow?.name || classId).trim();
-    const teacherNames = formatTeacherNames(classRow, personNameById);
 
     let applicabilityStateByKey = new Map();
     let monthSessions = [];
@@ -512,12 +729,29 @@ async function buildClassListReport({
       });
     }
 
+    if (isClassSummaryReportLayout(reportLayout)) {
+      const rows = sortClassListRows(pendingRows, enrollmentScope);
+      const studentCount = countUniqueStudentsInClassListRows(rows);
+      pushClassSummaryRow(classSummaryRows, {
+        classId,
+        className,
+        scheduleClassName: scheduleClassName || classId,
+        teacherNames,
+        studentCount,
+        clbLabel,
+        classRow
+      });
+      totalRows += studentCount;
+      continue;
+    }
+
     if (!pendingRows.length) continue;
     const rows = sortClassListRows(pendingRows, enrollmentScope);
     totalRows += rows.length;
     classOutputs.push({
       classId,
       className,
+      scheduleClassName: scheduleClassName || classId,
       teacherNames,
       rows
     });
@@ -525,14 +759,31 @@ async function buildClassListReport({
 
   classOutputs.sort((a, b) => String(a.className || '').localeCompare(String(b.className || ''), undefined, { sensitivity: 'base' }));
 
+  const teacherGroups = reportLayout === CLASS_SUMMARY_LAYOUT
+    ? buildClassSummaryTeacherGroups(classSummaryRows)
+    : [];
+  const scheduleSections = reportLayout === CLASS_SUMMARY_SCHEDULE_LAYOUT
+    ? buildClassSummaryScheduleSections(classSummaryRows)
+    : [];
+
   const monthKey = parsedMonth ? parsedMonth.monthKey : '';
   const monthLabel = parsedMonth ? parsedMonth.monthLabel : '';
   const asOfDateLabel = enrollmentScope === VALID_ON_DATE_SCOPE
     ? formatAsOfDateLabel(normalizedAsOfDate)
     : '';
 
+  const classCount = isClassSummaryReportLayout(reportLayout)
+    ? classSummaryRows.length
+    : classOutputs.length;
+  const summaryTotalStudents = isClassSummaryReportLayout(reportLayout)
+    ? classSummaryRows.reduce((sum, row) => sum + (Number(row.studentCount) || 0), 0)
+    : totalRows;
+
   return {
-    classes: classOutputs,
+    reportLayout,
+    classes: isClassSummaryReportLayout(reportLayout) ? [] : classOutputs,
+    teacherGroups,
+    scheduleSections,
     filters: {
       month: monthKey,
       asOfDate: enrollmentScope === VALID_ON_DATE_SCOPE ? normalizedAsOfDate : '',
@@ -540,14 +791,16 @@ async function buildClassListReport({
       programIds: normalizedProgramIds,
       funderIds: normalizedFunderIds,
       enrollmentScope,
+      reportLayout,
       orgToday: String(orgToday || '').trim()
     },
     monthLabel,
     asOfDate: enrollmentScope === VALID_ON_DATE_SCOPE ? normalizedAsOfDate : '',
     asOfDateLabel,
     summary: {
-      classCount: classOutputs.length,
-      totalRows
+      classCount,
+      totalRows: isClassSummaryReportLayout(reportLayout) ? summaryTotalStudents : totalRows,
+      totalStudents: summaryTotalStudents
     },
     refreshedAt: new Date().toISOString()
   };
@@ -557,12 +810,22 @@ module.exports = {
   VALID_IN_MONTH_SCOPE,
   VALID_ON_DATE_SCOPE,
   ALL_ENROLLMENTS_SCOPE,
+  STUDENT_LIST_LAYOUT,
+  CLASS_SUMMARY_LAYOUT,
+  CLASS_SUMMARY_SCHEDULE_LAYOUT,
   PLANNING_ENROLLMENT_NOTATION,
   CLASS_LIST_EXTRA_EXCLUDED_STATUSES,
   resolveDefaultMonthKey,
   resolveDefaultAsOfDate,
   formatAsOfDateLabel,
   normalizeEnrollmentScope,
+  normalizeReportLayout,
+  countUniqueStudentsInClassListRows,
+  buildClassSummaryTeacherGroups,
+  buildClassSummaryScheduleSections,
+  buildTeacherRecordLookupMaps,
+  formatClassListTeacherNames,
+  isClassSummaryReportLayout,
   isPeriodIncludedForClassList,
   isPlanningIncludedOnDate,
   isValidEnrollmentOnAsOfDate,

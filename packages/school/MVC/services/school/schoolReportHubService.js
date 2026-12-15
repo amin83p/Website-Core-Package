@@ -1385,6 +1385,7 @@ async function getWorkspaceSection(sectionKey, queryInput, req) {
       queryInput?.funderIds || queryInput?.funderId || ''
     );
     const enrollmentScope = classListHubService.normalizeEnrollmentScope(queryInput?.enrollmentScope || '');
+    const reportLayout = classListHubService.normalizeReportLayout(queryInput?.reportLayout || '');
     const report = await classListHubService.buildClassListReport({
       reqUser: req.user,
       orgToday,
@@ -1393,7 +1394,8 @@ async function getWorkspaceSection(sectionKey, queryInput, req) {
       departmentIds,
       programIds,
       funderIds,
-      enrollmentScope
+      enrollmentScope,
+      reportLayout
     });
     const filterOptions = await classListHubService.resolveFilterOptions(req.user, { departmentIds });
     return {
@@ -1403,7 +1405,10 @@ async function getWorkspaceSection(sectionKey, queryInput, req) {
         icon: 'bi bi-table',
         sourceUrl: '/school/report-hub'
       },
+      reportLayout: report.reportLayout,
       classes: report.classes,
+      teacherGroups: report.teacherGroups,
+      scheduleSections: report.scheduleSections,
       total: report.summary?.totalRows || 0,
       filters: report.filters,
       summary: report.summary,

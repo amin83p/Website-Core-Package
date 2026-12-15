@@ -6,6 +6,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const classListHubService = require('../MVC/services/school/classListHubService');
+const classListHubScheduleSlotService = require('../MVC/services/school/classListHubScheduleSlotService');
+const classListHubClassClbService = require('../MVC/services/school/classListHubClassClbService');
 const enrollmentCompletionsHubService = require('../MVC/services/school/enrollmentCompletionsHubService');
 const { getApplicabilityState } = require('../MVC/services/school/classEnrollmentSessionApplicabilityService');
 
@@ -190,6 +192,173 @@ test('isPeriodIncludedForClassList excludes planning and supports all scope comp
   );
 });
 
+test('normalizeReportLayout defaults to student_list', () => {
+  assert.equal(classListHubService.normalizeReportLayout(''), classListHubService.STUDENT_LIST_LAYOUT);
+  assert.equal(
+    classListHubService.normalizeReportLayout('class_summary'),
+    classListHubService.CLASS_SUMMARY_LAYOUT
+  );
+  assert.equal(
+    classListHubService.normalizeReportLayout('class_summary_schedule'),
+    classListHubService.CLASS_SUMMARY_SCHEDULE_LAYOUT
+  );
+});
+
+test('parseClassScheduleSlotFromClassName reads AM PM O/ I/ and /1 vs /G from title', () => {
+  assert.deepEqual(
+    classListHubScheduleSlotService.parseClassScheduleSlotFromClassName('EAL-AM-O/1-SAM'),
+    {
+      period: 'AM',
+      delivery: 'ONLINE',
+      classFormat: 'ONE_ON_ONE',
+      sectionKey: 'AM_ONLINE_ONE_ON_ONE',
+      classified: true
+    }
+  );
+  assert.deepEqual(
+    classListHubScheduleSlotService.parseClassScheduleSlotFromClassName('EAL-PM-I/G-JANE'),
+    {
+      period: 'PM',
+      delivery: 'IN_PERSON',
+      classFormat: 'GROUP',
+      sectionKey: 'PM_IN_PERSON_GROUP',
+      classified: true
+    }
+  );
+  assert.equal(
+    classListHubScheduleSlotService.parseClassScheduleSlotFromClassName('EAL-AM-PM-I/G').sectionKey,
+    'OTHER_GROUP'
+  );
+  assert.equal(classListHubScheduleSlotService.parseClassFormatFromClassName('EAL-AM-O/1-X'), 'ONE_ON_ONE');
+  assert.equal(classListHubScheduleSlotService.parseClassFormatFromClassName('EAL-PM-I/G-X'), 'GROUP');
+});
+
+test('formatClassListDisplayName keeps only the curriculum class title', () => {
+  assert.equal(
+    classListHubScheduleSlotService.formatClassListDisplayName('EAL/classname-AM-I/G-Teacher', {
+      teacherFirstNames: ['Teacher']
+    }),
+    'classname'
+  );
+  assert.equal(
+    classListHubScheduleSlotService.formatClassListDisplayName('EAL/listening-PM-O/1-Sam', {
+      teacherFirstNames: ['Sam']
+    }),
+    'listening'
+  );
+});
+
+test('SCHEDULE_SECTION_ORDER lists all group time slots before one-on-one slots', () => {
+  const order = classListHubScheduleSlotService.SCHEDULE_SECTION_ORDER;
+  const firstOneOnOneIndex = order.findIndex((section) => section.classFormat === 'ONE_ON_ONE');
+  const lastGroupIndex = order.reduce((max, section, index) => (
+    section.classFormat === 'GROUP' ? index : max
+  ), -1);
+  assert.ok(firstOneOnOneIndex > lastGroupIndex);
+  assert.equal(order[0].sectionKey, 'AM_ONLINE_GROUP');
+  assert.equal(order[6].sectionKey, 'OTHER_GROUP');
+  assert.equal(order[7].sectionKey, 'AM_ONLINE_ONE_ON_ONE');
+});
+
+test('shouldIncludeClassInScheduleSection drops zero-count one-on-one only', () => {
+  const oneOnOneSection = { classFormat: 'ONE_ON_ONE' };
+  const groupSection = { classFormat: 'GROUP' };
+  assert.equal(
+    classListHubScheduleSlotService.shouldIncludeClassInScheduleSection({ studentCount: 0, classFormat: 'ONE_ON_ONE' }, oneOnOneSection),
+    false
+  );
+  assert.equal(
+    classListHubScheduleSlotService.shouldIncludeClassInScheduleSection({ studentCount: 0, classFormat: 'GROUP' }, groupSection),
+    true
+  );
+});
+
+test('formatClassCurriculumClbLabel aggregates subject CLB levels', () => {
+  const catalog = classListHubClassClbService.buildSubjectCatalogMap([
+    { id: 'SUB/1', code: 'EAL-CLB5-6', configuration: { clb: { level: 5 } } },
+    { id: 'SUB/2', code: 'EAL-CLB3-4', configuration: { clb: { level: 3 } } }
+  ]);
+  const label = classListHubClassClbService.formatClassCurriculumClbLabel({
+    curriculum: {
+      subjects: [{ subjectId: 'SUB/1' }, { subjectId: 'SUB/2' }]
+    }
+  }, catalog);
+  assert.equal(label, '3-5');
+  assert.equal(
+    classListHubClassClbService.formatClbLevelsRangeLabel([4, 2, 3]),
+    '2-4'
+  );
+});
+
+test('buildClassSummaryScheduleSections orders schedule buckets and splits group vs 1-on-1', () => {
+  const sections = classListHubService.buildClassSummaryScheduleSections([
+    {
+      className: 'Class A',
+      scheduleClassName: 'EAL-PM-O/1-A',
+      teacherNames: 'T1',
+      studentCount: 2,
+      clbLabel: '3',
+      scheduleSectionKey: 'PM_ONLINE_ONE_ON_ONE',
+      scheduleClassFormat: 'ONE_ON_ONE'
+    },
+    {
+      className: 'Class Empty',
+      scheduleClassName: 'EAL-PM-O/1-EMPTY',
+      teacherNames: 'T3',
+      studentCount: 0,
+      clbLabel: '3',
+      scheduleSectionKey: 'PM_ONLINE_ONE_ON_ONE',
+      scheduleClassFormat: 'ONE_ON_ONE'
+    },
+    {
+      className: 'Class B',
+      scheduleClassName: 'EAL-AM-I/G-B',
+      teacherNames: 'T2',
+      studentCount: 0,
+      clbLabel: '2',
+      scheduleSectionKey: 'AM_IN_PERSON_GROUP',
+      scheduleClassFormat: 'GROUP'
+    }
+  ]);
+  assert.equal(sections.length, 2);
+  assert.equal(sections[0].sectionKey, 'AM_IN_PERSON_GROUP');
+  assert.equal(sections[0].classCount, 1);
+  assert.equal(sections[0].teacherGroups[0].classes[0].className, 'Class B');
+  assert.equal(sections[1].sectionKey, 'PM_ONLINE_ONE_ON_ONE');
+  assert.equal(sections[1].classCount, 1);
+});
+
+test('buildClassSummaryTeacherGroups includes clbLabel on class rows', () => {
+  const groups = classListHubService.buildClassSummaryTeacherGroups([
+    { teacherNames: 'Amy', className: 'Class A', classId: 'C/1', studentCount: 1, clbLabel: '2-4' }
+  ]);
+  assert.equal(groups[0].classes[0].clbLabel, '2-4');
+});
+
+test('buildClassSummaryTeacherGroups groups by teacher with rowspan metadata', () => {
+  const groups = classListHubService.buildClassSummaryTeacherGroups([
+    { teacherNames: 'Zoe', className: 'PM Class', classId: 'C/2', studentCount: 2 },
+    { teacherNames: 'Amy', className: 'AM Class', classId: 'C/1', studentCount: 5 },
+    { teacherNames: 'Amy', className: 'Noon Class', classId: 'C/3', studentCount: 0 }
+  ]);
+  assert.equal(groups.length, 2);
+  assert.equal(groups[0].teacherLabel, 'Amy');
+  assert.equal(groups[0].teacherRowSpan, 2);
+  assert.equal(groups[0].classes[0].className, 'AM Class');
+  assert.equal(groups[0].classes[1].studentCount, 0);
+  assert.equal(groups[1].teacherLabel, 'Zoe');
+  assert.equal(groups[1].classes[0].studentCount, 2);
+});
+
+test('countUniqueStudentsInClassListRows counts distinct person ids', () => {
+  const rows = [
+    { studentPersonId: 'PERSON/1' },
+    { studentPersonId: 'PERSON/1' },
+    { studentPersonId: 'PERSON/2' }
+  ];
+  assert.equal(classListHubService.countUniqueStudentsInClassListRows(rows), 2);
+});
+
 test('formatConsumedLabel mirrors rolling consumed display', () => {
   assert.equal(classListHubService.formatConsumedLabel({ consumedSessionCount: 3, targetHours: 0 }), '3');
   assert.equal(
@@ -208,10 +377,19 @@ test('report hub wires Class List workspace', () => {
   assert.match(reportHubView, /renderClassListWorkspace/);
   assert.match(reportHubView, /hubClassListAsOfDate/);
   assert.match(reportHubView, /valid_on_date/);
+  assert.match(reportHubView, /Summary by teacher/);
+  assert.match(reportHubView, /Summary by schedule/);
+  assert.match(reportHubView, /data-hub-class-list-layout="class_summary"/);
+  assert.match(reportHubView, /data-hub-class-list-layout="class_summary_schedule"/);
+  assert.match(reportHubView, /col-cls-clb/);
+  assert.match(reportHubView, /renderClassListSummaryResults/);
   assert.match(reportHubView, /printClassListHub/);
   assert.match(reportHubView, /hub-class-list-print-page/);
   assert.match(reportHubView, /AppPrintManager\.openHtmlPreview/);
   assert.match(reportHubService, /key === 'class-list'/);
   assert.match(reportHubService, /classListHubService\.buildClassListReport/);
   assert.match(reportHubService, /asOfDate/);
+  assert.match(reportHubService, /reportLayout/);
+  assert.match(reportHubService, /teacherGroups/);
+  assert.match(reportHubService, /scheduleSections/);
 });
