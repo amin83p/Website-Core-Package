@@ -1,6 +1,7 @@
 const express = require('express');
 const router  = express.Router();
 const homeCtrl = require('../controllers/homeController');
+const headerBroadcastController = require('../controllers/headerBroadcastController');
 const wordOfDayPublicController = require('../../packages/school/MVC/controllers/school/wordOfDayPublicController');
 const wisdomOfDayPublicController = require('../../packages/school/MVC/controllers/school/wisdomOfDayPublicController');
 const publicPageContentSettingsDataService = require('../services/publicPageContentSettingsDataService');
@@ -8,6 +9,7 @@ const { requireAuth } = require('../middleware/authMiddleware');
 
 
 router.get('/', homeCtrl.getHome);
+router.get('/site-notice', headerBroadcastController.getSiteNoticePage);
 
 router.get('/word-of-the-day', wordOfDayPublicController.showToday);
 router.get('/word-of-the-day/api/:entryId/summary', wordOfDayPublicController.getReactionSummary);

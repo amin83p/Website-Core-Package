@@ -107,6 +107,24 @@ test('wiring: header, app settings form, app.js, main.js', () => {
   assert.match(controller, /headerBroadcastService\.validatePolicyInput/);
   assert.match(mainJs, /initHeaderBroadcastDisplay/);
   assert.match(mainJs, /prefers-reduced-motion: reduce/);
+  const headerBroadcastInitJs = fs.readFileSync(
+    path.resolve(__dirname, '../public/scripts/headerBroadcastInit.js'),
+    'utf8'
+  );
+  assert.match(headerBroadcastInitJs, /initHeaderBroadcastDisplay/);
+  assert.match(header, /headerBroadcastInit\.js/);
+  assert.match(header, /href="\/site-notice"/);
+  assert.match(header, /header-broadcast-link/);
+  const homeRoutes = fs.readFileSync(
+    path.resolve(__dirname, '../MVC/routes/homeRoutes.js'),
+    'utf8'
+  );
+  const noticeView = fs.readFileSync(
+    path.resolve(__dirname, '../MVC/views/headerBroadcastNotice.ejs'),
+    'utf8'
+  );
+  assert.match(homeRoutes, /\/site-notice/);
+  assert.match(noticeView, /app-error-surface/);
   assert.match(header, /header-broadcast-viewport/);
   assert.match(header, /encodeURIComponent\(headerBroadcast\.message\)/);
   assert.match(css, /\.header-broadcast/);

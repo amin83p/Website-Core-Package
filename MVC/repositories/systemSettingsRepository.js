@@ -146,10 +146,6 @@ const systemSettingsRepository = {
           { upsert: true }
         );
 
-        // Keep bootstrap file in sync for non-runtime app settings.
-        // Runtime backend selection is environment-only and stripped during merge.
-        const stripMongoOnlySettings = settingsModel.stripMongoOnlySettings || ((s) => s);
-        await settingsModel.updateSettings(stripMongoOnlySettings(merged), auditUser);
         return mergeWithDefaults(merged);
       }
     }, 'core.systemSettings.updateSettings');

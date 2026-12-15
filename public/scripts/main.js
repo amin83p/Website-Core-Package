@@ -4018,7 +4018,7 @@ function decodeHeaderBroadcastMessage(root) {
 
 function initHeaderBroadcastDisplay() {
     const root = document.querySelector('[data-header-broadcast]');
-    if (!root) return;
+    if (!root || root.getAttribute('data-header-broadcast-initialized') === '1') return;
     const full = decodeHeaderBroadcastMessage(root);
     if (!full) return;
 
@@ -4035,10 +4035,10 @@ function initHeaderBroadcastDisplay() {
     const animate = useMarquee && !reducedMotion && marqueeEl && textEl && dupEl;
 
     if (animate) {
+        if (!String(textEl.textContent || '').trim()) textEl.textContent = full;
+        if (!String(dupEl.textContent || '').trim()) dupEl.textContent = full;
         if (staticEl) staticEl.hidden = true;
         marqueeEl.hidden = false;
-        textEl.textContent = full;
-        dupEl.textContent = full;
         const innerWidth = marqueeEl.scrollWidth;
         const pxPerSecond = Math.max(28, Math.min(160, 2000 / msPerChar));
         const durationSec = Math.max(12, Math.min(120, innerWidth / pxPerSecond));
@@ -4050,6 +4050,7 @@ function initHeaderBroadcastDisplay() {
         if (marqueeEl) marqueeEl.hidden = true;
     }
 
+    root.setAttribute('data-header-broadcast-initialized', '1');
 }
 
 //#region 7. Initialization (Main Entry Point)

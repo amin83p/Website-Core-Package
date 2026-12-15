@@ -372,9 +372,12 @@ async function initSettings() {
 
 async function updateSettings(newSettings, auditUser) {
   await queueWrite(async () => {
+    if (isMongoBackendActive()) {
+      return;
+    }
+
     const current = await getSettings();
     
-    const mongoActive = isMongoBackendActive();
     const merged = {
       newsletter: { ...current.newsletter, ...(newSettings.newsletter || {}) },
       organization: { ...current.organization, ...(newSettings.organization || {}) },
@@ -386,13 +389,9 @@ async function updateSettings(newSettings, auditUser) {
       }
     };
 
-    if (mongoActive) {
-      merged.logArchive = {};
-    } else {
-      merged.logArchive = newSettings.logArchive && typeof newSettings.logArchive === 'object'
-        ? { ...(current.logArchive || {}), ...newSettings.logArchive }
-        : (current.logArchive || {});
-    }
+    merged.logArchive = newSettings.logArchive && typeof newSettings.logArchive === 'object'
+      ? { ...(current.logArchive || {}), ...newSettings.logArchive }
+      : (current.logArchive || {});
 
     await fs.writeFile(settingsPath, JSON.stringify(merged, null, 2));
   });
