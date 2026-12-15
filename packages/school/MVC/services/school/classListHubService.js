@@ -36,7 +36,9 @@ const {
 const CLASS_LIST_EXTRA_EXCLUDED_STATUSES = new Set(['planning']);
 const ALL_ENROLLMENT_SCOPE_STATUSES = new Set(['active', 'planned', 'completed', 'withdrawn']);
 const VALID_IN_MONTH_SCOPE = 'valid_in_month';
+const VALID_ON_DATE_SCOPE = 'valid_on_date';
 const ALL_ENROLLMENTS_SCOPE = 'all';
+const PLANNING_ENROLLMENT_NOTATION = 'Planning';
 
 function hubError(message, statusCode = 400) {
   const error = new Error(message);
@@ -51,12 +53,34 @@ function normalizeDateOnly(value) {
 function normalizeEnrollmentScope(value = '') {
   const token = String(value || '').trim().toLowerCase();
   if (token === ALL_ENROLLMENTS_SCOPE) return ALL_ENROLLMENTS_SCOPE;
+  if (token === VALID_ON_DATE_SCOPE) return VALID_ON_DATE_SCOPE;
   return VALID_IN_MONTH_SCOPE;
 }
 
 function resolveDefaultMonthKey(orgToday = '') {
   const today = normalizeDateOnly(orgToday) || new Date().toISOString().slice(0, 10);
   return today.slice(0, 7);
+}
+
+function resolveDefaultAsOfDate(orgToday = '') {
+  return normalizeDateOnly(orgToday) || new Date().toISOString().slice(0, 10);
+}
+
+function formatAsOfDateLabel(asOfDate = '') {
+  const dateOnly = normalizeDateOnly(asOfDate);
+  if (!dateOnly) return '';
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateOnly);
+  if (!match) return dateOnly;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) return dateOnly;
+  return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString('en-US', {
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC'
+  });
 }
 
 function isPlanningPeriod(period = {}) {
@@ -109,6 +133,85 @@ function hasApplicableSessionInMonth({
     if (state?.expected === true && idsEqual(state?.periodId, normalizedPeriodId)) return true;
   }
   return false;
+}
+
+function periodCoversAsOfDate(period = {}, asOfDate = '') {
+  const date = normalizeDateOnly(asOfDate);
+  if (!date) return false;
+  return classEnrollmentSessionApplicabilityService.periodCoversSession(
+    period,
+    { date },
+    { honorCompletion: true }
+  );
+}
+
+function filterSessionsOnDate(sessions = [], asOfDate = '') {
+  const date = normalizeDateOnly(asOfDate);
+  if (!date) return [];
+  return (Array.isArray(sessions) ? sessions : []).filter((session) => normalizeDateOnly(session?.date) === date);
+}
+
+function hasApplicableSessionOnDate({
+  stateByKey = new Map(),
+  daySessions = [],
+  studentPersonId = '',
+  periodId = ''
+} = {}) {
+  const pid = toPublicId(studentPersonId);
+  const normalizedPeriodId = toPublicId(periodId);
+  if (!pid || !normalizedPeriodId) return false;
+  const sessions = Array.isArray(daySessions) ? daySessions : [];
+  if (!sessions.length) return false;
+  const getApplicabilityState = classEnrollmentSessionApplicabilityService.getApplicabilityState;
+  for (const session of sessions) {
+    const state = getApplicabilityState(stateByKey, pid, session);
+    if (state?.expected === true && idsEqual(state?.periodId, normalizedPeriodId)) return true;
+  }
+  return false;
+}
+
+function isPlanningIncludedOnDate(period = {}, asOfDate = '') {
+  if (!isPlanningPeriod(period)) return false;
+  const date = normalizeDateOnly(asOfDate);
+  const start = normalizeDateOnly(period?.startDate);
+  const end = normalizeDateOnly(period?.endDate) || '9999-12-31';
+  if (!date || !start) return false;
+  return start <= date && end >= date;
+}
+
+function isValidEnrollmentOnAsOfDate({
+  period = {},
+  asOfDate = '',
+  daySessions = [],
+  stateByKey = new Map(),
+  studentPersonId = '',
+  enrichedPeriods = [],
+  studentToPersonMap = new Map(),
+  activeOrgId = ''
+} = {}) {
+  if (!isPeriodIncludedForClassList(period, VALID_ON_DATE_SCOPE)) return false;
+  if (!periodCoversAsOfDate(period, asOfDate)) return false;
+
+  const sessionsOnDay = Array.isArray(daySessions) ? daySessions : [];
+  if (sessionsOnDay.length) {
+    return hasApplicableSessionOnDate({
+      stateByKey,
+      daySessions: sessionsOnDay,
+      studentPersonId,
+      periodId: period?.id
+    });
+  }
+
+  const window = classEnrollmentSessionApplicabilityService.resolveRollingEnrollmentWindowForPerson({
+    periodRows: enrichedPeriods,
+    studentToPersonMap,
+    personId: studentPersonId,
+    session: { date: normalizeDateOnly(asOfDate) },
+    activeOrgId,
+    allowedStatuses: classEnrollmentSessionApplicabilityService.ROLLING_ATTENDANCE_WINDOW_STATUSES
+  });
+  return window.withinEnrollmentWindow === true
+    && idsEqual(window.periodId, toPublicId(period?.id));
 }
 
 function formatConsumedLabel(period = {}) {
@@ -169,6 +272,11 @@ function buildStudentsByRecordId(students = []) {
 function sortClassListRows(rows = [], enrollmentScope = VALID_IN_MONTH_SCOPE) {
   const list = Array.isArray(rows) ? rows.slice() : [];
   list.sort((a, b) => {
+    if (enrollmentScope === VALID_ON_DATE_SCOPE) {
+      const planA = a.isPlanningEnrollment === true ? 1 : 0;
+      const planB = b.isPlanningEnrollment === true ? 1 : 0;
+      if (planA !== planB) return planA - planB;
+    }
     if (enrollmentScope === ALL_ENROLLMENTS_SCOPE) {
       const startCmp = String(a.startDate || '').localeCompare(String(b.startDate || ''));
       if (startCmp !== 0) return startCmp;
@@ -184,6 +292,7 @@ async function buildClassListReport({
   reqUser,
   orgToday = '',
   month = '',
+  asOfDate: asOfDateInput = '',
   departmentIds = [],
   programIds = [],
   funderIds = [],
@@ -196,7 +305,11 @@ async function buildClassListReport({
   const normalizedFunderIds = parseFunderFilterIdList(funderIds);
 
   let parsedMonth = null;
-  if (enrollmentScope === VALID_IN_MONTH_SCOPE) {
+  let normalizedAsOfDate = '';
+  if (enrollmentScope === VALID_ON_DATE_SCOPE) {
+    normalizedAsOfDate = normalizeDateOnly(asOfDateInput || resolveDefaultAsOfDate(orgToday));
+    if (!normalizedAsOfDate) throw hubError('Choose a valid date (YYYY-MM-DD).');
+  } else if (enrollmentScope === VALID_IN_MONTH_SCOPE) {
     parsedMonth = parseMonthKey(month || resolveDefaultMonthKey(orgToday));
     if (!parsedMonth) throw hubError('Choose a valid month (YYYY-MM).');
   } else {
@@ -262,6 +375,7 @@ async function buildClassListReport({
 
     let applicabilityStateByKey = new Map();
     let monthSessions = [];
+    let daySessions = [];
     if (enrollmentScope === VALID_IN_MONTH_SCOPE && parsedMonth) {
       monthSessions = filterSessionsInMonth(sessions, parsedMonth.monthStart, parsedMonth.monthEnd);
       if (monthSessions.length) {
@@ -278,14 +392,52 @@ async function buildClassListReport({
           ? applicability.stateByKey
           : new Map();
       }
+    } else if (enrollmentScope === VALID_ON_DATE_SCOPE && normalizedAsOfDate) {
+      daySessions = filterSessionsOnDate(sessions, normalizedAsOfDate);
+      if (daySessions.length) {
+        const applicability = await classEnrollmentSessionApplicabilityService.resolveRollingEnrollmentApplicabilityWithLeaves({
+          sessions: daySessions,
+          periodRows: enrichedPeriods,
+          studentToPersonMap,
+          activeOrgId,
+          orgId: activeOrgId,
+          reqUser,
+          allowedStatuses: classEnrollmentSessionApplicabilityService.ROLLING_ATTENDANCE_WINDOW_STATUSES
+        });
+        applicabilityStateByKey = applicability?.stateByKey instanceof Map
+          ? applicability.stateByKey
+          : new Map();
+      }
     }
 
     const pendingRows = [];
     for (const period of enrichedPeriods) {
-      if (!isPeriodIncludedForClassList(period, enrollmentScope)) continue;
-
       const studentPersonId = classEnrollmentSessionApplicabilityService.resolveStudentPersonId(period, studentToPersonMap);
       if (!studentPersonId) continue;
+
+      let isPlanningEnrollment = false;
+      let enrollmentNotation = '';
+
+      if (enrollmentScope === VALID_ON_DATE_SCOPE) {
+        if (isPlanningPeriod(period)) {
+          if (!isPlanningIncludedOnDate(period, normalizedAsOfDate)) continue;
+          isPlanningEnrollment = true;
+          enrollmentNotation = PLANNING_ENROLLMENT_NOTATION;
+        } else if (!isValidEnrollmentOnAsOfDate({
+          period,
+          asOfDate: normalizedAsOfDate,
+          daySessions,
+          stateByKey: applicabilityStateByKey,
+          studentPersonId,
+          enrichedPeriods,
+          studentToPersonMap,
+          activeOrgId
+        })) {
+          continue;
+        }
+      } else {
+        if (!isPeriodIncludedForClassList(period, enrollmentScope)) continue;
+      }
 
       const startDate = normalizeDateOnly(period?.startDate);
       const endDate = sessionEnrollmentContextService.resolveExpectedFinishDate({
@@ -354,7 +506,9 @@ async function buildClassListReport({
         consumedLabel: formatConsumedLabel(period),
         clbGoalLabel,
         clbCurrentLabel,
-        comment: comment || ''
+        comment: comment || '',
+        enrollmentNotation,
+        isPlanningEnrollment
       });
     }
 
@@ -371,13 +525,17 @@ async function buildClassListReport({
 
   classOutputs.sort((a, b) => String(a.className || '').localeCompare(String(b.className || ''), undefined, { sensitivity: 'base' }));
 
-  const monthKey = parsedMonth ? parsedMonth.monthKey : resolveDefaultMonthKey(orgToday);
-  const monthLabel = parsedMonth ? parsedMonth.monthLabel : monthKey;
+  const monthKey = parsedMonth ? parsedMonth.monthKey : '';
+  const monthLabel = parsedMonth ? parsedMonth.monthLabel : '';
+  const asOfDateLabel = enrollmentScope === VALID_ON_DATE_SCOPE
+    ? formatAsOfDateLabel(normalizedAsOfDate)
+    : '';
 
   return {
     classes: classOutputs,
     filters: {
       month: monthKey,
+      asOfDate: enrollmentScope === VALID_ON_DATE_SCOPE ? normalizedAsOfDate : '',
       departmentIds: normalizedDepartmentIds,
       programIds: normalizedProgramIds,
       funderIds: normalizedFunderIds,
@@ -385,6 +543,8 @@ async function buildClassListReport({
       orgToday: String(orgToday || '').trim()
     },
     monthLabel,
+    asOfDate: enrollmentScope === VALID_ON_DATE_SCOPE ? normalizedAsOfDate : '',
+    asOfDateLabel,
     summary: {
       classCount: classOutputs.length,
       totalRows
@@ -395,14 +555,23 @@ async function buildClassListReport({
 
 module.exports = {
   VALID_IN_MONTH_SCOPE,
+  VALID_ON_DATE_SCOPE,
   ALL_ENROLLMENTS_SCOPE,
+  PLANNING_ENROLLMENT_NOTATION,
   CLASS_LIST_EXTRA_EXCLUDED_STATUSES,
   resolveDefaultMonthKey,
+  resolveDefaultAsOfDate,
+  formatAsOfDateLabel,
   normalizeEnrollmentScope,
   isPeriodIncludedForClassList,
+  isPlanningIncludedOnDate,
+  isValidEnrollmentOnAsOfDate,
+  periodCoversAsOfDate,
   periodOverlapsMonth,
   filterSessionsInMonth,
+  filterSessionsOnDate,
   hasApplicableSessionInMonth,
+  hasApplicableSessionOnDate,
   formatConsumedLabel,
   buildClassListReport,
   resolveFilterOptions

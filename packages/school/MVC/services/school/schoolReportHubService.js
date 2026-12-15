@@ -1374,6 +1374,7 @@ async function getWorkspaceSection(sectionKey, queryInput, req) {
     }
     const orgToday = resolveOrgTodayFromContext(req);
     const month = normalizeText(queryInput?.month || '');
+    const asOfDate = normalizeText(queryInput?.asOfDate || '');
     const departmentIds = weeklyReportsHubService.parseFilterIdList(
       queryInput?.departmentIds || queryInput?.departmentId || ''
     );
@@ -1388,6 +1389,7 @@ async function getWorkspaceSection(sectionKey, queryInput, req) {
       reqUser: req.user,
       orgToday,
       month,
+      asOfDate,
       departmentIds,
       programIds,
       funderIds,
@@ -1406,6 +1408,8 @@ async function getWorkspaceSection(sectionKey, queryInput, req) {
       filters: report.filters,
       summary: report.summary,
       monthLabel: report.monthLabel,
+      asOfDate: report.asOfDate,
+      asOfDateLabel: report.asOfDateLabel,
       departmentOptions: filterOptions.departmentOptions,
       programOptions: filterOptions.programOptions,
       programCatalog: filterOptions.programCatalog,

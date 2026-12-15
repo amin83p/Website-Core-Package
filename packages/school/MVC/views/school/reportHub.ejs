@@ -15519,6 +15519,12 @@
     return y + '-' + m;
   }
 
+  function hubClassListDefaultAsOfDate() {
+    const todayIso = hubTodayIso();
+    if (todayIso) return todayIso;
+    return hubDateToIso(hubTodayDate());
+  }
+
   function classListResultsEl() {
     return document.getElementById('hubClassListResults');
   }
@@ -15598,33 +15604,40 @@
 
   function readClassListEnrollmentScope() {
     const selected = document.querySelector('input[name="hubClassListEnrollmentScope"]:checked');
-    return selected ? String(selected.value || 'valid_in_month').trim() : 'valid_in_month';
+    return selected ? String(selected.value || 'valid_on_date').trim() : 'valid_on_date';
   }
 
-  function syncClassListMonthFieldState() {
-    const monthEl = document.getElementById('hubClassListMonth');
-    const noteEl = document.getElementById('hubClassListMonthScopeNote');
+  function syncClassListAsOfDateFieldState() {
+    const dateEl = document.getElementById('hubClassListAsOfDate');
+    const noteEl = document.getElementById('hubClassListAsOfDateScopeNote');
     const scope = readClassListEnrollmentScope();
     const disabled = scope === 'all';
-    if (monthEl) {
-      monthEl.disabled = disabled;
-      monthEl.classList.toggle('text-muted', disabled);
+    if (dateEl) {
+      dateEl.disabled = disabled;
+      dateEl.classList.toggle('text-muted', disabled);
     }
     if (noteEl) {
       noteEl.textContent = disabled
-        ? 'All enrollments ignores the month for listing; rows are sorted by start and end date.'
-        : 'Valid enrollments require overlap with this month and at least one applicable session.';
+        ? 'All enrollments ignores the date for listing; rows are sorted by start and end date.'
+        : 'Valid on date lists enrollments active that day; planning enrollments are labeled. Days without class use the enrollment window.';
     }
+  }
+
+  function formatClassListPlanningBadgeHtml(row) {
+    const notation = String(row.enrollmentNotation || '').trim();
+    if (!notation) return '';
+    return ' <span class="badge rounded-pill text-bg-secondary-subtle border border-secondary-subtle ms-1">' + escapeHtml(notation) + '</span>';
   }
 
   function formatClassListStudentCell(row) {
     const name = String(row.studentName || '').trim() || '—';
     const gender = String(row.genderLabel || '').trim();
-  const label = gender ? name + ' (' + gender + ')' : name;
+    const label = gender ? name + ' (' + gender + ')' : name;
+    const planningBadge = formatClassListPlanningBadgeHtml(row);
     if (row.studentRecordId && typeof schoolRenderStudentNameHtml === 'function') {
-      return schoolRenderStudentNameHtml(label, row.studentRecordId, { className: 'text-decoration-none fw-semibold' });
+      return schoolRenderStudentNameHtml(label, row.studentRecordId, { className: 'text-decoration-none fw-semibold' }) + planningBadge;
     }
-    return escapeHtml(label);
+    return escapeHtml(label) + planningBadge;
   }
 
   function renderClassListClbCell(row) {
@@ -15687,10 +15700,11 @@
     const classes = payload && Array.isArray(payload.classes) ? payload.classes : [];
     const summary = payload && payload.summary ? payload.summary : {};
     const monthLabel = payload && payload.monthLabel ? payload.monthLabel : '';
+    const asOfDateLabel = payload && payload.asOfDateLabel ? payload.asOfDateLabel : '';
     const scope = payload && payload.filters && payload.filters.enrollmentScope
       ? String(payload.filters.enrollmentScope)
-      : 'valid_in_month';
-    const scopeLabel = scope === 'all' ? 'All enrollments' : 'Valid enrollments';
+      : 'valid_on_date';
+    const scopeLabel = scope === 'all' ? 'All enrollments' : 'Valid on date';
     if (!classes.length) {
       return [
         '<div class="hub-empty">',
@@ -15709,6 +15723,7 @@
       '<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 hub-no-print">',
       '<div class="small text-muted">',
       '<span class="fw-semibold text-dark">' + escapeHtml(scopeLabel) + '</span>',
+      scope === 'valid_on_date' && asOfDateLabel ? ' · ' + escapeHtml(asOfDateLabel) : '',
       scope === 'valid_in_month' && monthLabel ? ' · ' + escapeHtml(monthLabel) : '',
       ' · <strong>' + escapeHtml(String(summary.classCount != null ? summary.classCount : classes.length)) + '</strong> classes',
       ' · <strong>' + escapeHtml(String(summary.totalRows != null ? summary.totalRows : '')) + '</strong> students',
@@ -15730,20 +15745,20 @@
       });
     }
     scopeInputs.forEach(function (input) {
-      input.addEventListener('change', syncClassListMonthFieldState);
+      input.addEventListener('change', syncClassListAsOfDateFieldState);
     });
-    syncClassListMonthFieldState();
+    syncClassListAsOfDateFieldState();
     if (runBtn) runBtn.addEventListener('click', function () { void loadClassListReport(); });
     if (resetBtn) {
       resetBtn.addEventListener('click', function () {
-        const monthEl = document.getElementById('hubClassListMonth');
-        if (monthEl) monthEl.value = hubClassListDefaultMonth();
+        const dateEl = document.getElementById('hubClassListAsOfDate');
+        if (dateEl) dateEl.value = hubClassListDefaultAsOfDate();
         renderEnrollmentCompletionsMultiSelect('hubClassListDepartmentIds', 'Departments (optional)', hubClassListDepartmentOptions, []);
         renderClassListProgramSelect();
         renderClassListFunderSelect();
         const validScope = document.getElementById('hubClassListScopeValid');
         if (validScope) validScope.checked = true;
-        syncClassListMonthFieldState();
+        syncClassListAsOfDateFieldState();
         hubClassListPayload = null;
         const target = classListResultsEl();
         if (target) target.innerHTML = renderClassListWaitingState();
@@ -15764,16 +15779,16 @@
   async function loadClassListReport() {
     if (hubClassListLoading) return;
     const enrollmentScope = readClassListEnrollmentScope();
-    const month = hubInputValue('hubClassListMonth');
-    if (enrollmentScope === 'valid_in_month' && !month) {
-      showHubMessage({ title: HUB_CLASS_LIST_LABEL, icon: 'warning', message: 'Choose a calendar month.' });
+    const asOfDate = hubInputValue('hubClassListAsOfDate');
+    if (enrollmentScope === 'valid_on_date' && !asOfDate) {
+      showHubMessage({ title: HUB_CLASS_LIST_LABEL, icon: 'warning', message: 'Choose a date.' });
       return;
     }
     const departmentIds = readHubMultiSelectValues('hubClassListDepartmentIds');
     const programIds = readHubMultiSelectValues('hubClassListProgramIds');
     const funderIds = readHubMultiSelectValues('hubClassListFunderIds');
     const requestQuery = new URLSearchParams();
-    if (month) requestQuery.set('month', month);
+    if (asOfDate) requestQuery.set('asOfDate', asOfDate);
     requestQuery.set('enrollmentScope', enrollmentScope);
     if (departmentIds.length) requestQuery.set('departmentIds', departmentIds.join(','));
     if (programIds.length) requestQuery.set('programIds', programIds.join(','));
@@ -15819,16 +15834,22 @@
     const orgName = String(opts.orgName || '').trim();
     const logoUrl = String(opts.logoUrl || '').trim();
     const orgHtml = orgName ? '<div class="org-name">' + escapeHtml(orgName) + '</div>' : '';
-    const scope = payload && payload.filters && payload.filters.enrollmentScope === 'all'
+    const enrollmentScope = payload && payload.filters && payload.filters.enrollmentScope
+      ? String(payload.filters.enrollmentScope)
+      : 'valid_on_date';
+    const scope = enrollmentScope === 'all'
       ? 'All enrollments'
-      : 'Valid enrollments';
+      : (enrollmentScope === 'valid_in_month' ? 'Valid enrollments' : 'Valid on date');
     const monthLabel = payload && payload.monthLabel ? payload.monthLabel : '';
+    const asOfDateLabel = payload && payload.asOfDateLabel ? payload.asOfDateLabel : '';
     const metaRows = [
       '<span><strong>Class:</strong> ' + escapeHtml(String(classRow && classRow.className || 'Class')) + '</span>',
       '<span><strong>Teacher(s):</strong> ' + escapeHtml(String(classRow && classRow.teacherNames || 'Unassigned')) + '</span>',
       '<span><strong>Scope:</strong> ' + escapeHtml(scope) + '</span>'
     ];
-    if (!(payload && payload.filters && payload.filters.enrollmentScope === 'all') && monthLabel) {
+    if (enrollmentScope === 'valid_on_date' && asOfDateLabel) {
+      metaRows.push('<span><strong>As of:</strong> ' + escapeHtml(asOfDateLabel) + '</span>');
+    } else if (enrollmentScope === 'valid_in_month' && monthLabel) {
       metaRows.push('<span><strong>Month:</strong> ' + escapeHtml(monthLabel) + '</span>');
     }
     const studentCount = Array.isArray(classRow && classRow.rows) ? classRow.rows.length : 0;
@@ -15856,7 +15877,9 @@
     const rows = Array.isArray(classRow && classRow.rows) ? classRow.rows : [];
     const body = rows.map(function (row) {
       const gender = String(row.genderLabel || '').trim();
-      const name = String(row.studentName || '').trim() + (gender ? ' (' + gender + ')' : '');
+      let name = String(row.studentName || '').trim() + (gender ? ' (' + gender + ')' : '');
+      const notation = String(row.enrollmentNotation || '').trim();
+      if (notation) name += ' [' + notation + ']';
       return [
         '<tr>',
         '<td>', escapeHtml(name), '</td>',
@@ -16068,17 +16091,17 @@
       '<div class="form-text">Leave empty for all funders (including self fund).</div>',
       '</div>',
       '<div class="hub-weekly-reports-filter-field">',
-      '<label class="form-label fw-bold small" for="hubClassListMonth">Month</label>',
-      '<input type="month" id="hubClassListMonth" class="form-control form-control-sm">',
-      '<div id="hubClassListMonthScopeNote" class="form-text hub-class-list-scope-note"></div>',
+      '<label class="form-label fw-bold small" for="hubClassListAsOfDate">Date</label>',
+      '<input type="date" id="hubClassListAsOfDate" class="form-control form-control-sm">',
+      '<div id="hubClassListAsOfDateScopeNote" class="form-text hub-class-list-scope-note"></div>',
       '</div>',
       '</div>',
       '<div class="mb-3">',
       '<div class="small fw-bold mb-1">Enrollment scope</div>',
       '<div class="d-flex flex-wrap gap-3">',
       '<div class="form-check">',
-      '<input class="form-check-input" type="radio" name="hubClassListEnrollmentScope" id="hubClassListScopeValid" value="valid_in_month" checked>',
-      '<label class="form-check-label small" for="hubClassListScopeValid">Valid enrollments</label>',
+      '<input class="form-check-input" type="radio" name="hubClassListEnrollmentScope" id="hubClassListScopeValid" value="valid_on_date" checked>',
+      '<label class="form-check-label small" for="hubClassListScopeValid">Valid on date</label>',
       '</div>',
       '<div class="form-check">',
       '<input class="form-check-input" type="radio" name="hubClassListEnrollmentScope" id="hubClassListScopeAll" value="all">',
@@ -16100,8 +16123,8 @@
       '</section>'
     ].join('');
 
-    const monthEl = document.getElementById('hubClassListMonth');
-    if (monthEl && !monthEl.value) monthEl.value = hubClassListDefaultMonth();
+    const dateEl = document.getElementById('hubClassListAsOfDate');
+    if (dateEl && !dateEl.value) dateEl.value = hubClassListDefaultAsOfDate();
     cacheClassListFilterOptions(payload || {});
     renderEnrollmentCompletionsMultiSelect(
       'hubClassListDepartmentIds',

@@ -22,6 +22,100 @@ test('normalizeEnrollmentScope defaults to valid_in_month', () => {
   assert.equal(classListHubService.normalizeEnrollmentScope(''), classListHubService.VALID_IN_MONTH_SCOPE);
   assert.equal(classListHubService.normalizeEnrollmentScope('all'), classListHubService.ALL_ENROLLMENTS_SCOPE);
   assert.equal(classListHubService.normalizeEnrollmentScope('ALL'), classListHubService.ALL_ENROLLMENTS_SCOPE);
+  assert.equal(
+    classListHubService.normalizeEnrollmentScope('valid_on_date'),
+    classListHubService.VALID_ON_DATE_SCOPE
+  );
+});
+
+test('isPlanningIncludedOnDate checks planning window only', () => {
+  const planning = { status: 'planning', startDate: '2026-06-01', endDate: '2026-06-30' };
+  assert.equal(classListHubService.isPlanningIncludedOnDate(planning, '2026-06-15'), true);
+  assert.equal(classListHubService.isPlanningIncludedOnDate(planning, '2026-07-01'), false);
+  assert.equal(classListHubService.isPlanningIncludedOnDate({ status: 'active', startDate: '2026-06-01' }, '2026-06-15'), false);
+});
+
+test('hasApplicableSessionOnDate respects applicability on sessions that day', () => {
+  const daySessions = [{ id: 'SES/1', date: '2026-06-15' }];
+  const stateByKey = new Map();
+  const personId = 'PERSON/1';
+  const periodId = 'PER/1';
+  stateByKey.set(`${personId}::SES/1`, { expected: true, periodId });
+
+  assert.equal(
+    classListHubService.hasApplicableSessionOnDate({
+      stateByKey,
+      daySessions,
+      studentPersonId: personId,
+      periodId
+    }),
+    true
+  );
+
+  stateByKey.set(`${personId}::SES/1`, { expected: false, periodId });
+  assert.equal(
+    classListHubService.hasApplicableSessionOnDate({
+      stateByKey,
+      daySessions,
+      studentPersonId: personId,
+      periodId
+    }),
+    false
+  );
+});
+
+test('isValidEnrollmentOnAsOfDate uses enrollment window when no session that day', () => {
+  const period = {
+    id: 'PER/1',
+    status: 'active',
+    startDate: '2026-06-01',
+    endDate: '2026-12-31',
+    studentId: 'STU/1'
+  };
+  const enrichedPeriods = [period];
+  const studentToPersonMap = new Map([['STU/1', 'PERSON/1']]);
+  const args = {
+    period,
+    asOfDate: '2026-06-15',
+    daySessions: [],
+    stateByKey: new Map(),
+    studentPersonId: 'PERSON/1',
+    enrichedPeriods,
+    studentToPersonMap,
+    activeOrgId: ''
+  };
+  assert.equal(classListHubService.isValidEnrollmentOnAsOfDate(args), true);
+  assert.equal(classListHubService.isValidEnrollmentOnAsOfDate({ ...args, asOfDate: '2025-12-31' }), false);
+});
+
+test('isValidEnrollmentOnAsOfDate requires applicability when a session exists that day', () => {
+  const period = {
+    id: 'PER/1',
+    status: 'active',
+    startDate: '2026-06-01',
+    endDate: '2026-12-31',
+    studentId: 'STU/1'
+  };
+  const daySessions = [{ id: 'SES/1', date: '2026-06-15' }];
+  const stateByKey = new Map();
+  const args = {
+    period,
+    asOfDate: '2026-06-15',
+    daySessions,
+    stateByKey,
+    studentPersonId: 'PERSON/1',
+    enrichedPeriods: [period],
+    studentToPersonMap: new Map([['STU/1', 'PERSON/1']]),
+    activeOrgId: ''
+  };
+  assert.equal(classListHubService.isValidEnrollmentOnAsOfDate(args), false);
+
+  stateByKey.set('PERSON/1::SES/1', { expected: true, periodId: 'PER/1' });
+  assert.equal(classListHubService.isValidEnrollmentOnAsOfDate({ ...args, stateByKey }), true);
+});
+
+test('formatAsOfDateLabel formats UTC calendar dates', () => {
+  assert.match(classListHubService.formatAsOfDateLabel('2026-06-15'), /June 15, 2026/);
 });
 
 test('periodOverlapsMonth checks enrollment window against calendar month', () => {
@@ -112,9 +206,12 @@ test('formatConsumedLabel mirrors rolling consumed display', () => {
 test('report hub wires Class List workspace', () => {
   assert.match(reportHubView, /data-hub-workspace-section="class-list"/);
   assert.match(reportHubView, /renderClassListWorkspace/);
+  assert.match(reportHubView, /hubClassListAsOfDate/);
+  assert.match(reportHubView, /valid_on_date/);
   assert.match(reportHubView, /printClassListHub/);
   assert.match(reportHubView, /hub-class-list-print-page/);
   assert.match(reportHubView, /AppPrintManager\.openHtmlPreview/);
   assert.match(reportHubService, /key === 'class-list'/);
   assert.match(reportHubService, /classListHubService\.buildClassListReport/);
+  assert.match(reportHubService, /asOfDate/);
 });
