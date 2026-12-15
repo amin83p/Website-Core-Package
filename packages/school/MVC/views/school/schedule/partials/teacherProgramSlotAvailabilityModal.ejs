@@ -12,9 +12,11 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body p-3 tpsa-modal-body">
-        <div id="tpsaLoading" class="text-center text-muted py-5 d-none">
-          <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
-          <span id="tpsaLoadingLabel">Loading…</span>
+        <div id="tpsaLoading" class="tpsa-loading mx-auto text-center py-5 d-none">
+          <div id="tpsaLoadingLabel" class="small fw-semibold mb-2" role="status">Loading…</div>
+          <div id="tpsaLoadingProgress" class="progress" role="progressbar" aria-label="Estimated loading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <div class="progress-bar" style="width: 0%"></div>
+          </div>
         </div>
         <div id="tpsaStepForm" class="d-none">
           <div class="mb-3 p-3 border rounded bg-light">
@@ -95,8 +97,9 @@
         </div>
         <div id="tpsaStepResults" class="d-none">
           <p class="small text-muted mb-3" id="tpsaResultsSummary"></p>
-          <div id="tpsaResultsList" class="tpsa-results-list"></div>
-          <div id="tpsaResultsEmpty" class="text-center text-muted py-4 d-none">No qualified teachers found for this program.</div>
+          <div id="tpsaTeacherTabs" class="tpsa-teacher-tabs nav nav-pills flex-nowrap gap-1 overflow-x-auto p-1 pb-2 mb-2 d-none" role="tablist" aria-label="Teacher results"></div>
+          <div id="tpsaTeacherPanels" class="tab-content"></div>
+          <div id="tpsaResultsEmpty" class="text-center text-muted py-4 d-none" tabindex="-1">No qualified teachers found for this program.</div>
         </div>
         <div id="tpsaError" class="alert alert-danger small py-2 d-none mt-2" role="alert"></div>
       </div>
@@ -143,15 +146,72 @@
 </div>
 
 <style>
+  #teacherProgramSlotAvailabilityModal:has(#tpsaStepResults:not(.d-none)) .modal-dialog {
+    width: calc(100% - 2 * var(--bs-modal-margin));
+    max-width: 96rem;
+    margin-inline: auto;
+  }
+
   .tpsa-modal-body {
     min-height: 280px;
     max-height: 62vh;
   }
 
-  .tpsa-results-list {
+  .tpsa-modal-body:has(> #tpsaStepResults:not(.d-none)) {
+    min-height: min(280px, 40vh);
+    max-height: none;
+  }
+
+  .tpsa-loading {
+    max-width: 24rem;
+  }
+
+  .tpsa-loading .progress {
+    --bs-progress-height: 0.625rem;
+    --bs-progress-bar-transition: width 150ms ease-out;
+  }
+
+  .tpsa-teacher-tabs .nav-link {
+    --bs-nav-link-color: var(--bs-body-color);
+    --bs-nav-link-hover-color: var(--bs-primary-text-emphasis);
+    --bs-nav-pills-link-active-color: var(--bs-primary-text-emphasis);
+    --bs-nav-pills-link-active-bg: var(--bs-primary-bg-subtle);
     display: flex;
+    flex: 0 0 auto;
     flex-direction: column;
-    gap: 0.75rem;
+    align-items: flex-start;
+    gap: 0.2rem;
+    max-width: min(20rem, 100%);
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--bs-border-color);
+    background-color: var(--bs-tertiary-bg);
+    white-space: nowrap;
+  }
+
+  .tpsa-teacher-tabs .nav-link:not(.active):hover {
+    background-color: var(--bs-secondary-bg);
+  }
+
+  .tpsa-teacher-tabs .nav-link.active {
+    border-color: var(--bs-primary-border-subtle);
+  }
+
+  .tpsa-teacher-tab-name {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 1.0625rem;
+    font-weight: 700;
+    line-height: 1.25;
+  }
+
+  .tpsa-teacher-tab-availability {
+    color: var(--bs-secondary-color);
+    line-height: 1.125;
+  }
+
+  .tpsa-teacher-tabs .nav-link.active .tpsa-teacher-tab-availability {
+    color: inherit;
   }
 
   .tpsa-teacher-row {
@@ -168,6 +228,11 @@
     justify-content: space-between;
     gap: 0.35rem 0.75rem;
     margin-bottom: 0.45rem;
+  }
+
+  #tpsaResultsSummary,
+  .tpsa-teacher-row-head {
+    overflow-wrap: anywhere;
   }
 
   .tpsa-teacher-name {
@@ -221,9 +286,9 @@
 
   .tpsa-schedule-grid {
     display: grid;
-    gap: 4px 3px;
+    grid-template-columns: 2.65rem repeat(var(--tpsa-date-count), minmax(0.875rem, 1fr));
+    gap: 4px 2px;
     align-items: stretch;
-    min-width: min(100%, 10rem);
   }
 
   .tpsa-schedule-grid-corner {
@@ -233,7 +298,6 @@
   .tpsa-schedule-grid-date {
     font-size: 0.68rem;
     font-weight: 700;
-    letter-spacing: 0.03em;
     color: #475569;
     text-align: center;
     padding: 0.1rem 0;
@@ -261,7 +325,6 @@
 
   .tpsa-schedule-grid-cell {
     height: 14px;
-    min-width: 18px;
     border-radius: 4px;
     box-shadow:
       inset 0 1px 0 rgba(255, 255, 255, 0.35),

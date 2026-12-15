@@ -18,7 +18,9 @@
     dayWindowModal: null,
     wired: false,
     bootstrapLoaded: false,
-    lastEvaluationMode: 'slot'
+    checkRequest: null,
+    progressTimer: null,
+    results: null
   };
 
   function qs(id) {
@@ -48,13 +50,42 @@
   }
 
   function setLoading(visible, label) {
+    stopLoadingProgress();
     qs('tpsaLoading')?.classList.toggle('d-none', !visible);
-    const labelEl = qs('tpsaLoadingLabel');
-    if (labelEl && label) labelEl.textContent = label;
+    const checkBtn = qs('tpsaCheckBtn');
+    if (checkBtn) checkBtn.disabled = visible;
     if (visible) {
+      setLoadingProgress(0, label);
       qs('tpsaStepForm')?.classList.add('d-none');
       qs('tpsaStepResults')?.classList.add('d-none');
     }
+  }
+
+  function setLoadingProgress(percent, label) {
+    const progress = qs('tpsaLoadingProgress');
+    if (progress) {
+      progress.setAttribute('aria-valuenow', String(percent));
+      progress.firstElementChild.style.width = `${percent}%`;
+    }
+    const labelEl = qs('tpsaLoadingLabel');
+    if (labelEl && label) labelEl.textContent = label;
+  }
+
+  function stopLoadingProgress() {
+    global.clearInterval(state.progressTimer);
+    state.progressTimer = null;
+  }
+
+  function startLoadingProgress() {
+    let percent = 10;
+    setLoadingProgress(percent);
+    // The search returns one response. Reserve the final steps for receiving and rendering it.
+    const waitingLimit = 85;
+    state.progressTimer = global.setInterval(() => {
+      percent += Math.ceil((waitingLimit - percent) / 8);
+      setLoadingProgress(percent);
+      if (percent >= waitingLimit) stopLoadingProgress();
+    }, 350);
   }
 
   function hasSlotStartTime() {
@@ -106,11 +137,11 @@
     return `${labels[d.getUTCDay()]} ${token}`;
   }
 
-  function countDayWindowGridCells(teacher, dates) {
+  function countDayWindowGridCells(teacher, dateColumns) {
     const busyByDate = teacher?.windowBusyByDate || {};
     let busy = 0;
     let total = 0;
-    (Array.isArray(dates) ? dates : []).forEach((date) => {
+    dateColumns.forEach(({ date }) => {
       const flags = Array.isArray(busyByDate[date]) ? busyByDate[date] : [];
       flags.forEach((isBusy) => {
         total += 1;
@@ -208,6 +239,7 @@
     qs('tpsaStepResults')?.classList.toggle('d-none', step !== 'results');
     updateChrome();
     if (step === 'form') {
+      clearResults();
       syncTimeModeSections();
       updateProgramSummary();
     }
@@ -315,32 +347,28 @@
     return `<div class="tpsa-avail-bar" role="img" aria-label="Availability by class day">${inner}</div>`;
   }
 
-  function renderDayWindowScheduleGrid(teacher, payload) {
-    const dates = Array.isArray(payload?.occurrenceDates) ? payload.occurrenceDates : [];
-    const chunks = Array.isArray(payload?.windowTimeChunks) ? payload.windowTimeChunks : [];
+  function renderDayWindowScheduleGrid(teacher, { dateColumns, timeChunks }) {
     const busyByDate = teacher?.windowBusyByDate || {};
-    if (!dates.length || !chunks.length) {
+    if (!dateColumns.length || !timeChunks.length) {
       return '<div class="text-muted small">No class days or time chunks to display.</div>';
     }
-    const timeCol = '2.65rem';
-    const style = `grid-template-columns:${timeCol} repeat(${dates.length}, minmax(18px, 1fr));`;
-    let html = '<div class="tpsa-schedule-grid-wrap"><div class="tpsa-schedule-grid" style="' + style + '" role="img" aria-label="Time by day grid in 30 minute blocks">';
+    let html = '<div class="tpsa-schedule-grid-wrap">'
+      + `<div class="tpsa-schedule-grid" style="--tpsa-date-count: ${dateColumns.length}" role="img" aria-label="Time by day grid in 30 minute blocks">`;
     html += '<div class="tpsa-schedule-grid-corner" aria-hidden="true"></div>';
-    dates.forEach((date) => {
-      const label = escapeHtml(formatWeekdayColumnHeader(date));
-      const tip = escapeHtml(formatClassDateTooltip(date));
-      html += `<div class="tpsa-schedule-grid-date" title="${tip}">${label}</div>`;
+    dateColumns.forEach(({ header, dateTitle }) => {
+      html += `<div class="tpsa-schedule-grid-date" title="${dateTitle}">${header}</div>`;
     });
-    chunks.forEach((chunk, chunkIdx) => {
+    timeChunks.forEach((chunk, chunkIdx) => {
       const startTime = String(chunk?.startTime || '');
       const endTime = String(chunk?.endTime || '');
       const onHour = startTime.endsWith(':00');
+      const timeTitle = escapeHtml(`${startTime}–${endTime}`);
       html += `<div class="tpsa-schedule-grid-time${onHour ? ' tpsa-schedule-grid-time-hour' : ''}">${onHour ? escapeHtml(startTime.slice(0, 5)) : ''}</div>`;
-      dates.forEach((date) => {
+      dateColumns.forEach(({ date, dateTitle }) => {
         const flags = Array.isArray(busyByDate[date]) ? busyByDate[date] : [];
         const isBusy = Boolean(flags[chunkIdx]);
         const cls = isBusy ? 'tpsa-schedule-grid-cell-busy' : 'tpsa-schedule-grid-cell-free';
-        const title = escapeHtml(`${formatClassDateTooltip(date)} · ${startTime}–${endTime}`);
+        const title = `${dateTitle} · ${timeTitle}`;
         html += `<div class="tpsa-schedule-grid-cell ${cls}" title="${title}" aria-label="${title}"></div>`;
       });
     });
@@ -365,45 +393,96 @@
     return parts.filter(Boolean).join(' · ');
   }
 
+  function renderTeacherResult(teacher, windowGrid) {
+    let statsSuffix;
+    let availability;
+    if (windowGrid) {
+      const { free, total } = countDayWindowGridCells(teacher, windowGrid.dateColumns);
+      statsSuffix = total ? `${free}/${total} free 30-min chunks` : 'no schedule grid';
+      availability = renderDayWindowScheduleGrid(teacher, windowGrid);
+    } else {
+      statsSuffix = `${escapeHtml(teacher.conflictPercent ?? 0)}% conflict`;
+      availability = renderAvailabilityBar(teacher.daySegments);
+    }
+    return '<div class="tpsa-teacher-row">'
+      + '<div class="tpsa-teacher-row-head">'
+      + `<div class="tpsa-teacher-name">${escapeHtml(teacher.displayName || teacher.personId || 'Teacher')}</div>`
+      + `<div class="tpsa-teacher-stats">${escapeHtml(teacher.freePercent ?? 0)}% free · ${statsSuffix}`
+      + (Number.isFinite(teacher.sessionCount) ? ` · ${teacher.sessionCount} session(s) in range` : '')
+      + '</div></div>'
+      + availability
+      + '</div>';
+  }
+
+  function clearResults() {
+    const tabs = qs('tpsaTeacherTabs');
+    tabs?.querySelectorAll('[role="tab"]').forEach((tab) => global.bootstrap.Tab.getInstance(tab)?.dispose());
+    tabs?.replaceChildren();
+    tabs?.classList.add('d-none');
+    qs('tpsaTeacherPanels')?.replaceChildren();
+    qs('tpsaResultsSummary')?.replaceChildren();
+    qs('tpsaResultsEmpty')?.classList.add('d-none');
+    state.results = null;
+  }
+
+  function showTeacherResult(event) {
+    const tab = event.target;
+    const results = state.results;
+    const teacher = results?.teachers[Number(tab.dataset.teacherIndex)];
+    const panel = qs(tab.getAttribute('aria-controls'));
+    if (!teacher || !panel) return;
+
+    results.activePanel?.replaceChildren();
+    panel.innerHTML = renderTeacherResult(teacher, results.windowGrid);
+    results.activePanel = panel;
+    tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+
   function renderResults(payload) {
-    state.lastEvaluationMode = payload?.evaluationMode === 'dayWindow' ? 'dayWindow' : 'slot';
-    const list = qs('tpsaResultsList');
+    const tabs = qs('tpsaTeacherTabs');
+    const panels = qs('tpsaTeacherPanels');
     const empty = qs('tpsaResultsEmpty');
     const summary = qs('tpsaResultsSummary');
-    const teachers = Array.isArray(payload?.teachers) ? payload.teachers : [];
+    const teachers = Array.isArray(payload.teachers) ? payload.teachers : [];
     if (summary) summary.textContent = formatResultsSummary(payload);
-    if (!list || !empty) return;
+    if (!tabs || !panels || !empty) return;
     if (!teachers.length) {
-      list.innerHTML = '';
       empty.classList.remove('d-none');
-      return;
+      return empty;
     }
-    empty.classList.add('d-none');
-    list.innerHTML = teachers.map((row) => {
-      const barHtml = state.lastEvaluationMode === 'dayWindow'
-        ? renderDayWindowScheduleGrid(row, payload)
-        : renderAvailabilityBar(row.daySegments);
-      let statsSuffix;
-      if (state.lastEvaluationMode === 'dayWindow') {
-        const { free, total } = countDayWindowGridCells(row, payload.occurrenceDates);
-        statsSuffix = total
-          ? `${free}/${total} free 30-min chunks`
-          : 'no schedule grid';
-      } else {
-        statsSuffix = `${escapeHtml(String(row.conflictPercent ?? 0))}% conflict`;
-      }
-      return ''
-        + '<div class="tpsa-teacher-row">'
-        + '<div class="tpsa-teacher-row-head">'
-        + `<div class="tpsa-teacher-name">${escapeHtml(row.displayName || row.personId || '')}</div>`
-        + `<div class="tpsa-teacher-stats">${escapeHtml(String(row.freePercent ?? 0))}% free · `
-        + statsSuffix
-        + (Number.isFinite(row.sessionCount) ? ` · ${row.sessionCount} session(s) in range` : '')
-        + '</div>'
-        + '</div>'
-        + barHtml
-        + '</div>';
+
+    let windowGrid = null;
+    if (payload.evaluationMode === 'dayWindow') {
+      const dates = Array.isArray(payload.occurrenceDates) ? payload.occurrenceDates : [];
+      windowGrid = {
+        dateColumns: dates.map((date) => ({
+          date,
+          header: escapeHtml(formatWeekdayColumnHeader(date)),
+          dateTitle: escapeHtml(formatClassDateTooltip(date))
+        })),
+        timeChunks: Array.isArray(payload.windowTimeChunks) ? payload.windowTimeChunks : []
+      };
+    }
+    state.results = { teachers, windowGrid, activePanel: null };
+
+    tabs.innerHTML = teachers.map((teacher, index) => {
+      const name = escapeHtml(teacher.displayName || teacher.personId || 'Teacher');
+      const freePercent = escapeHtml(teacher.freePercent ?? 0);
+      const tabId = `tpsaTeacherTab${index}`;
+      const panelId = `tpsaTeacherPanel${index}`;
+      return `<button type="button" class="nav-link" id="${tabId}" role="tab" title="${name}"`
+        + ` aria-controls="${panelId}" aria-selected="false" tabindex="-1"`
+        + ` data-bs-toggle="pill" data-bs-target="#${panelId}" data-teacher-index="${index}">`
+        + `<span class="tpsa-teacher-tab-name">${name}</span> <small class="tpsa-teacher-tab-availability">${freePercent}% free</small></button>`;
     }).join('');
+    panels.innerHTML = teachers.map((_, index) => (
+      `<div class="tab-pane" id="tpsaTeacherPanel${index}" role="tabpanel" aria-labelledby="tpsaTeacherTab${index}" tabindex="0"></div>`
+    )).join('');
+    tabs.classList.remove('d-none');
+
+    const firstTab = tabs.firstElementChild;
+    global.bootstrap.Tab.getOrCreateInstance(firstTab).show();
+    return firstTab;
   }
 
   function getModal() {
@@ -443,6 +522,7 @@
   }
 
   async function runCheck() {
+    if (state.checkRequest) return;
     setError('');
     const startDate = String(qs('tpsaStartDate')?.value || '').trim();
     const limitMode = readTpsaLimitMode();
@@ -475,6 +555,7 @@
       return;
     }
     setLoading(true, 'Checking schedules…');
+    startLoadingProgress();
     const payload = {
       programId: state.programId,
       departmentId: state.departmentId,
@@ -492,22 +573,39 @@
       payload.dayWindowStart = dayWindowStart || state.defaultDayWindowStart;
       payload.dayWindowEnd = dayWindowEnd || state.defaultDayWindowEnd;
     }
-    const res = await fetch(EVALUATE_URL, {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok || body.status === 'error') {
-      setLoading(false);
-      showStep('form');
-      setError(body.message || 'Check failed.');
-      return;
+    const request = new AbortController();
+    state.checkRequest = request;
+    try {
+      const res = await fetch(EVALUATE_URL, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(payload),
+        signal: request.signal
+      });
+      if (request.signal.aborted) return;
+      stopLoadingProgress();
+      if (res.ok) setLoadingProgress(92, 'Preparing results…');
+      const body = await res.json().catch(() => ({}));
+      if (request.signal.aborted) return;
+      if (!res.ok || body.status === 'error') {
+        throw new Error(body.message || 'Check failed.');
+      }
+      const resultFocus = renderResults(body);
+      setLoadingProgress(100, 'Results ready');
+      // Let the completed bar paint before switching views.
+      await new Promise((resolve) => global.setTimeout(resolve, 150));
+      if (request.signal.aborted) return;
+      showStep('results');
+      resultFocus?.focus({ preventScroll: true });
+    } catch (error) {
+      if (!request.signal.aborted) {
+        showStep('form');
+        setError(error?.message || 'Check failed.');
+      }
+    } finally {
+      if (state.checkRequest === request) state.checkRequest = null;
     }
-    renderResults(body);
-    showStep('results');
-    setError('');
   }
 
   function wireOnce() {
@@ -516,7 +614,11 @@
     qs('tpsaPickProgramBtn')?.addEventListener('click', () => openProgramPicker());
     qs('tpsaDayWindowBtn')?.addEventListener('click', () => openDayWindowModal());
     qs('tpsaDayWindowSaveBtn')?.addEventListener('click', () => saveDayWindowModal());
-    qs('tpsaBackToFormBtn')?.addEventListener('click', () => showStep('form'));
+    qs('tpsaBackToFormBtn')?.addEventListener('click', () => {
+      showStep('form');
+      qs('tpsaCheckBtn')?.focus();
+    });
+    qs('tpsaTeacherTabs')?.addEventListener('shown.bs.tab', showTeacherResult);
     qs('tpsaCheckBtn')?.addEventListener('click', () => {
       void runCheck();
     });
@@ -531,9 +633,15 @@
     });
     qs('tpsaLimitModeEndDate')?.addEventListener('change', syncTpsaLimitModeSections);
     qs('tpsaLimitModeCount')?.addEventListener('change', syncTpsaLimitModeSections);
-    qs('teacherProgramSlotAvailabilityModal')?.addEventListener('hidden.bs.modal', () => {
+    const modalEl = qs('teacherProgramSlotAvailabilityModal');
+    modalEl?.addEventListener('hide.bs.modal', () => {
+      stopLoadingProgress();
+      state.checkRequest?.abort();
+      state.checkRequest = null;
+    });
+    modalEl?.addEventListener('hidden.bs.modal', () => {
       setError('');
-      setLoading(false);
+      showStep('form');
     });
   }
 
