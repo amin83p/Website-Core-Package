@@ -4218,324 +4218,6 @@ async function checkConflicts(req, res) {
 
 // --- SESSION EXECUTION & ATTENDANCE ---
 
-async function manageSession1(req, res) {
-    try {
-        const { id: classId, sessionId } = req.params;
-        
-        // 1. Fetch Core Data
-        const classData = await schoolDataService.getDataById('classes', classId, req.user);
-        if (!classData) throw new Error('Class not found');
-        
-        const sessions = await schoolDataService.getClassSessions(classId, req.user);
-        const session = sessions.find(s => s.sessionId === sessionId);
-        if (!session) throw new Error('Session not found');
-
-        // --- NEW: Calculate Previous and Next Sessions for Navigation ---
-        const sortedSessions = [...sessions].sort((a, b) => new Date(`${a.date}T${a.startTime}`) - new Date(`${b.date}T${b.startTime}`));
-        const currentIndex = sortedSessions.findIndex(s => s.sessionId === sessionId);
-        
-        const prevSessionId = currentIndex > 0 ? sortedSessions[currentIndex - 1].sessionId : null;
-        const nextSessionId = currentIndex < sortedSessions.length - 1 ? sortedSessions[currentIndex + 1].sessionId : null;
-        // ----------------------------------------------------------------
-
-        // 2. Resolve Student Names for Attendance
-        const [persons, students] = await Promise.all([
-            schoolIdentityLookupService.listSchoolPersonRecords({
-                reqUser: req.user,
-                requireSchoolRole: false,
-                query: { limit: 2000 }
-            }).then((payload) => payload.allRows || payload.rows || []),
-            schoolDataService.fetchAllData('students', {}, req.user)
-        ]);
-        
-        if (!session.roster) session.roster = [];
-        const rosterResolution = await resolveSessionRosterPersonIds({
-            classData,
-            session,
-            reqUser: req.user,
-            students
-        });
-        const activePersonIds = rosterResolution?.personIds instanceof Set ? rosterResolution.personIds : new Set();
-
-        // For rolling classes, keep roster aligned with canonical enrollment windows for session date.
-        if (getClassRegistrationModeKey(classData) === 'rolling') {
-            session.roster = (Array.isArray(session.roster) ? session.roster : [])
-                .filter((row) => {
-                    const pid = cleanPersonId(row?.personId);
-                    return pid && activePersonIds.has(pid);
-                });
-        }
-        
-        activePersonIds.forEach((pid) => {
-            if (!session.roster.find((r) => idsEqual(r.personId, pid))) {
-                session.roster.push({
-                    personId: pid,
-                    attendance: '',
-                    notes: '',
-                    comments: [],
-                    ...emptyConductPercents()
-                }); 
-            }
-        });
-
-        const personToStudentMap = schoolStudentProfileLinkService.buildPersonIdToStudentRecordIdMap(
-            students,
-            classData?.orgId || getActiveOrgIdOrThrow(req.user)
-        );
-
-        const enrichedRoster = session.roster.map(r => {
-            const pid = cleanPersonId(r.personId);
-        const person = persons.find((p) => idsEqual(p.id, pid));
-        const displayName = schoolPersonAccessService.formatPersonName(person, '') || 'Unknown Student';
-            return {
-                ...r,
-                personId: pid,
-                name: displayName,
-                studentRecordId: schoolStudentProfileLinkService.resolveStudentRecordId({
-                    personId: pid,
-                    personToStudentMap
-                }),
-                classEffortPercent: normalizeSessionRatingPercent(r.classEffortPercent, null),
-                classParticipationPercent: normalizeSessionRatingPercent(r.classParticipationPercent, null),
-                respectsTeachersPercent: normalizeSessionRatingPercent(r.respectsTeachersPercent, null),
-                respectsStudentsPercent: normalizeSessionRatingPercent(r.respectsStudentsPercent, null)
-            };
-        });
-
-        mergeGradebookScorePersonsIntoEnrichedRoster(enrichedRoster, session, persons, {
-            allowedPersonIds: getClassRegistrationModeKey(classData) === 'rolling'
-                ? new Set(Array.from(activePersonIds).map((id) => String(id)))
-                : null,
-            personToStudentMap
-        });
-
-        enrichedRoster.sort((a, b) => a.name.localeCompare(b.name));
-        session.roster = enrichedRoster;
-
-        // 3. Fetch Curriculum Content
-        const allSubjects = await schoolDataService.fetchAllData('subjects', {}, req.user);
-        const classSubjects = (classData.curriculum?.subjects || []).map(subMap => {
-            const fullSubject = allSubjects.find((s) => idsEqual(s.id, subMap.subjectId));
-            return {
-                ...subMap,
-                description: fullSubject ? fullSubject.description : 'No description available.',
-                modules: fullSubject ? (fullSubject.modules || []) : []
-            };
-        });
-
-        const orgPolicyCatalogSm1 = await attendanceMatrixPolicyModel.getPolicyCatalogForOrg(
-            classData?.orgId || getActiveOrgIdOrThrow(req.user)
-        );
-        const sessionMinutesSm1 = attendanceMatrixMetricsService.scheduledMinutesFromSession(
-            session,
-            attendanceMatrixPolicyModel.DEFAULT_POLICY.scheduledMinutes
-        );
-        const orgPolicyLayerSm1 = attendanceMatrixMetricsService.pickOrgPolicyLayerForMinutes(
-            orgPolicyCatalogSm1,
-            sessionMinutesSm1
-        );
-        const attendanceMatrixPolicyResolved = attendanceMatrixMetricsService.resolvePolicy(classData, orgPolicyLayerSm1);
-        const enabledAttendanceStatuses = attendanceMatrixMetricsService.resolveEnabledAttendanceStatuses(classData);
-        session.roster = session.roster.map((record) => ({
-            ...record,
-            attendance: attendanceMatrixMetricsService.resolveEffectiveAttendanceStatus(
-                record,
-                attendanceMatrixPolicyResolved,
-                enabledAttendanceStatuses
-            )
-        }));
-        const canViewSchoolSettings = await userCanViewSchoolSettings(req.user, req.ip);
-        const attendanceAccessSm1 = await attendanceAccessService.buildAttendanceAccess(req.user, req.ip);
-        const canonicalSessionTeacher = await schoolPersonAccessService.applyCanonicalTeacherNamesToClassSessions({
-            classData,
-            sessions: [session],
-            reqUser: req.user,
-            fillMissingTeacher: true
-        });
-        if (canonicalSessionTeacher.sessions[0]?.delivery) {
-            session.delivery = canonicalSessionTeacher.sessions[0].delivery;
-        }
-
-        res.render('school/class/sessionManager', {
-            title: `Manage Session: ${session.date}`,
-            classData,
-            session,
-            classSubjects,
-            prevSessionId,    // Passed to EJS
-            nextSessionId,    // Passed to EJS
-            attendanceMatrixPolicyResolved,
-            enabledAttendanceStatuses,
-            canViewSchoolSettings,
-            canOpenAttendanceMatrix: Boolean(attendanceAccessSm1.canOpenMatrix),
-            canViewAttendanceFields: Boolean(attendanceAccessSm1.canViewRosterFields),
-            canEditAttendanceRoster: Boolean(attendanceAccessSm1.canEditRoster),
-            canUploadAttendanceFiles: Boolean(attendanceAccessSm1.canUploadFiles),
-            canDeleteAttendanceFiles: Boolean(attendanceAccessSm1.canDeleteFiles),
-            showAttendanceAccessAlert: !attendanceAccessSm1.canViewRosterFields,
-            user: req.user
-        });
-    } catch (error) {
-        res.status(500).render('error', { title: 'Error', message: error.message, user: req.user });
-    }
-}
-
-async function saveSession1(req, res) {
-    try {
-        const { id: classId, sessionId } = req.params;
-        const { status, notes, room, roster } = req.body; // <--- EXTRACT ROOM 
-
-        const { classData } = await getClassByIdWithOrgCheck(classId, req.user, buildRouteAccessContext(req));
-        const sessions = await schoolDataService.getClassSessions(classId, req.user);
-        const sessionIndex = sessions.findIndex(s => s.sessionId === sessionId);
-        if (sessionIndex === -1) throw new Error('Session not found');
-        await assertSessionManagerSessionWithinClassWindowOrThrow(classData, sessions[sessionIndex], req.user);
-
-        // Update general session data
-        sessions[sessionIndex].status = status || sessions[sessionIndex].status;
-        sessions[sessionIndex].notes = notes !== undefined ? notes : sessions[sessionIndex].notes;
-        // --- NEW: Save the room update ---
-        if (room !== undefined) sessions[sessionIndex].room = room.trim();
-
-        if (roster) {
-            const incomingRoster = typeof roster === 'string' ? JSON.parse(roster) : roster;
-            const existingRoster = sessions[sessionIndex].roster || [];
-            
-            // FIX: Merge the new attendance data with the existing records to preserve comments!
-            const enabledAttendanceStatuses = attendanceMatrixMetricsService.resolveEnabledAttendanceStatuses(classData);
-            const orgPolicyCatalogSave1 = await attendanceMatrixPolicyModel.getPolicyCatalogForOrg(
-                classData?.orgId || getActiveOrgIdOrThrow(req.user)
-            );
-            const sessionMinutesSave1 = attendanceMatrixMetricsService.scheduledMinutesFromSession(
-                sessions[sessionIndex],
-                attendanceMatrixPolicyModel.DEFAULT_POLICY.scheduledMinutes
-            );
-            const orgPolicyLayerSave1 = attendanceMatrixMetricsService.pickOrgPolicyLayerForMinutes(
-                orgPolicyCatalogSave1,
-                sessionMinutesSave1
-            );
-            const matrixPolicySave1 = attendanceMatrixMetricsService.resolvePolicy(classData, orgPolicyLayerSave1);
-            const attendanceAccessSave1 = await attendanceAccessService.buildAttendanceAccess(req.user, req.ip);
-            const canDeleteAttendanceFilesSave1 = Boolean(attendanceAccessSave1.canDeleteFiles);
-            const canOverrideSave1 = await adminAuthorityService.isAdminForRequestAsync(
-                req.user,
-                SECTIONS.SCHOOL_ATTENDANCES,
-                OPERATIONS.UPDATE,
-                { section: { id: SECTIONS.SCHOOL_ATTENDANCES } }
-            );
-            const canMarkExcusedSave1 = Boolean(attendanceAccessSave1.canMarkExcused);
-            const canEditExcuseReferenceSave1 = Boolean(attendanceAccessSave1.canEditExcuseReference);
-            const canEditStudentRosterNoteSave1 = Boolean(attendanceAccessSave1.canEditStudentRosterNote);
-            await cleanupRemovedExcuseAttachments(existingRoster, incomingRoster, {
-                canDeleteFiles: canDeleteAttendanceFilesSave1
-            });
-            sessions[sessionIndex].roster = incomingRoster.map(incRec => {
-                const incomingPersonId = cleanPersonId(incRec.personId);
-                const existRec = existingRoster.find((r) => idsEqual(r.personId, incomingPersonId)) || {};
-                const attendance = attendanceMatrixMetricsService.assertAttendanceStatusAllowedForSave({
-                    status: incRec.attendance,
-                    enabledStatuses: enabledAttendanceStatuses,
-                    previousStatus: existRec.attendance,
-                    allowSystemNotApplicable: true
-                });
-                assertLateAttendanceMinutesPresent({
-                    ...incRec,
-                    personId: incomingPersonId,
-                    attendance
-                });
-                const existingClassEffort = normalizeSessionRatingPercent(existRec.classEffortPercent, null);
-                const existingClassParticipation = normalizeSessionRatingPercent(existRec.classParticipationPercent, null);
-                const existingRespectsTeachers = normalizeSessionRatingPercent(existRec.respectsTeachersPercent, null);
-                const existingRespectsStudents = normalizeSessionRatingPercent(existRec.respectsStudentsPercent, null);
-                const excuseFields = resolveAttendanceExcuseFieldsForSave({
-                    canOverride: canOverrideSave1,
-                    canMarkExcused: canMarkExcusedSave1,
-                    incoming: incRec,
-                    existing: existRec
-                });
-                const timingFields = sessionAttendanceTimingDetailService.resolveAttendanceTimingFieldsForSave(
-                    incRec,
-                    existRec,
-                    sessions[sessionIndex],
-                    sessionMinutesSave1
-                );
-                const merged = {
-                    personId: incomingPersonId,
-                    attendance,
-                    ...timingFields,
-                    lateExcused: excuseFields.lateExcused,
-                    earlyLeaveExcused: excuseFields.earlyLeaveExcused,
-                    absenceExcused: excuseFields.absenceExcused,
-                    excuseRef: resolveRosterExcuseRefForSave({
-                        canOverride: canOverrideSave1,
-                        canMarkExcused: canMarkExcusedSave1,
-                        canEditExcuseReference: canEditExcuseReferenceSave1,
-                        incoming: incRec,
-                        existing: existRec
-                    }),
-                    excuseAttachment: resolveExcuseAttachmentForRosterMerge(
-                        incRec,
-                        existRec,
-                        canDeleteAttendanceFilesSave1
-                    ),
-                    classEffortPercent: incRec.classEffortPercent === undefined
-                        ? existingClassEffort
-                        : normalizeSessionRatingPercent(incRec.classEffortPercent, null),
-                    classParticipationPercent: incRec.classParticipationPercent === undefined
-                        ? existingClassParticipation
-                        : normalizeSessionRatingPercent(incRec.classParticipationPercent, null),
-                    respectsTeachersPercent: incRec.respectsTeachersPercent === undefined
-                        ? existingRespectsTeachers
-                        : normalizeSessionRatingPercent(incRec.respectsTeachersPercent, null),
-                    respectsStudentsPercent: incRec.respectsStudentsPercent === undefined
-                        ? existingRespectsStudents
-                        : normalizeSessionRatingPercent(incRec.respectsStudentsPercent, null),
-                    conductSavedAt: resolveConductSavedAtForRosterMerge(incRec, existRec),
-                    notes: resolveRosterStudentNoteForSave({
-                        canOverride: canOverrideSave1,
-                        canEditStudentRosterNote: canEditStudentRosterNoteSave1,
-                        incoming: incRec,
-                        existing: existRec
-                    }),
-                    comments: existRec.comments || []  // PRESERVE the interactive admin comments!
-                };
-                const ruled = attendanceMatrixMetricsService.applyAttendanceMatrixRosterRules(
-                    merged,
-                    matrixPolicySave1,
-                    enabledAttendanceStatuses
-                );
-                return {
-                    ...ruled,
-                    attendance: attendanceMatrixMetricsService.coerceAttendanceStatusToEnabled(
-                        ruled.attendance,
-                        enabledAttendanceStatuses
-                    )
-                };
-            });
-        }
-
-        // Save back to file via Data Service
-        await schoolDataService.saveClassSessions(classId, sessions, req.user);
-        await classEnrollmentSessionApplicabilityService.recomputeSessionCappedEnrollmentCompletionsForClass({
-            classData,
-            sessions,
-            reqUser: req.user,
-            activeOrgId: classData?.orgId || getActiveOrgIdOrThrow(req.user)
-        });
-        
-        // Rebuild index in case the session was cancelled
-        const indexService = require('../../services/school/schoolIndexService');
-        await indexService.rebuildIndexesForClass(classId);
-
-        if (req.headers['x-ajax-request']) return res.json({ status: 'success', message: 'Session data saved successfully.' });
-        res.redirect(`/school/classes/sessions/${classId}/${sessionId}`);
-    } catch (error) {
-        if (req.headers['x-ajax-request']) return res.status(400).json({ status: 'error', message: error.message });
-        res.status(400).render('error', { title: 'Error', message: error.message, user: req.user });
-    }
-}
-
-// --- SESSION EXECUTION & ATTENDANCE ---
-
 function logManageSessionStep(req, label, startMs, meta = null) {
     const manageSessionPerfService = require('../../services/school/manageSessionPerfService');
     if (!manageSessionPerfService.isManageSessionPerfEnabled()) return;
@@ -4545,6 +4227,30 @@ function logManageSessionStep(req, label, startMs, meta = null) {
         ? ` ${JSON.stringify(meta)}`
         : '';
     console.log(`[manageSession][${requestId || 'no-id'}] ${label}: ${elapsedMs}ms${suffix}`);
+}
+
+async function buildSubmittedConductLockApiPayload({
+    classId = '',
+    sessionId = '',
+    session = null,
+    reqUser = null,
+    prefetchedInstances = null,
+    prefetchedAssignments = null,
+    prefetchedStudents = null
+} = {}) {
+    const submittedConductLockPersonIdSet = await sessionConductReportLockService.buildEffectiveConductLockPersonIdSet({
+        classId,
+        sessionId,
+        session,
+        reqUser,
+        prefetchedInstances,
+        prefetchedAssignments,
+        prefetchedStudents
+    });
+    return {
+        submittedConductLockPersonIds: [...submittedConductLockPersonIdSet],
+        hasReportLinkedConductLocked: submittedConductLockPersonIdSet.size > 0
+    };
 }
 
 async function manageSession(req, res) {
@@ -5554,6 +5260,12 @@ async function assignReportToSession(req, res) {
             reqUser: req.user,
             classData
         });
+        const conductLockPayload = await buildSubmittedConductLockApiPayload({
+            classId,
+            sessionId,
+            session,
+            reqUser: req.user
+        });
 
         return res.json({
             status: 'success',
@@ -5562,6 +5274,7 @@ async function assignReportToSession(req, res) {
             createdAssignment: Boolean(result.createdAssignment),
             rows,
             conduct,
+            ...conductLockPayload,
             actionStateId: req.actionStateId
         });
     } catch (error) {
@@ -5960,6 +5673,15 @@ async function listSessionReportInstances(req, res) {
                 instanceRows: rows
             });
         }
+        const conductLockPayload = await buildSubmittedConductLockApiPayload({
+            classId,
+            sessionId,
+            session,
+            reqUser: req.user,
+            prefetchedInstances: reportBundle?.loadedSource?.allInstances,
+            prefetchedAssignments: reportBundle?.loadedSource?.allAssignments,
+            prefetchedStudents: rosterIdentityData.students
+        });
         return res.json({
             status: 'success',
             rows,
@@ -5970,7 +5692,8 @@ async function listSessionReportInstances(req, res) {
             skillCoverageMissingCount: skillCoverage && Array.isArray(skillCoverage.missingSkills)
                 ? skillCoverage.missingSkills.length
                 : undefined,
-            refreshedAt: new Date().toISOString()
+            refreshedAt: new Date().toISOString(),
+            ...conductLockPayload
         });
     } catch (error) {
         return res.status(400).json({ status: 'error', message: error.message });
@@ -7542,7 +7265,7 @@ async function saveSession(req, res) {
             const submittedConductLockPersonIdSet = await sessionConductReportLockService.buildEffectiveConductLockPersonIdSet({
                 classId,
                 sessionId,
-                session,
+                session: originalSession,
                 reqUser: req.user
             });
             const naMarkingPolicyForSave = await attendanceNaMarkingAccessService.loadNaMarkingPolicyForOrg(

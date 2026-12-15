@@ -47,6 +47,7 @@ const requestRatePhaseOne = require('./MVC/middleware/requestRateMonitor');
 const settingService = require('./MVC/services/settingService'); // Import Setting Service
 const newsUnreadNotifyPolicyService = require('./MVC/services/newsUnreadNotifyPolicyService');
 const loginGreetingAudioService = require('./MVC/services/loginGreetingAudioService');
+const headerBroadcastService = require('./MVC/services/headerBroadcastService');
 const packageNavigationService = require('./MVC/services/packageNavigationService');
 const appBrandingService = require('./MVC/services/appBrandingService');
 const appPublicUrlService = require('./MVC/services/appPublicUrlService');
@@ -574,6 +575,9 @@ app.use(requestPerfTracer.wrapMiddleware('app-locals', async (req, res, next) =>
     : '/dashboard';
   res.locals.loginGreetingAudio = loginGreetingAudioService.resolveForClient(settingService.get()?.app, {
     primaryDashboardHref: res.locals.primaryDashboardHref
+  });
+  res.locals.headerBroadcast = headerBroadcastService.resolveForClient(settingService.get()?.app, {
+    user: req.user || null
   });
   res.locals.buildVersionShort = cleanBuildVersionToken(req.app?.locals?.buildVersionShort);
   res.locals.buildVersionCommitAt = String(req.app?.locals?.buildVersionCommitAt || '').trim();

@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 
 const sessionConductReportLockService = require('../MVC/services/school/sessionConductReportLockService');
 const sessionConductService = require('../MVC/services/school/sessionConductService');
@@ -116,6 +118,23 @@ test('assertCanEditRosterConduct allows no-op when locked', async () => {
     reqUser: null,
     ipAddress: ''
   });
+});
+
+test('saveSession uses originalSession for conduct lock lookup (not undefined session)', () => {
+  const controllerPath = path.join(__dirname, '../MVC/controllers/school/classController.js');
+  const src = fs.readFileSync(controllerPath, 'utf8');
+  const start = src.indexOf('async function saveSession(req, res)');
+  const end = src.indexOf('async function normalizeSessionGradebooksForSave');
+  assert.ok(start >= 0 && end > start);
+  const block = src.slice(start, end);
+  assert.match(
+    block,
+    /buildEffectiveConductLockPersonIdSet\(\{[\s\S]*?session:\s*originalSession/
+  );
+  assert.doesNotMatch(
+    block,
+    /buildEffectiveConductLockPersonIdSet\(\{\s*\n\s*classId,\s*\n\s*sessionId,\s*\n\s*session,\s*\n\s*reqUser/
+  );
 });
 
 test('conductPayloadDiffers detects percent changes only when incoming includes key', () => {

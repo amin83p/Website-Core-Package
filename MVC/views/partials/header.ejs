@@ -221,6 +221,28 @@
                 </a>
             </div>
 
+            <% if (typeof headerBroadcast !== 'undefined' && headerBroadcast) { %>
+            <div
+                class="header-broadcast header-broadcast-severity-<%= headerBroadcast.severity %>"
+                role="status"
+                aria-live="polite"
+                aria-label="<%= headerBroadcast.message %>"
+                data-header-broadcast
+                data-header-broadcast-full="<%= encodeURIComponent(headerBroadcast.message) %>"
+                data-use-typewriter="<%= headerBroadcast.useTypewriter ? '1' : '0' %>"
+                data-typewriter-ms-per-char="<%= headerBroadcast.typewriterMsPerChar %>"
+            >
+                <i class="bi bi-megaphone-fill header-broadcast-icon" aria-hidden="true"></i>
+                <div class="header-broadcast-viewport">
+                    <div class="header-broadcast-marquee" data-header-broadcast-marquee hidden>
+                        <span class="header-broadcast-text" data-header-broadcast-text></span>
+                        <span class="header-broadcast-text header-broadcast-text-dup" data-header-broadcast-text-dup aria-hidden="true"></span>
+                    </div>
+                    <div class="header-broadcast-static" data-header-broadcast-static><%= headerBroadcast.message %></div>
+                </div>
+            </div>
+            <% } %>
+
             <div class="action-buttons d-flex align-items-center gap-2 <%= (typeof user !== 'undefined' && user !== null) ? 'action-buttons-auth' : 'action-buttons-guest' %>">
                 <div class="dropdown header-inline-menu-wrap">
                     <button class="nav-pill-btn px-2 header-inline-menu-btn" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" title="Menu">

@@ -3705,8 +3705,7 @@
                         <% } %>
                     </div>
 
-                    <% if (typeof hasReportLinkedConductLocked !== 'undefined' && hasReportLinkedConductLocked) { %>
-                    <div class="alert alert-secondary border-0 border-bottom rounded-0 mb-0 d-flex align-items-center mx-0">
+                    <div id="sessionReportConductLockBanner" class="alert alert-secondary border-0 border-bottom rounded-0 mb-0 d-flex align-items-center mx-0<%= (typeof hasReportLinkedConductLocked !== 'undefined' && hasReportLinkedConductLocked) ? '' : ' d-none' %>">
                         <i class="bi bi-lock-fill fs-4 me-3 text-secondary" aria-hidden="true"></i>
                         <div>
                             <h6 class="fw-bold mb-1">Class conduct locked by submitted report</h6>
@@ -3719,7 +3718,6 @@
                             </div>
                         </div>
                     </div>
-                    <% } %>
 
                     <div id="sessionReportConductShell" class="card-body py-0<%= sessionHasConductRequiredReportsResolved ? '' : ' d-none' %>">
                         <% if (canManageReportClassConductFlag && !conductSectionReadOnly) { %>
@@ -5019,8 +5017,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const sessionNotesSectionReadOnly = <%- jsonForScript(Boolean(sessionNotesReadOnly)) %>;
     const sessionConductSectionReadOnly = <%- jsonForScript(Boolean(conductSectionReadOnly)) %>;
     const canOverrideReportLinkedConductLock = <%- jsonForScript(Boolean(typeof canOverrideReportLinkedConductLock !== 'undefined' && canOverrideReportLinkedConductLock)) %>;
-    const submittedConductLockPersonIds = <%- jsonForScript(Array.isArray(typeof submittedConductLockPersonIds !== 'undefined' ? submittedConductLockPersonIds : []) ? submittedConductLockPersonIds : []) %>;
-    const submittedConductLockPersonIdSet = new Set((Array.isArray(submittedConductLockPersonIds) ? submittedConductLockPersonIds : []).map((id) => String(id || '').trim()).filter(Boolean));
+    let submittedConductLockPersonIds = <%- jsonForScript(Array.isArray(typeof submittedConductLockPersonIds !== 'undefined' ? submittedConductLockPersonIds : []) ? submittedConductLockPersonIds : []) %>;
+    let submittedConductLockPersonIdSet = new Set((Array.isArray(submittedConductLockPersonIds) ? submittedConductLockPersonIds : []).map((id) => String(id || '').trim()).filter(Boolean));
+    let sessionReportConductRosterCache = <%- jsonForScript(Array.isArray(typeof reportConductRoster !== 'undefined' ? reportConductRoster : null) ? reportConductRoster : []) %>;
     const sessionCurriculumSectionReadOnly = <%- jsonForScript(Boolean(curriculumSectionReadOnly)) %>;
     const sessionGradebookSectionReadOnly = <%- jsonForScript(Boolean(gradebookSectionReadOnly)) %>;
     const sessionCanManageClassConduct = <%- jsonForScript(Boolean(canManageReportClassConductFlag)) %>;
@@ -6951,6 +6950,31 @@ document.addEventListener('DOMContentLoaded', () => {
         return Boolean(row?.conductLockedByReport);
     }
 
+    function applySubmittedConductLockPersonIds(ids, hasReportLinkedConductLocked) {
+        const nextIds = Array.isArray(ids) ? ids : [];
+        submittedConductLockPersonIds = nextIds;
+        submittedConductLockPersonIdSet = new Set(nextIds.map((id) => String(id || '').trim()).filter(Boolean));
+        const banner = document.getElementById('sessionReportConductLockBanner');
+        if (banner) {
+            banner.classList.toggle('d-none', !Boolean(hasReportLinkedConductLocked));
+        }
+        refreshConductLockUiAfterSetChange();
+    }
+
+    function refreshConductLockUiAfterSetChange() {
+        if (typeof renderOptionalConductTable === 'function') {
+            renderOptionalConductTable();
+        }
+        if (sessionHasConductRequiredReports && Array.isArray(sessionReportConductRosterCache) && sessionReportConductRosterCache.length) {
+            const tbody = document.querySelector(`${REPORT_CONDUCT_TABLE_SELECTOR} tbody`);
+            const conductHost = document.getElementById('sessionReportConductDataHost');
+            if (tbody) {
+                tbody.innerHTML = sessionReportConductRosterCache.map((student) => buildReportConductRowHtml(student)).join('');
+                initAllConductRatingCells(conductHost || tbody);
+            }
+        }
+    }
+
     function buildOptionalConductRowHtml(student) {
         const personId = String(student?.personId || '').trim();
         const name = String(student?.name || personId);
@@ -7023,6 +7047,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const conductHost = document.getElementById('sessionReportConductDataHost');
         const tbody = document.querySelector(`${REPORT_CONDUCT_TABLE_SELECTOR} tbody`);
         const roster = Array.isArray(payload.reportConductRoster) ? payload.reportConductRoster : [];
+        if (roster.length) {
+            sessionReportConductRosterCache = roster;
+        }
         const conductColspan = Math.max(2, (conductDimensionMeta || []).length + 1);
         if (ctaZone) {
             ctaZone.classList.toggle('d-none', !sessionHasConductRequiredReports);
@@ -8162,6 +8189,13 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!res.ok || result.status !== 'success') throw new Error(result.message || 'Failed to load report instances.');
             sessionReportInstancesState = result.rows || [];
             sessionRosterReconciliationState = result.rosterReconciliation || [];
+            if (Array.isArray(result.submittedConductLockPersonIds)) {
+                applySubmittedConductLockPersonIds(
+                    result.submittedConductLockPersonIds,
+                    result.hasReportLinkedConductLocked === true
+                        || result.submittedConductLockPersonIds.length > 0
+                );
+            }
             if (includeSkillCoverage
                 || Array.isArray(result.missingSkills)
                 || result.skillCoverageGateActive != null
@@ -8219,6 +8253,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     revealSessionReportsAssignedPanel();
                     sessionReportInstancesState = result.rows;
                     syncSessionReportConductAfterAssignment(result.conduct);
+                    if (Array.isArray(result.submittedConductLockPersonIds)) {
+                        applySubmittedConductLockPersonIds(
+                            result.submittedConductLockPersonIds,
+                            result.hasReportLinkedConductLocked === true
+                                || result.submittedConductLockPersonIds.length > 0
+                        );
+                    }
                     sessionReportsPanelHydrated = true;
                     renderSessionReportInstances();
                     renderSessionStatusButtons();
@@ -12076,6 +12117,62 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     gradebooksState = gbNormalizeIncoming(<%- jsonForScript(typeof sessionGradebooksInline !== 'undefined' ? sessionGradebooksInline : (session.gradebooks || [])) %>);
+    let gbPersistInFlight = null;
+
+    async function persistSessionGradebooks() {
+        if (gbReadOnly || sessionGradebookSectionReadOnly) return { ok: false, skipped: true };
+        if (gbPersistInFlight) return gbPersistInFlight;
+        gbPersistInFlight = (async () => {
+            try {
+                gbSyncScoresFromInputs();
+                const pageToken = String(typeof actionStateId !== 'undefined' ? actionStateId : '').trim();
+                const url = `/school/classes/${encodeURIComponent(gbClassId)}/sessions/${encodeURIComponent(gbSessionId)}/gradebooks/save`;
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: {
+                        Accept: 'application/json',
+                        'Content-Type': 'application/json',
+                        'x-ajax-request': 'true',
+                        'x-action-state-id': pageToken,
+                        ...(csrfToken ? { 'csrf-token': csrfToken } : {})
+                    },
+                    body: JSON.stringify({
+                        actionStateId: pageToken,
+                        _csrf: csrfToken || undefined,
+                        gradebooks: gradebooksState
+                    })
+                });
+                const result = await response.json().catch(() => ({ status: 'error', message: 'Unable to read gradebook save response.' }));
+                if (!response.ok || result.status !== 'success') {
+                    throw new Error(result.message || 'Failed to save gradebook activities.');
+                }
+                if (Array.isArray(result.gradebooks)) {
+                    gradebooksState = gbNormalizeIncoming(result.gradebooks);
+                }
+                gbRenderList();
+                if (typeof syncSessionGradebookNavBadge === 'function') {
+                    syncSessionGradebookNavBadge(gradebooksState.length);
+                }
+                sessionAutosaveDirty.gradebookDirty = false;
+                if (hasSessionReportsAssigned && typeof refreshSessionReportInstances === 'function') {
+                    void refreshSessionReportInstances({ showGlobalLoading: false, includeSkillCoverage: 0 });
+                }
+                return { ok: true };
+            } catch (err) {
+                void sessionMessageBox({
+                    title: 'Gradebook save',
+                    icon: 'error',
+                    message: err.message || 'Failed to save gradebook activities. Use Save session to retry.'
+                });
+                markSessionAutosaveGradebookDirty();
+                return { ok: false, message: err.message };
+            } finally {
+                gbPersistInFlight = null;
+            }
+        })();
+        return gbPersistInFlight;
+    }
+
     let gbMakeupActivitiesHydrated = false;
     let gbMakeupActivitiesLoadPromise = null;
 
@@ -12529,7 +12626,7 @@ document.addEventListener('DOMContentLoaded', () => {
         void sessionConfirmBox({
             title: 'Remove activity?',
             icon: 'warning',
-            message: '<p class="mb-0">Remove this activity from the gradebook? It will be removed when you save the session.</p>',
+            message: '<p class="mb-0">Remove this activity from the gradebook? It will be removed when you save the session (or autosave runs).</p>',
             confirmText: 'Remove',
             confirmClass: 'btn-danger',
             html: true
@@ -12825,7 +12922,11 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (gradebookModalInstance) gradebookModalInstance.hide();
         gbRenderList();
-        markSessionAutosaveGradebookDirty();
+        if (editId) {
+            markSessionAutosaveGradebookDirty();
+        } else {
+            void persistSessionGradebooks();
+        }
     }
 
     const btnOpenGradebookModal = document.getElementById('btnOpenGradebookModal');
@@ -12948,7 +13049,7 @@ document.addEventListener('DOMContentLoaded', () => {
             gradebooksState.push(gbNormalizeIncoming([payload.gradebook])[0]);
             if (gbMakeupPickerModalInstance) gbMakeupPickerModalInstance.hide();
             gbRenderList();
-            markSessionAutosaveGradebookDirty();
+            void persistSessionGradebooks();
         } catch (err) {
             void sessionMessageBox({ title: 'Make-up activity', icon: 'error', message: err.message || 'Unable to add make-up activity.' });
         }

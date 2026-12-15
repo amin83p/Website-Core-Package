@@ -40,12 +40,24 @@ When `deferSessionReportsPanelLoad` (and related flags) are set from `manageSess
 - **Assign before opening Reports** — modal `onSuccess` sets `sessionReportsPanelHydrated` and renders rows; bootstrap hydrate skips when state is already populated (avoids stale overwrite).
 - **Reports refresh** — `GET .../report-instances` with `includeSkillCoverage` default **off**; skill gate loads via **Check gradebook skills** or refresh with `includeSkillCoverage=1`.
 
+## Conduct report lock
+
+- **Load (`manageSession`)** — Builds `submittedConductLockPersonIds` via `buildEffectiveConductLockPersonIdSet` (prefetched report bundle when available). May call `reconcileStaleConductLockFieldsOnSession` on GET to clear roster lock fields that no longer match a submitted report (writes only when stale fields are found).
+- **Save session** — Roster merge uses `session: originalSession` for the same lock set; locked conduct fields are preserved server-side.
+- **Save conduct** — `POST .../conduct` uses `assertCanEditRosterConduct` with the effective lock set.
+- **Client** — Initial lock IDs come from the page render. `GET .../report-instances` and assign-report responses include `submittedConductLockPersonIds` / `hasReportLinkedConductLocked`; the client updates `#sessionReportConductLockBanner` and re-renders conduct rows without a full reload.
+
+## Gradebook activity auto-save
+
+- Adding an activity (modal **Add activity** or make-up picker) calls `POST .../gradebooks/save` immediately via `persistSessionGradebooks()` in `sessionManager.ejs`.
+- Editing scores, editing activity metadata, or deleting an activity still relies on **Save session** or debounced autosave unless changed later.
+
 ## Tests
 
-`packages/school/test/manage-session-performance.test.js` and `manage-session-roster-identity.test.js` guard bundle loader, prefetch patterns, lazy-tab helpers, and bootstrap/assign ordering.
+`packages/school/test/manage-session-performance.test.js`, `manage-session-roster-identity.test.js`, `session-conduct-report-lock.test.js`, and `manage-session-conduct-lock-wiring.test.js` guard bundle loader, prefetch patterns, lazy-tab helpers, conduct-lock wiring, and gradebook persist hooks.
 
 ```bash
-node --test packages/school/test/manage-session-performance.test.js packages/school/test/manage-session-roster-identity.test.js
+node --test packages/school/test/manage-session-performance.test.js packages/school/test/manage-session-roster-identity.test.js packages/school/test/session-conduct-report-lock.test.js packages/school/test/manage-session-conduct-lock-wiring.test.js
 ```
 
 ### Manual QA matrix (smoke)
@@ -60,3 +72,9 @@ node --test packages/school/test/manage-session-performance.test.js packages/sch
 | 6 | Assign report before Reports tab | New instance after tab open |
 | 7 | Assign after tab open | Table + conduct sync |
 | 8–12 | Book, cases, conduct, save, `MANAGE_SESSION_PERF` | Unchanged from pre-perf behavior |
+| 13 | Submit a linked report (same tab session) | Refresh reports → conduct lock banner/rows update without Ctrl+F5 |
+| 14 | Reopen submitted report (if permitted) | After refresh, lock clears for affected students when server allows |
+| 15 | Save session with report-locked conduct | Server preserves locked ratings; no `session is not defined` error |
+| 16 | Open manage session with stale draft lock fields | Stale lock fields cleared on load when report is not submitted |
+| 17 | Add gradebook activity via modal | Reload page → activity still listed without clicking **Save session** |
+| 18 | Add make-up gradebook activity | Same persistence as row 17; failed gradebook save shows error and **Save session** can retry |

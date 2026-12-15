@@ -117,6 +117,15 @@ const DEFAULT_NEWS_UNREAD_NOTIFY = Object.freeze({
   categories: []
 });
 
+const DEFAULT_HEADER_BROADCAST = Object.freeze({
+  enabled: false,
+  message: '',
+  audience: 'logged_in',
+  severity: 'warning',
+  useTypewriter: true,
+  typewriterMsPerChar: 40
+});
+
 const DEFAULT_LOGIN_GREETING_AUDIO = Object.freeze({
   enabled: false,
   audioUrl: '',
@@ -155,6 +164,7 @@ const DEFAULTS = {
     chatPolicy: { ...DEFAULT_CHAT_POLICY },
     newsUnreadNotify: { ...DEFAULT_NEWS_UNREAD_NOTIFY },
     loginGreetingAudio: { ...DEFAULT_LOGIN_GREETING_AUDIO },
+    headerBroadcast: { ...DEFAULT_HEADER_BROADCAST },
     requestCacheTtlSeconds: 900,
     requestCacheMaxEntries: 500,
     buildVersionOverride: '',
@@ -300,6 +310,13 @@ function mergeAppSettings(base = {}, incoming = {}) {
       return loginGreetingAudioService.normalizeFromStored({
         ...baseSource,
         ...incomingSource
+      });
+    })(),
+    headerBroadcast: (() => {
+      const headerBroadcastService = require('../services/headerBroadcastService');
+      return headerBroadcastService.normalizeFromStored({
+        ...headerBroadcastService.rawHeaderBroadcastSource(baseApp),
+        ...headerBroadcastService.rawHeaderBroadcastSource(incomingApp)
       });
     })()
   };

@@ -658,6 +658,54 @@
         </div>
 
         <div class="tab-pane fade" id="app-operational-pane" role="tabpanel" aria-labelledby="app-operational-tab" tabindex="0">
+      <% const headerBroadcastForm = (typeof headerBroadcastDisplay !== 'undefined' && headerBroadcastDisplay)
+        ? headerBroadcastDisplay
+        : (appSettings.headerBroadcast || {}); %>
+      <div class="card mb-4 shadow-sm border-0">
+        <div class="card-header bg-white border-0 pb-0">
+          <h5 class="fw-bold mb-1"><i class="bi bi-megaphone text-primary me-2"></i>Header broadcast notice</h5>
+          <p class="text-muted small mb-0">Shown in the header between the logo and account controls until disabled.</p>
+        </div>
+        <div class="card-body p-4">
+          <div class="form-check form-switch mb-4">
+            <input type="hidden" name="headerBroadcastEnabled_present" value="1">
+            <input class="form-check-input" type="checkbox" role="switch" id="headerBroadcastEnabled" name="headerBroadcastEnabled" value="true" <%= headerBroadcastForm.enabled ? 'checked' : '' %>>
+            <label class="form-check-label fw-bold" for="headerBroadcastEnabled">Enable header broadcast</label>
+          </div>
+          <div class="mb-4">
+            <label class="form-label fw-bold" for="headerBroadcastMessage">Message</label>
+            <textarea class="form-control" id="headerBroadcastMessage" name="headerBroadcastMessage" rows="3" maxlength="500" placeholder="Important announcement for visitors and signed-in users."><%= headerBroadcastForm.message || '' %></textarea>
+            <div class="form-text">Plain text only (HTML stripped). Maximum 500 characters.</div>
+          </div>
+          <div class="row g-3 mb-4">
+            <div class="col-md-6">
+              <label class="form-label fw-bold" for="headerBroadcastAudience">Audience</label>
+              <select class="form-select" id="headerBroadcastAudience" name="headerBroadcastAudience">
+                <option value="logged_in" <%= headerBroadcastForm.audience === 'all' ? '' : 'selected' %>>Logged-in users only</option>
+                <option value="all" <%= headerBroadcastForm.audience === 'all' ? 'selected' : '' %>>All visitors</option>
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label fw-bold" for="headerBroadcastSeverity">Severity</label>
+              <select class="form-select" id="headerBroadcastSeverity" name="headerBroadcastSeverity">
+                <option value="info" <%= headerBroadcastForm.severity === 'info' ? 'selected' : '' %>>Info</option>
+                <option value="warning" <%= headerBroadcastForm.severity === 'warning' || !headerBroadcastForm.severity ? 'selected' : '' %>>Warning</option>
+                <option value="critical" <%= headerBroadcastForm.severity === 'critical' ? 'selected' : '' %>>Critical</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-check form-switch mb-3">
+            <input type="hidden" name="headerBroadcastUseTypewriter_present" value="1">
+            <input class="form-check-input" type="checkbox" role="switch" id="headerBroadcastUseTypewriter" name="headerBroadcastUseTypewriter" value="true" <%= headerBroadcastForm.useTypewriter !== false ? 'checked' : '' %>>
+            <label class="form-check-label fw-bold" for="headerBroadcastUseTypewriter">Scrolling animation (right to left)</label>
+          </div>
+          <div class="mb-0">
+            <label class="form-label fw-bold" for="headerBroadcastTypewriterMsPerChar">Scroll speed (ms per character)</label>
+            <input type="number" class="form-control" id="headerBroadcastTypewriterMsPerChar" name="headerBroadcastTypewriterMsPerChar" min="25" max="80" step="1" value="<%= headerBroadcastForm.typewriterMsPerChar != null ? headerBroadcastForm.typewriterMsPerChar : 40 %>">
+            <div class="form-text">25–80 ms per character (lower is faster). Line breaks in the message are shown. Users with reduced-motion preferences see the full static message.</div>
+          </div>
+        </div>
+      </div>
       <div class="card mb-4 shadow-sm border-0">
         <div class="card-header bg-white border-0 pb-0">
           <h5 class="fw-bold mb-1"><i class="bi bi-sliders text-primary me-2"></i>Operational Defaults</h5>
