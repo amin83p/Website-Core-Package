@@ -192,6 +192,12 @@ test('isPeriodIncludedForClassList excludes planning and supports all scope comp
   );
 });
 
+test('hasActiveClassListTeacherAssignment excludes Unassigned rows', () => {
+  assert.equal(classListHubService.hasActiveClassListTeacherAssignment('Jane Doe'), true);
+  assert.equal(classListHubService.hasActiveClassListTeacherAssignment('Unassigned'), false);
+  assert.equal(classListHubService.hasActiveClassListTeacherAssignment(''), false);
+});
+
 test('normalizeReportLayout defaults to student_list', () => {
   assert.equal(classListHubService.normalizeReportLayout(''), classListHubService.STUDENT_LIST_LAYOUT);
   assert.equal(
@@ -234,6 +240,29 @@ test('parseClassScheduleSlotFromClassName reads AM PM O/ I/ and /1 vs /G from ti
 });
 
 test('formatClassListDisplayName keeps only the curriculum class title', () => {
+  assert.equal(
+    classListHubScheduleSlotService.parseEncodedTeacherLabelFromClassName('EAL/High Intermediate Conversation-AM-O/G-ALISON'),
+    'ALISON'
+  );
+  assert.equal(
+    classListHubScheduleSlotService.parseEncodedTeacherLabelFromClassName(
+      'EAL/Low Intermediate Reading & Writing-PM-I/G-TAYLOR R'
+    ),
+    'TAYLOR R'
+  );
+  assert.equal(
+    classListHubScheduleSlotService.formatClassListDisplayName('EAL/High Intermediate Conversation-AM-O/G-ALISON', {
+      teacherStripTokens: ['ALISON']
+    }),
+    'High Intermediate Conversation'
+  );
+  assert.equal(
+    classListHubScheduleSlotService.formatClassListDisplayName(
+      'EAL/Low Intermediate Reading & Writing-PM-I/G-TAYLOR R',
+      { teacherStripTokens: ['TAYLOR R', 'Taylor', 'Taylor R'] }
+    ),
+    'Low Intermediate Reading & Writing'
+  );
   assert.equal(
     classListHubScheduleSlotService.formatClassListDisplayName('EAL/classname-AM-I/G-Teacher', {
       teacherFirstNames: ['Teacher']

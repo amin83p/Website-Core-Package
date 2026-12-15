@@ -135,7 +135,20 @@ function escapeRegExp(text = '') {
   return String(text || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function formatClassListDisplayName(className = '', { teacherFirstNames = [] } = {}) {
+function parseEncodedTeacherLabelFromClassName(className = '') {
+  const raw = cleanClassName(className);
+  if (!raw) return '';
+  const match = /[-_](?:AM|PM|EVENING)[-_](?:O|I)\/(?:1|G)-(.+)$/i.exec(raw);
+  return match ? String(match[1] || '').trim() : '';
+}
+
+function parseEncodedTeacherFirstNameFromClassName(className = '') {
+  const label = parseEncodedTeacherLabelFromClassName(className);
+  if (!label) return '';
+  return label.split(/\s+/)[0] || '';
+}
+
+function formatClassListDisplayName(className = '', { teacherFirstNames = [], teacherStripTokens = [] } = {}) {
   const raw = cleanClassName(className);
   if (!raw) return '';
 
@@ -144,9 +157,18 @@ function formatClassListDisplayName(className = '', { teacherFirstNames = [] } =
   name = name.replace(/(?:^|[-_])(?:AM|PM|EVENING)(?=$|[-_])/gi, '');
   name = name.replace(/(?:^|[-_])(?:O|I)\/(?:1|G)(?=$|[-_])/gi, '');
 
-  (Array.isArray(teacherFirstNames) ? teacherFirstNames : []).forEach((firstName) => {
-    const token = String(firstName || '').trim();
-    if (!token) return;
+  const stripTokens = [
+    ...(Array.isArray(teacherStripTokens) ? teacherStripTokens : []),
+    ...(Array.isArray(teacherFirstNames) ? teacherFirstNames : [])
+  ]
+    .map((token) => String(token || '').trim())
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length);
+  const seen = new Set();
+  stripTokens.forEach((token) => {
+    const key = token.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
     name = name.replace(new RegExp(`[-_]?${escapeRegExp(token)}$`, 'i'), '');
   });
 
@@ -183,6 +205,8 @@ module.exports = {
   parseClassFormatFromClassName,
   parseClassScheduleSlotFromClassName,
   resolveScheduleSectionKeyForClassName,
+  parseEncodedTeacherLabelFromClassName,
+  parseEncodedTeacherFirstNameFromClassName,
   formatClassListDisplayName,
   shouldIncludeClassInScheduleSection
 };

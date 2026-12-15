@@ -159,18 +159,56 @@ function formatClassListTeacherNames(classRow = {}, personNameById = new Map(), 
   return names.length ? names.join(', ') : 'Unassigned';
 }
 
-function extractTeacherFirstNamesFromLabel(teacherNamesLabel = '') {
-  return String(teacherNamesLabel || '')
+function hasActiveClassListTeacherAssignment(teacherNames = '') {
+  const label = String(teacherNames || '').trim();
+  return Boolean(label && !/^unassigned$/i.test(label));
+}
+
+function buildTeacherStripTokensFromDisplayName(displayName = '') {
+  const parts = String(displayName || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return [];
+  const tokens = [parts.join(' '), parts[0]];
+  if (parts.length >= 2) {
+    const first = parts[0];
+    const lastInitial = parts[parts.length - 1].charAt(0);
+    tokens.push(`${first} ${lastInitial}`, `${first.toUpperCase()} ${lastInitial.toUpperCase()}`);
+  }
+  return tokens;
+}
+
+function collectTeacherStripTokensForTitle(classRow = {}, personNameById = new Map(), scheduleClassName = '', teacherNamesLabel = '') {
+  const tokens = new Set();
+  String(teacherNamesLabel || '')
     .split(',')
-    .map((part) => String(part || '').trim().split(/\s+/)[0])
-    .filter(Boolean);
+    .map((part) => String(part || '').trim())
+    .filter((part) => part && !/^unassigned$/i.test(part))
+    .forEach((part) => buildTeacherStripTokensFromDisplayName(part).forEach((token) => tokens.add(token)));
+
+  (Array.isArray(classRow?.instructors) ? classRow.instructors : []).forEach((instructorRow) => {
+    const personId = toPublicId(instructorRow?.personId);
+    const display = personId
+      ? String(personNameById.get(personId) || '').trim()
+      : String(instructorRow?.name || instructorRow?.displayName || '').trim();
+    buildTeacherStripTokensFromDisplayName(display).forEach((token) => tokens.add(token));
+  });
+
+  const encodedLabel = classListHubScheduleSlotService.parseEncodedTeacherLabelFromClassName(scheduleClassName);
+  if (encodedLabel) tokens.add(encodedLabel);
+
+  return [...tokens].sort((a, b) => b.length - a.length);
 }
 
 function resolveClassListNames(classRow = {}, personNameById = new Map(), teacherLookup = {}, fallbackId = '') {
   const scheduleClassName = String(classRow?.title || classRow?.name || fallbackId || '').trim();
   const teacherNames = formatClassListTeacherNames(classRow, personNameById, teacherLookup);
+  const teacherStripTokens = collectTeacherStripTokensForTitle(
+    classRow,
+    personNameById,
+    scheduleClassName,
+    teacherNames
+  );
   const className = classListHubScheduleSlotService.formatClassListDisplayName(scheduleClassName, {
-    teacherFirstNames: extractTeacherFirstNamesFromLabel(teacherNames)
+    teacherStripTokens
   });
   return { scheduleClassName, className, teacherNames };
 }
@@ -556,6 +594,10 @@ async function buildClassListReport({
       teacherNames
     } = resolveClassListNames(classRow, personNameById, teacherRecordLookup, classId);
 
+    if (!hasActiveClassListTeacherAssignment(teacherNames)) {
+      continue;
+    }
+
     const periodRows = await schoolDataService.getClassEnrollmentPeriodsByClassId(classId, reqUser);
     const hasPeriodRows = Array.isArray(periodRows) && periodRows.length > 0;
     const clbLabel = classListHubClassClbService.formatClassCurriculumClbLabel(classRow, subjectCatalogMap);
@@ -825,6 +867,7 @@ module.exports = {
   buildClassSummaryScheduleSections,
   buildTeacherRecordLookupMaps,
   formatClassListTeacherNames,
+  hasActiveClassListTeacherAssignment,
   isClassSummaryReportLayout,
   isPeriodIncludedForClassList,
   isPlanningIncludedOnDate,
