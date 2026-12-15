@@ -3803,7 +3803,7 @@
                                         <tr><td colspan="5" class="text-center py-4 text-muted">No students are selected for reports on this session.</td></tr>
                                     <% } else if (sessionHasConductRequiredReportsResolved) { %>
                                         <% reportConductStudents.forEach((student) => { %>
-                                            <% const conductRowLockedByReport = !(typeof canOverrideReportLinkedConductLock !== 'undefined' && canOverrideReportLinkedConductLock) && (Boolean(student.conductLockedByReportAt) || (Array.isArray(typeof submittedConductLockPersonIds !== 'undefined' ? submittedConductLockPersonIds : []) && submittedConductLockPersonIds.some((id) => String(id) === String(student.personId)))); %>
+                                            <% const conductRowLockedByReport = !(typeof canOverrideReportLinkedConductLock !== 'undefined' && canOverrideReportLinkedConductLock) && (Array.isArray(typeof submittedConductLockPersonIds !== 'undefined' ? submittedConductLockPersonIds : []) && submittedConductLockPersonIds.some((id) => String(id) === String(student.personId))); %>
                                             <tr class="conduct-row" data-personid="<%= student.personId %>" data-student-name="<%= student.name %>" data-conduct-locked-by-report="<%= conductRowLockedByReport ? '1' : '0' %>">
                                                 <td class="ps-4 fw-bold align-middle">
                                                     <%- include('school/partials/studentNameLink', { name: student.name, studentRecordId: student.studentRecordId, canOpenStudentProfile: typeof canOpenStudentProfile !== 'undefined' ? canOpenStudentProfile : false, linkClass: 'text-decoration-none' }) %>

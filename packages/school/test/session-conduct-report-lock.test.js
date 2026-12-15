@@ -72,11 +72,25 @@ test('applyConductRosterToSession updates when canEditPersonConduct returns true
   assert.equal(session.roster[0].classEffortPercent, 10);
 });
 
+test('isReportInstanceStatusConductLocking treats submitted and locked as locking', () => {
+  assert.equal(sessionConductReportLockService.isReportInstanceStatusConductLocking('submitted'), true);
+  assert.equal(sessionConductReportLockService.isReportInstanceStatusConductLocking('locked'), true);
+  assert.equal(sessionConductReportLockService.isReportInstanceStatusConductLocking('draft'), false);
+});
+
+test('parseSessionIdFromAssignmentRowId extracts session id from row key', () => {
+  assert.equal(
+    sessionConductService.parseSessionIdFromAssignmentRowId('session:SES-776633-0083:2026-12-01'),
+    'SES-776633-0083'
+  );
+});
+
 test('assertCanEditRosterConduct throws when locked and values change', async () => {
   await assert.rejects(
     () => sessionConductReportLockService.assertCanEditRosterConduct({
       existingRow: { personId: 'P1', conductLockedByReportAt: '2026-01-01', classEffortPercent: 80 },
       incomingRow: { classEffortPercent: 50 },
+      submittedLockSet: new Set(['P1']),
       reqUser: null,
       ipAddress: ''
     }),
@@ -84,10 +98,21 @@ test('assertCanEditRosterConduct throws when locked and values change', async ()
   );
 });
 
+test('assertCanEditRosterConduct allows edit when roster lock is stale and lock set empty', async () => {
+  await sessionConductReportLockService.assertCanEditRosterConduct({
+    existingRow: { personId: 'P1', conductLockedByReportAt: '2026-01-01', classEffortPercent: 80 },
+    incomingRow: { classEffortPercent: 50 },
+    submittedLockSet: new Set(),
+    reqUser: null,
+    ipAddress: ''
+  });
+});
+
 test('assertCanEditRosterConduct allows no-op when locked', async () => {
   await sessionConductReportLockService.assertCanEditRosterConduct({
     existingRow: { conductLockedByReportAt: '2026-01-01', classEffortPercent: 80 },
     incomingRow: { classEffortPercent: 80 },
+    submittedLockSet: new Set(['P1']),
     reqUser: null,
     ipAddress: ''
   });

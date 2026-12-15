@@ -5194,18 +5194,24 @@ async function manageSession(req, res) {
             req.user,
             req.ip
         );
-        const submittedConductLockPersonIdSet = await sessionConductReportLockService.buildSubmittedConductLockPersonIdSet({
+        const submittedConductLockPersonIdSet = await sessionConductReportLockService.buildEffectiveConductLockPersonIdSet({
             classId,
             sessionId,
+            session,
             reqUser: req.user,
             prefetchedInstances: reportBundle?.loadedSource?.allInstances,
             prefetchedAssignments: reportBundle?.loadedSource?.allAssignments,
             prefetchedStudents: rosterIdentityData.students
         });
+        await sessionConductReportLockService.reconcileStaleConductLockFieldsOnSession({
+            classId,
+            sessionId,
+            session,
+            reqUser: req.user,
+            effectiveLockSet: submittedConductLockPersonIdSet
+        });
         const submittedConductLockPersonIds = [...submittedConductLockPersonIdSet];
-        const hasReportLinkedConductLocked = submittedConductLockPersonIdSet.size > 0
-            || (Array.isArray(session?.roster) ? session.roster : [])
-                .some((row) => sessionConductReportLockService.isRosterConductLockedByReport(row));
+        const hasReportLinkedConductLocked = submittedConductLockPersonIdSet.size > 0;
         logManageSessionStep(req, 'render_prep', renderPrepStart, {
             enrollmentNaLockCount: enrollmentLockedAttendancePersonIds.length,
             conductLockPersonCount: submittedConductLockPersonIdSet.size
@@ -7533,9 +7539,10 @@ async function saveSession(req, res) {
                 req.user,
                 req.ip
             );
-            const submittedConductLockPersonIdSet = await sessionConductReportLockService.buildSubmittedConductLockPersonIdSet({
+            const submittedConductLockPersonIdSet = await sessionConductReportLockService.buildEffectiveConductLockPersonIdSet({
                 classId,
                 sessionId,
+                session,
                 reqUser: req.user
             });
             const naMarkingPolicyForSave = await attendanceNaMarkingAccessService.loadNaMarkingPolicyForOrg(
@@ -7575,10 +7582,8 @@ async function saveSession(req, res) {
                 const existingClassParticipation = normalizeSessionRatingPercent(existRec.classParticipationPercent, null);
                 const existingRespectsTeachers = normalizeSessionRatingPercent(existRec.respectsTeachersPercent, null);
                 const existingRespectsStudents = normalizeSessionRatingPercent(existRec.respectsStudentsPercent, null);
-                const conductLockedByReport = !canOverrideReportConduct && (
-                    sessionConductReportLockService.isRosterConductLockedByReport(existRec)
-                    || submittedConductLockPersonIdSet.has(incomingPersonId)
-                );
+                const conductLockedByReport = !canOverrideReportConduct
+                    && submittedConductLockPersonIdSet.has(incomingPersonId);
                 const excuseFields = resolveAttendanceExcuseFieldsForSave({
                     canOverride,
                     canMarkExcused: canMarkExcusedSave,
@@ -8244,9 +8249,10 @@ async function saveSessionConduct(req, res) {
             req.user,
             req.ip
         );
-        const submittedConductLockPersonIdSet = await sessionConductReportLockService.buildSubmittedConductLockPersonIdSet({
+        const submittedConductLockPersonIdSet = await sessionConductReportLockService.buildEffectiveConductLockPersonIdSet({
             classId,
             sessionId,
+            session,
             reqUser: req.user
         });
         const existingByPerson = new Map(
@@ -8264,6 +8270,7 @@ async function saveSessionConduct(req, res) {
                 ipAddress: req.ip,
                 classId,
                 sessionId,
+                session,
                 submittedLockSet: submittedConductLockPersonIdSet
             });
         }
@@ -8276,12 +8283,10 @@ async function saveSessionConduct(req, res) {
             ready: sessionConductService.parseConductReadyFlag(req.body?.ready, true),
             userId: req.user?.id,
             canEditPersonConduct: (personId) => {
-                const existing = existingByPerson.get(personId) || null;
                 if (submittedConductLockPersonIdSet.has(String(personId || '').trim())) {
                     return canOverrideReportConduct;
                 }
-                if (!sessionConductReportLockService.isRosterConductLockedByReport(existing)) return true;
-                return canOverrideReportConduct;
+                return true;
             }
         });
         sessions[sessionIndex] = session;

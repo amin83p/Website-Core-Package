@@ -28,6 +28,18 @@ function isRosterConductLockedByReport(row = {}) {
   return Boolean(String(row?.conductLockedByReportAt || '').trim());
 }
 
+function isReportInstanceStatusConductLocking(status = '') {
+  const st = String(status || '').trim().toLowerCase();
+  return st === 'submitted' || st === 'locked';
+}
+
+function instanceMatchesSessionFilter(instance = {}, assignment = {}, sessionId = '') {
+  const cleanSessionId = String(sessionId || '').trim();
+  if (!cleanSessionId) return true;
+  const instanceSessionId = sessionConductService.resolveSessionIdFromAssignmentContext(assignment, instance);
+  return idsEqual(instanceSessionId, cleanSessionId);
+}
+
 function buildStudentIdToPersonIdMap(students = []) {
   return new Map(
     (Array.isArray(students) ? students : [])
@@ -93,10 +105,10 @@ async function buildSubmittedConductLockPersonIdSet({
   const studentIdToPersonId = buildStudentIdToPersonIdMap(prefetchedStudents);
   const lockedPersonIds = new Set();
   for (const instance of Array.isArray(instances) ? instances : []) {
-    const status = String(instance?.status || '').trim().toLowerCase();
-    if (status !== 'submitted') continue;
+    if (!isReportInstanceStatusConductLocking(instance?.status)) continue;
     const assignment = assignmentMap.get(toPublicId(instance?.assignmentId));
     if (!assignment || !instanceLinksConductForLock(assignment, instance)) continue;
+    if (!instanceMatchesSessionFilter(instance, assignment, cleanSessionId)) continue;
     // eslint-disable-next-line no-await-in-loop
     const personId = await resolvePersonIdForInstanceStudentWithMap(instance?.studentId, {
       reqUser,
@@ -107,20 +119,126 @@ async function buildSubmittedConductLockPersonIdSet({
   return lockedPersonIds;
 }
 
+async function fetchReportInstancesByIds(instanceIds = [], reqUser = null) {
+  const ids = [...new Set(
+    (Array.isArray(instanceIds) ? instanceIds : [])
+      .map((id) => toPublicId(id))
+      .filter(Boolean)
+  )];
+  if (!ids.length) return [];
+  const rows = await schoolDataService.fetchData('reportInstances', {
+    id__in: ids.join(','),
+    page: 1,
+    limit: Math.max(ids.length, 50)
+  }, reqUser).catch(() => []);
+  return Array.isArray(rows) ? rows : [];
+}
+
+async function buildEffectiveConductLockPersonIdSet({
+  classId = '',
+  sessionId = '',
+  session = null,
+  reqUser = null,
+  prefetchedInstances = null,
+  prefetchedAssignments = null,
+  prefetchedStudents = null
+} = {}) {
+  const lockSet = await buildSubmittedConductLockPersonIdSet({
+    classId,
+    sessionId,
+    reqUser,
+    prefetchedInstances,
+    prefetchedAssignments,
+    prefetchedStudents
+  });
+  const roster = Array.isArray(session?.roster) ? session.roster : [];
+  const pendingInstanceIds = [];
+  roster.forEach((row) => {
+    if (!isRosterConductLockedByReport(row)) return;
+    const pid = personKey(row?.personId);
+    if (!pid || lockSet.has(pid)) return;
+    const instanceId = personKey(row?.conductLockedByReportInstanceId);
+    if (instanceId) pendingInstanceIds.push(instanceId);
+  });
+  if (!pendingInstanceIds.length) return lockSet;
+
+  const instanceRows = await fetchReportInstancesByIds(pendingInstanceIds, reqUser);
+  const instanceById = new Map(
+    instanceRows.map((row) => [toPublicId(row?.id), row]).filter(([id]) => Boolean(id))
+  );
+  roster.forEach((row) => {
+    if (!isRosterConductLockedByReport(row)) return;
+    const pid = personKey(row?.personId);
+    if (!pid || lockSet.has(pid)) return;
+    const instanceId = personKey(row?.conductLockedByReportInstanceId);
+    if (!instanceId) return;
+    const instance = instanceById.get(instanceId);
+    if (instance && isReportInstanceStatusConductLocking(instance.status)) {
+      lockSet.add(pid);
+    }
+  });
+  return lockSet;
+}
+
+async function reconcileStaleConductLockFieldsOnSession({
+  classId = '',
+  sessionId = '',
+  session = null,
+  reqUser = null,
+  effectiveLockSet = null
+} = {}) {
+  const cleanClassId = toPublicId(classId);
+  const cleanSessionId = String(sessionId || '').trim();
+  const roster = Array.isArray(session?.roster) ? session.roster : [];
+  if (!cleanClassId || !cleanSessionId || !roster.length) return { changed: false };
+
+  const lockSet = effectiveLockSet instanceof Set
+    ? effectiveLockSet
+    : await buildEffectiveConductLockPersonIdSet({ classId: cleanClassId, sessionId: cleanSessionId, session, reqUser });
+
+  let dirty = false;
+  const nextRoster = roster.map((row) => {
+    if (!isRosterConductLockedByReport(row)) return row;
+    const pid = personKey(row?.personId);
+    if (lockSet.has(pid)) return row;
+    dirty = true;
+    return clearLockFieldsFromRosterRow(row);
+  });
+  if (!dirty) return { changed: false };
+
+  const sessions = await schoolDataService.getClassSessions(cleanClassId, reqUser);
+  const sessionIndex = (Array.isArray(sessions) ? sessions : []).findIndex((row) => (
+    idsEqual(row?.sessionId || row?.id, cleanSessionId)
+  ));
+  if (sessionIndex < 0) return { changed: false, reason: 'session_not_found' };
+
+  sessions[sessionIndex] = { ...sessions[sessionIndex], roster: nextRoster };
+  await schoolDataService.saveClassSessions(cleanClassId, sessions, reqUser);
+  if (session && typeof session === 'object') {
+    session.roster = nextRoster;
+  }
+  return { changed: true };
+}
+
 async function isPersonConductLockedForSession({
   personId = '',
   rosterRow = null,
   submittedLockSet = null,
   classId = '',
   sessionId = '',
+  session = null,
   reqUser = null
 } = {}) {
-  if (isRosterConductLockedByReport(rosterRow)) return true;
   const pid = personKey(personId || rosterRow?.personId);
   if (!pid) return false;
   const lockSet = submittedLockSet instanceof Set
     ? submittedLockSet
-    : await buildSubmittedConductLockPersonIdSet({ classId, sessionId, reqUser });
+    : await buildEffectiveConductLockPersonIdSet({
+      classId,
+      sessionId,
+      session,
+      reqUser
+    });
   return lockSet.has(pid);
 }
 
@@ -302,6 +420,7 @@ async function assertCanEditRosterConduct({
   ipAddress = '',
   classId = '',
   sessionId = '',
+  session = null,
   submittedLockSet = null
 } = {}) {
   const personId = personKey(incomingRow?.personId || existingRow?.personId);
@@ -311,6 +430,7 @@ async function assertCanEditRosterConduct({
     submittedLockSet,
     classId,
     sessionId,
+    session,
     reqUser
   });
   if (!locked) return;
@@ -327,7 +447,10 @@ module.exports = {
   CONDUCT_LOCK_FIELDS,
   instanceLinksConductForLock,
   isRosterConductLockedByReport,
+  isReportInstanceStatusConductLocking,
   buildSubmittedConductLockPersonIdSet,
+  buildEffectiveConductLockPersonIdSet,
+  reconcileStaleConductLockFieldsOnSession,
   isPersonConductLockedForSession,
   resolvePersonIdForInstanceStudent,
   lockConductForSubmittedReport,

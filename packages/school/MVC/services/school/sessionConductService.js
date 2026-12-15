@@ -545,12 +545,31 @@ function applyConductRosterToSession(session, incomingRoster, options = {}) {
  * @param {object} [instance]
  * @returns {string}
  */
+function parseSessionIdFromAssignmentRowId(assignmentRowId = '') {
+  const token = String(assignmentRowId || '').trim();
+  if (!token.toLowerCase().startsWith('session:')) return '';
+  const body = token.slice('session:'.length);
+  const lastColon = body.lastIndexOf(':');
+  if (lastColon <= 0) return '';
+  const datePart = body.slice(lastColon + 1);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) return '';
+  return body.slice(0, lastColon).trim();
+}
+
 function resolveSessionIdFromAssignmentContext(assignment = {}, instance = {}) {
   const fromInstance = String(instance?.sessionId || '').trim();
   if (fromInstance) return fromInstance;
+  const assignmentRowId = String(instance?.assignmentRowId || assignment?.assignmentRowId || '').trim();
+  const rows = Array.isArray(assignment?.targetRows) ? assignment.targetRows : [];
+  if (assignmentRowId && rows.length) {
+    const matched = rows.find((entry) => String(entry?.rowId || '').trim() === assignmentRowId);
+    const matchedSessionId = String(matched?.sessionId || '').trim();
+    if (matchedSessionId) return matchedSessionId;
+  }
+  const parsedRowSessionId = parseSessionIdFromAssignmentRowId(assignmentRowId);
+  if (parsedRowSessionId) return parsedRowSessionId;
   const top = String(assignment?.sessionId || '').trim();
   if (top) return top;
-  const rows = Array.isArray(assignment?.targetRows) ? assignment.targetRows : [];
   for (const row of rows) {
     const sid = String(row?.sessionId || '').trim();
     if (sid) return sid;
@@ -794,6 +813,7 @@ module.exports = {
   assertSessionConductReadyForReportsOrThrow,
   applyConductRosterToSession,
   resolveSessionIdFromAssignmentContext,
+  parseSessionIdFromAssignmentRowId,
   assignmentTargetsSession,
   assignmentRequiresConductBeforeFill,
   parseConductRequiredFlag,
