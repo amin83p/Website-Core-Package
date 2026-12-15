@@ -133,53 +133,55 @@ test('listPriorTargetRows returns earlier periods in reverse chronological order
   assert.deepEqual(instanceBookService.listPriorTargetRows(assignment, 'R1').map((row) => row.rowId), []);
 });
 
-test('findInstanceForStudentPeriod matches assignment row and student', async () => {
-  const assignment = { id: 'ASN-1' };
-  const instances = [
-    {
-      id: 'INS-1',
-      assignmentId: 'ASN-1',
-      assignmentRowId: 'R1',
-      teacherId: 'TEA-1',
-      studentId: 'STU-1',
-      targetKey: 'student:STU-1',
-      status: 'submitted'
-    },
-    {
-      id: 'INS-2',
-      assignmentId: 'ASN-1',
-      assignmentRowId: 'R2',
-      teacherId: 'TEA-1',
-      studentId: 'STU-1',
-      targetKey: 'student:STU-1',
-      status: 'draft'
-    }
-  ];
-  const found = await instanceBookService.findInstanceForStudentPeriod({
-    assignment,
-    priorTargetRow: { rowId: 'R1', teacherId: 'TEA-1' },
-    studentId: 'STU-1',
-    teacherId: 'TEA-1',
-    cachedInstances: instances
+test('class report history uses earlier rows on the same assignment', async (t) => {
+  const assignment = {
+    id: 'ASN-1', orgId: 'ORG-1', classId: 'CLS-1', templateId: 'TPL-1', reportScope: 'class',
+    targetRows: [
+      { rowId: 'R1', reportDueDate: '2026-01-15', teacherId: 'TEA-1' },
+      { rowId: 'R2', reportDueDate: '2026-01-31', teacherId: 'TEA-2' }
+    ]
+  };
+  const prior = {
+    id: 'CLASS-PRIOR', assignmentId: assignment.id, assignmentRowId: 'R1', templateId: 'TPL-1',
+    teacherId: 'TEA-1', studentId: '', targetKey: 'class', status: 'submitted'
+  };
+  const current = { ...prior, id: 'CLASS-CURRENT', assignmentRowId: 'R2', teacherId: 'TEA-2' };
+  t.mock.method(semiMonthlyReportPolicyModel, 'getPolicyForOrg', async () => ({ reportTemplateIds: ['TPL-1'] }));
+  t.mock.method(reportIntegrityService, 'getAccessibleInstanceOrThrow', async (id) => (
+    id === current.id ? current : prior
+  ));
+  t.mock.method(schoolDataService, 'getDataById', async (entity) => (
+    entity === 'reportAssignments' ? assignment : { id: 'TPL-1', schema: { fields: [] } }
+  ));
+  t.mock.method(schoolDataService, 'fetchData', async (entity, query) => {
+    assert.equal(entity, 'reportInstances');
+    assert.equal(query.assignmentId__eq, assignment.id);
+    return [
+      { ...prior, id: 'STUDENT-PRIOR', studentId: 'STU-1', targetKey: 'student:STU-1' },
+      { ...prior, id: 'OTHER-CLASS', assignmentId: 'ASN-OTHER' },
+      prior
+    ];
   });
-  assert.equal(found?.id, 'INS-1');
+  t.mock.method(reportGenerationEngineService, 'buildStudentPayload', async () => ({ mergedAnswers: {} }));
 
-  const classInstance = { ...instances[0], id: 'CLASS-INS', studentId: '', targetKey: 'class' };
-  const classReport = await instanceBookService.findInstanceForStudentPeriod({
-    assignment: { ...assignment, reportScope: 'class' },
-    priorTargetRow: { rowId: 'R1', teacherId: 'TEA-1' },
-    cachedInstances: [...instances, classInstance]
+  const result = await instanceBookService.buildPreviousSnapshot({
+    instanceId: current.id, req: { user: { activeOrgId: 'ORG-1' } }
   });
-  assert.equal(classReport?.id, classInstance.id);
+  assert.equal(result.instanceId, prior.id);
+  assert.equal(result.reportDueDate, '2026-01-15');
 });
 
-test('a pending instance can compare authorized prior reports using the earlier row teacher', async (t) => {
+test('a pending instance compares earlier reports across classes using the prior assignment', async (t) => {
   const assignment = {
-    id: 'ASN-1', reportScope: 'each_student', assignmentRowId: 'CURRENT',
-    targetRows: [
-      { rowId: 'PRIOR', status: 'active', reportDueDate: '2026-01-15', teacherId: 'EARLIER-TEACHER' },
-      { rowId: 'CURRENT', status: 'active', reportDueDate: '2026-01-31', teacherId: 'CURRENT-TEACHER' }
-    ]
+    id: 'ASN-1', orgId: 'ORG-1', classId: 'CLS-1', templateId: 'TPL-1',
+    reportScope: 'each_student', assignmentRowId: 'CURRENT'
+  };
+  const priorAssignment = {
+    ...assignment, id: 'ASN-2', classId: 'CLS-2', templateId: 'TPL-BASE',
+    targetRows: [{
+      rowId: 'PRIOR', templateId: 'TPL-1', reportStartDate: '2026-01-01', reportDueDate: '2026-01-15',
+      teacherId: 'EARLIER-TEACHER'
+    }]
   };
   const template = {
     id: 'TPL-1', schema: { fields: [
@@ -191,30 +193,136 @@ test('a pending instance can compare authorized prior reports using the earlier 
     ] }
   };
   const priorInstance = {
-    id: 'INS-1', assignmentId: 'ASN-1', assignmentRowId: 'PRIOR', teacherId: 'EARLIER-TEACHER',
-    studentId: 'STU-1', targetKey: 'student:STU-1', status: 'submitted'
+    id: 'INS-1', assignmentId: priorAssignment.id, assignmentRowId: 'PRIOR', teacherId: 'EARLIER-TEACHER',
+    orgId: 'ORG-1', classId: 'CLS-2', templateId: 'TPL-1', studentId: 'STU-1',
+    targetKey: 'student:STU-1', status: 'submitted'
   };
   t.mock.method(semiMonthlyReportPolicyModel, 'getPolicyForOrg', async () => ({ reportTemplateIds: [template.id] }));
   t.mock.method(reportIntegrityService, 'resolveStartInstanceContext', async () => ({
-    assignment, template, teacherId: 'CURRENT-TEACHER', targetStudentIds: ['STU-1']
+    assignment, template, teacherId: 'CURRENT-TEACHER', targetStudentIds: ['STU-1'],
+    assignmentRow: { rowId: 'CURRENT', reportDueDate: '2026-01-31' }
   }));
-  const checkPrior = t.mock.method(reportIntegrityService, 'getAccessibleInstanceOrThrow', async () => priorInstance);
-  t.mock.method(schoolDataService, 'fetchData', async () => [priorInstance]);
-  t.mock.method(reportGenerationEngineService, 'buildStudentPayload', async () => ({
-    mergedAnswers: { score: 0, progress: 'steady', effort: 94 },
-    prefillSnapshot: { threshold: 90 }
-  }));
+  const checkPrior = t.mock.method(reportIntegrityService, 'getAccessibleInstanceOrThrow', async () => {
+    throw new Error('Opening historical reports must not trigger template relinking.');
+  });
+  const req = { user: { activeOrgId: 'ORG-1' }, accessScope: 'SCP_ORG' };
+  t.mock.method(schoolDataService, 'fetchAllData', async (entity, query, reqUser, accessContext) => {
+    assert.equal(reqUser, req.user);
+    assert.deepEqual(accessContext, { scopeId: 'SCP_ORG' });
+    if (entity === 'reportInstances') {
+      assert.deepEqual(query, { orgId__eq: 'ORG-1', studentId__eq: 'STU-1', templateId__eq: 'TPL-1' });
+      return [priorInstance];
+    }
+    assert.equal(entity, 'reportAssignments');
+    assert.deepEqual(query, { orgId__eq: 'ORG-1', id__in: 'ASN-2' });
+    return [priorAssignment];
+  });
+  t.mock.method(reportGenerationEngineService, 'buildStudentPayload', async (input) => {
+    assert.equal(input.instance, priorInstance);
+    assert.equal(input.assignment.id, 'ASN-2');
+    assert.equal(input.assignment.assignmentRowId, 'PRIOR');
+    assert.equal(input.assignment.classId, 'CLS-2');
+    assert.equal(input.assignment.templateId, 'TPL-1');
+    assert.equal(input.assignment.teacherId, 'EARLIER-TEACHER');
+    return {
+      mergedAnswers: { score: 0, progress: 'steady', effort: 94 },
+      prefillSnapshot: { threshold: 90 }
+    };
+  });
 
-  const options = { assignmentId: assignment.id, studentId: 'STU-1', req: { user: { activeOrgId: 'ORG-1' } } };
+  const options = { assignmentId: assignment.id, studentId: 'STU-1', req };
   const snapshot = await instanceBookService.buildPreviousSnapshot(options);
   assert.equal(snapshot.found, true);
+  assert.equal(snapshot.instanceId, priorInstance.id);
+  assert.equal(snapshot.reportStartDate, '2026-01-01');
+  assert.equal(snapshot.reportDueDate, '2026-01-15');
   assert.equal(snapshot.readOnlyFields[0].value, 0);
   assert.deepEqual(snapshot.readOnlyFields[1].options, [{ value: 'steady', label: 'Steady progress' }]);
   assert.equal(snapshot.readOnlyFields[2].value, 'S');
   assert.equal(snapshot.readOnlyFields[2].rawValue, 94);
   assert.deepEqual(reportMatrixService.buildCalculationPrefill(template, { threshold: 90, other: 10 }), { threshold: 90 });
-  assert.equal(checkPrior.mock.calls[0].arguments[0], priorInstance.id);
+  assert.equal(checkPrior.mock.callCount(), 0);
   await assert.rejects(instanceBookService.buildPreviousSnapshot({ ...options, studentId: 'STU-2' }), /not part of the selected/);
+});
+
+test('a saved report compares earlier same-template instances in date order across classes', async (t) => {
+  const baseAssignment = { orgId: 'ORG-1', templateId: 'TPL-1', reportScope: 'each_student' };
+  const currentAssignment = {
+    ...baseAssignment, id: 'ASN-CURRENT', classId: 'CLS-1',
+    targetRows: [{ rowId: 'CURRENT', sessionDate: '2026-05-12', reportDueDate: '2026-05-31' }]
+  };
+  const previousAssignment = {
+    ...baseAssignment, id: 'ASN-PRIOR', classId: 'CLS-2',
+    targetRows: [
+      { rowId: 'PRIOR', sessionDate: '2026-05-14', reportDueDate: '2026-05-15' },
+      { rowId: 'SAME-DATE', sessionDate: '2026-05-28', reportDueDate: '2026-05-31' },
+      { rowId: 'FUTURE', sessionDate: '2026-05-29', reportDueDate: '2026-06-15' },
+      { rowId: 'DIFFERENT-TEMPLATE', templateId: 'TPL-OTHER', reportDueDate: '2026-05-29' }
+    ]
+  };
+  const legacyAssignment = {
+    ...baseAssignment, id: 'ASN-OLD', classId: 'CLS-3', dueDate: '2026-04-30'
+  };
+  const current = {
+    id: 'INS-CURRENT', orgId: 'ORG-1', assignmentId: currentAssignment.id, assignmentRowId: 'CURRENT', classId: 'CLS-1',
+    templateId: 'TPL-1', studentId: 'STU-1', targetKey: 'student:STU-1', sessionDate: '2026-05-12'
+  };
+  const prior = {
+    ...current, id: 'INS-A', assignmentId: previousAssignment.id, assignmentRowId: 'PRIOR', classId: 'CLS-2',
+    status: 'draft', sessionDate: '2026-05-14', audit: { createDateTime: '2026-05-16T00:00:00.000Z' }
+  };
+  const newerPrior = { ...prior, id: 'INS-Z', status: 'locked' };
+  const legacy = {
+    ...prior, id: 'INS-OLD', assignmentId: legacyAssignment.id, assignmentRowId: '', classId: 'CLS-3',
+    status: 'submitted', templateVersion: 1, sessionDate: '2026-04-29'
+  };
+  const candidates = [
+    current, prior, legacy, newerPrior,
+    { ...prior, id: 'SAME', assignmentRowId: 'SAME-DATE' },
+    { ...prior, id: 'FUTURE', assignmentRowId: 'FUTURE' },
+    { ...prior, id: 'WRONG-ROW-TEMPLATE', assignmentRowId: 'DIFFERENT-TEMPLATE' },
+    { ...prior, id: 'OTHER-TEMPLATE', templateId: 'TPL-OTHER' },
+    { ...prior, id: 'OTHER-STUDENT', studentId: 'STU-2', targetKey: 'student:STU-2' },
+    { ...prior, id: 'OTHER-ORG', orgId: 'ORG-2' },
+    { ...prior, id: 'ARCHIVED', status: 'archived' },
+    { ...prior, id: 'HIDDEN-ASSIGNMENT', assignmentId: 'ASN-HIDDEN' },
+    { ...prior, id: 'MISMATCHED-CLASS', classId: 'CLS-OTHER' },
+    { ...prior, id: 'MISSING-ROW', assignmentRowId: 'MISSING' }
+  ];
+  const assignments = [currentAssignment, previousAssignment, legacyAssignment];
+  const template = { id: 'TPL-1', version: 2, schema: { fields: [] } };
+  t.mock.method(semiMonthlyReportPolicyModel, 'getPolicyForOrg', async () => ({ reportTemplateIds: [template.id] }));
+  t.mock.method(reportIntegrityService, 'getAccessibleInstanceOrThrow', async (id) => {
+    assert.ok([current.id, legacy.id].includes(id), 'Only the current report is opened through the instance editor resolver.');
+    return id === current.id ? current : legacy;
+  });
+  t.mock.method(schoolDataService, 'getDataById', async (entity, id) => (
+    entity === 'reportAssignments' ? assignments.find((assignment) => assignment.id === id) : template
+  ));
+  t.mock.method(schoolDataService, 'fetchAllData', async (entity, query) => (
+    entity === 'reportInstances' ? candidates : assignments.filter((assignment) => query.id__in.split(',').includes(assignment.id))
+  ));
+  const generate = t.mock.method(reportGenerationEngineService, 'buildStudentPayload', async () => ({ mergedAnswers: {} }));
+
+  const req = { user: { activeOrgId: 'ORG-1' }, accessScope: 'SCP_ORG' };
+  const previous = await Promise.all([1, 2, 3, 4].map((offset) => (
+    instanceBookService.buildPreviousSnapshot({ instanceId: current.id, studentId: 'STU-2', offset, req })
+  )));
+  assert.deepEqual(previous.slice(0, 3).map((entry) => [entry.instanceId, entry.reportDueDate, entry.status]), [
+    ['INS-Z', '2026-05-15', 'locked'],
+    ['INS-A', '2026-05-15', 'draft'],
+    ['INS-OLD', '2026-04-30', 'submitted']
+  ]);
+  assert.ok(previous.slice(0, 3).every((entry) => entry.found && entry.hasPeriod));
+  assert.deepEqual(previous[3], { found: false, hasPeriod: false, offset: 4, message: 'No additional earlier reports are available.' });
+
+  const generateLegacy = generate.mock.calls.find((call) => call.arguments[0].instance === legacy).arguments[0];
+  assert.equal(generateLegacy.assignment.id, legacyAssignment.id);
+  assert.equal(generateLegacy.instance.templateVersion, 1);
+  const empty = await instanceBookService.buildPreviousSnapshot({ instanceId: legacy.id, req });
+  assert.equal(empty.found, false);
+  assert.equal(empty.hasPeriod, false);
+  assert.match(empty.message, /No earlier saved reports/);
 });
 
 test('mapRowToDto builds matrix href for each-student assignments', () => {

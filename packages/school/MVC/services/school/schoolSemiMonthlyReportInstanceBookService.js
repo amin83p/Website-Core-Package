@@ -18,7 +18,6 @@ const reportAssignmentModel = require('../../models/school/reportAssignmentModel
 const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 
 const {
-  findMatchingInstance,
   isVisualField,
   isFieldHiddenFromDisplay,
   toFieldDto
@@ -74,46 +73,95 @@ function listPriorTargetRows(assignment = {}, currentRowId = '') {
   return rows.slice(0, currentIndex).reverse();
 }
 
-async function findInstanceForStudentPeriod({
+async function findClassInstanceForPeriod({
   assignment = {},
   priorTargetRow = {},
-  studentId = '',
   teacherId = '',
-  reqUser,
-  cachedInstances = null
+  reqUser
 } = {}) {
   const assignmentId = toPublicId(assignment?.id);
   const priorRowId = clean(priorTargetRow?.rowId);
   const teacherIds = [...new Set([
     clean(teacherId), clean(priorTargetRow?.teacherId), toPublicId(assignment?.teacherId)
   ].filter(Boolean))];
-  if (!assignmentId || !priorRowId || (!studentId && reportService.isStudentTargetedScope(assignment.reportScope))) return null;
+  if (!assignmentId || !priorRowId || reportService.isStudentTargetedScope(assignment.reportScope)) return null;
 
-  let instances = cachedInstances;
-  if (!instances) {
-    instances = await schoolDataService.fetchData('reportInstances', {
-      assignmentId__eq: assignmentId,
-      page: 1,
-      limit: 10000
-    }, reqUser);
-  }
+  const instances = await schoolDataService.fetchData('reportInstances', {
+    assignmentId__eq: assignmentId,
+    page: 1,
+    limit: 10000
+  }, reqUser);
   const rows = Array.isArray(instances) ? instances : [];
   for (const candidateTeacherId of teacherIds) {
-    const instance = studentId
-      ? findMatchingInstance(rows, {
-          assignmentId,
-          assignmentRowId: priorRowId,
-          teacherId: candidateTeacherId,
-          studentId: clean(studentId)
-        })
-      : rows.find((row) => idsEqual(row?.assignmentId, assignmentId)
-          && clean(row?.assignmentRowId) === priorRowId
-          && idsEqual(row?.teacherId, candidateTeacherId)
-          && (clean(row?.targetKey) || 'class') === 'class'
-          && clean(row?.status).toLowerCase() !== 'archived');
+    const instance = rows.find((row) => idsEqual(row?.assignmentId, assignmentId)
+      && clean(row?.assignmentRowId) === priorRowId
+      && idsEqual(row?.teacherId, candidateTeacherId)
+      && (clean(row?.targetKey) || 'class') === 'class'
+      && clean(row?.status).toLowerCase() !== 'archived');
     if (instance) return instance;
   }
   return null;
+}
+
+function resolveHistoryTargetRow(assignment, instance) {
+  const rows = reportAssignmentModel.getEffectiveTargetRows(assignment);
+  if (!assignment.targetRows?.length) return rows[0];
+
+  const rowId = clean(instance.assignmentRowId);
+  if (rowId) return rows.find((row) => clean(row.rowId) === rowId);
+  if (rows.length === 1) return rows[0];
+
+  const sessionId = toPublicId(instance.sessionId);
+  const sessionDate = normalizeDateOnly(instance.sessionDate);
+  const matches = sessionId
+    ? rows.filter((row) => idsEqual(row.sessionId, sessionId))
+    : rows.filter((row) => sessionDate && sessionDate === normalizeDateOnly(row.sessionDate || row.dueDate));
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+async function findPreviousStudentReport({ orgId, studentId, templateId, beforeDate, currentInstanceId, offset, req }) {
+  if (!orgId || !studentId || !templateId || !beforeDate) return null;
+
+  const accessContext = schoolDataService.buildRouteAccessContext(req);
+  const instances = await schoolDataService.fetchAllData('reportInstances', {
+    orgId__eq: orgId,
+    studentId__eq: studentId,
+    templateId__eq: templateId
+  }, req.user, accessContext);
+  const candidates = instances.filter((instance) => {
+    const targetKey = clean(instance?.targetKey);
+    return Boolean(toPublicId(instance?.id) && toPublicId(instance?.assignmentId))
+      && !idsEqual(instance.id, currentInstanceId)
+      && idsEqual(instance.orgId, orgId)
+      && idsEqual(instance.studentId, studentId)
+      && idsEqual(instance.templateId, templateId)
+      && (!targetKey || targetKey === `student:${studentId}`)
+      && clean(instance.status).toLowerCase() !== 'archived';
+  });
+  if (!candidates.length) return null;
+
+  const assignmentIds = [...new Set(candidates.map((instance) => toPublicId(instance.assignmentId)))];
+  const assignments = await schoolDataService.fetchAllData('reportAssignments', {
+    orgId__eq: orgId,
+    id__in: assignmentIds.join(',')
+  }, req.user, accessContext);
+  const assignmentsById = new Map(assignments.map((assignment) => [toPublicId(assignment.id), assignment]));
+
+  // Both reads use the reviewer's scope. Check each report against its own assignment without relinking it.
+  const history = [];
+  for (const instance of candidates) {
+    const assignment = assignmentsById.get(toPublicId(instance.assignmentId));
+    if (!assignment || !idsEqual(assignment.orgId, orgId) || !idsEqual(assignment.classId, instance.classId)) continue;
+    const targetRow = resolveHistoryTargetRow(assignment, instance);
+    if (!targetRow || !idsEqual(reportAssignmentModel.resolveTargetRowTemplateFields(assignment, targetRow).templateId, templateId)) continue;
+    const periodEnd = rowPeriodSortKey(targetRow) || normalizeDateOnly(instance.sessionDate);
+    if (periodEnd && periodEnd < beforeDate) history.push({ assignment, targetRow, instance, periodEnd });
+  }
+
+  history.sort((a, b) => b.periodEnd.localeCompare(a.periodEnd)
+    || clean(b.instance.audit?.createDateTime).localeCompare(clean(a.instance.audit?.createDateTime))
+    || toPublicId(b.instance.id).localeCompare(toPublicId(a.instance.id)));
+  return history[offset - 1] || null;
 }
 
 function applyFieldValuesToDtoList(fields = [], answers = {}) {
@@ -429,19 +477,54 @@ async function buildBookPage({ instanceId, req } = {}) {
   };
 }
 
+async function renderPreviousSnapshot({ template, assignment, targetRow, instance, offset, reqUser }) {
+  const effectiveAssignment = reportAssignmentModel.applyTargetRowToAssignment(assignment, targetRow);
+  const payload = await reportGenerationEngineService.buildStudentPayload({
+    template,
+    assignment: effectiveAssignment,
+    instance,
+    reqUser,
+    options: { format: 'json' }
+  });
+  const mergedAnswers = payload?.mergedAnswers && typeof payload.mergedAnswers === 'object'
+    ? payload.mergedAnswers
+    : reportService.mergeTemplateData(template, instance, effectiveAssignment);
+  const prepared = reportRuleEngineService.prepareReportAnswersForUI({
+    template,
+    mergedAnswers,
+    prefill: payload?.prefillSnapshot || instance.prefillSnapshot || {},
+    skipRecalculation: true
+  });
+
+  const reportDueDate = rowPeriodSortKey(targetRow) || normalizeDateOnly(instance.sessionDate);
+  return {
+    found: true,
+    hasPeriod: true,
+    offset,
+    instanceId: toPublicId(instance.id),
+    status: clean(instance.status || 'draft'),
+    periodLabel: formatPeriodLabel({ ...targetRow, reportDueDate }),
+    reportStartDate: normalizeDateOnly(targetRow.reportStartDate),
+    reportDueDate,
+    readOnlyFields: buildReadOnlyFieldList(template, prepared.displayAnswers, prepared.calculationAnswers)
+  };
+}
+
 async function buildPreviousSnapshot({ instanceId, assignmentId, assignmentRowId, teacherId, studentId, offset = 1, req } = {}) {
   const id = toPublicId(instanceId);
   const index = Math.max(1, Number.parseInt(String(offset || '1'), 10) || 1);
   let assignment;
   let template;
+  let currentInstance;
+  let pendingTargetRow;
   if (id) {
-    const instance = await reportIntegrityService.getAccessibleInstanceOrThrow(id, req.user);
-    await assertPolicyTemplate(req, instance.templateId);
+    currentInstance = await reportIntegrityService.getAccessibleInstanceOrThrow(id, req.user);
+    await assertPolicyTemplate(req, currentInstance.templateId);
     [assignment, template] = await Promise.all([
-      schoolDataService.getDataById('reportAssignments', instance.assignmentId, req.user),
-      schoolDataService.getDataById('reportTemplates', instance.templateId, req.user)
+      schoolDataService.getDataById('reportAssignments', currentInstance.assignmentId, req.user),
+      schoolDataService.getDataById('reportTemplates', currentInstance.templateId, req.user)
     ]);
-    ({ assignmentRowId, teacherId, studentId } = instance);
+    ({ assignmentRowId, teacherId, studentId } = currentInstance);
   } else {
     const resolved = await reportIntegrityService.resolveStartInstanceContext({
       assignmentId,
@@ -458,11 +541,33 @@ async function buildPreviousSnapshot({ instanceId, assignmentId, assignmentRowId
     assignment = resolved.assignment;
     template = resolved.template;
     await assertPolicyTemplate(req, template.id);
-    assignmentRowId = resolved.assignment.assignmentRowId || resolved.assignmentRow?.rowId;
-    teacherId = resolved.teacherId;
+    pendingTargetRow = resolved.assignmentRow || assignment;
     studentId = allowedStudentId;
   }
   if (!assignment || !template) throw new Error('Assignment or template not found.');
+
+  const historyStudentId = toPublicId(studentId);
+  if (historyStudentId) {
+    const currentTargetRow = currentInstance ? resolveHistoryTargetRow(assignment, currentInstance) : pendingTargetRow;
+    const previous = await findPreviousStudentReport({
+      orgId: toPublicId(currentInstance?.orgId || assignment.orgId),
+      studentId: historyStudentId,
+      templateId: toPublicId(template.id),
+      beforeDate: rowPeriodSortKey(currentTargetRow) || normalizeDateOnly(currentInstance?.sessionDate),
+      currentInstanceId: id,
+      offset: index,
+      req
+    });
+    if (previous) return renderPreviousSnapshot({ ...previous, template, offset: index, reqUser: req.user });
+    return {
+      found: false,
+      hasPeriod: false,
+      offset: index,
+      message: index === 1
+        ? 'No earlier saved reports are available for this student and template.'
+        : 'No additional earlier reports are available.'
+    };
+  }
 
   const priorRows = listPriorTargetRows(assignment, assignmentRowId);
   const priorTargetRow = priorRows[index - 1];
@@ -477,10 +582,9 @@ async function buildPreviousSnapshot({ instanceId, assignmentId, assignmentRowId
     };
   }
 
-  const matchingInstance = await findInstanceForStudentPeriod({
+  const matchingInstance = await findClassInstanceForPeriod({
     assignment,
     priorTargetRow,
-    studentId,
     teacherId,
     reqUser: req.user
   });
@@ -497,36 +601,15 @@ async function buildPreviousSnapshot({ instanceId, assignmentId, assignmentRowId
     };
   }
 
-  const priorInstance = await reportIntegrityService.getAccessibleInstanceOrThrow(matchingInstance.id, req.user);
-  const effectiveAssignment = reportAssignmentModel.applyTargetRowToAssignment(assignment, priorTargetRow);
-  const payload = await reportGenerationEngineService.buildStudentPayload({
+  const instance = await reportIntegrityService.getAccessibleInstanceOrThrow(matchingInstance.id, req.user);
+  return renderPreviousSnapshot({
     template,
-    assignment: effectiveAssignment,
-    instance: priorInstance,
-    reqUser: req.user,
-    options: { format: 'json' }
-  });
-  const mergedAnswers = payload?.mergedAnswers && typeof payload.mergedAnswers === 'object'
-    ? payload.mergedAnswers
-    : reportService.mergeTemplateData(template, priorInstance, effectiveAssignment);
-  const prepared = reportRuleEngineService.prepareReportAnswersForUI({
-    template,
-    mergedAnswers,
-    prefill: payload?.prefillSnapshot || priorInstance.prefillSnapshot || {},
-    skipRecalculation: true
-  });
-
-  return {
-    found: true,
-    hasPeriod: true,
+    assignment,
+    targetRow: priorTargetRow,
+    instance,
     offset: index,
-    instanceId: toPublicId(priorInstance.id),
-    status: clean(priorInstance.status || 'draft'),
-    periodLabel: formatPeriodLabel(priorTargetRow),
-    reportStartDate: normalizeDateOnly(priorTargetRow.reportStartDate),
-    reportDueDate: normalizeDateOnly(priorTargetRow.reportDueDate || priorTargetRow.sessionDate),
-    readOnlyFields: buildReadOnlyFieldList(template, prepared.displayAnswers, prepared.calculationAnswers)
-  };
+    reqUser: req.user
+  });
 }
 
 async function saveReviewInstanceBookPage({ req, body = {} } = {}) {
@@ -604,7 +687,6 @@ module.exports = {
   formatPeriodLabel,
   assertPolicyTemplate,
   listPriorTargetRows,
-  findInstanceForStudentPeriod,
   buildBookIndex,
   buildBookPage,
   buildPreviousSnapshot,

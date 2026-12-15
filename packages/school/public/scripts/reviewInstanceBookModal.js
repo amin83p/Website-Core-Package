@@ -872,7 +872,9 @@
       return `<article class="rib-report" data-prior-offset="${offset}" aria-label="${escape(snapshot?.periodLabel || `Earlier report ${offset}`)}">${header}<div class="rib-field-list">${fieldsHtml}</div></article>`;
     }).join('');
     const more = qs('ribBtnLoadMorePrevious');
-    more.disabled = visible.some(({ snapshot }) => snapshot?.hasPeriod === false || !snapshot || snapshot.request);
+    const nextSnapshot = previousByOffset.get(visible.length + 1);
+    more.disabled = nextSnapshot?.hasPeriod === false
+      || visible.some(({ snapshot }) => snapshot?.hasPeriod === false || !snapshot || snapshot.request);
     more.innerHTML = visible.some(({ snapshot }) => snapshot?.error)
       ? '<i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>Retry'
       : '<i class="bi bi-clock-history me-1" aria-hidden="true"></i>Load one more';
