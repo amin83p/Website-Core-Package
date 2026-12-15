@@ -81,7 +81,11 @@ function parseWindowDates({
 
 function periodOverlapsWindow(row, windowStart, windowEnd, allowedStatuses = OPEN_PERIOD_STATUSES) {
   const status = normalizeStatus(row?.status);
-  const statusSet = allowedStatuses instanceof Set ? allowedStatuses : OPEN_PERIOD_STATUSES;
+  const statusSet = allowedStatuses instanceof Set
+    ? allowedStatuses
+    : (Array.isArray(allowedStatuses)
+      ? new Set(allowedStatuses.map((value) => normalizeStatus(value)).filter(Boolean))
+      : OPEN_PERIOD_STATUSES);
   if (!statusSet.has(status)) return false;
   const start = normalizeDateOnly(row?.startDate);
   const end = classEnrollmentSessionApplicabilityService.periodEffectiveEndDate(row);
@@ -117,7 +121,7 @@ function isRollingClassItem(classItem = {}) {
 
 function getReportRosterStatusesForClass(classItem = {}) {
   return isRollingClassItem(classItem)
-    ? HISTORICAL_ROLLING_ROSTER_STATUSES
+    ? STUDENT_ATTENDANCE_REPORT_ROSTER_STATUSES
     : REPORT_ROSTER_OPEN_STATUSES;
 }
 
@@ -130,6 +134,7 @@ function getAssignmentPickerRosterStatusesForClass(classItem = {}) {
 
 const classEnrollmentReadService = {
   HISTORICAL_ROLLING_ROSTER_STATUSES,
+  STUDENT_ATTENDANCE_REPORT_ROSTER_STATUSES,
   REPORT_ASSIGNMENT_PICKER_HISTORICAL_STATUSES,
   getReportRosterStatusesForClass,
   getAssignmentPickerRosterStatusesForClass,

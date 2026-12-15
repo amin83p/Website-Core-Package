@@ -715,6 +715,20 @@
         return resolveScheduleEventClassMaxCapacity(event) === 1;
     }
 
+    function scheduleEventIsRollingOneOnOneClassSession(event) {
+        if (!isClassSessionScheduleEvent(event) || event?.isDraft === true) return false;
+        if (!scheduleEventShowsOneOnOneStudentName(event)) return false;
+        const classId = String(event?.classId || '').trim();
+        if (!classId) return false;
+        const match = (scheduleState.activeClasses || []).find((row) => String(row?.id || '').trim() === classId);
+        const mode = String(match?.registrationMode || match?.lifecycle?.registrationMode || '').trim().toLowerCase();
+        if (mode && mode !== 'rolling') return false;
+        const cap = Number.isFinite(Number(match?.maxCapacity))
+            ? Number(match.maxCapacity)
+            : resolveScheduleEventClassMaxCapacity(event);
+        return cap === 1;
+    }
+
     function appendOneOnOneStudentToCardTitle(baseTitle, event) {
         if (!scheduleEventShowsOneOnOneStudentName(event)) return String(baseTitle || '').trim();
         const studentName = resolveScheduleSoloStudentDisplayName(event);
@@ -3818,6 +3832,7 @@
             document.getElementById('btn_scheduleSessionContextDelete')?.classList.add('d-none');
             document.getElementById('btn_scheduleSessionContextAttendance')?.classList.add('d-none');
             document.getElementById('btn_scheduleSessionContextEnrollment')?.classList.add('d-none');
+            document.getElementById('btn_scheduleSessionContextOneOnOneAdjust')?.classList.add('d-none');
             document.getElementById('btn_scheduleSessionContextAssignReport')?.classList.add('d-none');
             document.getElementById('btn_scheduleSessionContextOpenSession')?.classList.add('d-none');
             document.getElementById('btn_scheduleSessionContextRollingEnrollment')?.classList.add('d-none');
@@ -3861,6 +3876,8 @@
             document.getElementById('btn_scheduleSessionContextDelete')?.classList.toggle('d-none', !showDelete);
             document.getElementById('btn_scheduleSessionContextAttendance')?.classList.toggle('d-none', !isClass);
             document.getElementById('btn_scheduleSessionContextEnrollment')?.classList.toggle('d-none', !isClass);
+            const showOneOnOneAdjust = canSelectAnyPerson && scheduleEventIsRollingOneOnOneClassSession(event);
+            document.getElementById('btn_scheduleSessionContextOneOnOneAdjust')?.classList.toggle('d-none', !showOneOnOneAdjust);
             const showAssignReport = canAssignSessionReports && isClass && event?.isDraft !== true;
             document.getElementById('btn_scheduleSessionContextAssignReport')?.classList.toggle('d-none', !showAssignReport);
             const manageUrl = buildSessionManagerUrlForEvent(event);
@@ -4317,6 +4334,14 @@
             const event = scheduleSessionContextEvent;
             hideScheduleSessionContextMenu();
             if (event) await openScheduleSessionEnrollmentModal(event);
+        });
+        document.getElementById('btn_scheduleSessionContextOneOnOneAdjust')?.addEventListener('click', (clickEvent) => {
+            clickEvent.preventDefault();
+            const event = scheduleSessionContextEvent;
+            hideScheduleSessionContextMenu();
+            if (event && typeof global.openOneOnOneEnrollmentAdjustForSession === 'function') {
+                global.openOneOnOneEnrollmentAdjustForSession(event);
+            }
         });
         document.getElementById('btn_scheduleSessionContextSelect')?.addEventListener('click', (clickEvent) => {
             clickEvent.preventDefault();
@@ -7267,10 +7292,16 @@
         }
     }
 
+    function scheduleAdminWeekRailUsesViewportFixedPosition() {
+        const body = document.querySelector('.schedule-calendar-card-body');
+        return Boolean(body?.classList.contains('schedule-calendar-card-body-fortnight-fixed'));
+    }
+
     function syncScheduleAdminWeekRailStickyTop() {
         if (!canSelectAnyPerson) return;
+        const rail = document.getElementById('scheduleAdminWeekRail');
         const railInner = document.querySelector('#scheduleAdminWeekRail .schedule-admin-week-rail-inner');
-        if (!railInner || railInner.closest('.d-none')) return;
+        if (!rail || !railInner || railInner.closest('.d-none')) return;
         const viewbarTopRaw = getComputedStyle(document.documentElement).getPropertyValue('--schedule-viewbar-sticky-top').trim();
         const viewbarTop = Number.parseFloat(viewbarTopRaw) || 110;
         const railHeight = railInner.offsetHeight || 140;
@@ -7280,7 +7311,60 @@
         const maxTop = Math.max(minTop, viewportHeight - railHeight - safeBottom);
         const centeredTop = (viewportHeight - railHeight) / 2;
         const stickyTop = Math.min(maxTop, Math.max(minTop, centeredTop));
-        document.documentElement.style.setProperty('--schedule-admin-rail-sticky-top', `${stickyTop.toFixed(2)}px`);
+        const useViewportFixed = scheduleAdminWeekRailUsesViewportFixedPosition();
+        railInner.classList.toggle('is-rail-viewport-fixed', useViewportFixed);
+        if (useViewportFixed) {
+            const gridRect = document.getElementById('visualDisplayArea')?.getBoundingClientRect();
+            const railRect = rail.getBoundingClientRect();
+            let top = stickyTop;
+            let clampMin = minTop;
+            let clampMax = maxTop;
+            if (gridRect) {
+                clampMin = Math.max(minTop, gridRect.top + 8);
+                clampMax = Math.min(maxTop, gridRect.bottom - railHeight - safeBottom);
+            }
+            if (clampMax < clampMin) {
+                top = clampMin;
+            } else {
+                top = Math.min(clampMax, Math.max(clampMin, stickyTop));
+            }
+            railInner.style.position = 'fixed';
+            railInner.style.zIndex = '20';
+            railInner.style.left = `${Math.max(0, railRect.left).toFixed(2)}px`;
+            railInner.style.top = `${top.toFixed(2)}px`;
+            railInner.style.width = `${Math.max(0, railRect.width).toFixed(2)}px`;
+        } else {
+            railInner.style.removeProperty('position');
+            railInner.style.removeProperty('zIndex');
+            railInner.style.removeProperty('left');
+            railInner.style.removeProperty('top');
+            railInner.style.removeProperty('width');
+            document.documentElement.style.setProperty('--schedule-admin-rail-sticky-top', `${stickyTop.toFixed(2)}px`);
+        }
+    }
+
+    function bindScheduleAdminWeekRailPositionSync() {
+        if (!canSelectAnyPerson || bindScheduleAdminWeekRailPositionSync.bound) return;
+        bindScheduleAdminWeekRailPositionSync.bound = true;
+        let railRaf = 0;
+        const scheduleRailSync = () => {
+            if (railRaf) return;
+            railRaf = requestAnimationFrame(() => {
+                railRaf = 0;
+                syncScheduleAdminWeekRailStickyTop();
+            });
+        };
+        window.addEventListener('scroll', scheduleRailSync, { passive: true, capture: true });
+        window.addEventListener('resize', scheduleRailSync, { passive: true });
+        const scheduleContainer = document.getElementById('scheduleContainer');
+        scheduleContainer?.addEventListener('scroll', scheduleRailSync, { passive: true, capture: true });
+        if (typeof ResizeObserver === 'function') {
+            const grid = document.getElementById('visualDisplayArea');
+            if (grid) {
+                const observer = new ResizeObserver(scheduleRailSync);
+                observer.observe(grid);
+            }
+        }
     }
 
     function bindScheduleAdminWeekRail() {
@@ -7349,6 +7433,7 @@
                 void personScheduleNoteRailHandler();
             }
         });
+        bindScheduleAdminWeekRailPositionSync();
     }
 
     function bindScheduleGridResizeObserver() {
@@ -10310,6 +10395,17 @@ if (canLoadAllSchedules) {
                     applyScheduleSessionChangesInView();
                 }
             }
+        });
+    }
+    if (canSelectAnyPerson && typeof global.installMasterScheduleOneOnOneEnrollmentAdjust === 'function') {
+        global.installMasterScheduleOneOnOneEnrollmentAdjust({
+            uiAlert,
+            uiConfirm,
+            escapeHtml,
+            showBootstrapModal: showScheduleBootstrapModal,
+            hideBootstrapModal: hideScheduleBootstrapModal,
+            refreshScheduleViewWithHolidays,
+            applyScheduleSessionChangesInView
         });
     }
     if (canSelectAnyPerson && typeof global.installMasterScheduleMoveSessions === 'function') {

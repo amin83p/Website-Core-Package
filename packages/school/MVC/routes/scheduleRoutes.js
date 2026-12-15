@@ -179,6 +179,25 @@ router.get('/api/manage-enrollments/funder-options',
     allowInactiveTokenFallback: true
   }),
   ctrl.getManageEnrollmentFunderOptions);
+router.post('/api/one-on-one-enrollment/scope',
+  ...enrollStudentsRollingAccess,
+  trackActionState(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL, { requireToken: false, keepActive: true }),
+  ctrl.postOneOnOneEnrollmentScope);
+router.post('/api/one-on-one-enrollment/shift-start/preview',
+  ...enrollStudentsRollingAccess,
+  requireAccess(SECTIONS.SCHOOL_CLASSES, OPERATIONS.UPDATE),
+  trackActionState(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL, { requireToken: false, keepActive: true }),
+  ctrl.postOneOnOneEnrollmentShiftStartPreview);
+router.post('/api/one-on-one-enrollment/shift-start/apply',
+  ...enrollStudentsRollingAccess,
+  requireAccess(SECTIONS.SCHOOL_CLASSES, OPERATIONS.UPDATE),
+  trackActionState(SECTIONS.SCHOOL_ROLLING_ENROLLMENT, OPERATIONS.UPDATE, {
+    requireToken: false,
+    keepActive: true,
+    allowOperationTokenFallback: true,
+    allowInactiveTokenFallback: true
+  }),
+  ctrl.postOneOnOneEnrollmentShiftStartApply);
 router.post('/api/move-sessions/preview',
   ...enrollStudentsRollingAccess,
   requireAccess(SECTIONS.SCHOOL_CLASSES, OPERATIONS.UPDATE),

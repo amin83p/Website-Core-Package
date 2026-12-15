@@ -437,11 +437,17 @@ function buildSessionMetricKey(session = {}) {
 
 function enrollmentPeriodCoversSession(period = {}, session = {}) {
   const status = String(period?.status || '').trim().toLowerCase();
-  if (!classEnrollmentReadService.HISTORICAL_ROLLING_ROSTER_STATUSES.includes(status)) return false;
-  const sessionDate = String(session?.date || '').trim();
-  const start = String(period?.startDate || '').trim();
-  const end = String(period?.endDate || '9999-12-31').trim();
-  return Boolean(sessionDate && start && start <= sessionDate && end >= sessionDate);
+  const allowed = new Set(
+    (classEnrollmentReadService.STUDENT_ATTENDANCE_REPORT_ROSTER_STATUSES || [])
+      .map((value) => String(value || '').trim().toLowerCase())
+      .filter(Boolean)
+  );
+  if (!allowed.has(status)) return false;
+  return classEnrollmentSessionApplicabilityService.periodCoversSession(
+    period,
+    session,
+    { honorCompletion: true }
+  );
 }
 
 function enrollmentPeriodCoversSessionForPrefill(period = {}, session = {}, classData = {}) {

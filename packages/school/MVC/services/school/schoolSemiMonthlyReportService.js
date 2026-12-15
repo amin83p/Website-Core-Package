@@ -252,8 +252,6 @@ async function buildSemiMonthlyReportPayload(req, options = {}) {
     onProgress({ processed: 0, total: classTotal, phase: 'classes' });
   }
 
-  const canonicalStatuses = classEnrollmentReadService.HISTORICAL_ROLLING_ROSTER_STATUSES;
-
   const enrollmentMatches = await runWithConcurrency(activeClasses, 6, async (classRow) => {
     try {
       const classId = String(classRow?.id || '').trim();
@@ -266,7 +264,7 @@ async function buildSemiMonthlyReportPayload(req, options = {}) {
         activeOrgId,
         startDate,
         endDate,
-        canonicalStatuses
+        canonicalStatuses: classEnrollmentReadService.getReportRosterStatusesForClass(classRow)
       });
       const enrolledStudentIds = enrollmentSnapshot.studentIds instanceof Set
         ? enrollmentSnapshot.studentIds

@@ -446,8 +446,6 @@ async function resolveClassStudentRecordIds(req, classIds = [], startDate = '', 
   const routeAccessContext = schoolDataService.buildRouteAccessContext(req);
   const classes = await schoolDataService.fetchAllData('classes', {}, req.user, routeAccessContext);
   const classSet = new Set(parseIdList(classIds).map((id) => toPublicId(id) || id));
-  const canonicalStatuses = classEnrollmentReadService.HISTORICAL_ROLLING_ROSTER_STATUSES;
-
   await runWithConcurrency(
     (Array.isArray(classes) ? classes : []).filter((row) => classSet.has(toPublicId(row?.id) || String(row?.id || '').trim())),
     4,
@@ -461,7 +459,7 @@ async function resolveClassStudentRecordIds(req, classIds = [], startDate = '', 
         activeOrgId,
         startDate,
         endDate,
-        canonicalStatuses
+        canonicalStatuses: classEnrollmentReadService.getReportRosterStatusesForClass(classRow)
       });
       const studentIds = snapshot.studentIds instanceof Set ? snapshot.studentIds : new Set();
       studentIds.forEach((sid) => union.add(String(sid || '').trim()));

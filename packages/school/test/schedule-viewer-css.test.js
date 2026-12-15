@@ -71,6 +71,8 @@ test('admin Master Schedule week rail markup and sync wiring', () => {
   assert.match(view, /Manage Enrollment/);
   assert.match(core, /function syncScheduleAdminWeekRailVisibility/);
   assert.match(core, /function syncScheduleAdminWeekRailStickyTop/);
+  assert.match(core, /scheduleAdminWeekRailUsesViewportFixedPosition/);
+  assert.match(core, /is-rail-viewport-fixed/);
   assert.match(core, /--schedule-admin-rail-sticky-top/);
   assert.match(core, /bindScheduleAdminWeekRail/);
   assert.match(core, /schedule-master-admin-viewer/);

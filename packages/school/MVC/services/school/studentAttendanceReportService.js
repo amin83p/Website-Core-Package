@@ -599,7 +599,6 @@ async function collectStudentClassMatrixPayloadsForExport(req, options = {}) {
     .filter(isActiveAttendanceClass);
 
   const orgPolicyCatalog = await attendanceMatrixPolicyModel.getPolicyCatalogForOrg(activeOrgId);
-  const canonicalStatuses = classEnrollmentReadService.HISTORICAL_ROLLING_ROSTER_STATUSES;
   const entries = [];
 
   for (const classRow of activeClasses) {
@@ -613,7 +612,7 @@ async function collectStudentClassMatrixPayloadsForExport(req, options = {}) {
       activeOrgId,
       startDate,
       endDate,
-      canonicalStatuses
+      canonicalStatuses: classEnrollmentReadService.getReportRosterStatusesForClass(classRow)
     });
     const enrolledStudentIds = enrollmentSnapshot.studentIds instanceof Set
       ? enrollmentSnapshot.studentIds
@@ -949,7 +948,7 @@ async function buildOfficialStudentAttendanceExportModel(req, options = {}) {
   const orgPolicyCatalog = collected.orgPolicyCatalog || entries[0]?.payload?.orgPolicyCatalog || {};
   const headerClaimEntriesByKey = new Map();
   const classRows = [];
-  const historicalEnrollmentStatuses = new Set(classEnrollmentReadService.HISTORICAL_ROLLING_ROSTER_STATUSES);
+  const historicalEnrollmentStatuses = new Set(classEnrollmentReadService.STUDENT_ATTENDANCE_REPORT_ROSTER_STATUSES);
 
   for (const entry of entries) {
     const payload = entry?.payload && typeof entry.payload === 'object' ? entry.payload : {};
@@ -1109,7 +1108,7 @@ async function buildStudentAttendanceReportExportContextPayload(req, options = {
     .filter(isActiveAttendanceClass);
 
   const orgPolicyCatalog = await attendanceMatrixPolicyModel.getPolicyCatalogForOrg(activeOrgId);
-  const canonicalStatuses = classEnrollmentReadService.HISTORICAL_ROLLING_ROSTER_STATUSES;
+  const canonicalStatuses = resolveStudentAttendanceReportEnrollmentStatuses();
   const emptyDayCells = buildClassDayCells(days, []);
 
   const useEnrollmentClassIndex = options.useEnrollmentClassIndex !== false;
@@ -1154,7 +1153,7 @@ async function buildStudentAttendanceReportExportContextPayload(req, options = {
         activeOrgId,
         startDate,
         endDate,
-        canonicalStatuses
+        canonicalStatuses: classEnrollmentReadService.getReportRosterStatusesForClass(classRow)
       });
       const enrolledStudentIds = enrollmentSnapshot.studentIds instanceof Set
         ? enrollmentSnapshot.studentIds

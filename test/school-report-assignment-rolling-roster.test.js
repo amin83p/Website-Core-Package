@@ -24,10 +24,10 @@ function withPatched(target, replacements, callback) {
     });
 }
 
-test('report roster statuses include completed periods only for rolling classes', () => {
+test('report roster statuses include completed and withdrawn periods for rolling classes', () => {
   assert.deepEqual(
     classEnrollmentReadService.getReportRosterStatusesForClass({ registrationMode: 'rolling' }),
-    ['active', 'planned', 'completed']
+    ['active', 'planned', 'completed', 'withdrawn']
   );
   assert.deepEqual(
     classEnrollmentReadService.getReportRosterStatusesForClass({ registrationMode: 'term_based' }),

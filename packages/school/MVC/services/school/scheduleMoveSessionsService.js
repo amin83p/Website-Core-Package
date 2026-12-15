@@ -574,10 +574,12 @@ function remainingEnrollmentTerms(period, consumed) {
 function classifyMoveEnrollments({
   periods = [],
   selectedDates = [],
-  sourceSessions = []
+  sourceSessions = [],
+  targetEnrollmentStartDate = ''
 } = {}) {
   const dates = (Array.isArray(selectedDates) ? selectedDates : []).map(normalizeDateOnly).filter(Boolean).sort();
   const firstSelectedDate = dates[0] || '';
+  const enrollmentStartOverride = normalizeDateOnly(targetEnrollmentStartDate);
   const rows = [];
   (Array.isArray(periods) ? periods : []).forEach((period) => {
     const status = String(period?.status || '').trim().toLowerCase();
@@ -588,7 +590,8 @@ function classifyMoveEnrollments({
     if (!coveredDates.length) return;
     const startDate = normalizeDateOnly(period.startDate);
     const anchorDate = coveredDates[0];
-    const moveAnchor = startDate && startDate > anchorDate ? startDate : anchorDate;
+    const preferredAnchor = enrollmentStartOverride || anchorDate;
+    const moveAnchor = startDate && startDate > preferredAnchor ? startDate : preferredAnchor;
     const termsBase = { periodId: toPublicId(period.id), studentId: toPublicId(period.studentId), startDate };
     if (startDate && startDate === moveAnchor) {
       rows.push({
@@ -990,6 +993,7 @@ async function buildMovePreview({
   targetClassId,
   startTime = '',
   sessionIds = [],
+  targetEnrollmentStartDate = '',
   reqUser,
   accessContext
 } = {}) {
@@ -1022,7 +1026,8 @@ async function buildMovePreview({
   const enrollments = classifyMoveEnrollments({
     periods: context.sourcePeriods,
     selectedDates,
-    sourceSessions: context.sourceSessions
+    sourceSessions: context.sourceSessions,
+    targetEnrollmentStartDate
   });
   let conflict = { blockers: [], notices: [], plans: [] };
   const startToken = String(startTime || '').trim();
@@ -1133,6 +1138,7 @@ async function buildMovePreview({
     targetClassId: toPublicId(context.targetClass?.id),
     moveMode,
     startTime: startToken,
+    targetEnrollmentStartDate: normalizeDateOnly(targetEnrollmentStartDate),
     sessionIds: context.selectedSessions.map(sessionIdentity).sort(),
     transferSessionIds,
     plans: conflict.plans,
@@ -1412,6 +1418,7 @@ async function applyMoveSessions({
   targetClassId,
   startTime = '',
   sessionIds = [],
+  targetEnrollmentStartDate = '',
   previewHash = '',
   reqUser,
   req,
@@ -1423,6 +1430,7 @@ async function applyMoveSessions({
     targetClassId,
     startTime,
     sessionIds,
+    targetEnrollmentStartDate,
     reqUser,
     accessContext
   });

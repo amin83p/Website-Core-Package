@@ -491,6 +491,7 @@ async function buildSessionEnrollmentList({ classId, sessionId, reqUser, asOfDat
 }
 
 module.exports = {
+    loadSessionContext,
     buildSessionAttendanceList,
     buildSessionEnrollmentList,
     buildSessionSummary

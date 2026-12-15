@@ -1,0 +1,88 @@
+<div class="modal fade" id="scheduleOneOnOneEnrollmentAdjustModal" tabindex="-1" aria-hidden="true" aria-labelledby="scheduleOneOnOneEnrollmentAdjustModalTitle">
+  <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="scheduleOneOnOneEnrollmentAdjustModalTitle">
+          <i class="bi bi-person-lines-fill me-1" aria-hidden="true"></i>One-on-one enrollment
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div id="scheduleOneOnOneAdjustLoading" class="text-center text-muted py-4 d-none">
+          <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Loading enrollment…
+        </div>
+        <div id="scheduleOneOnOneAdjustScopePanel">
+          <div class="card border-0 bg-light mb-3">
+            <div class="card-body py-3 small" id="scheduleOneOnOneAdjustScopeSummary"></div>
+          </div>
+          <div class="table-responsive border rounded mb-3">
+            <table class="table table-sm align-middle mb-0">
+              <thead class="table-light">
+                <tr>
+                  <th>Date</th>
+                  <th>Time</th>
+                  <th>Session</th>
+                </tr>
+              </thead>
+              <tbody id="scheduleOneOnOneAdjustSessionsTbody"></tbody>
+            </table>
+          </div>
+          <p class="small text-muted mb-3" id="scheduleOneOnOneAdjustScopeNote"></p>
+          <div class="d-flex flex-wrap gap-2 mb-2" id="scheduleOneOnOneAdjustActionChooser">
+            <button type="button" class="btn btn-outline-primary btn-sm" id="btn_scheduleOneOnOneAdjustChooseShift">
+              <i class="bi bi-calendar-event me-1" aria-hidden="true"></i>Update start date
+            </button>
+            <button type="button" class="btn btn-outline-primary btn-sm" id="btn_scheduleOneOnOneAdjustChooseTransfer">
+              <i class="bi bi-arrow-left-right me-1" aria-hidden="true"></i>Move / transfer enrollment
+            </button>
+          </div>
+        </div>
+
+        <div id="scheduleOneOnOneAdjustShiftPanel" class="d-none">
+          <p class="small text-muted">Choose a new enrollment start date. Preview shows the adjusted end date and sessions in the plan.</p>
+          <div class="mb-3" style="max-width:14rem;">
+            <label class="form-label small mb-1" for="scheduleOneOnOneAdjustNewStartDate">New start date</label>
+            <input type="date" class="form-control form-control-sm" id="scheduleOneOnOneAdjustNewStartDate">
+          </div>
+          <div class="alert alert-danger py-2 small d-none" id="scheduleOneOnOneAdjustShiftBlockers"></div>
+          <div class="alert alert-warning py-2 small d-none" id="scheduleOneOnOneAdjustShiftWarnings"></div>
+          <div class="small mb-2 d-none" id="scheduleOneOnOneAdjustShiftPreviewSummary"></div>
+          <div class="table-responsive border rounded mb-3 d-none" id="scheduleOneOnOneAdjustShiftPreviewTableWrap">
+            <table class="table table-sm align-middle mb-0">
+              <thead class="table-light"><tr><th>Date</th><th>Time</th></tr></thead>
+              <tbody id="scheduleOneOnOneAdjustShiftPreviewTbody"></tbody>
+            </table>
+          </div>
+          <button type="button" class="btn btn-link btn-sm px-0" id="btn_scheduleOneOnOneAdjustBackFromShift">← Back</button>
+        </div>
+
+        <div id="scheduleOneOnOneAdjustTransferPanel" class="d-none">
+          <p class="small text-muted mb-2">Pick a teacher, then a rolling one-on-one class. If none exists, create one from a template.</p>
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="btn_scheduleOneOnOneAdjustPickTeacher">Choose teacher</button>
+            <span class="small fw-semibold" id="scheduleOneOnOneAdjustTeacherLabel">No teacher selected</span>
+          </div>
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="btn_scheduleOneOnOneAdjustPickTargetClass" disabled>Choose class</button>
+            <span class="small fw-semibold" id="scheduleOneOnOneAdjustTargetClassLabel">No class selected</span>
+          </div>
+          <div class="mb-3" style="max-width:14rem;">
+            <label class="form-label small mb-1" for="scheduleOneOnOneAdjustTransferStartDate">Enrollment start date</label>
+            <input type="date" class="form-control form-control-sm" id="scheduleOneOnOneAdjustTransferStartDate">
+          </div>
+          <div class="alert alert-danger py-2 small d-none" id="scheduleOneOnOneAdjustTransferBlockers"></div>
+          <div class="alert alert-warning py-2 small d-none" id="scheduleOneOnOneAdjustTransferWarnings"></div>
+          <div class="alert alert-success py-2 small d-none" id="scheduleOneOnOneAdjustTransferReady">Preview passed. You can apply the transfer.</div>
+          <button type="button" class="btn btn-link btn-sm px-0" id="btn_scheduleOneOnOneAdjustBackFromTransfer">← Back</button>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+        <button type="button" class="btn btn-outline-primary btn-sm d-none" id="btn_scheduleOneOnOneAdjustShiftPreview">Preview</button>
+        <button type="button" class="btn btn-primary btn-sm d-none" id="btn_scheduleOneOnOneAdjustShiftApply" disabled>Apply start date</button>
+        <button type="button" class="btn btn-outline-primary btn-sm d-none" id="btn_scheduleOneOnOneAdjustTransferPreview">Preview transfer</button>
+        <button type="button" class="btn btn-primary btn-sm d-none" id="btn_scheduleOneOnOneAdjustTransferApply" disabled>Apply transfer</button>
+      </div>
+    </div>
+  </div>
+</div>

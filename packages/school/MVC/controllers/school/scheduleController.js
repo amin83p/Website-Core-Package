@@ -28,6 +28,7 @@ const scheduleSessionContextService = require('../../services/school/scheduleSes
 const scheduleViewerPreferencesService = require('../../services/school/scheduleViewerPreferencesService');
 const scheduleEnrollStudentsService = require('../../services/school/scheduleEnrollStudentsService');
 const scheduleMoveSessionsService = require('../../services/school/scheduleMoveSessionsService');
+const scheduleOneOnOneEnrollmentAdjustService = require('../../services/school/scheduleOneOnOneEnrollmentAdjustService');
 const scheduleManageEnrollmentService = require('../../services/school/scheduleManageEnrollmentService');
 const scheduleMergeSessionsService = require('../../services/school/scheduleMergeSessionsService');
 const scheduleTakeOverSessionsService = require('../../services/school/scheduleTakeOverSessionsService');
@@ -4227,12 +4228,75 @@ async function postMoveSessionsPreview(req, res) {
             targetClassId: req.body?.targetClassId,
             startTime: req.body?.startTime,
             sessionIds,
+            targetEnrollmentStartDate: req.body?.targetEnrollmentStartDate,
             reqUser: req.user,
             accessContext
         });
         return res.json({ status: 'success', data: preview });
     } catch (error) {
         return res.status(400).json({ status: 'error', message: error.message || 'Unable to preview the session move.' });
+    }
+}
+
+async function postOneOnOneEnrollmentScope(req, res) {
+    try {
+        const accessContext = schoolDataService.buildRouteAccessContext(req);
+        const data = await scheduleOneOnOneEnrollmentAdjustService.buildEnrollmentScopePayload({
+            classId: req.body?.classId,
+            sessionId: req.body?.sessionId,
+            reqUser: req.user,
+            accessContext
+        });
+        return res.json({ status: 'success', data });
+    } catch (error) {
+        return res.status(400).json({
+            status: 'error',
+            message: error.message || 'Unable to resolve one-on-one enrollment scope.'
+        });
+    }
+}
+
+async function postOneOnOneEnrollmentShiftStartPreview(req, res) {
+    try {
+        const accessContext = schoolDataService.buildRouteAccessContext(req);
+        const data = await scheduleOneOnOneEnrollmentAdjustService.buildShiftStartPreview({
+            classId: req.body?.classId,
+            periodId: req.body?.periodId,
+            anchorSessionId: req.body?.anchorSessionId || req.body?.sessionId,
+            newStartDate: req.body?.newStartDate,
+            reqUser: req.user,
+            accessContext
+        });
+        return res.json({ status: 'success', data });
+    } catch (error) {
+        return res.status(400).json({
+            status: 'error',
+            message: error.message || 'Unable to preview the start date change.'
+        });
+    }
+}
+
+async function postOneOnOneEnrollmentShiftStartApply(req, res) {
+    try {
+        const accessContext = schoolDataService.buildRouteAccessContext(req);
+        const { buildRollingEnrollmentEngineHooks } = require('./classRollingEnrollmentController');
+        const data = await scheduleOneOnOneEnrollmentAdjustService.applyShiftStart({
+            classId: req.body?.classId,
+            periodId: req.body?.periodId,
+            anchorSessionId: req.body?.anchorSessionId || req.body?.sessionId,
+            newStartDate: req.body?.newStartDate,
+            previewHash: req.body?.previewHash,
+            reqUser: req.user,
+            req,
+            accessContext,
+            buildEngineHooks: buildRollingEnrollmentEngineHooks
+        });
+        return res.json({ status: 'success', data });
+    } catch (error) {
+        return res.status(400).json({
+            status: 'error',
+            message: error.message || 'Unable to apply the start date change.'
+        });
     }
 }
 
@@ -4289,6 +4353,7 @@ async function postMoveSessionsApply(req, res) {
             targetClassId: req.body?.targetClassId,
             startTime: req.body?.startTime,
             sessionIds,
+            targetEnrollmentStartDate: req.body?.targetEnrollmentStartDate,
             previewHash: req.body?.previewHash,
             reqUser: req.user,
             req,
@@ -5016,6 +5081,9 @@ module.exports = {
     postEnrollStudentsAttachSessions,
     postMoveSessionsPreview,
     postMoveSessionsApply,
+    postOneOnOneEnrollmentScope,
+    postOneOnOneEnrollmentShiftStartPreview,
+    postOneOnOneEnrollmentShiftStartApply,
     postManageEnrollmentsList,
     getManageEnrollmentFunderOptions,
     postMergeSessionsPreview,
