@@ -11,6 +11,27 @@
   .review-reports-row-actions {
     max-width: 14rem;
   }
+  .review-reports-status-counts {
+    --review-reports-status-badge-width: 7rem;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, var(--review-reports-status-badge-width));
+    justify-content: end;
+    gap: 0.25rem;
+    width: min(100%, calc(4 * var(--review-reports-status-badge-width) + 0.75rem));
+    margin-inline-start: auto;
+  }
+  .review-reports-status-counts .badge {
+    height: 1.5rem;
+    justify-content: center;
+  }
+  .review-reports-status-counts:empty {
+    display: none;
+  }
+  @media (max-width: 991.98px) {
+    .review-reports-status-counts {
+      width: min(100%, calc(2 * var(--review-reports-status-badge-width) + 0.25rem));
+    }
+  }
 </style>
 <div class="modal fade" id="reviewReportsModal" tabindex="-1" aria-labelledby="reviewReportsModalLabel" aria-hidden="true">
   <div class="modal-dialog modal-xl modal-dialog-scrollable review-reports-modal-dialog">

@@ -356,7 +356,7 @@
       + `<div class="tpsa-schedule-grid" style="--tpsa-date-count: ${dateColumns.length}" role="img" aria-label="Time by day grid in 30 minute blocks">`;
     html += '<div class="tpsa-schedule-grid-corner" aria-hidden="true"></div>';
     dateColumns.forEach(({ header, dateTitle }) => {
-      html += `<div class="tpsa-schedule-grid-date" title="${dateTitle}">${header}</div>`;
+      html += `<div class="tpsa-schedule-grid-date" title="${dateTitle}"><span class="tpsa-schedule-grid-date-label">${header}</span></div>`;
     });
     timeChunks.forEach((chunk, chunkIdx) => {
       const startTime = String(chunk?.startTime || '');

@@ -2,6 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
+const { setImmediate: flushEvents } = require('node:timers/promises');
 
 const reviewService = require('../packages/school/MVC/services/school/schoolSemiMonthlyReportReviewService');
 const instanceBookService = require('../packages/school/MVC/services/school/schoolSemiMonthlyReportInstanceBookService');
@@ -63,6 +65,110 @@ test('tallyInstanceProgress counts pending, draft, submitted, and locked', () =>
   assert.deepEqual(progress, { pending: 1, draft: 1, submitted: 1, locked: 1, total: 4 });
   assert.match(reviewService.buildStatusSummary(progress), /not started/);
   assert.match(reviewService.buildStatusSummary(progress), /locked/);
+});
+
+test('Review Reports totals each teacher’s reports and refreshes the affected counts after lock and unlock', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '../packages/school/public/scripts/reviewReportsModal.js'), 'utf8');
+  const handlers = {};
+  const startDate = { value: '2026-05-01' };
+  const endDate = { value: '2026-05-15' };
+  const loadButton = { addEventListener: (_, handler) => { handlers.load = handler; } };
+  const results = { addEventListener: (_, handler) => { handlers.action = handler; }, classList: { toggle() {} } };
+  const counts = { innerHTML: '' };
+  const card = { querySelector: () => counts };
+  const rowAttributes = { 'data-review-assignment-id': 'A1', 'data-review-assignment-row-id': 'R1' };
+  const tableRow = {
+    isConnected: true,
+    closest: () => card,
+    getAttribute: (key) => rowAttributes[key],
+    querySelector: () => ({ textContent: 'Progress report' }),
+    replaceWith: (next) => { tableRow.html = next.html; }
+  };
+  const elements = {
+    reviewReportsStartDate: startDate,
+    reviewReportsEndDate: endDate,
+    btn_reviewReportsLoad: loadButton,
+    reviewReportsResults: results
+  };
+  const window = { confirm: () => true, ReportAssignmentDelete: { confirmUnlock: async () => true } };
+  const requestedRanges = [];
+  let locked = 0;
+  const fetch = async (url, options) => {
+    if (options?.method === 'POST') {
+      locked = url.endsWith('/unlock') ? 0 : 1;
+      return {
+        ok: true,
+        json: async () => ({ status: locked ? 'partial' : 'success', summary: { succeeded: 1, failed: locked } })
+      };
+    }
+    const query = new URLSearchParams(url.split('?')[1]);
+    requestedRanges.push(query.get('startDate'));
+    const teachers = query.get('startDate') === '2026-05-01' ? [
+      { teacherName: 'First Teacher', rows: [
+        { assignmentId: 'A1', assignmentRowId: 'R1', progress: { pending: 3, draft: 1, submitted: 2 - locked, locked } },
+        { assignmentId: 'A1', assignmentRowId: 'R2', progress: { pending: 2, draft: 4, submitted: 1, locked: 0 } }
+      ] },
+      { teacherName: 'Second Teacher', rows: [{ progress: { pending: 1 } }] }
+    ] : [
+      { teacherName: 'First Teacher', rows: [{ progress: { submitted: 4 } }] },
+      { teacherName: 'Teacher With No Reports', rows: [{ progress: {} }] }
+    ];
+    return {
+      ok: true,
+      json: async () => ({
+        status: 'success', startDate: query.get('startDate'), endDate: query.get('endDate'),
+        canUnlockReportInstance: true, teachers
+      })
+    };
+  };
+  const document = {
+    getElementById: (id) => elements[id],
+    createElement: () => ({ querySelector() { return { html: this.innerHTML }; } })
+  };
+  vm.runInNewContext(source, { window, document, fetch, URLSearchParams });
+  window.ReviewReportsModal.init();
+  handlers.load();
+  await flushEvents();
+
+  const headers = [...results.innerHTML.matchAll(/<div class="card-header[\s\S]+?(?=<div class="collapse")/g)];
+  assert.equal(headers.length, 2);
+  const expectedBadges = [
+    ['bi-circle', '5 Not started'], ['bi-pencil-square', '5 Drafted'],
+    ['bi-check-circle-fill', '3 Submitted']
+  ];
+  for (const [icon, label] of expectedBadges) {
+    assert.ok(headers[0][0].includes(`${icon}" aria-hidden="true"></i>${label}</span>`));
+  }
+  assert.doesNotMatch(headers[0][0], /Locked/);
+  assert.match(headers[1][0], /1 Not started/);
+  assert.doesNotMatch(headers[1][0], /Drafted|Submitted|Locked/);
+
+  const action = (className, attributes) => {
+    const button = { closest: () => tableRow, getAttribute: (key) => attributes[key] };
+    handlers.action({ target: { closest: (selector) => selector === className ? button : null }, preventDefault() {} });
+    return flushEvents();
+  };
+  const initialMarkup = results.innerHTML;
+  startDate.value = '2026-06-01';
+  endDate.value = '2026-06-15';
+  await action('.js-review-lock-submitted', { 'data-assignment-id': 'A1', 'data-lock-instance-ids': 'I1,I2' });
+  assert.match(counts.innerHTML, /5 Not started.*5 Drafted.*2 Submitted.*bi-lock-fill[^>]*><\/i>1 Locked/);
+  assert.match(tableRow.html, />Locked<\/span>/);
+  assert.equal(results.innerHTML, initialMarkup);
+
+  await action('.js-review-unlock-locked', { 'data-unlock-instance-ids': 'I1' });
+  assert.match(counts.innerHTML, /5 Not started.*5 Drafted.*3 Submitted/);
+  assert.doesNotMatch(counts.innerHTML, /Locked/);
+  assert.match(tableRow.html, />Submitted<\/span>/);
+  assert.equal(results.innerHTML, initialMarkup);
+  assert.deepEqual(requestedRanges, ['2026-05-01', '2026-05-01', '2026-05-01']);
+
+  handlers.load();
+  await flushEvents();
+  assert.match(results.innerHTML, /(?:<span aria-hidden="true"><\/span>){2}<span class="badge[^>]*>.*4 Submitted/);
+  assert.doesNotMatch(results.innerHTML, /Not started|Drafted|Locked/);
+  assert.match(results.innerHTML, /Teacher With No Reports<\/button><div class="review-reports-status-counts"[^>]*><\/div>/);
+  assert.doesNotMatch(results.innerHTML, /Second Teacher/);
 });
 
 test('buildAssignmentEditUrl targets assignment edit with rowId query', () => {

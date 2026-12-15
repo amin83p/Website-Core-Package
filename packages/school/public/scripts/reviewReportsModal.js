@@ -1,6 +1,13 @@
 (function (global) {
   'use strict';
 
+  const TEACHER_REPORT_STATUSES = [
+    { key: 'pending', label: 'Not started', icon: 'bi-circle', color: 'info' },
+    { key: 'draft', label: 'Drafted', icon: 'bi-pencil-square', color: 'warning' },
+    { key: 'submitted', label: 'Submitted', icon: 'bi-check-circle-fill', color: 'success' },
+    { key: 'locked', label: 'Locked', icon: 'bi-lock-fill', color: 'dark' }
+  ];
+
   let ctx = null;
   let modalInstance = null;
   let canUnlockReportInstance = false;
@@ -133,6 +140,17 @@
     return '<span class="badge bg-secondary">—</span>';
   }
 
+  function renderTeacherStatusCounts(rows) {
+    const badges = TEACHER_REPORT_STATUSES.map(({ key, label, icon, color }) => {
+      const count = rows.reduce((sum, row) => sum + (Number(row.progress?.[key]) || 0), 0);
+      if (!count) return '';
+      return `<span class="badge d-inline-flex align-items-center gap-1 px-1 border bg-${color}-subtle text-${color}-emphasis border-${color}-subtle">`
+        + `<i class="bi ${icon}" aria-hidden="true"></i>${count} ${label}</span>`;
+    });
+    if (!badges.some(Boolean)) return '';
+    return badges.map((badge) => badge || '<span aria-hidden="true"></span>').join('');
+  }
+
   function joinIdList(ids) {
     return (Array.isArray(ids) ? ids : [])
       .map((id) => String(id || '').trim())
@@ -229,21 +247,17 @@
 
   function findReviewRowInPayload(payload, assignmentId, assignmentRowId) {
     const teachers = Array.isArray(payload?.teachers) ? payload.teachers : [];
-    const aid = String(assignmentId || '').trim();
-    const rid = String(assignmentRowId || '').trim();
     for (const section of teachers) {
-      const match = (Array.isArray(section.rows) ? section.rows : []).find((row) => (
-        String(row.assignmentId || '').trim() === aid
-        && String(row.assignmentRowId || '').trim() === rid
+      const rowIndex = (Array.isArray(section.rows) ? section.rows : []).findIndex((row) => (
+        String(row.assignmentId || '').trim() === assignmentId
+        && String(row.assignmentRowId || '').trim() === assignmentRowId
       ));
-      if (match) return match;
+      if (rowIndex !== -1) return { section, rowIndex };
     }
     return null;
   }
 
-  async function fetchReviewAssignmentsPayload() {
-    const startDate = String(qs('reviewReportsStartDate')?.value || '').trim();
-    const endDate = String(qs('reviewReportsEndDate')?.value || '').trim();
+  async function fetchReviewAssignmentsPayload(startDate, endDate) {
     if (!startDate || !endDate) return null;
     const apiUrl = String(ctx?.apiUrl || '/school/reports/semi-monthly/api/review-assignments').trim();
     const params = new URLSearchParams({ startDate, endDate });
@@ -260,28 +274,28 @@
 
   async function refreshSingleReviewRow(triggerEl) {
     const tr = triggerEl?.closest('tr[data-review-assignment-id]');
-    const assignmentId = String(
-      triggerEl?.getAttribute('data-assignment-id')
-      || tr?.getAttribute('data-review-assignment-id')
-      || ''
-    ).trim();
-    const assignmentRowId = String(
-      triggerEl?.getAttribute('data-assignment-row-id')
-      || tr?.getAttribute('data-review-assignment-row-id')
-      || ''
-    ).trim();
+    const assignmentId = String(tr?.getAttribute('data-review-assignment-id') || '').trim();
+    const assignmentRowId = String(tr?.getAttribute('data-review-assignment-row-id') || '').trim();
     if (!tr || !assignmentId) return false;
+    const displayed = lastReviewPayload;
+    const current = findReviewRowInPayload(displayed, assignmentId, assignmentRowId);
+    const counts = tr.closest('.review-reports-teacher-card')?.querySelector('.review-reports-status-counts');
+    if (!current || !counts) return false;
     try {
-      const payload = await fetchReviewAssignmentsPayload();
-      if (!payload) return false;
+      const payload = await fetchReviewAssignmentsPayload(displayed.startDate, displayed.endDate);
+      if (!payload || lastReviewPayload !== displayed || !tr.isConnected) return false;
+      const updated = findReviewRowInPayload(payload, assignmentId, assignmentRowId);
+      if (!updated) return false;
+      const row = updated.section.rows[updated.rowIndex];
       canUnlockReportInstance = Boolean(payload.canUnlockReportInstance);
-      const row = findReviewRowInPayload(payload, assignmentId, assignmentRowId);
-      if (!row) return false;
       const next = document.createElement('tbody');
       next.innerHTML = buildReviewRowMarkup(row);
       const freshTr = next.querySelector('tr');
       if (!freshTr) return false;
       tr.replaceWith(freshTr);
+      current.section.rows[current.rowIndex] = row;
+      counts.innerHTML = renderTeacherStatusCounts(current.section.rows);
+      syncReviewAllInstancesButton(displayed);
       return true;
     } catch (error) {
       return false;
@@ -376,11 +390,13 @@
       const rowHtml = rows.map((row) => buildReviewRowMarkup(row)).join('');
       return [
         '<div class="card border shadow-sm mb-3 review-reports-teacher-card">',
-        '<div class="card-header bg-white py-2 px-3 d-flex justify-content-between align-items-center">',
-        `<button class="btn btn-link text-decoration-none text-dark fw-bold p-0 collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#${collapseId}" aria-expanded="false">`,
-        `<i class="bi bi-person-badge me-2 text-primary"></i>${teacherName}`,
-        `<span class="badge bg-light text-dark border ms-2">${rows.length}</span>`,
+        '<div class="card-header bg-white py-2 px-3 d-flex flex-wrap align-items-center gap-2">',
+        `<button class="btn btn-link text-decoration-none text-dark text-start text-break fw-bold p-0 collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#${collapseId}" aria-controls="${collapseId}" aria-expanded="false">`,
+        `<i class="bi bi-person-badge me-2 text-primary" aria-hidden="true"></i>${teacherName}`,
         '</button>',
+        '<div class="review-reports-status-counts" role="group" aria-label="Report status counts" aria-live="polite" aria-atomic="true">',
+        renderTeacherStatusCounts(rows),
+        '</div>',
         '</div>',
         `<div class="collapse" id="${collapseId}">`,
         '<div class="table-responsive">',
@@ -519,7 +535,7 @@
     lastReviewPayload = null;
     syncReviewAllInstancesButton(null);
     try {
-      const payload = await fetchReviewAssignmentsPayload();
+      const payload = await fetchReviewAssignmentsPayload(startDate, endDate);
       if (!payload) throw new Error('Unable to load review assignments.');
       renderWarning(payload.configurationWarning || '');
       renderResults(payload);

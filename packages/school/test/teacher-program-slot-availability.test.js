@@ -4,7 +4,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const availability = require('../MVC/services/school/teacherAvailabilityService');
+const schoolDataService = require('../MVC/services/school/schoolDataService');
+const schoolPersonAccessService = require('../MVC/services/school/schoolPersonAccessService');
 const schedulingTimePolicyService = require('../MVC/services/school/schedulingTimePolicyService');
+const sessionStatusPolicyService = require('../MVC/services/school/sessionStatusPolicyService');
 
 const root = path.resolve(__dirname, '..');
 
@@ -125,6 +128,41 @@ test('evaluateTeachersProgramSlotAvailability rejects missing weekdays', async (
       reqUser: { activeOrgId: 'ORG1' }
     }),
     /weekday/i
+  );
+});
+
+test('end-date availability includes the 180th class day and rejects a 181st', async (t) => {
+  const request = {
+    orgId: 'ORG1',
+    programId: 'PROG1',
+    startDate: '2026-01-01',
+    endDate: '2026-06-30',
+    weekdays: [0, 1, 2, 3, 4, 5, 6],
+    startTime: '09:00',
+    reqUser: { activeOrgId: 'ORG1' }
+  };
+  const teacher = {
+    id: 'T1', orgId: request.orgId, personId: 'P1',
+    teachingQualifications: [{ departmentId: 'DEPT1', programId: request.programId }]
+  };
+  const classRow = { id: 'C1', orgId: request.orgId, instructors: [{ personId: teacher.personId }] };
+  const sessions = [{ date: request.endDate, startTime: '10:00', endTime: '11:00', status: 'scheduled' }];
+  t.mock.method(schoolDataService, 'fetchData', async () => [{ date: request.startDate }]);
+  t.mock.method(schoolDataService, 'fetchAllData', async (entity) => (entity === 'teachers' ? [teacher] : [classRow]));
+  t.mock.method(schoolDataService, 'getClassSessions', async () => sessions);
+  t.mock.method(sessionStatusPolicyService, 'getStatusMap', async () => new Map());
+  t.mock.method(schoolPersonAccessService, 'buildPersonByIdMap', async () => new Map());
+
+  const result = await availability.evaluateTeachersProgramSlotAvailability(request);
+  assert.equal(result.occurrenceCount, 180);
+  assert.equal(result.occurrenceDates[0], '2026-01-02');
+  assert.equal(result.occurrenceDates.at(-1), request.endDate);
+  assert.equal(result.teachers[0].daySegments.length, 180);
+  assert.equal(result.teachers[0].daySegments.at(-1).conflictMinutes, 60);
+
+  await assert.rejects(
+    () => availability.evaluateTeachersProgramSlotAvailability({ ...request, skipHolidays: false }),
+    { statusCode: 400, message: 'Date range is too long (max 180 class days).' }
   );
 });
 

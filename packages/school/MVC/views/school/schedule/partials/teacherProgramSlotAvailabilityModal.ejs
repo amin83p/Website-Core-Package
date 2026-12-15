@@ -97,7 +97,7 @@
         </div>
         <div id="tpsaStepResults" class="d-none">
           <p class="small text-muted mb-3" id="tpsaResultsSummary"></p>
-          <div id="tpsaTeacherTabs" class="tpsa-teacher-tabs nav nav-pills flex-nowrap gap-1 overflow-x-auto p-1 pb-2 mb-2 d-none" role="tablist" aria-label="Teacher results"></div>
+          <div id="tpsaTeacherTabs" class="tpsa-teacher-tabs nav nav-pills flex-wrap gap-1 p-1 pb-2 mb-2 d-none" role="tablist" aria-label="Teacher results"></div>
           <div id="tpsaTeacherPanels" class="tab-content"></div>
           <div id="tpsaResultsEmpty" class="text-center text-muted py-4 d-none" tabindex="-1">No qualified teachers found for this program.</div>
         </div>
@@ -147,8 +147,9 @@
 
 <style>
   #teacherProgramSlotAvailabilityModal:has(#tpsaStepResults:not(.d-none)) .modal-dialog {
-    width: calc(100% - 2 * var(--bs-modal-margin));
-    max-width: 96rem;
+    --bs-modal-margin: clamp(0.5rem, 1vw, 1rem);
+    width: min(112rem, calc(100% - 2 * var(--bs-modal-margin)));
+    max-width: none;
     margin-inline: auto;
   }
 
@@ -257,7 +258,7 @@
 
   .tpsa-avail-segment {
     flex: 1 1 0;
-    min-width: 2px;
+    min-width: 0;
     display: flex;
     flex-direction: row;
     height: 100%;
@@ -274,7 +275,6 @@
   }
 
   .tpsa-schedule-grid-wrap {
-    overflow-x: auto;
     max-width: 100%;
     margin-top: 0.15rem;
     padding: 0.5rem 0.55rem 0.55rem;
@@ -285,9 +285,11 @@
   }
 
   .tpsa-schedule-grid {
+    --tpsa-time-column-width: min(2.65rem, 30%);
     display: grid;
-    grid-template-columns: 2.65rem repeat(var(--tpsa-date-count), minmax(0.875rem, 1fr));
-    gap: 4px 2px;
+    grid-template-columns: var(--tpsa-time-column-width) repeat(var(--tpsa-date-count), minmax(0, 1fr));
+    column-gap: min(2px, calc((100% - var(--tpsa-time-column-width)) / var(--tpsa-date-count) / 6));
+    row-gap: 4px;
     align-items: stretch;
   }
 
@@ -296,14 +298,23 @@
   }
 
   .tpsa-schedule-grid-date {
+    container: tpsa-date-column / inline-size;
     font-size: 0.68rem;
     font-weight: 700;
     color: #475569;
     text-align: center;
     padding: 0.1rem 0;
     line-height: 1.2;
+    overflow: hidden;
+    white-space: nowrap;
     user-select: none;
     cursor: default;
+  }
+
+  @container tpsa-date-column (width < 0.875rem) {
+    .tpsa-schedule-grid-date-label {
+      visibility: hidden;
+    }
   }
 
   .tpsa-schedule-grid-time {
@@ -326,19 +337,13 @@
   .tpsa-schedule-grid-cell {
     height: 14px;
     border-radius: 4px;
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.35),
-      0 0 0 1px rgba(15, 23, 42, 0.06);
-    transition: transform 0.1s ease, box-shadow 0.1s ease;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
     cursor: default;
   }
 
   .tpsa-schedule-grid-cell:hover {
-    transform: scale(1.12);
-    z-index: 2;
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.45),
-      0 2px 8px rgba(15, 23, 42, 0.18);
+    outline: 1px solid rgba(15, 23, 42, 0.35);
+    outline-offset: -1px;
   }
 
   .tpsa-schedule-grid-cell-free {
