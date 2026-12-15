@@ -4933,7 +4933,9 @@ async function getTeacherProgramSlotAvailabilityBootstrap(req, res) {
             status: 'success',
             orgId: activeOrgId,
             programChoices,
-            defaultDurationMinutes
+            defaultDurationMinutes,
+            defaultDayWindowStart: teacherAvailabilityService.SLOT_DAY_WINDOW_DEFAULT_START,
+            defaultDayWindowEnd: teacherAvailabilityService.SLOT_DAY_WINDOW_DEFAULT_END
         });
     } catch (error) {
         return res.status(Number(error?.statusCode) || 400).json({
@@ -4972,6 +4974,8 @@ async function postTeacherProgramSlotAvailability(req, res) {
             weekdays,
             startTime: String(body.startTime || '').trim(),
             durationMinutes: body.durationMinutes,
+            dayWindowStart: String(body.dayWindowStart || '').trim(),
+            dayWindowEnd: String(body.dayWindowEnd || '').trim(),
             reqUser: req.user
         });
         return res.json({ status: 'success', ...result });

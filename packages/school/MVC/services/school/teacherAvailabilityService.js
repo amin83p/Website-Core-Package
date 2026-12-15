@@ -52,6 +52,9 @@ const SLOT_AVAILABILITY_MAX_RANGE_DAYS = 84;
 const SLOT_DURATION_DEFAULT_MINUTES = 180;
 const SLOT_DURATION_MIN_MINUTES = 15;
 const SLOT_DURATION_MAX_MINUTES = 480;
+const SLOT_DAY_WINDOW_DEFAULT_START = '09:00';
+const SLOT_DAY_WINDOW_DEFAULT_END = '18:30';
+const SLOT_DAY_WINDOW_CHUNK_MINUTES = 30;
 
 function normalizeWeekdaySet(weekdays) {
   const set = new Set();
@@ -149,6 +152,93 @@ async function fetchHolidayDateSetInRange({ startDate = '', endDate = '', reqUse
   return blocked;
 }
 
+function clipBusyIntervalToMinuteWindow(row, windowStartMin, windowEndMin) {
+  const s = schedulingTimePolicyService.timeToMinutes(row?.startTime || row?.start);
+  const e = schedulingTimePolicyService.timeToMinutes(row?.endTime || row?.end);
+  if (!Number.isFinite(s) || !Number.isFinite(e) || s >= e) return null;
+  const startMin = Math.max(s, windowStartMin);
+  const endMin = Math.min(e, windowEndMin);
+  if (startMin >= endMin) return null;
+  return { startMin, endMin };
+}
+
+function mergeMinuteRanges(ranges = []) {
+  const sorted = (Array.isArray(ranges) ? ranges : [])
+    .filter((row) => Number.isFinite(row?.startMin) && Number.isFinite(row?.endMin) && row.endMin > row.startMin)
+    .sort((a, b) => a.startMin - b.startMin);
+  if (!sorted.length) return [];
+  const out = [{ startMin: sorted[0].startMin, endMin: sorted[0].endMin }];
+  for (let i = 1; i < sorted.length; i += 1) {
+    const cur = sorted[i];
+    const last = out[out.length - 1];
+    if (cur.startMin <= last.endMin) {
+      last.endMin = Math.max(last.endMin, cur.endMin);
+    } else {
+      out.push({ startMin: cur.startMin, endMin: cur.endMin });
+    }
+  }
+  return out;
+}
+
+function buildUnionWindowBusyIntervals({
+  occurrenceDates = [],
+  teacherDayMap,
+  personId = '',
+  windowStartMin,
+  windowEndMin
+} = {}) {
+  if (!personId || !Number.isFinite(windowStartMin) || !Number.isFinite(windowEndMin)) return [];
+  const pieces = [];
+  (Array.isArray(occurrenceDates) ? occurrenceDates : []).forEach((date) => {
+    const busyIntervals = teacherDayMap.get(`${personId}::${date}`) || [];
+    busyIntervals.forEach((row) => {
+      const clipped = clipBusyIntervalToMinuteWindow(row, windowStartMin, windowEndMin);
+      if (clipped) pieces.push(clipped);
+    });
+  });
+  return mergeMinuteRanges(pieces).map((row) => ({
+    startTime: schedulingTimePolicyService.minutesToClock(row.startMin),
+    endTime: schedulingTimePolicyService.minutesToClock(row.endMin)
+  }));
+}
+
+function listWindowTimeChunks(windowStartMin, windowEndMin, chunkMinutes = SLOT_DAY_WINDOW_CHUNK_MINUTES) {
+  if (!Number.isFinite(windowStartMin) || !Number.isFinite(windowEndMin) || windowEndMin <= windowStartMin) {
+    return [];
+  }
+  const chunk = Math.max(15, Math.min(60, Math.round(Number(chunkMinutes) || SLOT_DAY_WINDOW_CHUNK_MINUTES)));
+  const chunks = [];
+  for (let cursor = windowStartMin; cursor + chunk <= windowEndMin; cursor += chunk) {
+    chunks.push({
+      startTime: schedulingTimePolicyService.minutesToClock(cursor),
+      endTime: schedulingTimePolicyService.minutesToClock(cursor + chunk),
+      startMin: cursor,
+      endMin: cursor + chunk
+    });
+  }
+  return chunks;
+}
+
+function buildTeacherWindowBusyByDate({
+  occurrenceDates = [],
+  teacherDayMap,
+  personId = '',
+  windowTimeChunks = []
+} = {}) {
+  const out = {};
+  if (!personId) return out;
+  const classDates = Array.isArray(occurrenceDates) ? occurrenceDates : [];
+  const chunks = Array.isArray(windowTimeChunks) ? windowTimeChunks : [];
+  classDates.forEach((date) => {
+    const busyIntervals = teacherDayMap.get(`${personId}::${date}`) || [];
+    out[date] = chunks.map((chunk) => {
+      const conflict = computeBusyMinutesInWindow(chunk.startMin, chunk.endMin, busyIntervals);
+      return conflict > 0;
+    });
+  });
+  return out;
+}
+
 function computeBusyMinutesInWindow(windowStartMin, windowEndMin, busyIntervals = []) {
   if (!Number.isFinite(windowStartMin) || !Number.isFinite(windowEndMin) || windowStartMin >= windowEndMin) {
     return 0;
@@ -188,6 +278,48 @@ function resolveProposedSlotWindow(startTime, durationMinutes) {
     startMin,
     endMin,
     durationMinutes: duration
+  };
+}
+
+function resolveEvaluationWindow({
+  startTime = '',
+  durationMinutes = SLOT_DURATION_DEFAULT_MINUTES,
+  dayWindowStart = SLOT_DAY_WINDOW_DEFAULT_START,
+  dayWindowEnd = SLOT_DAY_WINDOW_DEFAULT_END
+} = {}) {
+  const startClock = String(startTime || '').trim();
+  if (startClock) {
+    const slot = resolveProposedSlotWindow(startClock, durationMinutes);
+    return {
+      ...slot,
+      evaluationMode: 'slot',
+      dayWindowStart: '',
+      dayWindowEnd: ''
+    };
+  }
+  const windowStart = schedulingTimePolicyService.normalizeClockTime(
+    String(dayWindowStart || SLOT_DAY_WINDOW_DEFAULT_START).trim() || SLOT_DAY_WINDOW_DEFAULT_START
+  );
+  const windowEnd = schedulingTimePolicyService.normalizeClockTime(
+    String(dayWindowEnd || SLOT_DAY_WINDOW_DEFAULT_END).trim() || SLOT_DAY_WINDOW_DEFAULT_END
+  );
+  const startMin = schedulingTimePolicyService.timeToMinutes(windowStart);
+  const endMin = schedulingTimePolicyService.timeToMinutes(windowEnd);
+  if (!Number.isFinite(startMin) || !Number.isFinite(endMin) || endMin <= startMin) {
+    const error = new Error('A valid day window start and end time are required.');
+    error.statusCode = 400;
+    throw error;
+  }
+  const duration = endMin - startMin;
+  return {
+    startTime: windowStart,
+    endTime: windowEnd,
+    startMin,
+    endMin,
+    durationMinutes: duration,
+    evaluationMode: 'dayWindow',
+    dayWindowStart: windowStart,
+    dayWindowEnd: windowEnd
   };
 }
 
@@ -364,6 +496,8 @@ async function evaluateTeachersProgramSlotAvailability({
   weekdays = [],
   startTime = '',
   durationMinutes = SLOT_DURATION_DEFAULT_MINUTES,
+  dayWindowStart = '',
+  dayWindowEnd = '',
   departmentId = '',
   programId = '',
   reqUser = null
@@ -442,7 +576,21 @@ async function evaluateTeachersProgramSlotAvailability({
     error.statusCode = 400;
     throw error;
   }
-  const slot = resolveProposedSlotWindow(startTime, durationMinutes);
+  const slot = resolveEvaluationWindow({
+    startTime,
+    durationMinutes,
+    dayWindowStart,
+    dayWindowEnd
+  });
+  let windowTimeChunks = [];
+  if (slot.evaluationMode === 'dayWindow') {
+    windowTimeChunks = listWindowTimeChunks(slot.startMin, slot.endMin, SLOT_DAY_WINDOW_CHUNK_MINUTES);
+    if (!windowTimeChunks.length) {
+      const error = new Error('Day window must be long enough for at least one 30-minute chunk.');
+      error.statusCode = 400;
+      throw error;
+    }
+  }
 
   const teacherRows = await schoolDataService.fetchAllData('teachers', {}, reqUser).catch(() => []);
   const candidates = (Array.isArray(teacherRows) ? teacherRows : []).filter((row) => {
@@ -504,7 +652,7 @@ async function evaluateTeachersProgramSlotAvailability({
     const displayName = person
       ? schoolPersonAccessService.formatPersonName(person, personId)
       : String(teacher?.employeeNumber || personId || teacher?.id || '').trim();
-    return {
+    const rowPayload = {
       teacherId: toPublicId(teacher?.id),
       personId,
       displayName,
@@ -516,6 +664,15 @@ async function evaluateTeachersProgramSlotAvailability({
       sessionCount,
       daySegments
     };
+    if (slot.evaluationMode === 'dayWindow') {
+      rowPayload.windowBusyByDate = buildTeacherWindowBusyByDate({
+        occurrenceDates,
+        teacherDayMap,
+        personId,
+        windowTimeChunks
+      });
+    }
+    return rowPayload;
   }).sort((a, b) => (
     a.conflictPercent - b.conflictPercent
     || b.freePercent - a.freePercent
@@ -534,9 +691,17 @@ async function evaluateTeachersProgramSlotAvailability({
       : null,
     skipHolidays: shouldSkipHolidays,
     weekdays: Array.from(weekdaySet).sort((a, b) => a - b),
+    evaluationMode: slot.evaluationMode || 'slot',
+    dayWindowStart: slot.dayWindowStart || '',
+    dayWindowEnd: slot.dayWindowEnd || '',
     startTime: slot.startTime,
     endTime: slot.endTime,
     durationMinutes: slot.durationMinutes,
+    occurrenceDates,
+    windowChunkMinutes: slot.evaluationMode === 'dayWindow' ? SLOT_DAY_WINDOW_CHUNK_MINUTES : null,
+    windowTimeChunks: slot.evaluationMode === 'dayWindow'
+      ? windowTimeChunks.map((row) => ({ startTime: row.startTime, endTime: row.endTime }))
+      : [],
     occurrenceCount: occurrenceDates.length,
     teachers
   };
@@ -551,8 +716,16 @@ module.exports = {
   normalizeWeekdaySet,
   computeBusyMinutesInWindow,
   resolveProposedSlotWindow,
+  resolveEvaluationWindow,
+  mergeMinuteRanges,
+  buildUnionWindowBusyIntervals,
+  listWindowTimeChunks,
+  buildTeacherWindowBusyByDate,
   clipFrameToDayBounds,
+  SLOT_DAY_WINDOW_CHUNK_MINUTES,
   SLOT_AVAILABILITY_MAX_RANGE_DAYS,
   SLOT_OCCURRENCE_MAX_SESSION_COUNT,
-  SLOT_DURATION_DEFAULT_MINUTES
+  SLOT_DURATION_DEFAULT_MINUTES,
+  SLOT_DAY_WINDOW_DEFAULT_START,
+  SLOT_DAY_WINDOW_DEFAULT_END
 };

@@ -11,6 +11,7 @@
   const state = {
     step: 'departments',
     layout: 'wizard',
+    selectionMode: 'multi',
     departmentId: '',
     departmentName: '',
     selectedIds: new Set(),
@@ -95,6 +96,40 @@
     if (countEl) countEl.textContent = String(state.selectedIds.size);
   }
 
+  function updateFooterChrome() {
+    const single = state.selectionMode === 'single';
+    qs('prgRegPickerSummary')?.classList.toggle('d-none', single);
+    qs('prgRegPickerDoneBtn')?.classList.toggle('d-none', single);
+  }
+
+  function findChoiceMeta(programId) {
+    const target = String(programId || '').trim();
+    if (!target) return null;
+    for (let i = 0; i < deps.programChoices.length; i += 1) {
+      const row = normalizeChoice(deps.programChoices[i]);
+      if (row && row.programId === target) return row;
+    }
+    return null;
+  }
+
+  function finishPickerSelection(programIds) {
+    const ids = (Array.isArray(programIds) ? programIds : [])
+      .map(function (id) { return String(id || '').trim(); })
+      .filter(Boolean);
+    const labels = choiceLabelMap(deps.programChoices);
+    const callback = state.onDone;
+    getModal()?.hide?.();
+    if (typeof callback === 'function') {
+      const metas = ids.map(function (id) { return findChoiceMeta(id); });
+      callback({
+        programIds: ids,
+        labels: ids.map(function (id) { return labels[id] || id; }),
+        departmentIds: metas.map(function (meta) { return meta ? meta.departmentId : ''; }),
+        departmentNames: metas.map(function (meta) { return meta ? meta.departmentName : ''; })
+      });
+    }
+  }
+
   function setColumnsShell(active) {
     const modalRoot = qs('programRegistrationProgramPickerModal');
     const modalDialog = modalRoot?.querySelector('.modal-dialog');
@@ -126,11 +161,16 @@
     const columnsMode = state.layout === 'columns';
     if (backRail) backRail.classList.toggle('d-none', columnsMode || state.step !== 'programs');
     if (breadcrumb) {
-      breadcrumb.textContent = columnsMode
-        ? 'One column per department — select all that apply'
-        : (state.step === 'departments' ? 'Departments' : (state.departmentName || 'Programs'));
+      if (columnsMode && state.selectionMode === 'single') {
+        breadcrumb.textContent = 'One column per department — select one program';
+      } else if (columnsMode) {
+        breadcrumb.textContent = 'One column per department — select all that apply';
+      } else {
+        breadcrumb.textContent = state.step === 'departments' ? 'Departments' : (state.departmentName || 'Programs');
+      }
     }
     updateSummary();
+    updateFooterChrome();
   }
 
   function renderDepartments() {
@@ -195,7 +235,9 @@
           : '<i class="bi bi-circle text-muted opacity-50" aria-hidden="true"></i>';
         return ''
           + '<button type="button" class="prg-reg-picker-program-row' + (selected ? ' is-selected' : '') + '"'
-          + ' data-prg-reg-picker-action="program" data-program-id="' + escapeHtml(program.programId) + '">'
+          + ' data-prg-reg-picker-action="program" data-program-id="' + escapeHtml(program.programId) + '"'
+          + ' data-department-id="' + escapeHtml(group.departmentId) + '"'
+          + ' data-department-name="' + escapeHtml(group.departmentName) + '">'
           + '<span class="prg-reg-picker-program-row-label">' + escapeHtml(program.label) + '</span>'
           + icon
           + '</button>';
@@ -234,7 +276,9 @@
       const selected = state.selectedIds.has(program.programId);
       return ''
         + '<button type="button" class="prg-reg-picker-tile' + (selected ? ' is-selected' : '') + '"'
-        + ' data-prg-reg-picker-action="program" data-program-id="' + escapeHtml(program.programId) + '">'
+        + ' data-prg-reg-picker-action="program" data-program-id="' + escapeHtml(program.programId) + '"'
+        + ' data-department-id="' + escapeHtml(state.departmentId) + '"'
+        + ' data-department-name="' + escapeHtml(state.departmentName) + '">'
         + '<div class="d-flex justify-content-between align-items-start gap-2">'
         + '<div class="prg-reg-picker-tile-title">' + escapeHtml(program.label) + '</div>'
         + (selected ? '<i class="bi bi-check-circle-fill text-primary" aria-hidden="true"></i>' : '<i class="bi bi-circle text-muted opacity-50" aria-hidden="true"></i>')
@@ -281,6 +325,11 @@
       if (action === 'program') {
         const programId = String(btn.getAttribute('data-program-id') || '').trim();
         if (!programId) return;
+        if (state.selectionMode === 'single') {
+          state.selectedIds = new Set([programId]);
+          finishPickerSelection([programId]);
+          return;
+        }
         if (state.selectedIds.has(programId)) state.selectedIds.delete(programId);
         else state.selectedIds.add(programId);
         if (state.layout === 'columns') renderColumns();
@@ -296,22 +345,15 @@
     }
     qs('prgRegPickerBackRail')?.addEventListener('click', goBackToDepartments);
     qs('prgRegPickerDoneBtn')?.addEventListener('click', function () {
-      const ids = Array.from(state.selectedIds);
-      const labels = choiceLabelMap(deps.programChoices);
-      const callback = state.onDone;
-      getModal()?.hide?.();
-      if (typeof callback === 'function') {
-        callback({
-          programIds: ids,
-          labels: ids.map(function (id) { return labels[id] || id; })
-        });
-      }
+      finishPickerSelection(Array.from(state.selectedIds));
     });
     qs('programRegistrationProgramPickerModal')?.addEventListener('hidden.bs.modal', function () {
       state.onDone = null;
       state.layout = 'wizard';
+      state.selectionMode = 'multi';
       state.step = 'departments';
       resetModalLayoutClasses();
+      updateFooterChrome();
       qs('prgRegPickerScroll')?.scrollTo?.({ left: 0, top: 0 });
     });
   }
@@ -339,6 +381,8 @@
         .filter(Boolean)
     );
     state.onDone = typeof options.onDone === 'function' ? options.onDone : null;
+    const mode = String(options.selectionMode || 'multi').trim().toLowerCase();
+    state.selectionMode = mode === 'single' ? 'single' : 'multi';
     render();
     getModal()?.show?.();
   }

@@ -94,6 +94,7 @@ test('student form and management views include referral links UI', () => {
   assert.match(manager, /openProgramPicker/);
   assert.match(manager, /layout: 'columns'/);
   assert.match(read('packages/school/MVC/views/school/partials/programRegistrationProgramPickerModal.ejs'), /prg-reg-picker-mode-columns/);
+  assert.match(read('packages/school/public/scripts/programRegistrationProgramPicker.js'), /selectionMode/);
   assert.match(read('packages/school/MVC/services/school/studentReferralLinkService.js'), /enrichProgramChoices/);
   assert.match(manager, /SchoolReferralQuickCreate/);
   const quickModal = read('packages/school/MVC/views/school/partials/referralQuickCreateModal.ejs');
