@@ -223,10 +223,11 @@ test('enrollment calendar modal uses unified quad scroll layout', () => {
   assert.match(modalSource, /function ensureQuadScrollViewRange/);
   assert.match(modalSource, /scrollEnrollmentCalendarByPage/);
   assert.match(modalSource, /scrollEnrollmentCalendarToToday/);
-  assert.match(modalSource, /isQuadScrollCalendarView\(\)\)/);
+  assert.match(modalSource, /isQuadScrollCalendarView\(\) \|\| isScheduleReviewMode\(\)/);
   assert.match(modalSource, /hideTimeGutter: quadView \|\| isStagingCalendarMode\(\)/);
   assert.match(modalSource, /enableTimeHover: isStagingCalendarMode\(\)/);
-  assert.match(modalSource, /presetGroup\?\.classList\.toggle\('d-none', quadScroll\)/);
+  assert.match(modalSource, /presetGroup\?\.classList\.toggle\('d-none', quadScroll \|\| scheduleReview\)/);
+  assert.match(modalSource, /viewModeGroup\?\.classList\.toggle\('d-none', quadScroll && !scheduleReview\)/);
 });
 
 test('rolling enrollment passes cycle end date into picker calendar modal', () => {

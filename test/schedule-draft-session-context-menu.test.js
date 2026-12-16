@@ -204,7 +204,8 @@ test('staged session multi-select state, controls, and bulk actions', () => {
   assert.match(partial, /scheduleDraftBulkEditOverlay/);
   assert.match(partial, /scheduleDraftBulkEditStartTime/);
   assert.match(partial, /scheduleDraftBulkEditEndTime/);
-  assert.match(modal, /buildPartialEnrollmentBlockHtml/);
+  assert.match(modal, /buildScheduleReviewCardHtml/);
+  assert.match(view, /function buildScheduleReviewSessionCardHtml/);
   assert.match(modal, /deleteSelectedStagedSessions/);
   assert.match(modal, /applyBulkStagedSessionTimes/);
 });

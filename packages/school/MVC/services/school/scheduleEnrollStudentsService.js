@@ -1067,7 +1067,10 @@ async function executePendingEnrollmentsForCommit({
         classId,
         ...remappedEntry,
         studentId,
-        pendingStagedSessions: []
+        pendingStagedSessions: [],
+        enrollmentSource: 'master_schedule',
+        extendCycleEndDate: false,
+        skipClassCycleUpdate: true
       },
       hooks
     });

@@ -2,6 +2,7 @@ const { requireCoreModule, resolveCoreRoot } = require('../../services/school/sc
 const fs = require('fs').promises;
 const fsSync = require('fs');
 const path = require('path');
+const { assertSchoolWriteExpectation } = require('../../utils/schoolWriteExpectation');
 const { queueWrite } = requireCoreModule('MVC/models/fileQueue');
 const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 const classEnrollmentSessionApplicabilityService = require('../../services/school/classEnrollmentSessionApplicabilityService');
@@ -465,13 +466,13 @@ async function addEnrollmentPeriod(data, options = {}) {
 }
 
 async function updateEnrollmentPeriod(id, data, options = {}) {
-  void options;
   return queueWrite(async () => {
     const all = await getAllEnrollmentPeriods();
     const index = all.findIndex((row) => idsEqual(row?.id, id));
     if (index === -1) throw new Error('Class enrollment period not found.');
 
     const existing = all[index];
+    assertSchoolWriteExpectation(existing, options.expectedCurrentFields);
     const mergedInput = {
       ...existing,
       ...data,

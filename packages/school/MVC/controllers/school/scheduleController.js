@@ -3993,12 +3993,10 @@ async function postCommitStagedSessions(req, res) {
             reqUser: req.user
         });
 
-        const extendCycleEndDate = req.body?.extendCycleEndDate === true
-            || String(req.body?.extendCycleEndDate || '').trim().toLowerCase() === 'true';
         const appendResult = await scheduleStagedCommitService.commitStagedSessionsToClass({
             classData,
             pendingStagedSessions,
-            extendCycleEndDate,
+            extendCycleEndDate: false,
             reqUser: req.user
         });
 
@@ -4256,48 +4254,36 @@ async function postOneOnOneEnrollmentScope(req, res) {
     }
 }
 
-async function postOneOnOneEnrollmentShiftStartPreview(req, res) {
+async function runOneOnOneEnrollmentShift(req, res, operation) {
     try {
         const accessContext = schoolDataService.buildRouteAccessContext(req);
-        const data = await scheduleOneOnOneEnrollmentAdjustService.buildShiftStartPreview({
-            classId: req.body?.classId,
-            periodId: req.body?.periodId,
+        const capabilities = await scheduleAccessService.buildScheduleCapabilities(req.user, { accessContext, ipAddress: req.ip });
+        if (!capabilities.canDragCreateSessions) {
+            return res.status(403).json({ status: 'error', message: 'You do not have permission to adjust sessions from Master Schedule.' });
+        }
+        const data = await operation({
+            ...req.body,
             anchorSessionId: req.body?.anchorSessionId || req.body?.sessionId,
-            newStartDate: req.body?.newStartDate,
+            canDeleteSessions: capabilities.canDeleteClassSessions,
             reqUser: req.user,
             accessContext
         });
         return res.json({ status: 'success', data });
     } catch (error) {
-        return res.status(400).json({
+        return res.status(Number(error.statusCode) || 400).json({
             status: 'error',
-            message: error.message || 'Unable to preview the start date change.'
+            message: error.message || 'Unable to adjust the enrollment schedule.',
+            data: error.preview
         });
     }
 }
 
+async function postOneOnOneEnrollmentShiftStartPreview(req, res) {
+    return runOneOnOneEnrollmentShift(req, res, scheduleOneOnOneEnrollmentAdjustService.buildShiftStartPreview);
+}
+
 async function postOneOnOneEnrollmentShiftStartApply(req, res) {
-    try {
-        const accessContext = schoolDataService.buildRouteAccessContext(req);
-        const { buildRollingEnrollmentEngineHooks } = require('./classRollingEnrollmentController');
-        const data = await scheduleOneOnOneEnrollmentAdjustService.applyShiftStart({
-            classId: req.body?.classId,
-            periodId: req.body?.periodId,
-            anchorSessionId: req.body?.anchorSessionId || req.body?.sessionId,
-            newStartDate: req.body?.newStartDate,
-            previewHash: req.body?.previewHash,
-            reqUser: req.user,
-            req,
-            accessContext,
-            buildEngineHooks: buildRollingEnrollmentEngineHooks
-        });
-        return res.json({ status: 'success', data });
-    } catch (error) {
-        return res.status(400).json({
-            status: 'error',
-            message: error.message || 'Unable to apply the start date change.'
-        });
-    }
+    return runOneOnOneEnrollmentShift(req, res, scheduleOneOnOneEnrollmentAdjustService.applyShiftStart);
 }
 
 async function postManageEnrollmentsList(req, res) {

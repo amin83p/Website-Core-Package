@@ -37,17 +37,17 @@ function buildSessionSummary(classData, session) {
     };
 }
 
-async function loadSessionContext(classId, sessionId, reqUser) {
+async function loadSessionContext(classId, sessionId, reqUser, accessContext = {}) {
     const normalizedClassId = toPublicId(classId);
     const normalizedSessionId = toPublicId(sessionId);
     if (!normalizedClassId || !normalizedSessionId) {
         throw new Error('Class ID and session ID are required.');
     }
 
-    const classData = await schoolDataService.getDataById('classes', normalizedClassId, reqUser);
+    const classData = await schoolDataService.getDataById('classes', normalizedClassId, reqUser, accessContext);
     if (!classData) throw new Error('Class not found.');
 
-    const sessions = await schoolDataService.getClassSessions(normalizedClassId, reqUser);
+    const sessions = await schoolDataService.getClassSessions(normalizedClassId, reqUser, accessContext);
     const session = (Array.isArray(sessions) ? sessions : [])
         .find((row) => idsEqual(row?.sessionId || row?.id, normalizedSessionId));
     if (!session) throw new Error('Session not found.');

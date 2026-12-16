@@ -1,4 +1,5 @@
 const studentModel = require('../../models/school/studentModel');
+const { assertSchoolWriteExpectation, schoolWriteConflict } = require('../../utils/schoolWriteExpectation');
 const funderModel = require('../../models/school/funderModel');
 const programModel = require('../../models/school/programModel');
 const transactionDefinitionModel = require('../../models/school/transactionDefinitionModel');
@@ -952,6 +953,8 @@ function createSchoolRepository(config) {
           const collection = getMongoCollection(collectionName);
           const existing = await collection.findOne(resolveMongoIdFilter(id));
           if (!existing) throw new Error('Record not found');
+          const expected = options.expectedCurrentFields;
+          if (expected) assertSchoolWriteExpectation(normalizeMongoDocument(existing), expected);
           const incomingRaw = stampUpdateAuditPayload(normalizedData, options);
           const { payload: incoming, unsetFields } = splitRepositoryUnsetPayload(incomingRaw);
           const mergeBase = { ...existing };
@@ -971,8 +974,15 @@ function createSchoolRepository(config) {
               return acc;
             }, {});
           }
-          await collection.updateOne({ _id: existing._id }, updateOperation);
-          return normalizeMongoDocument(await collection.findOne({ _id: existing._id }));
+          const filter = { _id: existing._id };
+          if (expected) {
+            for (const field of new Set([...Object.keys(expected), 'audit'])) {
+              filter[field] = existing[field] === undefined ? { $exists: false } : { $eq: existing[field] };
+            }
+          }
+          const updated = await collection.updateOne(filter, updateOperation);
+          if (expected && updated.matchedCount !== 1) throw schoolWriteConflict();
+          return normalizeMongoDocument(expected ? merged : await collection.findOne({ _id: existing._id }));
         }
       }, `school.${entityName || 'entity'}.update`);
     },

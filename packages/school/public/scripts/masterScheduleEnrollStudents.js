@@ -1258,7 +1258,7 @@
           classId: ctx.classId,
           classLabel: ctx.classLabel,
           sessionIds,
-          extendCycleEndDate: true
+          extendCycleEndDate: false
         });
         const idMap = new Map();
         (Array.isArray(commitResult?.sessionIdRemap) ? commitResult.sessionIdRemap : []).forEach((row) => {

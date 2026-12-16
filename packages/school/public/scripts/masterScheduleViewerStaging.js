@@ -355,10 +355,10 @@
                         lifecycle.cycleEndDate || scheduleStageClassContext?.cycleEndDate || ''
                     )
                     : String(lifecycle.cycleEndDate || scheduleStageClassContext?.cycleEndDate || '').trim();
-                if (cycleEnd && lastDate <= cycleEnd && through > cycleEnd) {
-                    message += ` Class cycle currently ends ${cycleEnd}; saving staged sessions can extend the cycle through your through date.`;
-                } else {
+                if (!(cycleEnd && lastDate <= cycleEnd && through > cycleEnd)) {
                     message += ' Some dates could not be filled (teacher schedule conflicts, holidays, or limits).';
+                } else {
+                    message += ` Class cycle ends ${cycleEnd}; Master Schedule will not change cycle dates when sessions are saved.`;
                 }
             } else if (through && lastDate && through > lastDate) {
                 const lifecycle = resolveScheduleStageClassLifecycle();
@@ -368,7 +368,7 @@
                     )
                     : String(lifecycle.cycleEndDate || scheduleStageClassContext?.cycleEndDate || '').trim();
                 if (cycleEnd && through > cycleEnd) {
-                    message += ` Saving can extend the class cycle beyond ${cycleEnd}.`;
+                    message += ` Class cycle ends ${cycleEnd}; Master Schedule will not change cycle dates when sessions are saved.`;
                 }
             }
             return message;
@@ -1350,8 +1350,9 @@
             partialClassScheduleReview,
             filterNoEnrollmentOnly
         } = {}) {
-            if (!scheduleStageClassContext?.classId) return false;
-            if (!window.SessionEnrollmentCalendarModal?.buildPartialPickerData) {
+            const classId = scheduleStageClassContext?.classId;
+            if (!classId) return false;
+            if (!window.SessionEnrollmentCalendarModal?.open) {
                 if (typeof deps.uiAlert === 'function') deps.uiAlert('Calendar modal is not available on this page.', 'Review staged sessions', { icon: 'warning' });
                 return false;
             }
@@ -1368,27 +1369,11 @@
                     viewRange
                 });
             }
-            const allClassesReview = isScheduleReviewAllClassesId(scheduleStageClassContext.classId);
-            const partialSessions = sessions.map((row) => ({
-                ...row,
-                sessionId: String(row?.sessionId || '').trim()
-            }));
-            const existingEvents = deps.getScheduleEventsForPerson(person?.id || '')
-                .filter((ev) => ev?.isDraft !== true)
-                .filter((ev) => allClassesReview
-                    ? isSavedClassSessionEvent(ev)
-                    : (String(ev?.classId || '') === scheduleStageClassContext.classId));
-            const conflictScheduleEvents = collectScheduleConflictSessionsForPerson(person?.id || '');
-            const prefetchedPickerData = window.SessionEnrollmentCalendarModal.buildPartialPickerData({
-                classId: scheduleStageClassContext.classId,
-                classLabel: scheduleStageClassContext.classLabel,
-                sessionsToCreate: partialSessions,
-                existingEvents,
-                startDate,
-                endDate,
-                allClassesReview,
-                ...stagedPaddingOptions
+            const allClassesReview = isScheduleReviewAllClassesId(classId);
+            const resolveExistingEvents = () => collectSavedClassReviewEvents(person?.id || '', {
+                classId, allClassesReview, filterNoEnrollmentOnly
             });
+            const conflictScheduleEvents = collectScheduleConflictSessionsForPerson(person?.id || '');
             const onClose = typeof deps.promptNavigateToPartialModalWeek === 'function'
                 ? deps.promptNavigateToPartialModalWeek
                 : (closeInfo) => {
@@ -1397,21 +1382,10 @@
                         : closeInfo;
                     deps.focusScheduleTimelineOnFirstStagedSession(date);
                 };
-            const resolveExistingEventsForReview = () => {
-                const activePerson = deps.activeSchedulePerson();
-                let rows = deps.getScheduleEventsForPerson(activePerson?.id || '')
-                    .filter((ev) => ev?.isDraft !== true)
-                    .filter((ev) => allClassesReview
-                        ? isSavedClassSessionEvent(ev)
-                        : (String(ev?.classId || '') === scheduleStageClassContext.classId));
-                if (filterNoEnrollmentOnly) {
-                    rows = rows.filter((ev) => ev?.hasExpectedEnrollment === false);
-                }
-                return rows;
-            };
             window.SessionEnrollmentCalendarModal.open({
-                mode: 'partial',
-                classId: scheduleStageClassContext.classId,
+                mode: 'scheduleReview',
+                reviewKind: partialClassScheduleReview ? 'class' : 'staged',
+                classId,
                 classLabel: scheduleStageClassContext.classLabel,
                 startDate,
                 endDate,
@@ -1419,21 +1393,18 @@
                 ...stagedPaddingOptions,
                 sessionsToCreate: sessions,
                 stagingAttempts: attempts,
-                existingEvents,
+                existingEvents: resolveExistingEvents(),
                 conflictScheduleEvents,
-                prefetchedPickerData,
                 onSave: (payload) => applyDraftStagedSessionsToSchedule(payload),
                 onStagedSessionsChange: syncTimelineFromPartialModalDrafts,
                 onClose,
-                partialClassScheduleReview: partialClassScheduleReview === true,
                 partialAllClassesReview: allClassesReview,
                 filterNoEnrollmentOnly: filterNoEnrollmentOnly === true,
-                resolveExistingEventsForReview: partialClassScheduleReview ? resolveExistingEventsForReview : null,
+                resolveExistingEventsForReview: resolveExistingEvents,
                 onExtendLoadedWeek: partialClassScheduleReview ? async ({ direction, startDate: modalStart, endDate: modalEnd }) => {
-                    const activePerson = deps.activeSchedulePerson();
                     const core = deps.scheduleCalendarCore;
                     const fetchFn = deps.fetchPersonScheduleEventsForRange;
-                    if (!activePerson?.id || !core?.mondayOfWeek || !core?.addDaysIso || typeof fetchFn !== 'function') {
+                    if (!person?.id || !core?.mondayOfWeek || !core?.addDaysIso || typeof fetchFn !== 'function') {
                         throw new Error('Unable to load more weeks for this review.');
                     }
                     const start = core.normalizeDateOnly(modalStart);
@@ -1454,7 +1425,7 @@
                         sliceEnd = core.addDaysIso(sliceStart, 6);
                         nextEnd = sliceEnd;
                     }
-                    await fetchFn(activePerson, {
+                    await fetchFn(person, {
                         startDate: sliceStart,
                         endDate: sliceEnd,
                         updatePageDateRange: false,

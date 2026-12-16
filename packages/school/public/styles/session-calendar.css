@@ -767,8 +767,13 @@ body.is-schedule-draft-moving [data-event-type="schedule_draft"][data-session-id
 }
 
 .session-enrollment-calendar-dialog--class-schedule-review .session-cal-positioned-session .vertical-event-block,
-.session-enrollment-calendar-dialog--class-schedule-review .session-cal-positioned-session .event-block {
+.session-enrollment-calendar-dialog--class-schedule-review .single-day-list .session-cal-class-review-list-card {
   cursor: context-menu;
+}
+
+.session-enrollment-calendar-dialog--class-schedule-review .session-cal-positioned-session .is-review-read-only,
+.session-enrollment-calendar-dialog--class-schedule-review .single-day-list .is-review-read-only {
+  cursor: default;
 }
 
 .session-enrollment-calendar-dialog--class-schedule-review .is-partial-class-review-compact {
@@ -802,8 +807,7 @@ body.is-schedule-draft-moving [data-event-type="schedule_draft"][data-session-id
   transform-origin: top right;
 }
 
-.session-enrollment-calendar-dialog--class-schedule-review .session-cal-class-review-time,
-.session-enrollment-calendar-dialog--class-schedule-review .session-cal-class-review-list-time {
+.session-enrollment-calendar-dialog--class-schedule-review .session-cal-class-review-time {
   font-size: 0.5rem;
   line-height: 1.05;
   font-weight: 600;
@@ -819,10 +823,10 @@ body.is-schedule-draft-moving [data-event-type="schedule_draft"][data-session-id
   letter-spacing: -0.02em;
 }
 
-.session-enrollment-calendar-dialog--class-schedule-review .session-cal-class-review-list-card {
+.session-enrollment-calendar-dialog--class-schedule-review .single-day-list .session-cal-class-review-list-card {
   padding: 0.25rem 0.35rem;
-  cursor: context-menu;
-  position: relative;
+  gap: 0.15rem;
+  min-height: 1.7rem;
 }
 
 body.session-enrollment-calendar-modal-open #scheduleSessionContextInfoModal.show,
@@ -947,6 +951,17 @@ body.session-enrollment-calendar-modal-open #scheduleBulkSessionDeleteModal.show
   flex-direction: unset;
   min-height: 100%;
   height: auto;
+}
+
+@media (max-width: 991.98px) {
+  #sessionEnrollmentCalendarModal .session-enrollment-calendar-dialog--class-schedule-review .session-cal-four-week-quad .session-cal-week-stack {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+#sessionEnrollmentCalendarModal .session-enrollment-calendar-dialog--class-schedule-review .session-cal-four-week-quad .session-cal-day-cell,
+#sessionEnrollmentCalendarModal .session-enrollment-calendar-dialog--class-schedule-review .session-cal-four-week-quad .session-cal-day-header {
+  min-width: 0;
 }
 
 #sessionEnrollmentCalendarModal .session-enrollment-calendar-host.session-cal-four-week-quad .session-cal-week-row {

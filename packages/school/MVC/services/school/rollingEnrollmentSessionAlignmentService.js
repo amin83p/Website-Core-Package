@@ -922,7 +922,13 @@ function isTargetSessionCountEnforced(targetSessionCount = 0) {
   return target >= 1;
 }
 
-async function appendBatchSessions({ classData, batchSpec = {}, reqUser, extendCycleEndDate = false } = {}) {
+async function appendBatchSessions({
+  classData,
+  batchSpec = {},
+  reqUser,
+  extendCycleEndDate = false,
+  skipClassCycleUpdate = false
+} = {}) {
   if (!classData?.id) throw new Error('classData.id is required.');
   const schoolDataService = resolveSchoolDataService();
   const existingSessions = await schoolDataService.getClassSessions(classData.id, reqUser);
@@ -949,21 +955,26 @@ async function appendBatchSessions({ classData, batchSpec = {}, reqUser, extendC
   let cycleEndDateExtended = false;
 
   if (proposedCycleEndDate && proposedCycleEndDate !== previousCycleEndDate) {
-    if (!extendCycleEndDate) {
+    if (skipClassCycleUpdate) {
+      /* Master Schedule saves sessions without mutating class cycle dates. */
+    } else if (!extendCycleEndDate) {
       throw new Error(`New sessions extend beyond the cycle end date (${previousCycleEndDate || 'not set'}). Confirm cycle extension to add sessions through ${proposedCycleEndDate}.`);
+    } else {
+      workingClassData = await schoolDataService.updateData('classes', classData.id, {
+        cycleEndDate: proposedCycleEndDate
+      }, reqUser);
+      cycleEndDateExtended = true;
     }
-    workingClassData = await schoolDataService.updateData('classes', classData.id, {
-      cycleEndDate: proposedCycleEndDate
-    }, reqUser);
-    cycleEndDateExtended = true;
   }
 
-  assertRollingSessionsWithinCycleWindowOrThrow({
-    registrationMode: workingClassData?.registrationMode,
-    cycleStartDate: workingClassData?.cycleStartDate,
-    cycleEndDate: workingClassData?.cycleEndDate,
-    sessions: nextSessions
-  });
+  if (!skipClassCycleUpdate) {
+    assertRollingSessionsWithinCycleWindowOrThrow({
+      registrationMode: workingClassData?.registrationMode,
+      cycleStartDate: workingClassData?.cycleStartDate,
+      cycleEndDate: workingClassData?.cycleEndDate,
+      sessions: nextSessions
+    });
+  }
 
   const saved = await schoolDataService.saveClassSessions(classData.id, nextSessions, reqUser);
   return {
@@ -1169,8 +1180,20 @@ async function previewGapBatchSessions({ classData, batchSpec = {}, reqUser, add
   };
 }
 
-async function commitGapBatchSessions({ classData, batchSpec = {}, reqUser, extendCycleEndDate = false } = {}) {
-  return appendBatchSessions({ classData, batchSpec, reqUser, extendCycleEndDate });
+async function commitGapBatchSessions({
+  classData,
+  batchSpec = {},
+  reqUser,
+  extendCycleEndDate = false,
+  skipClassCycleUpdate = false
+} = {}) {
+  return appendBatchSessions({
+    classData,
+    batchSpec,
+    reqUser,
+    extendCycleEndDate,
+    skipClassCycleUpdate
+  });
 }
 
 function sanitizeStagedSessionRow(session = {}, index = 0) {
@@ -1316,7 +1339,8 @@ async function commitStagedSessions({
   classData,
   sessionsToAdd = [],
   reqUser,
-  extendCycleEndDate = false
+  extendCycleEndDate = false,
+  skipClassCycleUpdate = false
 } = {}) {
   if (!classData?.id) throw new Error('classData.id is required.');
   const parsedRows = parsePendingStagedSessions({ pendingStagedSessions: sessionsToAdd });
@@ -1386,21 +1410,26 @@ async function commitStagedSessions({
   let cycleEndDateExtended = false;
 
   if (proposedCycleEndDate && proposedCycleEndDate !== previousCycleEndDate) {
-    if (!extendCycleEndDate) {
+    if (skipClassCycleUpdate) {
+      /* Master Schedule saves sessions without mutating class cycle dates. */
+    } else if (!extendCycleEndDate) {
       throw new Error(`New sessions extend beyond the cycle end date (${previousCycleEndDate || 'not set'}). Confirm cycle extension to add sessions through ${proposedCycleEndDate}.`);
+    } else {
+      workingClassData = await schoolDataService.updateData('classes', classData.id, {
+        cycleEndDate: proposedCycleEndDate
+      }, reqUser);
+      cycleEndDateExtended = true;
     }
-    workingClassData = await schoolDataService.updateData('classes', classData.id, {
-      cycleEndDate: proposedCycleEndDate
-    }, reqUser);
-    cycleEndDateExtended = true;
   }
 
-  assertRollingSessionsWithinCycleWindowOrThrow({
-    registrationMode: workingClassData?.registrationMode,
-    cycleStartDate: workingClassData?.cycleStartDate,
-    cycleEndDate: workingClassData?.cycleEndDate,
-    sessions: working
-  });
+  if (!skipClassCycleUpdate) {
+    assertRollingSessionsWithinCycleWindowOrThrow({
+      registrationMode: workingClassData?.registrationMode,
+      cycleStartDate: workingClassData?.cycleStartDate,
+      cycleEndDate: workingClassData?.cycleEndDate,
+      sessions: working
+    });
+  }
 
   const createdKeys = new Set(created.map((row) => sessionScheduleKey(row)).filter((key) => key && key !== '||'));
   const previousIdsByKey = new Map(

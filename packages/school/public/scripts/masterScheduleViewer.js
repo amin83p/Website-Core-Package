@@ -9581,83 +9581,59 @@ if (canLoadAllSchedules) {
         return `<div class="event-meta session-cal-class-review-time" aria-label="${escapeHtml(rangeLabel)}"><span class="session-cal-class-review-time-line">${escapeHtml(compactStart)}–${escapeHtml(compactEnd)}</span></div>`;
     }
 
-    function buildSchedulePartialClassReviewCompactInner(ev, layout = {}, orientation = 'vertical') {
+    function buildScheduleReviewSessionCardHtml(event, layout = {}) {
+        const isDraft = event.isStaged === true;
+        const ev = isDraft ? { ...event, isDraft: true } : event;
+        const list = layout.mode === 'singleDay';
+        const canSelectSaved = !layout.readOnly && layout.savedSelection === true;
+        const draftMenu = isDraft && !layout.readOnly ? global.ScheduleDraftSessionMenu : null;
         const scd = window.ScheduleCompletionDisplay;
-        const cssClass = scheduleEventRoleClass(ev);
-        const scan = scd ? scd.resolveScheduleCompletionScan(ev, sessionStatusMetaMap) : null;
-        const isTimeline = orientation === 'timeline';
-        const baseTag = isTimeline ? 'event-block' : 'vertical-event-block';
-        const overlapLaneClass = Number(layout?.trackCount || 1) > 1 ? ' is-schedule-overlap-lane' : '';
-        const blockClasses = scd
-            ? scd.buildScheduleBlockClasses(scan, `${baseTag} ${cssClass}${overlapLaneClass} is-partial-class-review-compact`)
-            : `${baseTag} ${cssClass}${overlapLaneClass} is-partial-class-review-compact`;
-        const selectedClass = buildScheduleSessionSelectedClass(ev);
-        const unselectableClass = buildScheduleSessionUnselectableClass(ev);
-        const mutedClass = buildScheduleClassFilterMutedClass(ev);
-        const clickHandler = buildScheduleSessionBlockClickHandler(ev);
-        const selectionControl = buildScheduleSelectionControlHtml(ev, { corner: 'top-right' });
+        const scan = scd?.resolveScheduleCompletionScan(ev, sessionStatusMetaMap);
+        const base = list ? 'session-day-card session-cal-class-review-list-card' : 'vertical-event-block';
+        const classes = [base, scheduleEventRoleClass(ev), 'is-partial-class-review-compact'];
+        if (layout.readOnly) classes.push('is-review-read-only');
+        if (Number(layout.trackCount || 1) > 1) classes.push('is-schedule-overlap-lane');
+        if (isDraft) {
+            classes.push(list ? 'is-staged' : 'session-enrollment-block is-staged');
+            if (draftMenu?.isDraftSelected?.(ev)) classes.push('is-session-selected is-draft-selected');
+        } else if (canSelectSaved) {
+            classes.push(buildScheduleSessionSelectedClass(ev), buildScheduleSessionUnselectableClass(ev), buildScheduleClassFilterMutedClass(ev));
+        }
+        const baseClasses = classes.filter(Boolean).join(' ');
+        const blockClasses = scd ? scd.buildScheduleBlockClasses(scan, baseClasses) : baseClasses;
+        const selection = draftMenu?.buildDraftSelectHtml?.(ev)
+            || (canSelectSaved ? buildScheduleSelectionControlHtml(ev, { corner: 'top-right' }) : '');
+        const resize = draftMenu && !list ? buildScheduleDraftResizeHandlesHtml() : '';
+        const draftLabel = isDraft ? `<span class="session-block-status${list ? ' session-block-status-inline' : ''}">Staged</span>` : '';
+        const draftEnrollment = draftMenu?.buildScheduleDraftEnrollmentBadge?.(ev) || '';
+        const studentLabel = scheduleEventShowsOneOnOneStudentName(ev) ? resolveScheduleSoloStudentDisplayName(ev) : '';
         const tipLabel = buildScheduleEventTooltip(ev, sessionStatusMetaMap, scan);
         const tipStyle = scheduleStatusTipStyle(ev, sessionStatusMetaMap);
-        const compactStudentLabel = scheduleEventShowsOneOnOneStudentName(ev)
-            ? resolveScheduleSoloStudentDisplayName(ev)
-            : '';
-        const inset = isTimeline ? 'position:absolute;inset:2px 2px 2px 2px;' : 'position:absolute;inset:2px;';
+        const style = mergeScheduleBlockLayoutStyle(list ? '' : 'position:absolute;inset:2px;', scan);
+        let sessionAttrs = '';
+        if (!layout.readOnly) {
+            sessionAttrs = !isDraft && canSelectSaved
+                ? buildScheduleSessionContextDataAttrs(ev)
+                : `data-session-id="${escapeHtml(ev.sessionId)}"`;
+            if (isDraft) sessionAttrs += ' data-session-kind="staged"';
+        }
         return `
-            <div class="${blockClasses}${selectedClass}${unselectableClass}${mutedClass}"
-                 style="${mergeScheduleBlockLayoutStyle(inset, scan)}"
-                 ${buildScheduleSessionContextDataAttrs(ev)}
+            <div class="${blockClasses}" style="${style}" ${sessionAttrs}
                  data-tip="${escapeHtml(tipLabel)}"
                  data-tip-bg="${escapeHtml(tipStyle.bg)}"
                  data-tip-fg="${escapeHtml(tipStyle.fg)}"
                  data-tip-border="${escapeHtml(tipStyle.border)}"
                  aria-label="${escapeHtml(tipLabel)}"
-                 tabindex="0"
-                 ${clickHandler}>
-                 ${selectionControl}
+                 ${layout.readOnly ? `title="${escapeHtml(tipLabel)}"` : ''}
+                 ${layout.readOnly ? '' : 'tabindex="0"'}>
+                 ${selection}${resize}${draftLabel}${draftEnrollment}
                  ${buildSchedulePartialClassReviewTimeHtml(ev.start, ev.end)}
-                 ${compactStudentLabel ? `<div class="schedule-event-title session-cal-class-review-student">${escapeHtml(compactStudentLabel)}</div>` : ''}
-            </div>
-        `;
-    }
-
-    function buildSchedulePartialClassReviewListDayCardHtml(ev) {
-        const scd = window.ScheduleCompletionDisplay;
-        const cssClass = scheduleEventRoleClass(ev);
-        const scan = scd ? scd.resolveScheduleCompletionScan(ev, sessionStatusMetaMap) : null;
-        const rowClasses = scd
-            ? scd.buildScheduleBlockClasses(scan, `session-day-card session-cal-class-review-list-card ${cssClass} is-partial-class-review-compact`)
-            : `session-day-card session-cal-class-review-list-card ${cssClass} is-partial-class-review-compact`;
-        const selectedClass = buildScheduleSessionSelectedClass(ev);
-        const unselectableClass = buildScheduleSessionUnselectableClass(ev);
-        const mutedClass = buildScheduleClassFilterMutedClass(ev);
-        const selectionControl = buildScheduleSelectionControlHtml(ev, { corner: 'top-right' });
-        const tipLabel = buildScheduleEventTooltip(ev, sessionStatusMetaMap, scan);
-        const tipStyle = scheduleStatusTipStyle(ev, sessionStatusMetaMap);
-        const compactStart = formatScheduleCompactClock(ev?.start);
-        const compactEnd = formatScheduleCompactClock(ev?.end);
-        const compactTime = (!compactEnd || compactEnd === compactStart)
-            ? (compactStart || '-')
-            : `${compactStart}–${compactEnd}`;
-        return `
-            <div class="${rowClasses}${selectedClass}${unselectableClass}${mutedClass}"
-                 ${buildScheduleSessionContextDataAttrs(ev)}
-                 data-tip="${escapeHtml(tipLabel)}"
-                 data-tip-bg="${escapeHtml(tipStyle.bg)}"
-                 data-tip-fg="${escapeHtml(tipStyle.fg)}"
-                 data-tip-border="${escapeHtml(tipStyle.border)}"
-                 aria-label="${escapeHtml(tipLabel)}"
-                 tabindex="0">
-                ${selectionControl}
-                <div class="session-cal-class-review-list-time"><span class="session-cal-class-review-time-line">${escapeHtml(compactTime)}</span></div>
+                 ${studentLabel ? `<div class="schedule-event-title session-cal-class-review-student">${escapeHtml(studentLabel)}</div>` : ''}
             </div>
         `;
     }
 
     function buildSchedulePositionedBlockHtml(ev, layout = {}) {
-        if (layout?.partialClassReviewCompact === true) {
-            const mode = String(layout?.mode || '').trim();
-            return buildSchedulePartialClassReviewCompactInner(ev, layout, mode === 'timeline' ? 'timeline' : 'vertical');
-        }
         const mode = String(layout?.mode || '').trim();
         if (mode === 'timeline' && layout?.horizontalTimelineCompact === true) {
             return buildScheduleHorizontalCompactBlockInner(ev, layout);
@@ -9922,7 +9898,6 @@ if (canLoadAllSchedules) {
         '#visualDisplayArea .cal-session-chip[data-tip]',
         '#sessionEnrollmentCalendarHost .event-block[data-tip]',
         '#sessionEnrollmentCalendarHost .vertical-event-block[data-tip]',
-        '#sessionEnrollmentCalendarHost .session-cal-class-review-list-card[data-tip]',
         '#sessionEnrollmentCalendarHost .session-day-card[data-tip]'
     ].join(', ');
 
@@ -10405,6 +10380,7 @@ if (canLoadAllSchedules) {
             showBootstrapModal: showScheduleBootstrapModal,
             hideBootstrapModal: hideScheduleBootstrapModal,
             refreshScheduleViewWithHolidays,
+            reloadLoadedSchedulePersons,
             applyScheduleSessionChangesInView
         });
     }
@@ -10548,11 +10524,7 @@ if (canLoadAllSchedules) {
         global.MasterScheduleViewerSessionContext = {
             showFromPartialModal: showScheduleSessionContextMenuFromPartialModal,
             resolveSavedSession: resolveScheduleContextEventBySessionRef,
-            buildPositionedBlockHtml: (ev, layout = {}) => buildSchedulePositionedBlockHtml(ev, {
-                ...layout,
-                partialClassReviewCompact: true
-            }),
-            buildListDayCardHtml: buildSchedulePartialClassReviewListDayCardHtml
+            buildReviewSessionCardHtml: buildScheduleReviewSessionCardHtml
         };
     }
     void initializeScheduleViewer();

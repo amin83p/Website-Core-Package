@@ -281,7 +281,7 @@
               classId,
               classLabel,
               sessionIds,
-              extendCycleEndDate: true
+              extendCycleEndDate: false
             });
             remappedEnrollmentEntries = remapEnrollmentEntriesAfterSessionCommit(enrollmentEntries, commitResult);
             if (typeof deps.replacePendingEnrollStudentsForClass === 'function' && remappedEnrollmentEntries.length) {

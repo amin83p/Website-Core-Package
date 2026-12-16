@@ -3,6 +3,7 @@ const { requireCoreModule, resolveCoreRoot } = require('../../services/school/sc
 const fs = require('fs').promises;
 const fsSync = require('fs');
 const path = require('path');
+const { assertSchoolWriteExpectation } = require('../../utils/schoolWriteExpectation');
 const { queueWrite } = requireCoreModule('MVC/models/fileQueue');
 const finalGradesWorkflowService = require('../../services/school/finalGradesWorkflowService');
 const uploadStorage = requireCoreModule('MVC/services/uploadStorageService');
@@ -392,13 +393,13 @@ async function addClass(item, options = {}) {
 }
 
 async function updateClass(id, updates, options = {}) {
-  void options;
   return await queueWrite(async () => {
     const list = await getAllClasses();
     const index = list.findIndex(c => String(c.id) === String(id));
     if (index === -1) throw new Error('Class not found');
 
     const current = list[index];
+    assertSchoolWriteExpectation(current, options.expectedCurrentFields);
     const merged = sanitizeClassBasic({ ...current, ...updates });
 
     const validity = validateData(merged);

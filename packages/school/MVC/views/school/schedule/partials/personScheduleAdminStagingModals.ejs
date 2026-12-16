@@ -6,6 +6,7 @@
   const includeTeacherClassPickerModal = (typeof showTeacherClassListModal !== 'undefined' && showTeacherClassListModal === true)
     || (typeof includeClassCreateFromTemplateModal !== 'undefined' && includeClassCreateFromTemplateModal === true);
 %>
+<%- include('school/partials/sessionEnrollmentCalendarModal') %>
 <% if (canDragCreateSessions) { %>
 <%- include('school/partials/scheduleDraftSessionContextMenu') %>
 
@@ -60,7 +61,6 @@
   </div>
 </div>
 
-<%- include('school/partials/sessionEnrollmentCalendarModal') %>
 <%- include('school/schedule/partials/scheduleSaveDraftWorkModal') %>
 
 <div id="scheduleSavedBulkEditOverlay" class="session-enrollment-stage-overlay d-none" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="scheduleSavedBulkEditOverlayTitle">

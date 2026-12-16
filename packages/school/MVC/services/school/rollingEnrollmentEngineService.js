@@ -161,6 +161,8 @@ function normalizeEnrollmentEngineRequest(input = {}, classData = null) {
     sessionsToCreate,
     plannedNotApplicableSessionIds,
     extendCycleEndDate: parseBoolean(input.extendCycleEndDate, false),
+    skipClassCycleUpdate: parseBoolean(input.skipClassCycleUpdate, false)
+      || String(input.enrollmentSource || '').trim().toLowerCase() === 'master_schedule',
     pendingGapBatch: rollingEnrollmentSessionAlignmentService.parseGapBatchSpec(input),
     funder,
     status: resolvedStatus,
@@ -377,6 +379,7 @@ async function commitSessionsBeforeEnrollment({
       classData,
       sessionsToAdd: sessionsToCreate,
       extendCycleEndDate: normalized.extendCycleEndDate === true,
+      skipClassCycleUpdate: normalized.skipClassCycleUpdate === true,
       reqUser
     });
 
@@ -430,6 +433,7 @@ async function commitSessionsBeforeEnrollment({
     classData,
     batchSpec,
     extendCycleEndDate: batchSpec.extendCycleEndDate === true || normalized.extendCycleEndDate === true,
+    skipClassCycleUpdate: normalized.skipClassCycleUpdate === true,
     reqUser
   });
 

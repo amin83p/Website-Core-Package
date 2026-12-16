@@ -569,14 +569,20 @@ const schoolDataService = {
     return sessions;
   },
 
-  saveClassSessions: async (classId, sessions, requestingUser = null, accessContext = null) => {
+  saveClassSessions: async (classId, sessions, requestingUser = null, accessContext = null, options = {}) => {
     const cls = await schoolDataService.getDataById('classes', classId, requestingUser, accessContext);
     if (!cls) throw new Error('Class not found or inaccessible.');
     const sessionIdService = require('./sessionIdService');
-    const ensured = sessionIdService.ensureClassSessionIds(classId, Array.isArray(sessions) ? sessions : []);
+    const rows = Array.isArray(sessions) ? sessions : [];
+    if (options.preserveSessionIds && (
+      rows.some((row) => !sessionIdService.resolveSessionId(row)) || sessionIdService.findDuplicateSessionIds(rows).length
+    )) {
+      throw new Error('Resolve missing or duplicate session IDs before updating this schedule.');
+    }
+    const nextSessions = options.preserveSessionIds ? rows : sessionIdService.ensureClassSessionIds(classId, rows).sessions;
     const updated = await schoolDataService.updateData('classes', classId, {
-      sessions: ensured.sessions
-    }, requestingUser);
+      sessions: nextSessions
+    }, requestingUser, options);
     return Array.isArray(updated?.sessions) ? updated.sessions : [];
   },
 

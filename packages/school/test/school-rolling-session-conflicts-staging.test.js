@@ -494,6 +494,54 @@ test('commitStagedSessions creates same-day session when times do not overlap', 
   assert.equal(savedSessions?.[1]?.startTime, '09:00');
 });
 
+test('commitStagedSessions with skipClassCycleUpdate saves sessions without updating class cycle', async (t) => {
+  const originalGetSessions = schoolDataService.getClassSessions;
+  const originalSaveSessions = schoolDataService.saveClassSessions;
+  const originalUpdateData = schoolDataService.updateData;
+  let updateCalled = false;
+  let savedSessions = null;
+
+  schoolDataService.getClassSessions = async () => ([]);
+  schoolDataService.saveClassSessions = async (_classId, sessions) => {
+    savedSessions = sessions;
+    return sessions;
+  };
+  schoolDataService.updateData = async () => {
+    updateCalled = true;
+    return {};
+  };
+
+  t.after(() => {
+    schoolDataService.getClassSessions = originalGetSessions;
+    schoolDataService.saveClassSessions = originalSaveSessions;
+    schoolDataService.updateData = originalUpdateData;
+  });
+
+  const result = await alignmentService.commitStagedSessions({
+    classData: {
+      id: 'CLASS_01',
+      orgId: 'ORG_01',
+      registrationMode: 'rolling',
+      cycleStartDate: '2026-01-01',
+      cycleEndDate: '2026-03-31'
+    },
+    sessionsToAdd: [{
+      date: '2026-04-10',
+      startTime: '09:00',
+      endTime: '10:00',
+      delivery: { deliveredBy: 'PERSON_01' }
+    }],
+    skipClassCycleUpdate: true,
+    reqUser: { activeOrgId: 'ORG_01' }
+  });
+
+  assert.equal(updateCalled, false);
+  assert.equal(result.cycleEndDateExtended, false);
+  assert.equal(result.newCycleEndDate, '2026-03-31');
+  assert.equal(savedSessions?.length, 1);
+  assert.equal(savedSessions?.[0]?.date, '2026-04-10');
+});
+
 test('postCommitStagedSessions blocks duplicate class dates before commit', () => {
   const stagedCommitSource = fs.readFileSync(
     path.join(__dirname, '../MVC/services/school/scheduleStagedCommitService.js'),
@@ -504,6 +552,7 @@ test('postCommitStagedSessions blocks duplicate class dates before commit', () =
     'utf8'
   );
   assert.match(stagedCommitSource, /findDuplicateClassSessionConflicts/);
+  assert.match(stagedCommitSource, /skipClassCycleUpdate:\s*true/);
   assert.match(stagedCommitSource, /buildDuplicateClassDateMessage/);
   assert.match(controllerSource, /scheduleStagedCommitService\.precheckStagedSessionsForCommit/);
 });

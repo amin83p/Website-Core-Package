@@ -67,7 +67,7 @@ test('stage modal start date is wired in enrollment and schedule staging scripts
 test('calendar modal supports partial mode and shared helpers', () => {
   const modalSource = read('public/scripts/sessionEnrollmentCalendarModal.js');
   assert.match(modalSource, /function isPartialMode\(\)/);
-  assert.match(modalSource, /buildPartialPickerData/);
+  assert.match(modalSource, /buildScheduleReviewData/);
   assert.match(modalSource, /collectHolidayDatesForRange/);
   assert.match(modalSource, /Review staged sessions/);
   assert.match(modalSource, /Apply to schedule/);
@@ -93,7 +93,7 @@ test('person schedule wires class picker, partial calendar, and draft events', (
   assert.match(view, /scheduleClassPickerModal/);
   assert.match(source, /openScheduleClassPickerModal/);
   assert.match(source, /SessionEnrollmentCalendarModal\.open/);
-  assert.match(source, /mode:\s*'partial'/);
+  assert.match(source, /mode:\s*'scheduleReview'/);
   assert.match(source, /draftEventsByPersonId/);
   assert.match(source, /is-schedule-draft/);
   assert.match(source, /computeStagedSessionsViewRange/);
@@ -178,10 +178,10 @@ test('applyDraftStagedSessionsToSchedule clears preset range chip for padded dat
   assert.match(body, /setActiveRangeChip\(''\)/);
 });
 
-test('buildPartialPickerData excludes synced draft events from existingEvents', () => {
+test('shared review data excludes synced draft events from existingEvents', () => {
   const modalSource = read('public/scripts/sessionEnrollmentCalendarModal.js');
-  const fnMatch = modalSource.match(/function buildPartialPickerData\(options = \{\}\) \{[\s\S]*?\n  \}/);
-  assert.ok(fnMatch, 'buildPartialPickerData should exist');
+  const fnMatch = modalSource.match(/function buildScheduleReviewData\(options = \{\}\) \{[\s\S]*?\n  \}/);
+  assert.ok(fnMatch, 'buildScheduleReviewData should exist');
   assert.match(fnMatch[0], /stagedSessionIds/);
   assert.match(fnMatch[0], /ev\?\.isDraft !== true/);
 });
@@ -190,8 +190,9 @@ test('openPartialStagedSessionsReviewModal passes non-draft existing events to p
   const staging = read('public/scripts/masterScheduleViewerStaging.js');
   assert.match(
     staging,
-    /function openPartialStagedSessionsReviewModal[\s\S]*filter\(\(ev\) => ev\?\.isDraft !== true\)/
+    /function openPartialStagedSessionsReviewModal[\s\S]*resolveExistingEvents = \(\) => collectSavedClassReviewEvents[\s\S]*existingEvents: resolveExistingEvents\(\)/
   );
+  assert.match(staging, /function collectSavedClassReviewEvents[\s\S]*\.filter\(isSavedClassSessionEvent\)/);
 });
 
 test('master schedule keeps stacked multi-week height for padded staged ranges', () => {
@@ -209,8 +210,8 @@ test('partial modal scrolls to first staged session week on open and prompts mas
   assert.match(modalSource, /onClose: options\.onClose/);
   assert.match(modalSource, /onClose\(closeInfo\)/);
   assert.match(modalSource, /anchorDate/);
-  assert.match(modalSource, /partialClassScheduleReview === true[\s\S]*MasterScheduleViewerSessionContext/);
-  assert.match(modalSource, /buildPartialClassScheduleReviewBlockHtml/);
+  assert.match(modalSource, /calendarOptions\.buildPositionedBlockHtml = buildScheduleReviewCardHtml/);
+  assert.match(modalSource, /calendarOptions\.buildListDayCardHtml = \(event\) => buildScheduleReviewCardHtml/);
   assert.match(modalSource, /filterNoEnrollmentOnly/);
   assert.match(modalSource, /hasExpectedEnrollment === false/);
   assert.match(modalSource, /hasExpectedEnrollment: ev\?\.hasExpectedEnrollment !== false/);

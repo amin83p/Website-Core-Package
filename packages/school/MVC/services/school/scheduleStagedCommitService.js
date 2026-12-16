@@ -89,13 +89,14 @@ async function precheckStagedSessionsForCommit({
 async function commitStagedSessionsToClass({
   classData,
   pendingStagedSessions,
-  extendCycleEndDate,
+  extendCycleEndDate: _extendCycleEndDate,
   reqUser
 }) {
   return rollingEnrollmentSessionAlignmentService.commitStagedSessions({
     classData,
     sessionsToAdd: pendingStagedSessions,
-    extendCycleEndDate: extendCycleEndDate === true,
+    extendCycleEndDate: false,
+    skipClassCycleUpdate: true,
     reqUser
   });
 }

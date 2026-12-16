@@ -6,9 +6,12 @@
 
     const state = {
       scope: null,
+      scopeRequestId: 0,
       mode: 'scope',
       shiftPreview: null,
-      shiftPreviewStale: true,
+      shiftRequestId: 0,
+      shiftPreviewBusy: false,
+      shiftApplyBusy: false,
       transferPreview: null,
       transferPreviewStale: true,
       teacherPersonId: '',
@@ -40,7 +43,7 @@
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.status !== 'success') {
-        throw new Error(data.message || `Request failed (${res.status}).`);
+        throw Object.assign(new Error(data.message || `Request failed (${res.status}).`), { preview: data.data });
       }
       return data;
     }
@@ -85,10 +88,20 @@
       shiftApplyBtn?.classList.toggle('d-none', !isShift);
       transferPreviewBtn?.classList.toggle('d-none', !isTransfer);
       transferApplyBtn?.classList.toggle('d-none', !isTransfer);
-      if (shiftApplyBtn) {
-        const ready = state.shiftPreview?.canContinue && !state.shiftPreviewStale;
-        shiftApplyBtn.disabled = !ready;
+      const applying = state.shiftApplyBusy;
+      if (shiftPreviewBtn) {
+        shiftPreviewBtn.disabled = state.shiftPreviewBusy || applying;
+        shiftPreviewBtn.textContent = state.shiftPreviewBusy ? 'Checking sessions…' : state.shiftPreview?.blockers?.length
+          ? 'Recheck and preview' : 'Preview changes';
       }
+      if (shiftApplyBtn) {
+        shiftApplyBtn.disabled = !state.shiftPreview?.canContinue || !state.shiftPreview?.previewHash || applying;
+        shiftApplyBtn.textContent = applying ? 'Applying…' : 'Approve and apply';
+      }
+      const shiftFields = qs('scheduleOneOnOneAdjustShiftFields');
+      if (shiftFields) shiftFields.inert = applying;
+      const back = qs('btn_scheduleOneOnOneAdjustBackFromShift');
+      if (back) back.disabled = applying;
       if (transferApplyBtn) {
         const ready = state.transferPreview?.canContinue && !state.transferPreviewStale
           && state.transferPreview?.previewHash;
@@ -105,35 +118,39 @@
     }
 
     function renderScope(scope) {
+      const rows = Array.isArray(scope.sessionsInScope) ? scope.sessionsInScope : [];
       const capParts = [];
       if (scope.targetHours) capParts.push(`${scope.targetHours} hr`);
       if (scope.targetSessionCount) capParts.push(`${scope.targetSessionCount} sessions`);
-      const capLabel = capParts.length ? capParts.join(' · ') : 'Open / date window';
+      const capLabel = capParts.length ? capParts.join(' · ') : (scope.enrollmentEndDate ? 'Date window' : 'Open-ended');
       const endLabel = scope.enrollmentEndDate ? formatDate(scope.enrollmentEndDate) : 'Open';
-      const first = scope.firstSessionInScope?.date ? formatDate(scope.firstSessionInScope.date) : '—';
-      const last = scope.lastSessionInScope?.date ? formatDate(scope.lastSessionInScope.date) : '—';
+      const first = formatDate(scope.firstSessionInScope?.date);
+      const last = formatDate(scope.lastSessionInScope?.date);
+      const plannedRange = [first, last !== first ? last : ''].filter(Boolean).join(' → ');
+      const plannedSessions = [String(rows.length), plannedRange].filter(Boolean).join(' · ');
       const summary = qs('scheduleOneOnOneAdjustScopeSummary');
       if (summary) {
+        const fields = [
+          ['Enrollment', `${formatDate(scope.enrollmentStartDate)} → ${endLabel}`],
+          ['Cap', capLabel],
+          ['Sessions in plan', plannedSessions]
+        ];
         summary.innerHTML = `
-          <div><span class="text-muted">Student:</span> <strong>${escapeHtml(scope.studentLabel)}</strong></div>
-          <div><span class="text-muted">Class:</span> <strong>${escapeHtml(scope.classTitle)}</strong>${scope.teacherName ? ` · ${escapeHtml(scope.teacherName)}` : ''}</div>
-          <div><span class="text-muted">Enrollment:</span> ${formatDate(scope.enrollmentStartDate)} → ${endLabel}</div>
-          <div><span class="text-muted">Cap:</span> ${escapeHtml(capLabel)}</div>
-          <div><span class="text-muted">Sessions in plan:</span> ${first} → ${last} (${scope.sessionsInScope?.length || 0})</div>`;
+          <div class="pb-2 mb-2 border-bottom">
+            <h6 class="mb-1 fs-5">${escapeHtml(scope.studentLabel)}</h6>
+            <div class="text-muted">${escapeHtml([scope.classTitle, scope.teacherName].filter(Boolean).join(' · '))}</div>
+          </div>
+          <dl class="row row-cols-1 row-cols-md-3 g-2 mb-0">
+            ${fields.map(([label, value]) => `<div class="col"><dt class="fw-normal text-muted">${label}</dt><dd class="fw-semibold mb-0">${escapeHtml(value)}</dd></div>`).join('')}
+          </dl>`;
       }
-      const tbody = qs('scheduleOneOnOneAdjustSessionsTbody');
-      if (tbody) {
-        const rows = Array.isArray(scope.sessionsInScope) ? scope.sessionsInScope : [];
-        tbody.innerHTML = rows.map((row) => `
-          <tr>
-            <td>${escapeHtml(formatDate(row.date))}</td>
-            <td>${escapeHtml(clean(row.startTime))}${row.endTime ? ` – ${escapeHtml(clean(row.endTime))}` : ''}</td>
-            <td class="text-muted small">${escapeHtml(clean(row.sessionId))}</td>
-          </tr>`).join('');
-      }
+      const viewSessionsBtn = qs('btn_scheduleOneOnOneAdjustViewSessions');
+      if (viewSessionsBtn) viewSessionsBtn.disabled = rows.length === 0;
       const note = qs('scheduleOneOnOneAdjustScopeNote');
       if (note) {
-        let text = 'This span is calculated from the enrollment start through the student’s session cap.';
+        let text = capParts.length
+          ? 'The plan includes eligible sessions up to the enrollment cap.'
+          : 'The plan includes eligible sessions within the enrollment dates.';
         if (scope.clickedSessionInScope === false) {
           text += ' The session you opened is outside the computed plan; confirm enrollment in Rolling Enrollment if needed.';
         }
@@ -144,18 +161,202 @@
       }
     }
 
+    function showEnrollmentSessions() {
+      const scope = state.scope;
+      const rows = scope?.sessionsInScope;
+      if (!Array.isArray(rows) || !rows.length) return;
+      const modalEl = qs('scheduleOneOnOneEnrollmentAdjustModal');
+      if (!modalEl?.classList.contains('show')) return;
+      const calendarModal = global.SessionEnrollmentCalendarModal;
+      if (typeof calendarModal?.open !== 'function' || !qs('sessionEnrollmentCalendarModal')) {
+        void deps.uiAlert?.('The session calendar is unavailable.', 'Adjust Enrollment', { icon: 'warning' });
+        return;
+      }
+      const openPreview = () => calendarModal.open({
+        mode: 'scheduleReview',
+        reviewKind: 'enrollment',
+        classId: scope.classId,
+        classLabel: scope.classTitle,
+        studentLabel: scope.studentLabel,
+        startDate: scope.enrollmentStartDate,
+        endDate: scope.enrollmentEndDate,
+        existingEvents: rows.map((row) => ({
+          ...row,
+          classId: scope.classId,
+          title: scope.classTitle,
+          teacherName: scope.teacherName,
+          soloStudentName: scope.studentLabel,
+          isOneOnOneClass: true,
+          role: 'teacher'
+        })),
+        onClose: () => {
+          if (state.scope !== scope) return;
+          modalEl.addEventListener('shown.bs.modal', () => qs('btn_scheduleOneOnOneAdjustViewSessions')?.focus(), { once: true });
+          deps.showBootstrapModal?.(modalEl);
+        }
+      });
+      modalEl.addEventListener('hidden.bs.modal', openPreview, { once: true });
+      deps.hideBootstrapModal?.(modalEl);
+      if (modalEl.classList.contains('show')) modalEl.removeEventListener('hidden.bs.modal', openPreview);
+    }
+
     function resetShiftPreview() {
+      state.shiftRequestId += 1;
       state.shiftPreview = null;
-      state.shiftPreviewStale = true;
+      state.shiftPreviewBusy = false;
       setAlert('scheduleOneOnOneAdjustShiftBlockers', [], 'danger');
-      setAlert('scheduleOneOnOneAdjustShiftWarnings', [], 'warning');
       const summary = qs('scheduleOneOnOneAdjustShiftPreviewSummary');
       if (summary) {
         summary.classList.add('d-none');
         summary.textContent = '';
       }
+      const viewBtn = qs('btn_scheduleOneOnOneAdjustViewShiftPreview');
+      if (viewBtn) {
+        viewBtn.classList.add('d-none');
+        viewBtn.disabled = true;
+      }
       qs('scheduleOneOnOneAdjustShiftPreviewTableWrap')?.classList.add('d-none');
       syncFooter();
+    }
+
+    function sessionEventFromScopeRow(scope, row) {
+      return {
+        ...row,
+        classId: scope.classId,
+        title: scope.classTitle,
+        teacherName: scope.teacherName,
+        soloStudentName: scope.studentLabel,
+        isOneOnOneClass: true,
+        role: 'teacher'
+      };
+    }
+
+    function shiftPreviewCalendarPayload(scope, preview) {
+      const actions = Array.isArray(preview?.actions) ? preview.actions : [];
+      const existingEvents = [];
+      const sessionsToCreate = [];
+      for (const { action, before, after } of actions) {
+        if (action === 'delete') continue;
+        if (action === 'keep') {
+          const row = after || before;
+          if (row) existingEvents.push(sessionEventFromScopeRow(scope, row));
+        } else if ((action === 'add' || action === 'reschedule') && after) {
+          const start = clean(after.startTime);
+          const end = clean(after.endTime);
+          const durationMinutes = Number(scope.scheduleDefaults?.durationMinutes) || 0;
+          const durationHours = durationMinutes > 0 ? durationMinutes / 60 : 0;
+          sessionsToCreate.push({
+            sessionId: after.sessionId,
+            date: after.date,
+            startTime: start,
+            endTime: end,
+            durationHours,
+            classId: scope.classId,
+            classLabel: scope.classTitle,
+            teacherName: scope.teacherName,
+            soloStudentName: scope.studentLabel,
+            isOneOnOneClass: true
+          });
+        }
+      }
+      return {
+        mode: 'scheduleReview',
+        reviewKind: 'enrollment',
+        enrollmentShiftPreview: true,
+        classId: scope.classId,
+        classLabel: scope.classTitle,
+        studentLabel: scope.studentLabel,
+        startDate: preview?.newStartDate || scope.enrollmentStartDate,
+        endDate: preview?.proposedEndDate || scope.enrollmentEndDate,
+        existingEvents,
+        sessionsToCreate
+      };
+    }
+
+    function showShiftPreviewSessions() {
+      const scope = state.scope;
+      const preview = state.shiftPreview;
+      const actions = Array.isArray(preview?.actions) ? preview.actions : [];
+      if (!scope || !actions.length) return;
+      const adjustModal = qs('scheduleOneOnOneEnrollmentAdjustModal');
+      if (!adjustModal?.classList.contains('show')) return;
+      const calendarModal = global.SessionEnrollmentCalendarModal;
+      if (typeof calendarModal?.open !== 'function' || !qs('sessionEnrollmentCalendarModal')) {
+        void deps.uiAlert?.('The session calendar is unavailable.', 'Adjust Enrollment', { icon: 'warning' });
+        return;
+      }
+      const payload = shiftPreviewCalendarPayload(scope, preview);
+      const openPreview = () => calendarModal.open({
+        ...payload,
+        onClose: () => {
+          if (state.scope !== scope || state.shiftPreview !== preview) return;
+          adjustModal.addEventListener('shown.bs.modal', () => {
+            qs('btn_scheduleOneOnOneAdjustViewShiftPreview')?.focus();
+          }, { once: true });
+          deps.showBootstrapModal?.(adjustModal);
+        }
+      });
+      adjustModal.addEventListener('hidden.bs.modal', openPreview, { once: true });
+      deps.hideBootstrapModal?.(adjustModal);
+      if (adjustModal.classList.contains('show')) adjustModal.removeEventListener('hidden.bs.modal', openPreview);
+    }
+
+    function syncCapFields() {
+      const capType = qs('scheduleOneOnOneAdjustCapType');
+      if (!capType) return;
+      const type = capType.value;
+      qs('scheduleOneOnOneAdjustDateCapField')?.classList.toggle('d-none', type !== 'date');
+      qs('scheduleOneOnOneAdjustCountCapField')?.classList.toggle('d-none', type === 'date');
+      const label = qs('scheduleOneOnOneAdjustCapAmountLabel');
+      const amount = qs('scheduleOneOnOneAdjustCapAmount');
+      if (label) label.textContent = type === 'hours' ? 'Number of hours' : 'Number of sessions';
+      if (amount) amount.min = amount.step = type === 'hours' ? '0.25' : '1';
+    }
+
+    function populateShiftSettings(scope) {
+      const defaults = scope.scheduleDefaults || {};
+      const values = {
+        scheduleOneOnOneAdjustNewStartDate: scope.enrollmentStartDate,
+        scheduleOneOnOneAdjustStartTime: defaults.startTime,
+        scheduleOneOnOneAdjustDuration: defaults.durationMinutes,
+        scheduleOneOnOneAdjustCapType: scope.targetHours ? 'hours' : scope.targetSessionCount ? 'sessions' : 'date',
+        scheduleOneOnOneAdjustCapAmount: scope.targetHours || scope.targetSessionCount,
+        scheduleOneOnOneAdjustEndDate: scope.enrollmentEndDate
+      };
+      for (const [id, value] of Object.entries(values)) {
+        const input = qs(id);
+        if (input) input.value = clean(value);
+      }
+      for (const id of ['scheduleOneOnOneAdjustNewStartDate', 'scheduleOneOnOneAdjustEndDate']) {
+        const input = qs(id);
+        if (input) {
+          input.min = clean(scope.cycleStartDate);
+          input.max = clean(scope.cycleEndDate);
+        }
+      }
+      for (let day = 0; day < 7; day += 1) {
+        const input = qs(`scheduleOneOnOneAdjustWeekday${day}`);
+        if (input) input.checked = defaults.weekdays?.includes(day) === true;
+      }
+      const holidays = qs('scheduleOneOnOneAdjustSkipHolidays');
+      if (holidays) holidays.checked = true;
+      syncCapFields();
+    }
+
+    function readShiftSettings(scope) {
+      const read = (name) => clean(qs(`scheduleOneOnOneAdjust${name}`)?.value);
+      const type = read('CapType');
+      return {
+        classId: scope.classId,
+        periodId: scope.periodId,
+        anchorSessionId: scope.sessionId,
+        newStartDate: read('NewStartDate'),
+        startTime: read('StartTime'),
+        durationMinutes: Number(read('Duration')),
+        weekdays: [0, 1, 2, 3, 4, 5, 6].filter((day) => qs(`scheduleOneOnOneAdjustWeekday${day}`)?.checked),
+        cap: { type, value: read(type === 'date' ? 'EndDate' : 'CapAmount') },
+        skipHolidays: qs('scheduleOneOnOneAdjustSkipHolidays')?.checked !== false
+      };
     }
 
     function resetTransferState() {
@@ -181,13 +382,14 @@
       const sessionId = clean(event?.sessionId || event?.id);
       if (!classId || !sessionId) throw new Error('Session is missing class or session id.');
       const data = await postJson('/school/schedules/api/one-on-one-enrollment/scope', { classId, sessionId });
-      state.scope = data.data || null;
-      return state.scope;
+      if (!data.data) throw new Error('No enrollment details were returned.');
+      return data.data;
     }
 
     async function openForScheduleEvent(event) {
       const modalEl = qs('scheduleOneOnOneEnrollmentAdjustModal');
       if (!modalEl) return;
+      const requestId = ++state.scopeRequestId;
       state.scope = null;
       resetShiftPreview();
       resetTransferState();
@@ -197,76 +399,141 @@
       deps.showBootstrapModal?.(modalEl);
       try {
         const scope = await loadScopeForEvent(event);
+        if (requestId !== state.scopeRequestId) return;
+        state.scope = scope;
         renderScope(scope);
-        const startInput = qs('scheduleOneOnOneAdjustNewStartDate');
+        populateShiftSettings(scope);
         const transferStart = qs('scheduleOneOnOneAdjustTransferStartDate');
-        if (startInput) startInput.value = clean(scope.enrollmentStartDate);
         if (transferStart) transferStart.value = clean(scope.enrollmentStartDate);
       } catch (error) {
+        if (requestId !== state.scopeRequestId) return;
         deps.hideBootstrapModal?.(modalEl);
         await deps.uiAlert?.(error.message || 'Unable to open enrollment adjustment.', 'One-on-one enrollment', { icon: 'warning' });
         return;
       } finally {
-        qs('scheduleOneOnOneAdjustLoading')?.classList.add('d-none');
-        qs('scheduleOneOnOneAdjustScopePanel')?.classList.remove('d-none');
+        if (requestId === state.scopeRequestId) {
+          qs('scheduleOneOnOneAdjustLoading')?.classList.add('d-none');
+          qs('scheduleOneOnOneAdjustScopePanel')?.classList.remove('d-none');
+        }
+      }
+    }
+
+    function formatSessionSlot(row) {
+      return row ? [formatDate(row.date), [row.startTime, row.endTime].filter(Boolean).join(' – ')]
+        .filter(Boolean).join(' · ') : '—';
+    }
+
+    function renderShiftPreview(preview, message = '') {
+      const blockers = preview?.blockers || [];
+      const alert = qs('scheduleOneOnOneAdjustShiftBlockers');
+      if (alert) {
+        alert.classList.toggle('d-none', !blockers.length && !message);
+        const rows = blockers.map((row) => {
+          const label = row.sessionId
+            ? [formatSessionSlot(row), row.status].filter(Boolean).join(' · ')
+            : formatDate(row.date);
+          const sessionLink = row.sessionId
+            ? `<a class="btn btn-outline-danger btn-sm ms-2" target="_blank" rel="noopener" href="/school/classes/${encodeURIComponent(state.scope.classId)}/sessions/${encodeURIComponent(row.sessionId)}">Open session</a>`
+            : '';
+          const timesheetLink = row.code === 'TIMESHEET_APPROVED_LOCK'
+            ? '<a class="btn btn-outline-danger btn-sm ms-2" target="_blank" rel="noopener" href="/school/timesheets/manage">Manage timesheets</a>'
+            : '';
+          return `<li class="mb-1">${label ? `<strong>${escapeHtml(label)}</strong> · ` : ''}${escapeHtml(row.message)}${sessionLink}${timesheetLink}</li>`;
+        });
+        alert.innerHTML = [
+          message ? `<div>${escapeHtml(message)}</div>` : '',
+          rows.length ? `<div class="fw-semibold mb-1">Resolve these issues before applying</div><ul class="mb-0">${rows.join('')}</ul>` : ''
+        ].join('');
+      }
+      const items = preview?.actions || [];
+      const summary = qs('scheduleOneOnOneAdjustShiftPreviewSummary');
+      if (summary) {
+        summary.classList.toggle('d-none', !items.length);
+        summary.textContent = items.length
+          ? `${formatDate(preview.newStartDate)} → ${formatDate(preview.proposedEndDate)} · ${preview.plannedCount} countable sessions · ${preview.plannedHours} hours`
+          : '';
+      }
+      const viewBtn = qs('btn_scheduleOneOnOneAdjustViewShiftPreview');
+      const visibleSessions = items.filter(({ action }) => action !== 'delete');
+      if (viewBtn) {
+        viewBtn.classList.toggle('d-none', !visibleSessions.length);
+        viewBtn.disabled = !visibleSessions.length;
+      }
+      const tbody = qs('scheduleOneOnOneAdjustShiftPreviewTbody');
+      const wrap = qs('scheduleOneOnOneAdjustShiftPreviewTableWrap');
+      wrap?.classList.toggle('d-none', !items.length);
+      if (tbody) {
+        const labels = {
+          keep: ['Keep', 'text-bg-secondary'], reschedule: ['Reschedule', 'text-bg-primary'],
+          add: ['Add', 'text-bg-success'], delete: ['Delete', 'text-bg-danger']
+        };
+        tbody.innerHTML = items.map(({ action, before, after }) => {
+          const [label, color] = labels[action] || ['', 'text-bg-secondary'];
+          return `<tr><td><span class="badge ${color}">${label}</span></td>
+            <td>${escapeHtml(clean((before || after)?.status).replace(/[_-]/g, ' '))}</td>
+            <td>${escapeHtml(formatSessionSlot(before))}</td><td>${escapeHtml(formatSessionSlot(after))}</td></tr>`;
+        }).join('');
       }
     }
 
     async function runShiftPreview() {
       const scope = state.scope;
-      if (!scope) return;
-      const newStartDate = clean(qs('scheduleOneOnOneAdjustNewStartDate')?.value);
+      if (!scope || state.shiftPreviewBusy || state.shiftApplyBusy) return;
       resetShiftPreview();
-      try {
-        const res = await postJson('/school/schedules/api/one-on-one-enrollment/shift-start/preview', {
-          classId: scope.classId,
-          periodId: scope.periodId,
-          anchorSessionId: scope.sessionId,
-          newStartDate
-        });
-        state.shiftPreview = res.data || null;
-        state.shiftPreviewStale = false;
-        setAlert('scheduleOneOnOneAdjustShiftBlockers', state.shiftPreview?.blockers || [], 'danger');
-        setAlert('scheduleOneOnOneAdjustShiftWarnings', state.shiftPreview?.warnings || [], 'warning');
-        const summary = qs('scheduleOneOnOneAdjustShiftPreviewSummary');
-        if (summary && state.shiftPreview?.canContinue) {
-          summary.classList.remove('d-none');
-          summary.innerHTML = `<strong>Proposed end date:</strong> ${escapeHtml(formatDate(state.shiftPreview.proposedEndDate))}`;
-        }
-        const tbody = qs('scheduleOneOnOneAdjustShiftPreviewTbody');
-        const wrap = qs('scheduleOneOnOneAdjustShiftPreviewTableWrap');
-        if (tbody && wrap && state.shiftPreview?.proposedSessions?.length) {
-          wrap.classList.remove('d-none');
-          tbody.innerHTML = state.shiftPreview.proposedSessions.map((row) => `
-            <tr><td>${escapeHtml(formatDate(row.date))}</td>
-            <td>${escapeHtml(clean(row.startTime))}${row.endTime ? ` – ${escapeHtml(clean(row.endTime))}` : ''}</td></tr>`).join('');
-        }
-      } catch (error) {
-        setAlert('scheduleOneOnOneAdjustShiftBlockers', [error.message], 'danger');
-      }
+      const requestId = state.shiftRequestId;
+      state.shiftPreviewBusy = true;
       syncFooter();
+      try {
+        const res = await postJson('/school/schedules/api/one-on-one-enrollment/shift-start/preview', readShiftSettings(scope));
+        if (requestId !== state.shiftRequestId) return;
+        state.shiftPreview = res.data || null;
+        renderShiftPreview(state.shiftPreview);
+        const visible = (state.shiftPreview?.actions || []).filter(({ action }) => action !== 'delete');
+        if (visible.length) showShiftPreviewSessions();
+      } catch (error) {
+        if (requestId === state.shiftRequestId) renderShiftPreview(null, error.message);
+      } finally {
+        if (requestId === state.shiftRequestId) {
+          state.shiftPreviewBusy = false;
+          syncFooter();
+        }
+      }
     }
 
     async function applyShift() {
       const scope = state.scope;
       const preview = state.shiftPreview;
-      if (!scope || !preview?.previewHash) return;
-      const applyBtn = qs('btn_scheduleOneOnOneAdjustShiftApply');
-      if (applyBtn) applyBtn.disabled = true;
+      if (!scope || !preview?.canContinue || !preview.previewHash || state.shiftApplyBusy) return;
+      state.shiftApplyBusy = true;
+      syncFooter();
       try {
-        await postJson('/school/schedules/api/one-on-one-enrollment/shift-start/apply', {
-          classId: scope.classId,
-          periodId: scope.periodId,
-          anchorSessionId: scope.sessionId,
-          newStartDate: clean(qs('scheduleOneOnOneAdjustNewStartDate')?.value),
-          previewHash: preview.previewHash
+        const result = await postJson('/school/schedules/api/one-on-one-enrollment/shift-start/apply', {
+          ...readShiftSettings(scope), previewHash: preview.previewHash, confirmed: true
         });
-        deps.hideBootstrapModal?.(qs('scheduleOneOnOneEnrollmentAdjustModal'));
-        await deps.uiAlert?.('Enrollment start date was updated.', 'One-on-one enrollment', { icon: 'success' });
-        deps.refreshScheduleViewWithHolidays?.();
+        if (state.scope === scope) {
+          state.scope = result.data.scope;
+          resetShiftPreview();
+          renderScope(state.scope);
+          populateShiftSettings(state.scope);
+          showMode('scope');
+          qs('btn_scheduleOneOnOneAdjustChooseShift')?.focus();
+        }
+        try {
+          if (typeof deps.reloadLoadedSchedulePersons === 'function') await deps.reloadLoadedSchedulePersons({ silent: true });
+          else await deps.refreshScheduleViewWithHolidays?.();
+        } catch (error) {
+          console.warn('Schedule refresh failed after saving the enrollment', error);
+        }
+        const warnings = result.data.warnings || [];
+        if (warnings.length) await deps.uiAlert?.(warnings.join(' '), 'One-on-one enrollment', { icon: 'warning' });
       } catch (error) {
-        await deps.uiAlert?.(error.message || 'Unable to apply.', 'One-on-one enrollment', { icon: 'warning' });
+        if (state.scope === scope) {
+          resetShiftPreview();
+          if (error.preview?.canContinue === false) state.shiftPreview = error.preview;
+          renderShiftPreview(error.preview, error.message || 'Unable to apply.');
+        }
       } finally {
+        state.shiftApplyBusy = false;
         syncFooter();
       }
     }
@@ -445,9 +712,12 @@
       }
     }
 
+    qs('btn_scheduleOneOnOneAdjustViewSessions')?.addEventListener('click', showEnrollmentSessions);
+    qs('btn_scheduleOneOnOneAdjustViewShiftPreview')?.addEventListener('click', showShiftPreviewSessions);
     qs('btn_scheduleOneOnOneAdjustChooseShift')?.addEventListener('click', () => {
       resetShiftPreview();
       showMode('shift');
+      qs('scheduleOneOnOneAdjustNewStartDate')?.focus();
     });
     qs('btn_scheduleOneOnOneAdjustChooseTransfer')?.addEventListener('click', () => {
       resetTransferState();
@@ -455,7 +725,11 @@
       if (transferStart && state.scope) transferStart.value = clean(state.scope.enrollmentStartDate);
       showMode('transfer');
     });
-    qs('btn_scheduleOneOnOneAdjustBackFromShift')?.addEventListener('click', () => showMode('scope'));
+    qs('btn_scheduleOneOnOneAdjustBackFromShift')?.addEventListener('click', () => {
+      resetShiftPreview();
+      showMode('scope');
+      qs('btn_scheduleOneOnOneAdjustChooseShift')?.focus();
+    });
     qs('btn_scheduleOneOnOneAdjustBackFromTransfer')?.addEventListener('click', () => showMode('scope'));
     qs('btn_scheduleOneOnOneAdjustShiftPreview')?.addEventListener('click', () => { void runShiftPreview(); });
     qs('btn_scheduleOneOnOneAdjustShiftApply')?.addEventListener('click', () => { void applyShift(); });
@@ -463,7 +737,8 @@
     qs('btn_scheduleOneOnOneAdjustPickTargetClass')?.addEventListener('click', () => { void openTargetClassPicker(); });
     qs('btn_scheduleOneOnOneAdjustTransferPreview')?.addEventListener('click', () => { void runTransferPreview(); });
     qs('btn_scheduleOneOnOneAdjustTransferApply')?.addEventListener('click', () => { void applyTransfer(); });
-    qs('scheduleOneOnOneAdjustNewStartDate')?.addEventListener('change', () => resetShiftPreview());
+    qs('scheduleOneOnOneAdjustShiftFields')?.addEventListener('input', resetShiftPreview);
+    qs('scheduleOneOnOneAdjustCapType')?.addEventListener('change', syncCapFields);
     qs('scheduleOneOnOneAdjustTransferStartDate')?.addEventListener('change', () => {
       state.transferPreviewStale = true;
       syncFooter();

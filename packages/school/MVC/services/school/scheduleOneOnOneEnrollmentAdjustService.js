@@ -8,14 +8,22 @@ const classSessionCapacityService = require('./classSessionCapacityService');
 const classEnrollmentSessionApplicabilityService = require('./classEnrollmentSessionApplicabilityService');
 const rollingEnrollmentSessionAlignmentService = require('./rollingEnrollmentSessionAlignmentService');
 const sessionStatusPolicyService = require('./sessionStatusPolicyService');
-const enrollmentMoveService = require('./enrollmentMoveService');
 const classEnrollmentPeriodService = require('./classEnrollmentPeriodService');
+const sessionManagementService = require('./sessionManagementService');
+const sessionConflictDetectionService = require('./sessionConflictDetectionService');
+const sessionIdService = require('./sessionIdService');
+const schoolDependencyService = require('./schoolDependencyService');
+const schoolPersonAccessService = require('./schoolPersonAccessService');
+const schoolIndexService = require('./schoolIndexService');
+const makeupSessionAllocationService = require('./makeupSessionAllocationService');
+const bookCoveringReportService = require('./bookCoveringReportService');
 const { requireCoreModule } = require('./schoolCoreContracts');
 const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
+const { getEffectiveTargetRows } = requireCoreModule('MVC/utils/reportAssignmentSessionUtils');
 
 const OPEN_STATUSES = scheduleMoveSessionsService.OPEN_STATUSES;
 
-let dependencies = {
+const defaultDependencies = {
   schoolDataService,
   scheduleSessionContextService,
   scheduleMoveSessionsService,
@@ -23,13 +31,26 @@ let dependencies = {
   classEnrollmentSessionApplicabilityService,
   rollingEnrollmentSessionAlignmentService,
   sessionStatusPolicyService,
-  enrollmentMoveService
+  classEnrollmentPeriodService,
+  sessionManagementService,
+  sessionConflictDetectionService,
+  schoolPersonAccessService,
+  schoolIndexService
 };
+let dependencies = { ...defaultDependencies };
+const applyingClasses = new Set();
 
 function normalizeDateOnly(value) {
   const token = String(value || '').trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(token)) return token;
-  return '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(token)) return '';
+  const parsed = new Date(`${token}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === token ? token : '';
+}
+
+function collectHolidayDateStrings(rows = []) {
+  return (Array.isArray(rows) ? rows : [])
+    .map((row) => normalizeDateOnly(row?.date || row?.holidayDate || row?.startDate))
+    .filter(Boolean);
 }
 
 function sessionIdentity(session = {}) {
@@ -53,7 +74,7 @@ function buildPreviewHash(payload) {
 }
 
 async function loadSessionBundle({ classId, sessionId, reqUser, accessContext }) {
-  const ctx = await dependencies.scheduleSessionContextService.loadSessionContext(classId, sessionId, reqUser);
+  const ctx = await dependencies.scheduleSessionContextService.loadSessionContext(classId, sessionId, reqUser, accessContext);
   const classData = ctx.classData;
   if (!dependencies.classSessionCapacityService.isRollingCapacityOneClass(classData)) {
     throw new Error('This action is only available for rolling one-on-one classes.');
@@ -65,11 +86,12 @@ async function loadSessionBundle({ classId, sessionId, reqUser, accessContext })
   return ctx;
 }
 
-async function resolveStudentAndPeriod({ ctx, session, reqUser }) {
+async function resolveStudentAndPeriod({ ctx, session, reqUser, accessContext }) {
   const sessionDay = sessionDate(session);
   const periods = await dependencies.schoolDataService.getClassEnrollmentPeriodsByClassId(
     ctx.classData.id,
-    reqUser
+    reqUser,
+    { accessContext }
   );
   const oneOnOne = await dependencies.classSessionCapacityService.resolveSessionOneOnOneContext({
     classData: ctx.classData,
@@ -120,7 +142,8 @@ async function resolveStudentAndPeriod({ ctx, session, reqUser }) {
   return {
     studentId,
     studentPersonId,
-    period: matching[0]
+    period: matching[0],
+    periods
   };
 }
 
@@ -133,66 +156,60 @@ function mapSessionRow(session) {
   };
 }
 
-async function buildEnrollmentScope({ ctx, period, studentId, studentPersonId, sessions }) {
-  const enrollmentStartDate = normalizeDateOnly(period?.startDate);
-  const enrollmentEndDate = normalizeDateOnly(period?.endDate) || '';
+async function buildEnrollmentScope({ ctx, period, studentPersonId, sessions = [], statusMap: loadedStatusMap }) {
+  const applicabilityService = dependencies.classEnrollmentSessionApplicabilityService;
+  const alignmentService = dependencies.rollingEnrollmentSessionAlignmentService;
+  const enrollmentStartDate = applicabilityService.normalizeDateOnly(period?.startDate);
+  const enrollmentEndDate = applicabilityService.normalizeDateOnly(period?.endDate);
+  const effectiveEndDate = applicabilityService.periodEffectiveEndDate(period);
   const activeOrgId = String(ctx.activeOrgId || '').trim();
-  const statusMap = await dependencies.sessionStatusPolicyService.getStatusMap(activeOrgId, { includeInactive: true });
-  const excludePersonId = toPublicId(studentPersonId);
+  const statusMap = loadedStatusMap || await dependencies.sessionStatusPolicyService.getStatusMap(activeOrgId, { includeInactive: true });
+  const studentToPersonMap = new Map(ctx.studentToPersonMap);
+  if (studentPersonId) studentToPersonMap.set(toPublicId(period.studentId), toPublicId(studentPersonId));
+  const personId = applicabilityService.resolveStudentPersonId(period, studentToPersonMap);
 
-  const listed = dependencies.rollingEnrollmentSessionAlignmentService.listSessionsInWindow({
+  const listed = alignmentService.listSessionsInWindow({
     sessions,
     startDate: enrollmentStartDate,
-    endDate: enrollmentEndDate,
+    endDate: effectiveEndDate,
     statusMap
   });
-  const occupied = dependencies.rollingEnrollmentSessionAlignmentService.resolveOccupiedSessionIdsFromSessions(
-    sessions,
-    { excludePersonId }
+  const occupied = alignmentService.resolveOccupiedSessionIdsFromSessions(sessions, { excludePersonId: personId });
+  const excluded = applicabilityService.getEnrollmentExcludedSessionIds(period);
+  const candidates = listed.countableSessions.filter(({ sessionId }) => (
+    sessionId && !occupied.has(sessionId) && !excluded.has(sessionId)
+  ));
+  const sessionById = new Map(
+    (Array.isArray(sessions) ? sessions : []).map((row) => [sessionIdentity(row), row])
   );
-
-  const applicableCountable = listed.countableSessions.filter((row) => {
-    const sessionId = toPublicId(row?.sessionId);
-    return sessionId && !occupied.has(sessionId)
-      && dependencies.classEnrollmentSessionApplicabilityService.periodCoversSession(period, { date: row.date });
+  const applicability = applicabilityService.resolveRollingEnrollmentApplicability({
+    sessions: candidates.map(({ sessionId }) => sessionById.get(sessionId)),
+    periodRows: [period],
+    studentToPersonMap,
+    allowedStatuses: OPEN_STATUSES
   });
+  const eligible = personId ? candidates.filter((row) => (
+    applicabilityService.getApplicabilityState(applicability.stateByKey, personId, row)?.expected === true
+  )) : candidates;
 
-  const firstApplicable = applicableCountable[0] || null;
-  const firstSessionDate = normalizeDateOnly(firstApplicable?.date) || enrollmentStartDate;
-
-  const hourTarget = dependencies.classEnrollmentSessionApplicabilityService.normalizeTargetHours(period?.targetHours);
-  const sessionTarget = dependencies.classEnrollmentSessionApplicabilityService.normalizeTargetSessionCount(
-    period?.targetSessionCount
-  );
-
-  const allocation = dependencies.rollingEnrollmentSessionAlignmentService.computeOneOnOneUnmarkSessionIdsForCap({
-    sessions,
+  const hourTarget = applicabilityService.normalizeTargetHours(period?.targetHours);
+  const sessionTarget = applicabilityService.normalizeTargetSessionCount(period?.targetSessionCount);
+  const allocation = hourTarget || sessionTarget ? alignmentService.computeOneOnOneUnmarkSessionIdsForCap({
+    sessions: eligible.map(({ sessionId }) => sessionById.get(sessionId)),
     startDate: enrollmentStartDate,
-    endDate: enrollmentEndDate,
+    endDate: effectiveEndDate,
     targetHours: hourTarget,
     targetSessionCount: sessionTarget,
     statusMap,
     occupiedSessionIds: occupied
-  });
-
-  const sessionById = new Map(
-    (Array.isArray(sessions) ? sessions : []).map((row) => [sessionIdentity(row), row])
-  );
-  const sessionsInScope = allocation.sessionIds
-    .map((id) => sessionById.get(toPublicId(id)))
-    .filter(Boolean)
-    .map(mapSessionRow)
-    .filter((row) => row.date && (!firstSessionDate || row.date >= firstSessionDate))
-    .sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime));
+  }) : null;
+  const allocatedIds = allocation ? new Set(allocation.sessionIds) : null;
+  const sessionsInScope = eligible
+    .filter(({ sessionId }) => !allocatedIds || allocatedIds.has(sessionId))
+    .map(({ sessionId, date, startTime, endTime, status }) => ({ sessionId, date, startTime, endTime, status }));
 
   const firstSessionInScope = sessionsInScope[0] || null;
   const lastSessionInScope = sessionsInScope.length ? sessionsInScope[sessionsInScope.length - 1] : null;
-
-  const applicability = dependencies.classEnrollmentSessionApplicabilityService.resolveRollingEnrollmentApplicability({
-    sessions,
-    periodRows: [period],
-    allowedStatuses: OPEN_STATUSES
-  });
   const summary = applicability.summariesByPeriodId.get(toPublicId(period.id));
 
   return {
@@ -206,29 +223,26 @@ async function buildEnrollmentScope({ ctx, period, studentId, studentPersonId, s
     targetHours: hourTarget || null,
     consumedCount: summary?.consumedCount ?? null,
     consumedHours: summary?.consumedHours ?? null,
-    mayNeedMoreSessions: Boolean(
-      (allocation.gapCount > 0 || allocation.gapHours > 0)
-      || (Array.isArray(allocation.warnings) && allocation.warnings.length)
-    ),
-    allocationWarnings: Array.isArray(allocation.warnings) ? allocation.warnings.slice() : []
+    mayNeedMoreSessions: Boolean(allocation?.gapCount || allocation?.gapHours),
+    allocationWarnings: allocation?.warnings || []
   };
 }
 
-async function studentDisplayLabel(studentId, reqUser, accessContext) {
-  try {
-    const student = await dependencies.schoolDataService.getDataById('students', studentId, reqUser, accessContext);
-    const displayName = String(student?.displayName || '').trim();
-    if (displayName) return displayName;
-    const name = student?.name;
-    if (typeof name === 'string' && name.trim()) return name.trim();
-    if (name && typeof name === 'object') {
-      const full = `${String(name.first || '').trim()} ${String(name.last || '').trim()}`.trim();
-      if (full) return full;
-    }
-  } catch (_) {
-    // ignore
+async function studentDisplayLabel(ctx, studentId, studentPersonId, reqUser, accessContext) {
+  const { formatPersonName, buildPersonByIdMap } = dependencies.schoolPersonAccessService;
+  const student = ctx.studentRows?.find((row) => idsEqual(row?.id, studentId));
+  const personId = toPublicId(studentPersonId || student?.personId);
+  let person = ctx.personById?.get(personId);
+  if (!person && personId) {
+    const people = await buildPersonByIdMap({ reqUser, personIds: [personId] }).catch(() => new Map());
+    person = people.get(personId);
   }
-  return studentId;
+  const linkedName = formatPersonName(person);
+  if (linkedName && !idsEqual(linkedName, studentId) && !idsEqual(linkedName, personId)) return linkedName;
+  const legacy = student || await dependencies.schoolDataService.getDataById('students', studentId, reqUser, accessContext).catch(() => null);
+  const legacyName = formatPersonName(legacy);
+  return legacyName && !idsEqual(legacyName, studentId) && !idsEqual(legacyName, personId)
+    ? legacyName : 'Student name unavailable';
 }
 
 async function buildEnrollmentScopePayload({
@@ -238,17 +252,38 @@ async function buildEnrollmentScopePayload({
   accessContext
 } = {}) {
   const ctx = await loadSessionBundle({ classId, sessionId, reqUser, accessContext });
-  const { studentId, studentPersonId, period } = await resolveStudentAndPeriod({
+  const enrollment = await resolveStudentAndPeriod({
     ctx,
     session: ctx.session,
-    reqUser
+    reqUser,
+    accessContext
   });
+  return describeEnrollment(ctx, enrollment, { reqUser, accessContext });
+}
+
+function resolveScheduleDefaults(ctx, scope) {
+  const defaults = dependencies.rollingEnrollmentSessionAlignmentService.extractScheduleDefaults(ctx.classData);
+  const first = scope.firstSessionInScope || mapSessionRow(ctx.session);
+  const weekdays = defaults.daysOfWeek.length ? defaults.daysOfWeek : [...new Set(
+    scope.sessionsInScope.map(({ date }) => new Date(`${date}T00:00:00Z`).getUTCDay())
+  )];
+  const startTime = sessionStart(first) || defaults.startTime;
+  const endTime = sessionEnd(first) || defaults.endTime;
+  const duration = clockMinutes(endTime) - clockMinutes(startTime);
+  return {
+    startTime,
+    durationMinutes: duration > 0 ? duration : 60,
+    weekdays: weekdays.length ? weekdays : [new Date(`${scope.enrollmentStartDate}T00:00:00Z`).getUTCDay()]
+  };
+}
+
+async function describeEnrollment(ctx, { studentId, studentPersonId, period }, { reqUser, accessContext, statusMap } = {}) {
   const scope = await buildEnrollmentScope({
     ctx,
     period,
-    studentId,
     studentPersonId,
-    sessions: ctx.sessions
+    sessions: ctx.sessions,
+    statusMap
   });
   const clickedSessionId = sessionIdentity(ctx.session);
   const clickedInScope = scope.sessionIdsInScope.includes(clickedSessionId);
@@ -273,11 +308,14 @@ async function buildEnrollmentScopePayload({
     sessionStart: sessionStart(ctx.session),
     sessionEnd: sessionEnd(ctx.session),
     studentId: toPublicId(studentId),
-    studentLabel: await studentDisplayLabel(studentId, reqUser, accessContext),
+    studentLabel: await studentDisplayLabel(ctx, studentId, studentPersonId, reqUser, accessContext),
     periodId: toPublicId(period.id),
     enrollmentStatus: String(period?.status || '').trim(),
     enrollmentStartDate: scope.enrollmentStartDate,
     enrollmentEndDate: scope.enrollmentEndDate,
+    cycleStartDate: normalizeDateOnly(ctx.classData.cycleStartDate),
+    cycleEndDate: normalizeDateOnly(ctx.classData.cycleEndDate),
+    scheduleDefaults: resolveScheduleDefaults(ctx, scope),
     targetSessionCount: scope.targetSessionCount,
     targetHours: scope.targetHours,
     consumedCount: scope.consumedCount,
@@ -292,318 +330,457 @@ async function buildEnrollmentScopePayload({
   };
 }
 
-function remainingTermsAfterConsumed(period, sessions, closeDate) {
-  const prior = (Array.isArray(sessions) ? sessions : []).filter((session) => {
-    const date = sessionDate(session);
-    return date && closeDate && date <= closeDate;
-  });
-  if (!prior.length) {
-    return {
-      targetHours: dependencies.classEnrollmentSessionApplicabilityService.normalizeTargetHours(period?.targetHours),
-      targetSessionCount: dependencies.classEnrollmentSessionApplicabilityService.normalizeTargetSessionCount(
-        period?.targetSessionCount
-      ),
-      endDate: normalizeDateOnly(period?.endDate)
-    };
-  }
-  const result = dependencies.classEnrollmentSessionApplicabilityService.resolveRollingEnrollmentApplicability({
-    sessions: prior,
-    periodRows: [period],
-    allowedStatuses: OPEN_STATUSES
-  });
-  const summary = result.summariesByPeriodId.get(toPublicId(period.id));
-  const hourTarget = dependencies.classEnrollmentSessionApplicabilityService.normalizeTargetHours(period?.targetHours);
-  const sessionTarget = dependencies.classEnrollmentSessionApplicabilityService.normalizeTargetSessionCount(
-    period?.targetSessionCount
-  );
-  if (hourTarget > 0) {
-    const consumed = Number(summary?.consumedHours || 0);
-    return {
-      targetHours: Math.max(0, dependencies.classEnrollmentSessionApplicabilityService.roundTargetHours(
-        hourTarget - consumed
-      )),
-      targetSessionCount: 0,
-      endDate: ''
-    };
-  }
-  if (sessionTarget > 0) {
-    const consumed = Number(summary?.consumedCount || 0);
-    return {
-      targetHours: 0,
-      targetSessionCount: Math.max(0, sessionTarget - consumed),
-      endDate: ''
-    };
-  }
-  return {
-    targetHours: 0,
-    targetSessionCount: 0,
-    endDate: normalizeDateOnly(period?.endDate)
-  };
+
+function clockMinutes(value) {
+  const match = /^(\d{1,2}):(\d{2})(?::00)?$/.exec(String(value || '').trim());
+  if (!match || Number(match[1]) > 23 || Number(match[2]) > 59) return NaN;
+  return Number(match[1]) * 60 + Number(match[2]);
 }
 
-function allocateSessionsForWindow({
-  sessions,
-  startDate,
-  endDate,
-  period,
-  excludePersonId,
-  targetHours,
-  targetSessionCount,
-  statusMap
-}) {
-  const occupied = dependencies.rollingEnrollmentSessionAlignmentService.resolveOccupiedSessionIdsFromSessions(
-    sessions,
-    { excludePersonId: toPublicId(excludePersonId) }
-  );
-  return dependencies.rollingEnrollmentSessionAlignmentService.computeOneOnOneUnmarkSessionIdsForCap({
-    sessions,
+function formatClock(minutes) {
+  return [Math.floor(minutes / 60), minutes % 60].map((part) => String(part).padStart(2, '0')).join(':');
+}
+
+function normalizeSettings({ newStartDate, startTime, durationMinutes, weekdays, cap, skipHolidays }) {
+  const startDate = normalizeDateOnly(newStartDate);
+  const start = clockMinutes(startTime);
+  const duration = Number(durationMinutes);
+  const days = Array.isArray(weekdays) ? [...new Set(weekdays)].sort() : [];
+  const endDate = cap?.type === 'date' ? normalizeDateOnly(cap.value) : '';
+  const targetSessionCount = cap?.type === 'sessions' ? Number(cap.value) : 0;
+  const targetHours = cap?.type === 'hours' ? Number(cap.value) : 0;
+  if (!startDate) throw new Error('Enter a valid enrollment start date.');
+  if (!Number.isFinite(start) || !Number.isInteger(duration) || duration <= 0 || start + duration >= 1440) {
+    throw new Error('Enter a valid start time and duration that end on the same day.');
+  }
+  if (!days.length || days.some((day) => !Number.isInteger(day) || day < 0 || day > 6)) {
+    throw new Error('Select at least one weekday.');
+  }
+  const validCap = (cap?.type === 'date' && endDate >= startDate)
+    || (cap?.type === 'sessions' && Number.isSafeInteger(targetSessionCount) && targetSessionCount > 0)
+    || (cap?.type === 'hours' && Number.isSafeInteger(targetHours * 4) && targetHours > 0);
+  if (!validCap) throw new Error('Select an end date on or after the start date, a positive session count, or a positive number of hours in quarter-hour increments.');
+  return {
     startDate,
+    startTime: formatClock(start),
+    endTime: formatClock(start + duration),
+    durationMinutes: duration,
+    weekdays: days,
     endDate,
-    targetHours,
     targetSessionCount,
-    statusMap,
-    occupiedSessionIds: occupied
-  });
+    targetHours,
+    skipHolidays: skipHolidays !== false
+  };
 }
 
-function resolveProposedEndDate({
-  period,
-  sessionsInScope,
-  newStartDate,
-  newEndDateCandidate
-} = {}) {
-  const cappedEnd = normalizeDateOnly(newEndDateCandidate);
-  if (cappedEnd) return cappedEnd;
-  const lastSession = sessionsInScope.length ? sessionsInScope[sessionsInScope.length - 1] : null;
-  if (lastSession?.date) return lastSession.date;
-  return normalizeDateOnly(period?.endDate) || newStartDate;
+function compareSessions(left, right) {
+  return sessionDate(left).localeCompare(sessionDate(right))
+    || sessionStart(left).localeCompare(sessionStart(right))
+    || sessionIdentity(left).localeCompare(sessionIdentity(right));
 }
 
-async function buildShiftStartPreview({
-  classId,
-  periodId,
-  anchorSessionId,
-  newStartDate,
-  reqUser,
-  accessContext
-} = {}) {
-  const normalizedStart = normalizeDateOnly(newStartDate);
-  if (!normalizedStart) throw new Error('New start date is required.');
+function describeSession(session) {
+  return { ...mapSessionRow(session), status: String(session?.status || 'scheduled').trim() };
+}
 
-  const ctx = await loadSessionBundle({ classId, sessionId: anchorSessionId, reqUser, accessContext });
-  const { studentId, studentPersonId, period } = await resolveStudentAndPeriod({
-    ctx,
-    session: ctx.session,
-    reqUser
-  });
-  if (!idsEqual(period.id, periodId)) {
-    throw new Error('Enrollment period does not match this session.');
-  }
-
-  const enrollmentStart = normalizeDateOnly(period.startDate);
-  const enrollmentEnd = normalizeDateOnly(period.endDate) || '';
-  const blockers = [];
-  const warnings = [];
-
-  if (enrollmentEnd && normalizedStart > enrollmentEnd) {
-    blockers.push({
-      code: 'START_AFTER_END',
-      message: 'New start date cannot be after the enrollment end date.'
-    });
-  }
-
-  const activeOrgId = String(ctx.activeOrgId || '').trim();
-  const statusMap = await dependencies.sessionStatusPolicyService.getStatusMap(activeOrgId, { includeInactive: true });
-
-  const hourTarget = dependencies.classEnrollmentSessionApplicabilityService.normalizeTargetHours(period?.targetHours);
-  const sessionTarget = dependencies.classEnrollmentSessionApplicabilityService.normalizeTargetSessionCount(
-    period?.targetSessionCount
+function findEnrollmentSessions(ctx, enrollment, scope, statusMap) {
+  const { period, periods, studentId, studentPersonId } = enrollment;
+  const applicability = dependencies.classEnrollmentSessionApplicabilityService;
+  const excluded = applicability.getEnrollmentExcludedSessionIds(period);
+  const occupied = dependencies.rollingEnrollmentSessionAlignmentService.resolveOccupiedSessionIdsFromSessions(
+    ctx.sessions, { excludePersonId: studentPersonId }
   );
-
-  let action = 'update_start';
-  let closeDate = '';
-  let continuationTargetHours = hourTarget;
-  let continuationTargetSessionCount = sessionTarget;
-  let continuationEndDate = enrollmentEnd;
-
-  if (normalizedStart > enrollmentStart) {
-    action = 'close_and_open';
-    closeDate = scheduleMoveSessionsService.addDaysIso(normalizedStart, -1);
-    const terms = remainingTermsAfterConsumed(period, ctx.sessions, closeDate);
-    continuationTargetHours = terms.targetHours;
-    continuationTargetSessionCount = terms.targetSessionCount;
-    continuationEndDate = terms.endDate || enrollmentEnd;
-  } else if (normalizedStart < enrollmentStart) {
-    action = 'extend_start';
+  const allocated = new Set(scope.sessionIdsInScope);
+  const capped = Boolean(scope.targetSessionCount || scope.targetHours);
+  const capEnd = capped ? scope.lastSessionInScope?.date : applicability.periodEffectiveEndDate(period);
+  const otherPeriods = periods.filter((row) => (
+    !idsEqual(row.id, period.id) && OPEN_STATUSES.has(String(row.status || '').trim().toLowerCase())
+  ));
+  const review = new Map();
+  const adjustable = [];
+  const ambiguous = [];
+  for (const session of [...ctx.sessions].sort(compareSessions)) {
+    const id = sessionIdentity(session);
+    const date = sessionDate(session);
+    if (!id || !date || !applicability.periodCoversSession(period, session)) continue;
+    const studentRoster = (Array.isArray(session.roster) ? session.roster : []).find((row) => (
+      idsEqual(row?.personId, studentPersonId) || idsEqual(row?.studentId, studentId)
+    ));
+    const otherCoverage = otherPeriods.filter((row) => applicability.periodCoversSession(row, session));
+    const positivelyLinked = Boolean(studentRoster) && !otherCoverage.some((row) => idsEqual(row.studentId, studentId));
+    const makeup = session?.makeup?.isMakeup === true
+      || dependencies.sessionStatusPolicyService.isMakeUpRequiredByMap(statusMap, session);
+    const outsideAttendance = dependencies.sessionStatusPolicyService.shouldExcludeFromAttendanceByMap(statusMap, session);
+    const solePeriodWithinCap = Boolean(capEnd && date <= capEnd && !otherCoverage.length && !occupied.has(id));
+    const belongs = allocated.has(id) || positivelyLinked || (solePeriodWithinCap && (outsideAttendance || makeup));
+    if (!belongs) continue;
+    review.set(id, session);
+    if (occupied.has(id) || (otherCoverage.length && !positivelyLinked)) {
+      ambiguous.push(session);
+      continue;
+    }
+    const attendance = String(studentRoster?.attendanceStatus || studentRoster?.attendance || '').trim().toLowerCase();
+    if (!excluded.has(id) && attendance !== 'not_applicable') adjustable.push(session);
   }
+  for (const original of [...review.values()]) {
+    for (const child of makeupSessionAllocationService.findDirectChildMakeupSessions(
+      ctx.sessions, ctx.classData.id, sessionIdentity(original)
+    )) {
+      review.set(sessionIdentity(child), child);
+    }
+  }
+  return { adjustable, review: [...review.values()].sort(compareSessions), ambiguous, otherPeriods };
+}
 
-  const allocation = allocateSessionsForWindow({
-    sessions: ctx.sessions,
-    startDate: normalizedStart,
-    endDate: continuationEndDate,
-    period,
-    excludePersonId: studentPersonId,
-    targetHours: continuationTargetHours,
-    targetSessionCount: continuationTargetSessionCount,
-    statusMap
-  });
+async function inspectEnrollmentBlockers({ ctx, sessions, statusMap, reqUser, accessContext }) {
+  const classId = toPublicId(ctx.classData.id);
+  const query = { classId__eq: classId };
+  const types = ['reportAssignments', 'reportInstances', 'sessionStudentCases', 'bookCoveringReports'];
+  const [assignments, instances, cases, bookReports] = sessions.length
+    ? await Promise.all(types.map((type) => dependencies.schoolDataService.fetchAllData(type, query, reqUser, accessContext)))
+    : [[], [], [], []];
+  const prefetched = new Map();
+  const blockers = [];
+  const activityCodes = dependencies.sessionManagementService.ACTIVITY_BLOCKER_CODES;
 
-  const sessionById = new Map(ctx.sessions.map((row) => [sessionIdentity(row), row]));
-  const proposedSessions = allocation.sessionIds
-    .map((id) => mapSessionRow(sessionById.get(toPublicId(id))))
-    .filter((row) => row.sessionId && row.date)
-    .sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime));
-
-  const proposedEndDate = resolveProposedEndDate({
-    period,
-    sessionsInScope: proposedSessions,
-    newStartDate: normalizedStart,
-    newEndDateCandidate: continuationEndDate
-  });
-
-  if (allocation.gapCount > 0 || allocation.gapHours > 0) {
-    warnings.push({
-      code: 'INSUFFICIENT_SCHEDULED_SESSIONS',
-      message: 'The class does not have enough scheduled sessions to cover the enrollment cap from the new start date.'
+  for (const session of sessions) {
+    const row = describeSession(session);
+    const bookCoveringReport = bookCoveringReportService.findReportForSessionFromOrgRows({
+      classData: ctx.classData,
+      session: { ...session, sessionId: row.sessionId },
+      orgRows: bookReports,
+      reqUser
     });
+    const records = { assignments, instances, cases, bookCoveringReport };
+    prefetched.set(row.sessionId, records);
+    const activity = await dependencies.sessionManagementService.inspectSessionActivity({
+      classId, sessionId: row.sessionId, session, classData: ctx.classData, reqUser, accessContext, prefetched: records
+    });
+    const reportAssigned = assignments.some((assignment) => getEffectiveTargetRows(assignment).some(
+      (target) => idsEqual(target.sessionId, row.sessionId)
+    ));
+    const entries = activity.blockers.filter(({ code }) => code !== activityCodes.SESSION_ATTENDANCE_MARKED && code !== activityCodes.SESSION_NOTES);
+    if (reportAssigned && !entries.some(({ code }) => code === activityCodes.REPORT_ASSIGNMENT)) {
+      entries.push({ code: activityCodes.REPORT_ASSIGNMENT, label: 'Report assignments' });
+    }
+    entries.forEach(({ code, label }) => blockers.push({
+      ...row, code, message: 'Resolve the attached records in Session Manager (' + label.toLowerCase() + ').'
+    }));
+    const hasMakeup = makeupSessionAllocationService.findDirectChildMakeupSessions(ctx.sessions, classId, row.sessionId).length > 0;
+    if (session?.makeup?.isMakeup === true || hasMakeup || dependencies.sessionStatusPolicyService.isMakeUpRequiredByMap(statusMap, session)) {
+      blockers.push({ ...row, code: 'MAKEUP_DEPENDENCY', message: 'This session has a make-up requirement or is linked to a make-up session. Resolve it in Session Manager.' });
+    }
+    if (schoolDependencyService.isSessionTimesheetApprovedLock(session)) {
+      const timesheet = toPublicId(session.lockedTimesheetId);
+      blockers.push({
+        ...row, code: 'TIMESHEET_APPROVED_LOCK',
+        message: 'This session is locked by an approved timesheet. Resolve the lock in Timesheets.',
+        timesheetId: timesheet
+      });
+    }
   }
+  return { blockers, prefetched };
+}
 
-  if (blockers.length) {
-    return {
-      canContinue: false,
-      blockers,
-      warnings,
-      action,
-      newStartDate: normalizedStart,
-      proposedEndDate,
-      proposedSessions,
-      previewHash: ''
+function countableAfterAdjustment(session, statusMap) {
+  const statusPolicy = dependencies.sessionStatusPolicyService;
+  return !statusPolicy.isMakeUpRequiredByMap(statusMap, session)
+    && !statusPolicy.shouldExcludeFromAttendanceByMap(statusMap, session);
+}
+
+function buildSessionChanges({ ctx, adjustable, review, settings, generated, statusMap }) {
+  const actions = [];
+  const scheduled = [];
+  let count = 0;
+  let minutes = 0;
+  let allocatedHours = 0;
+  const applicability = dependencies.classEnrollmentSessionApplicabilityService;
+  const meetsCap = () => (settings.targetSessionCount > 0 && count >= settings.targetSessionCount)
+    || (settings.targetHours > 0 && allocatedHours >= settings.targetHours);
+  for (const slot of generated) {
+    if (meetsCap()) break;
+    const old = adjustable[scheduled.length];
+    const next = old ? {
+      ...old, date: slot.date, startTime: slot.startTime, endTime: slot.endTime, durationHours: slot.durationHours
+    } : {
+      ...slot, sessionId: sessionIdService.buildNextSessionId(ctx.classData.id, [...ctx.sessions, ...scheduled])
     };
+    const before = old ? describeSession(old) : null;
+    const after = describeSession(next);
+    const sameSlot = before && ['date', 'startTime', 'endTime'].every((key) => before[key] === after[key])
+      && applicability.resolveSessionDurationHours(old) === slot.durationHours;
+    actions.push({ action: !before ? 'add' : sameSlot ? 'keep' : 'reschedule', before, after });
+    scheduled.push(sameSlot ? old : next);
+    if (countableAfterAdjustment(next, statusMap)) {
+      count += 1;
+      minutes += settings.durationMinutes;
+      allocatedHours = applicability.roundTargetHours(allocatedHours + slot.durationHours);
+    }
   }
-
-  const hashPayload = {
-    action,
-    classId: toPublicId(classId),
-    periodId: toPublicId(period.id),
-    newStartDate: normalizedStart,
-    proposedEndDate,
-    sessionIds: proposedSessions.map((row) => row.sessionId),
-    closeDate,
-    continuationTargetHours,
-    continuationTargetSessionCount,
-    continuationEndDate
-  };
-
+  for (const old of adjustable.slice(scheduled.length)) {
+    actions.push({ action: 'delete', before: describeSession(old), after: null });
+  }
+  const replacedIds = new Set(adjustable.map(sessionIdentity));
+  for (const old of review.filter((row) => !replacedIds.has(sessionIdentity(row)))) {
+    actions.push({ action: 'keep', before: describeSession(old), after: describeSession(old) });
+  }
+  const otherSessions = ctx.sessions.filter((row) => !replacedIds.has(sessionIdentity(row)));
   return {
-    canContinue: true,
-    blockers: [],
-    warnings,
-    action,
-    closeDate,
-    currentStartDate: enrollmentStart,
-    newStartDate: normalizedStart,
-    proposedEndDate,
-    proposedSessions,
-    studentId: toPublicId(studentId),
-    continuationTargetHours,
-    continuationTargetSessionCount,
-    previewHash: buildPreviewHash(hashPayload)
+    actions,
+    scheduled,
+    nextSessions: [...otherSessions, ...scheduled].sort(compareSessions),
+    otherSessions,
+    plannedCount: count,
+    plannedHours: Math.round(minutes / 60 * 100) / 100,
+    sufficient: Boolean(settings.endDate) || meetsCap()
   };
 }
 
-async function applyShiftStart({
-  classId,
-  periodId,
-  anchorSessionId,
-  newStartDate,
-  previewHash,
-  reqUser,
-  req,
-  accessContext,
-  buildEngineHooks
-} = {}) {
-  const preview = await buildShiftStartPreview({
-    classId,
-    periodId,
-    anchorSessionId,
-    newStartDate,
-    reqUser,
-    accessContext
-  });
-  if (!preview.canContinue) {
-    throw new Error(preview.blockers[0]?.message || 'Cannot apply start date change.');
-  }
-  if (!previewHash || previewHash !== preview.previewHash) {
-    throw new Error('Preview is stale. Run Preview again before applying.');
-  }
-
+async function prepareShiftStart(input) {
+  const { classId, periodId, anchorSessionId, reqUser, accessContext, canDeleteSessions } = input;
+  const settings = normalizeSettings(input);
   const ctx = await loadSessionBundle({ classId, sessionId: anchorSessionId, reqUser, accessContext });
-  const { period } = await resolveStudentAndPeriod({ ctx, session: ctx.session, reqUser });
-  if (!idsEqual(period.id, periodId)) throw new Error('Enrollment period does not match.');
+  const enrollment = await resolveStudentAndPeriod({ ctx, session: ctx.session, reqUser, accessContext });
+  const { period, studentPersonId, studentId } = enrollment;
+  if (!idsEqual(period.id, periodId) || !studentPersonId) throw new Error('The student and enrollment must match the selected session.');
+  const statusMap = await dependencies.sessionStatusPolicyService.getStatusMap(ctx.activeOrgId, { includeInactive: true });
+  const scope = await buildEnrollmentScope({ ctx, period, studentPersonId, sessions: ctx.sessions, statusMap });
+  const current = findEnrollmentSessions(ctx, enrollment, scope, statusMap);
+  const { blockers, prefetched } = await inspectEnrollmentBlockers({
+    ctx, sessions: current.review, statusMap, reqUser, accessContext
+  });
+  current.ambiguous.forEach((row) => blockers.push({
+    ...describeSession(row), code: 'OWNERSHIP_CONFLICT', message: 'This session is shared with another enrollment. Resolve its enrollment before continuing.'
+  }));
+  if (ctx.sessions.some((row) => !sessionIdService.resolveSessionId(row)) || sessionIdService.findDuplicateSessionIds(ctx.sessions).length) {
+    blockers.push({ code: 'SESSION_IDS', message: 'Resolve missing or duplicate session IDs in this class before applying changes.' });
+  }
+  const cycleStart = normalizeDateOnly(ctx.classData.cycleStartDate);
+  const cycleEnd = normalizeDateOnly(ctx.classData.cycleEndDate);
+  if (!cycleStart || settings.startDate < cycleStart || (cycleEnd && (settings.startDate > cycleEnd || settings.endDate > cycleEnd))) {
+    blockers.push({ code: 'CYCLE_WINDOW', message: 'The new enrollment dates must be within the class cycle.' });
+  }
+  const preview = {
+    canContinue: false,
+    blockers,
+    currentStartDate: normalizeDateOnly(period.startDate),
+    newStartDate: settings.startDate,
+    proposedEndDate: settings.endDate,
+    actions: [],
+    previewHash: ''
+  };
+  if (blockers.some(({ code }) => code === 'CYCLE_WINDOW')) return { preview };
 
-  const classData = ctx.classData;
-  const orgId = toPublicId(classData.orgId);
+  const holidayRows = settings.skipHolidays
+    ? await dependencies.schoolDataService.fetchAllData('holidays', {}, reqUser, accessContext)
+    : [];
+  const holidayDates = collectHolidayDateStrings(holidayRows);
+  const needed = (settings.targetSessionCount || Math.ceil(settings.targetHours * 60 / settings.durationMinutes))
+    + current.adjustable.length + holidayDates.length + (ctx.classData.schedule?.current?.exceptionDates?.length || 0);
+  const through = settings.endDate || cycleEnd || scheduleMoveSessionsService.addDaysIso(settings.startDate, needed * 7);
+  if (!normalizeDateOnly(through)) throw new Error('The selected cap cannot fit in the enrollment calendar.');
+  const generated = dependencies.rollingEnrollmentSessionAlignmentService.generateBatchSessionRows({
+    classData: ctx.classData,
+    batchSpec: {
+      startDate: settings.startDate, endDate: through, daysOfWeek: settings.weekdays,
+      startTime: settings.startTime, endTime: settings.endTime, exceptionDates: holidayDates
+    }
+  });
+  const changes = buildSessionChanges({ ctx, ...current, settings, generated, statusMap });
+  preview.actions = changes.actions;
+  preview.proposedEndDate = settings.endDate || changes.scheduled.at(-1)?.date || '';
+  preview.plannedCount = changes.plannedCount;
+  preview.plannedHours = changes.plannedHours;
+  if (!changes.sufficient || !changes.scheduled.length) {
+    blockers.push({ code: 'INSUFFICIENT_SLOTS', message: 'The selected weekdays and dates do not provide enough sessions for the new cap.' });
+  }
 
-  if (preview.action !== 'close_and_open') {
-    await classEnrollmentPeriodService.updatePeriod(period.id, {
-      startDate: preview.newStartDate,
-      endDate: preview.proposedEndDate || normalizeDateOnly(period.endDate)
-    }, reqUser, { accessContext });
+  const otherPeriod = current.otherPeriods.find((row) => (
+    preview.proposedEndDate && normalizeDateOnly(row.startDate) <= preview.proposedEndDate
+    && dependencies.classEnrollmentSessionApplicabilityService.periodEffectiveEndDate(row) >= settings.startDate
+  ));
+  if (otherPeriod) blockers.push({
+    code: 'OVERLAPPING_ENROLLMENT', message: 'The new dates overlap another enrollment in this one-on-one class.'
+  });
+
+  const operations = changes.actions.filter(({ action }) => action !== 'keep');
+  const deleting = operations.some(({ action }) => action === 'delete');
+  if (deleting && canDeleteSessions !== true) {
+    blockers.push({ code: 'DELETE_PERMISSION', message: 'This change requires permission to delete sessions.' });
+  }
+  if (!blockers.length) {
+    const byId = new Map(ctx.sessions.map((row) => [sessionIdentity(row), row]));
+    for (const change of operations.filter(({ before }) => before)) {
+      const session = byId.get(change.before.sessionId);
+      const check = {
+        classId: ctx.classData.id, sessionId: change.before.sessionId, session, classData: ctx.classData,
+        allSessions: ctx.sessions, reqUser, accessContext, source: 'session_manager', statusMap,
+        prefetched: prefetched.get(change.before.sessionId)
+      };
+      try {
+        if (change.action === 'delete') {
+          await dependencies.sessionManagementService.assertSessionCanDeleteOrThrow(check);
+        } else {
+          await dependencies.sessionManagementService.assertSessionScheduleUpdateAllowed({
+            ...check, proposedChanges: change.after
+          });
+        }
+      } catch (error) {
+        blockers.push({ ...change.before, code: error.code || 'SESSION_PROTECTED', message: error.message });
+      }
+    }
+  }
+  if (!blockers.length && changes.scheduled.length) {
+    const overlapping = changes.scheduled.find((row) => (
+      dependencies.rollingEnrollmentSessionAlignmentService.findOverlappingClassSession(changes.otherSessions, row)
+    ));
+    if (overlapping) blockers.push({
+      ...describeSession(overlapping), code: 'CLASS_CONFLICT', message: 'A proposed session overlaps another session in this class.'
+    });
+    if (!blockers.length && operations.some(({ after }) => after)) {
+      const changedIds = new Set(operations.map(({ after }) => after?.sessionId).filter(Boolean));
+      const proposedSessions = changes.scheduled.filter((row) => changedIds.has(sessionIdentity(row)));
+      const defaultTeacherId = dependencies.rollingEnrollmentSessionAlignmentService.resolveDefaultTeacherFromClass(ctx.classData).teacherId;
+      const sameTeacher = proposedSessions.every((row) => (
+        (!row.delivery?.deliveredBy || idsEqual(row.delivery.deliveredBy, defaultTeacherId)) && !row.delivery?.coTeachers?.length
+      ));
+      const result = await dependencies.sessionConflictDetectionService.evaluateEnrollmentGapBatchConflicts({
+        classData: ctx.classData,
+        proposedSessions,
+        teacherId: sameTeacher ? defaultTeacherId : '',
+        enrollingStudentId: studentId,
+        reqUser
+      });
+      for (const conflict of result.allConflicts || []) {
+        blockers.push({
+          code: 'SCHEDULE_CONFLICT', date: conflict.date || conflict.sessionDate,
+          message: conflict.message || ['A proposed session has a scheduling conflict', conflict.conflictClass, conflict.existTime]
+            .filter(Boolean).join(' · ')
+        });
+      }
+    }
+  }
+  const patch = {
+    startDate: settings.startDate,
+    endDate: settings.endDate,
+    ...dependencies.classEnrollmentSessionApplicabilityService.sanitizeSessionCapFields({
+      targetSessionCount: settings.targetSessionCount,
+      targetHours: settings.targetHours,
+      sessionCountPolicy: period.sessionCountPolicy
+    })
+  };
+  if (!blockers.length) {
+    preview.canContinue = true;
+    preview.previewHash = buildPreviewHash({ classId, period, settings, sessions: ctx.sessions, actions: changes.actions });
+  }
+  return { preview, ctx, enrollment, changes, patch, statusMap };
+}
+
+async function buildShiftStartPreview(input = {}) {
+  return (await prepareShiftStart(input)).preview;
+}
+
+function adjustmentError(message, statusCode = 409, preview) {
+  return Object.assign(new Error(message), { statusCode, preview });
+}
+
+const periodScheduleFields = [
+  'startDate', 'endDate', 'targetSessionCount', 'targetHours', 'sessionCountPolicy',
+  'completionDate', 'completionSessionId', 'completionReason'
+];
+
+function expectedPeriodFields(period) {
+  return Object.fromEntries([...periodScheduleFields, 'status', 'audit', 'plannedNotApplicableSessionIds',
+    'enrollmentSessionMarks', 'enrollmentHoldPeriods'].map((field) => [field, period[field]]));
+}
+
+async function applyShiftStart(input = {}) {
+  const { reqUser, accessContext, confirmed, previewHash } = input;
+  const key = toPublicId(input.classId);
+  if (applyingClasses.has(key)) throw adjustmentError('An enrollment adjustment is already being saved for this class.');
+  applyingClasses.add(key);
+  try {
+    const { preview, ctx, enrollment, changes, patch, statusMap } = await prepareShiftStart(input);
+    if (!preview.canContinue) throw adjustmentError('Resolve the listed blockers, then preview the changes again.', 409, preview);
+    if (confirmed !== true || !previewHash || previewHash !== preview.previewHash) {
+      throw adjustmentError('Review the latest preview and approve the complete session list before applying.', 409, preview);
+    }
+    const { period } = enrollment;
+    const data = dependencies.schoolDataService;
+    const periods = dependencies.classEnrollmentPeriodService;
+    const updated = { ...period, ...patch };
+    const freshScope = await describeEnrollment(
+      { ...ctx, sessions: changes.nextSessions, session: changes.scheduled[0] },
+      { ...enrollment, period: updated },
+      { reqUser, accessContext, statusMap }
+    );
+
+    const [liveSessions, livePeriods] = await Promise.all([
+      data.getClassSessions(key, reqUser, accessContext),
+      data.getClassEnrollmentPeriodsByClassId(key, reqUser, { accessContext })
+    ]);
+    if (buildPreviewHash(liveSessions) !== buildPreviewHash(ctx.sessions) || buildPreviewHash(livePeriods) !== buildPreviewHash(enrollment.periods)) {
+      throw adjustmentError('The enrollment or schedule changed. Run Preview again before applying.');
+    }
+
+    const sessionsChanged = changes.actions.some(({ action }) => action !== 'keep');
+    let savedSessions;
+    try {
+      if (sessionsChanged) {
+        savedSessions = await data.saveClassSessions(key, changes.nextSessions, reqUser, accessContext, {
+          expectedCurrentFields: { sessions: ctx.sessions },
+          preserveSessionIds: true
+        });
+      }
+      await periods.updatePeriod(period.id, patch, reqUser, { accessContext, expectedCurrentFields: expectedPeriodFields(period) });
+    } catch (error) {
+      if (error.code === 'SCHOOL_WRITE_CONFLICT' && sessionsChanged && !savedSessions) throw error;
+      try {
+        const afterFailure = await data.getClassSessions(key, reqUser, accessContext);
+        if (sessionsChanged && buildPreviewHash(afterFailure) === buildPreviewHash(savedSessions || changes.nextSessions)) {
+          await data.saveClassSessions(key, ctx.sessions, reqUser, accessContext, {
+            expectedCurrentFields: { sessions: afterFailure },
+            preserveSessionIds: true
+          });
+        } else if (sessionsChanged && buildPreviewHash(afterFailure) !== buildPreviewHash(ctx.sessions)) {
+          throw new Error('The session ledger changed during the save.');
+        }
+        if (error.code !== 'SCHOOL_WRITE_CONFLICT') {
+          const afterPeriods = await data.getClassEnrollmentPeriodsByClassId(key, reqUser, { accessContext });
+          const savedPeriod = afterPeriods.find((row) => idsEqual(row.id, period.id));
+          const matches = (left, right) => periodScheduleFields.every((field) => String(left?.[field] ?? '') === String(right?.[field] ?? ''));
+          if (savedPeriod && !matches(savedPeriod, period)) {
+            if (!matches(savedPeriod, updated)) throw new Error('The enrollment changed during the save.');
+            const previous = Object.fromEntries(periodScheduleFields.map((field) => [field, period[field] ?? (field.startsWith('target') ? 0 : '')]));
+            await periods.updatePeriod(period.id, previous, reqUser, {
+              accessContext, expectedCurrentFields: expectedPeriodFields(savedPeriod), skipCyclePolicyCheck: true
+            });
+          }
+        }
+      } catch (rollbackError) {
+        console.error('Enrollment adjustment rollback needs review', { classId: key, periodId: period.id, error, rollbackError });
+        throw adjustmentError('The save was interrupted and could not be fully rolled back. Reload the class and review the enrollment and sessions before retrying.', 500);
+      }
+      throw error;
+    }
+
+    const warnings = [];
+    try {
+      await dependencies.schoolIndexService.rebuildIndexesForClass(key);
+    } catch (error) {
+      console.error('Enrollment adjustment index refresh failed', { classId: key, error });
+      warnings.push('The enrollment and sessions were saved. The schedule index could not be refreshed.');
+    }
     return {
       periodId: toPublicId(period.id),
-      newStartDate: preview.newStartDate,
+      newStartDate: patch.startDate,
       proposedEndDate: preview.proposedEndDate,
-      upsertedSessions: [],
-      removedSessions: []
+      scope: freshScope,
+      warnings
     };
+  } finally {
+    applyingClasses.delete(key);
   }
-
-  const row = {
-    periodId: toPublicId(period.id),
-    studentId: toPublicId(period.studentId),
-    action: 'close_and_open',
-    closeDate: preview.closeDate,
-    newStartDate: preview.newStartDate,
-    targetHours: preview.continuationTargetHours,
-    targetSessionCount: preview.continuationTargetSessionCount,
-    endDate: preview.proposedEndDate
-  };
-  const payload = scheduleMoveSessionsService.buildScheduleMoveEnrollmentPayload(row, period, classData);
-  payload.close.reason = 'Enrollment start date adjusted from Master Schedule.';
-  payload.target.reasonStart = 'Continued after enrollment start date was adjusted.';
-  payload.target.startDate = preview.newStartDate;
-  payload.target.endDate = preview.proposedEndDate || payload.target.endDate;
-
-  const enrollmentMove = dependencies.enrollmentMoveService;
-  const moveOptions = { accessContext };
-  const movePreview = await enrollmentMove.previewMoveEnrollment({
-    sourcePeriodId: period.id,
-    payload,
-    reqUser,
-    orgId,
-    options: moveOptions
-  });
-  if (!movePreview.canApply) {
-    throw new Error(movePreview.blockers?.[0]?.message || 'Enrollment update is blocked.');
-  }
-  const hooks = typeof buildEngineHooks === 'function' ? buildEngineHooks(req, classData) : {};
-  await enrollmentMove.applyMoveEnrollment({
-    sourcePeriodId: period.id,
-    payload,
-    previewHash: movePreview.previewHash,
-    reqUser,
-    orgId,
-    engineHooks: hooks,
-    options: moveOptions
-  });
-
-  return {
-    periodId: toPublicId(period.id),
-    newStartDate: preview.newStartDate,
-    proposedEndDate: preview.proposedEndDate,
-    upsertedSessions: [],
-    removedSessions: []
-  };
 }
 
 function __setDependenciesForTest(nextDeps = {}) {
@@ -611,17 +788,9 @@ function __setDependenciesForTest(nextDeps = {}) {
 }
 
 function __resetDependenciesForTest() {
-  dependencies = {
-    schoolDataService,
-    scheduleSessionContextService,
-    scheduleMoveSessionsService,
-    classSessionCapacityService,
-    classEnrollmentSessionApplicabilityService,
-    rollingEnrollmentSessionAlignmentService,
-    sessionStatusPolicyService,
-    enrollmentMoveService
-  };
+  dependencies = { ...defaultDependencies };
 }
+
 
 module.exports = {
   buildEnrollmentScopePayload,

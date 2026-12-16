@@ -2403,7 +2403,7 @@
     dates.forEach((dateStr) => {
       const dateObj = new Date(`${dateStr}T00:00:00`);
       const displayDate = dateObj.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
-      html += `<div class="small fw-semibold text-muted mb-2">${escapeHtml(displayDate)}</div>`;
+      html += `<div class="small fw-semibold text-muted mb-2" data-cal-date="${escapeHtml(dateStr)}">${escapeHtml(displayDate)}</div>`;
       (eventsByDate[dateStr] || []).forEach((ev) => {
         if (typeof buildCard === 'function') {
           html += buildCard(ev, selectedSet);
@@ -2505,6 +2505,8 @@
       anchorDate: options.anchorDate,
       dayWidth: options.dayWidth,
       hourHeight: options.hourHeight,
+      timelineStartHour: options.timelineStartHour,
+      timelineEndHour: options.timelineEndHour,
       hideTimeGutter: options.hideTimeGutter,
       enableTimeHover: options.enableTimeHover,
       holidayDates: options.holidayDates || null,
