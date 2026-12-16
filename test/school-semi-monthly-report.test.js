@@ -249,9 +249,9 @@ test('semi-monthly report viewer includes Review Reports modal and API', () => {
   assert.match(instanceBookPartial, /id="ribHeaderPeriod"/);
   assert.match(instanceBookPartial, /id="ribMatrixLabelScroll"/);
   assert.match(instanceBookPartial, /id="ribHeaderNav"/);
-  assert.match(instanceBookPartial, /id="ribClassSelect"/);
-  assert.match(instanceBookPartial, /id="ribHeaderReportName"/);
-  assert.match(instanceBookPartial, /id="ribStudentSelect"/);
+  assert.match(instanceBookPartial, /id="ribStudentPickBtn"/);
+  assert.match(instanceBookPartial, /id="ribTemplateSelect"/);
+  assert.match(instanceBookPartial, /id="ribClassName"/);
   assert.doesNotMatch(instanceBookPartial, /ribClassSelectHost/);
   assert.doesNotMatch(instanceBookPartial, /id="ribHeaderTeacher"/);
   assert.match(instanceBookPartial, /rib-matrix-labels/);
@@ -277,6 +277,14 @@ test('semi-monthly report viewer includes Review Reports modal and API', () => {
   assert.match(instanceBookPartial, /rib-open-editor-btn/);
   assert.match(instanceBookJs, /field-preferences/);
   assert.match(instanceBookJs, /fitHeaderSelectWidth/);
+  assert.match(instanceBookJs, /studentInstanceNav/);
+  assert.match(instanceBookJs, /ribStudentPickBtn/);
+  assert.match(instanceBookJs, /ribTemplateSelect/);
+  assert.match(instanceBookJs, /applySlot/);
+  assert.match(instanceBookPartial, /ribStudentPickModal/);
+  assert.match(instanceBookPartial, /ribClassName/);
+  assert.match(reviewJs, /studentInstanceNav/);
+  assert.match(reviewJs, /resolveNavSlotForContext/);
   assert.match(instanceBookJs, /updateMatrixColumnLayout/);
   assert.match(instanceBookJs, /MATRIX_MAX_VISIBLE_COLUMNS/);
   const reportRoutes = fs.readFileSync(

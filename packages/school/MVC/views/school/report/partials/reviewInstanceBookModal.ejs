@@ -111,6 +111,39 @@
     min-width: 16rem;
     max-width: min(42rem, 52vw);
   }
+  .rib-header-nav .rib-student-pick-btn {
+    min-width: 14rem;
+    max-width: min(36rem, 48vw);
+    font-size: 0.84rem;
+    font-weight: 650;
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .rib-header-class-name {
+    display: block;
+    font-weight: 650;
+    font-size: 0.84rem;
+    line-height: 1.3;
+    color: #172c43;
+    padding: 0.28rem 0.55rem;
+    min-height: calc(1.5em + 0.56rem);
+    border: 1px solid #dbe3ef;
+    border-radius: 0.35rem;
+    background: #f8fafc;
+    overflow-wrap: anywhere;
+    max-width: min(22rem, 34vw);
+  }
+  #ribStudentPickModal { z-index: 1075; }
+  #ribStudentPickModal .rib-student-pick-list {
+    max-height: min(50vh, 22rem);
+    overflow-y: auto;
+  }
+  #ribStudentPickModal .rib-student-pick-item.active {
+    background: rgba(13, 110, 253, 0.08);
+    border-color: rgba(13, 110, 253, 0.35);
+  }
   .rib-header-report-value {
     display: block;
     font-weight: 650;
@@ -579,17 +612,19 @@
             <i class="bi bi-journal-bookmark me-2 text-primary" aria-hidden="true"></i>Review instances
           </h5>
           <div class="rib-header-nav" id="ribHeaderNav">
-            <div class="rib-header-field">
-              <span class="rib-header-report-label" id="ribClassSelectLabel">Class</span>
-              <select id="ribClassSelect" class="form-select form-select-sm rib-header-select rib-header-select--class" aria-labelledby="ribClassSelectLabel"></select>
+            <div class="rib-header-field" id="ribStudentPickWrap">
+              <span class="rib-header-report-label" id="ribStudentPickLabel">Student</span>
+              <button type="button" class="btn btn-outline-secondary btn-sm rib-student-pick-btn" id="ribStudentPickBtn" aria-labelledby="ribStudentPickLabel ribStudentPickBtn">
+                Choose student…
+              </button>
             </div>
-            <div class="rib-header-field" id="ribHeaderReportWrap">
-              <span class="rib-header-report-label" id="ribHeaderReportLabel">Report</span>
-              <div class="rib-header-report-value" id="ribHeaderReportName" aria-labelledby="ribHeaderReportLabel"></div>
+            <div class="rib-header-field" id="ribTemplateSelectWrap">
+              <span class="rib-header-report-label" id="ribTemplateSelectLabel">Report</span>
+              <select id="ribTemplateSelect" class="form-select form-select-sm rib-header-select" aria-labelledby="ribTemplateSelectLabel"></select>
             </div>
-            <div class="rib-header-field" id="ribStudentSelectWrap">
-              <span class="rib-header-report-label" id="ribStudentSelectLabel">Student</span>
-              <select id="ribStudentSelect" class="form-select form-select-sm rib-header-select" aria-labelledby="ribStudentSelectLabel"></select>
+            <div class="rib-header-field" id="ribClassNameWrap">
+              <span class="rib-header-report-label" id="ribClassNameLabel">Class</span>
+              <div class="rib-header-class-name" id="ribClassName" aria-labelledby="ribClassNameLabel" role="status">—</div>
             </div>
           </div>
         </div>
@@ -711,6 +746,22 @@
           </table>
         </div>
       </dialog>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="ribStudentPickModal" tabindex="-1" aria-labelledby="ribStudentPickModalLabel" aria-hidden="true" data-bs-backdrop="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header py-2">
+        <h6 class="modal-title fw-bold mb-0" id="ribStudentPickModalLabel">Choose student</h6>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body pt-2">
+        <p class="small text-muted mb-2">Students with at least one report instance in the selected review period.</p>
+        <input type="search" class="form-control form-control-sm mb-2" id="ribStudentPickSearch" placeholder="Search students…" autocomplete="off">
+        <div class="list-group list-group-flush border rounded rib-student-pick-list" id="ribStudentPickList" role="listbox" aria-label="Students"></div>
+      </div>
     </div>
   </div>
 </div>

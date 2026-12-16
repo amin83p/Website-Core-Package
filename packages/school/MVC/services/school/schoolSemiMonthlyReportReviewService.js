@@ -212,6 +212,121 @@ function filterRelatedInstanceRows(instanceRows, assignment, targetRow) {
   });
 }
 
+function formatReviewPeriodLabel(targetRow = {}) {
+  const start = normalizeDateOnly(targetRow?.reportStartDate);
+  const end = normalizeDateOnly(targetRow?.reportDueDate || targetRow?.sessionDate || targetRow?.dueDate);
+  if (start && end) return `${start} → ${end}`;
+  return end || start || '';
+}
+
+function studentInstanceSlotKey(slot = {}) {
+  return [
+    toPublicId(slot.assignmentId),
+    String(slot.assignmentRowId || '').trim(),
+    toPublicId(slot.teacherId),
+    toPublicId(slot.studentId)
+  ].join('|');
+}
+
+function buildStudentInstanceNavigation(navSlots = []) {
+  const byStudent = new Map();
+  (Array.isArray(navSlots) ? navSlots : []).forEach((raw) => {
+    const studentId = toPublicId(raw?.studentId);
+    if (!studentId) return;
+    if (!byStudent.has(studentId)) {
+      byStudent.set(studentId, {
+        studentId,
+        studentName: String(raw?.studentName || studentId).trim() || studentId,
+        slots: []
+      });
+    }
+    const group = byStudent.get(studentId);
+    const slot = {
+      slotKey: studentInstanceSlotKey(raw),
+      studentId,
+      studentName: String(raw?.studentName || group.studentName || studentId).trim() || studentId,
+      assignmentId: toPublicId(raw?.assignmentId),
+      assignmentRowId: String(raw?.assignmentRowId || '').trim(),
+      teacherId: toPublicId(raw?.teacherId),
+      templateId: toPublicId(raw?.templateId),
+      templateTitle: String(raw?.templateTitle || raw?.templateId || 'Report').trim() || 'Report',
+      classId: toPublicId(raw?.classId),
+      className: String(raw?.className || '').trim(),
+      reportStartDate: normalizeDateOnly(raw?.reportStartDate),
+      reportDueDate: normalizeDateOnly(raw?.reportDueDate),
+      instanceId: toPublicId(raw?.instanceId),
+      periodLabel: String(raw?.periodLabel || '').trim()
+    };
+    if (!slot.assignmentId) return;
+    if (group.slots.some((row) => row.slotKey === slot.slotKey)) return;
+    group.slots.push(slot);
+    const name = String(slot.studentName || '').trim();
+    if (name && (!group.studentName || group.studentName === studentId)) {
+      group.studentName = name;
+    }
+  });
+
+  const students = [...byStudent.values()]
+    .map((entry) => {
+      entry.slots.sort((a, b) => {
+        const templateCmp = String(a.templateTitle || '').localeCompare(String(b.templateTitle || ''));
+        if (templateCmp) return templateCmp;
+        const classCmp = String(a.className || '').localeCompare(String(b.className || ''));
+        if (classCmp) return classCmp;
+        return String(a.reportDueDate || '').localeCompare(String(b.reportDueDate || ''));
+      });
+      return entry;
+    })
+    .sort((a, b) => String(a.studentName || '').localeCompare(String(b.studentName || '')));
+
+  return { students };
+}
+
+function collectStudentNavSlotsFromRelatedRows({
+  related = [],
+  assignment = {},
+  targetRow = {},
+  classId = '',
+  className = '',
+  templateId = '',
+  templateTitle = '',
+  teacherId = ''
+} = {}) {
+  const grouped = new Map();
+  (Array.isArray(related) ? related : []).forEach((row) => {
+    const studentId = toPublicId(row?.studentId || row?.studentRecordId);
+    if (!studentId) return;
+    if (!grouped.has(studentId)) grouped.set(studentId, []);
+    grouped.get(studentId).push(row);
+  });
+  const periodLabel = formatReviewPeriodLabel(targetRow);
+  const slots = [];
+  grouped.forEach((rows, studentId) => {
+    const named = rows.find((row) => String(row?.studentName || '').trim());
+    const studentName = String(named?.studentName || studentId).trim() || studentId;
+    const material = rows.find((row) => !row?.isPendingAssignment && toPublicId(row?.id || row?.instanceId))
+      || rows.find((row) => !row?.isPendingAssignment)
+      || rows[0];
+    const instanceId = toPublicId(material?.id || material?.instanceId);
+    slots.push({
+      studentId,
+      studentName,
+      assignmentId: toPublicId(assignment?.id),
+      assignmentRowId: String(targetRow?.rowId || '').trim(),
+      teacherId: toPublicId(teacherId),
+      templateId: toPublicId(templateId),
+      templateTitle: String(templateTitle || templateId || 'Report').trim(),
+      classId: toPublicId(classId),
+      className: String(className || '').trim(),
+      reportStartDate: normalizeDateOnly(targetRow?.reportStartDate),
+      reportDueDate: normalizeDateOnly(targetRow?.reportDueDate || targetRow?.sessionDate),
+      instanceId,
+      periodLabel
+    });
+  });
+  return slots;
+}
+
 async function buildReviewAssignmentsPayload(req) {
   const query = req?.query && typeof req.query === 'object' ? req.query : {};
   const startDate = normalizeDateOnly(query.startDate);
@@ -233,6 +348,7 @@ async function buildReviewAssignmentsPayload(req) {
       startDate,
       endDate,
       teachers: [],
+      studentInstanceNav: { students: [] },
       configurationWarning: 'Add report templates in School Settings → School Semi-Monthly Report before using Review Reports.'
     };
   }
@@ -267,6 +383,7 @@ async function buildReviewAssignmentsPayload(req) {
 
   const teachersByKey = new Map();
   const templateLabelCache = new Map();
+  const studentNavSlotAccumulator = [];
 
   function teacherGroupKey(teacherId = '', teacherName = '') {
     const id = String(teacherId || '').trim();
@@ -299,7 +416,7 @@ async function buildReviewAssignmentsPayload(req) {
       let templateTitle = templateId ? templateLabelCache.get(templateId) : '';
       if (!templateTitle && templateId) {
         const template = await schoolDataService.getDataById('reportTemplates', templateId, req.user);
-        templateTitle = semiMonthlyReportPolicyService.formatTemplateLabel(template, templateId);
+        templateTitle = semiMonthlyReportPolicyService.formatTemplateTitleOnly(template, templateId);
         templateLabelCache.set(templateId, templateTitle);
       }
       const teacherName = primaryInstructor.teacherName;
@@ -343,8 +460,22 @@ async function buildReviewAssignmentsPayload(req) {
         });
       }
       teachersByKey.get(groupKey).rows.push(reviewRow);
+      if (progress.total > 0) {
+        studentNavSlotAccumulator.push(...collectStudentNavSlotsFromRelatedRows({
+          related,
+          assignment,
+          targetRow,
+          classId,
+          className,
+          templateId,
+          templateTitle: templateTitle || templateId || 'Report',
+          teacherId
+        }));
+      }
     }
   }
+
+  const studentInstanceNav = buildStudentInstanceNavigation(studentNavSlotAccumulator);
 
   const teachers = [...teachersByKey.values()]
     .map((section) => {
@@ -365,6 +496,7 @@ async function buildReviewAssignmentsPayload(req) {
     startDate,
     endDate,
     teachers,
+    studentInstanceNav,
     reportTemplateIds,
     canUnlockReportInstance
   };
@@ -529,6 +661,8 @@ module.exports = {
   sortReviewRowsForTeacherSection,
   resolvePrimaryInstructorForClass,
   filterRelatedInstanceRows,
+  buildStudentInstanceNavigation,
+  collectStudentNavSlotsFromRelatedRows,
   resolveSessionDelivererTeacherId,
   resolveFillReportsUrl,
   buildReviewAssignmentsPayload,

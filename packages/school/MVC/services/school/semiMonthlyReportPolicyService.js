@@ -10,7 +10,8 @@ const {
   normalizeIdList,
   assertReportTemplateAccessible,
   assertOverallTemplatesAccessible,
-  formatTemplateLabel
+  formatTemplateLabel,
+  formatTemplateTitleOnly
 } = studentAttendanceReportPolicyService;
 
 const REVIEW_INSTANCE_PREVIOUS_COUNT_MIN = 1;
@@ -109,5 +110,6 @@ module.exports = {
   normalizeIdList,
   validatePolicyInput,
   formatTemplateLabel,
+  formatTemplateTitleOnly,
   assertOverallTemplatesAccessible
 };

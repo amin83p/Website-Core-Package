@@ -184,6 +184,12 @@ function formatTemplateLabel(template = {}, fallbackId = '') {
   return type ? `${title} | ${type} v${version}` : `${title} v${version}`;
 }
 
+function formatTemplateTitleOnly(template = {}, fallbackId = '') {
+  const title = cleanId(template?.title);
+  if (title) return title;
+  return cleanId(template?.id || fallbackId);
+}
+
 module.exports = {
   DEFAULT_POLICY,
   createPolicyAccessCache,
@@ -196,6 +202,7 @@ module.exports = {
   assertOverallTemplateAccessible,
   assertOverallTemplatesAccessible,
   formatTemplateLabel,
+  formatTemplateTitleOnly,
   sanitizeTemplateExportFormats: studentAttendanceReportExportFormatService.sanitizeTemplateExportFormats,
   resolveTemplateExportFormats: studentAttendanceReportExportFormatService.resolveTemplateExportFormats,
   isSarExportFormatEnabled: studentAttendanceReportExportFormatService.isSarExportFormatEnabled

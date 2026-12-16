@@ -347,12 +347,48 @@
     return found >= 0 ? found : 0;
   }
 
+  function resolveNavSlotForContext(nav, context) {
+    const students = Array.isArray(nav?.students) ? nav.students : [];
+    const aid = String(context?.assignmentId || '').trim();
+    const rowId = String(context?.assignmentRowId || '').trim();
+    const tid = String(context?.teacherId || '').trim();
+    for (const student of students) {
+      const slots = Array.isArray(student?.slots) ? student.slots : [];
+      for (const slot of slots) {
+        if (String(slot?.assignmentId || '').trim() === aid
+          && String(slot?.assignmentRowId || '').trim() === rowId
+          && (!tid || String(slot?.teacherId || '').trim() === tid)) {
+          return slot;
+        }
+      }
+    }
+    return students[0]?.slots?.[0] || null;
+  }
+
+  function bookContextFromSlot(slot, fallback = {}) {
+    if (!slot || !slot.assignmentId) return fallback;
+    return {
+      assignmentId: slot.assignmentId,
+      assignmentRowId: slot.assignmentRowId,
+      teacherId: slot.teacherId,
+      className: slot.className,
+      templateTitle: slot.templateTitle,
+      periodLabel: slot.periodLabel
+    };
+  }
+
   function openInstanceBookWithQueue(context) {
     const queue = collectReviewBookQueue(lastReviewPayload);
     const queueStartIndex = reviewBookQueueStartIndex(queue, context);
-    const options = queue.length ? { queue, queueStartIndex } : {};
+    const studentInstanceNav = lastReviewPayload?.studentInstanceNav || null;
+    const initialSlot = resolveNavSlotForContext(studentInstanceNav, context);
+    const openContext = initialSlot ? bookContextFromSlot(initialSlot, context) : context;
+    const options = {
+      ...(queue.length ? { queue, queueStartIndex } : {}),
+      ...(studentInstanceNav ? { studentInstanceNav, initialSlot } : {})
+    };
     if (typeof global.ReviewInstanceBookModal?.open === 'function') {
-      global.ReviewInstanceBookModal.open(context, options);
+      global.ReviewInstanceBookModal.open(openContext, options);
     } else {
       showMessage({ icon: 'error', message: 'Instance review is unavailable. Refresh the page and try again.' });
     }
@@ -569,7 +605,8 @@
         return;
       }
       if (typeof global.ReviewInstanceBookModal?.openQueue === 'function') {
-        global.ReviewInstanceBookModal.openQueue(queue);
+        const studentInstanceNav = lastReviewPayload?.studentInstanceNav || null;
+        global.ReviewInstanceBookModal.openQueue(queue, { studentInstanceNav });
       } else {
         showMessage({ icon: 'error', message: 'Instance review is unavailable. Refresh the page and try again.' });
       }

@@ -224,6 +224,50 @@ test('review service links Fill Reports matrix for student-scoped assignments', 
   );
   assert.match(source, /\/school\/reports\/instances\/matrix\//);
   assert.match(source, /fillReportsUrl/);
+  assert.match(source, /studentInstanceNav/);
+  assert.match(source, /buildStudentInstanceNavigation/);
+});
+
+test('buildStudentInstanceNavigation groups students and sorts slots', () => {
+  const nav = reviewService.buildStudentInstanceNavigation([
+    {
+      studentId: 'STU/2',
+      studentName: 'Zara',
+      assignmentId: 'ASN/2',
+      assignmentRowId: 'ROW/2',
+      teacherId: 'T/1',
+      templateTitle: 'Monthly',
+      className: 'Class B',
+      reportDueDate: '2026-03-15'
+    },
+    {
+      studentId: 'STU/1',
+      studentName: 'Amy',
+      assignmentId: 'ASN/1',
+      assignmentRowId: 'ROW/1',
+      teacherId: 'T/1',
+      templateTitle: 'Progress',
+      className: 'Class A',
+      reportDueDate: '2026-03-01'
+    },
+    {
+      studentId: 'STU/1',
+      studentName: 'Amy',
+      assignmentId: 'ASN/2',
+      assignmentRowId: 'ROW/2',
+      teacherId: 'T/1',
+      templateTitle: 'Monthly',
+      className: 'Class B',
+      reportDueDate: '2026-03-15'
+    }
+  ]);
+  assert.equal(nav.students.length, 2);
+  assert.equal(nav.students[0].studentName, 'Amy');
+  assert.equal(nav.students[1].studentName, 'Zara');
+  assert.equal(nav.students[0].slots.length, 2);
+  assert.equal(nav.students[0].slots[0].templateTitle, 'Monthly');
+  assert.ok(nav.students[0].slots[0].slotKey);
+  assert.doesNotMatch(nav.students[0].slots[0].templateTitle, /Fall|Spring/);
 });
 
 test('listPriorTargetRows returns earlier periods in reverse chronological order', () => {

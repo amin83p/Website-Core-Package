@@ -19,9 +19,11 @@
   let textFieldDialogMounted = false;
   let activeTextFieldControl = null;
   const expandedTextFieldIds = new Set();
-  let suppressStudentSelectChange = false;
-  let suppressClassSelectChange = false;
-  let uniqueClassNameList = [];
+  let suppressTemplateSelectChange = false;
+  let studentInstanceNav = { students: [] };
+  let activeStudentId = '';
+  let activeSlotKey = '';
+  let studentPickModalInstance = null;
   let hiddenFieldIds = new Set();
   let fieldCustomizeMode = false;
   let fieldPreferencesTemplateId = '';
@@ -105,6 +107,156 @@
     assignmentQueue = [];
     assignmentQueueIndex = 0;
     activeBookContext = null;
+    studentInstanceNav = { students: [] };
+    activeStudentId = '';
+    activeSlotKey = '';
+  }
+
+  function cleanId(value) {
+    return String(value || '').trim();
+  }
+
+  function slotKeyFromSlot(slot = {}) {
+    return [
+      cleanId(slot.assignmentId),
+      cleanId(slot.assignmentRowId),
+      cleanId(slot.teacherId),
+      cleanId(slot.studentId)
+    ].join('|');
+  }
+
+  function normalizeStudentInstanceNav(nav) {
+    const students = Array.isArray(nav?.students) ? nav.students : [];
+    return {
+      students: students.map((row) => ({
+        studentId: cleanId(row?.studentId),
+        studentName: String(row?.studentName || row?.studentId || '').trim(),
+        slots: (Array.isArray(row?.slots) ? row.slots : []).map((slot) => ({
+          ...slot,
+          slotKey: cleanId(slot?.slotKey) || slotKeyFromSlot(slot),
+          studentId: cleanId(slot?.studentId || row?.studentId),
+          studentName: String(slot?.studentName || row?.studentName || '').trim(),
+          assignmentId: cleanId(slot?.assignmentId),
+          assignmentRowId: cleanId(slot?.assignmentRowId),
+          teacherId: cleanId(slot?.teacherId),
+          templateId: cleanId(slot?.templateId),
+          templateTitle: String(slot?.templateTitle || slot?.templateId || 'Report').trim(),
+          classId: cleanId(slot?.classId),
+          className: String(slot?.className || '').trim(),
+          reportStartDate: cleanId(slot?.reportStartDate),
+          reportDueDate: cleanId(slot?.reportDueDate),
+          instanceId: cleanId(slot?.instanceId),
+          periodLabel: String(slot?.periodLabel || '').trim()
+        })).filter((slot) => slot.assignmentId)
+      })).filter((row) => row.studentId && row.slots.length)
+    };
+  }
+
+  function studentNavEnabled() {
+    return Array.isArray(studentInstanceNav?.students) && studentInstanceNav.students.length > 0;
+  }
+
+  function findStudentEntry(studentId) {
+    const id = cleanId(studentId);
+    return studentInstanceNav.students.find((row) => row.studentId === id) || null;
+  }
+
+  function activeStudentEntry() {
+    return findStudentEntry(activeStudentId) || studentInstanceNav.students[0] || null;
+  }
+
+  function activeStudentSlots() {
+    const entry = activeStudentEntry();
+    return Array.isArray(entry?.slots) ? entry.slots : [];
+  }
+
+  function findSlotByKey(slotKey) {
+    const key = cleanId(slotKey);
+    for (const student of studentInstanceNav.students) {
+      const found = student.slots.find((slot) => slot.slotKey === key);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  function activeSlot() {
+    const slots = activeStudentSlots();
+    return findSlotByKey(activeSlotKey) || slots[0] || null;
+  }
+
+  function templateOptionLabel(slot, duplicateTitleKeys) {
+    let label = String(slot?.templateTitle || 'Report').trim() || 'Report';
+    const key = label.toLowerCase();
+    if (duplicateTitleKeys.has(key)) {
+      const extra = String(slot?.periodLabel || slot?.reportDueDate || '').trim();
+      if (extra) label += ` · ${extra}`;
+    }
+    return label;
+  }
+
+  function resolveInitialSlotFromContext(context, nav, explicitSlot) {
+    if (explicitSlot?.assignmentId) return explicitSlot;
+    const normalized = normalizeStudentInstanceNav(nav);
+    const aid = cleanId(context?.assignmentId);
+    const rowId = cleanId(context?.assignmentRowId);
+    const tid = cleanId(context?.teacherId);
+    for (const student of normalized.students) {
+      for (const slot of student.slots) {
+        if (slot.assignmentId === aid
+          && slot.assignmentRowId === rowId
+          && (!tid || slot.teacherId === tid)) {
+          return slot;
+        }
+      }
+    }
+    return normalized.students[0]?.slots?.[0] || null;
+  }
+
+  function resolvePageIndexForStudent(studentId) {
+    const id = cleanId(studentId);
+    const pages = Array.isArray(book?.pages) ? book.pages : [];
+    const index = pages.findIndex((page) => cleanId(page?.studentId) === id);
+    return index >= 0 ? index : 0;
+  }
+
+  function getStudentPickModal() {
+    const el = qs('ribStudentPickModal');
+    if (!el || !global.bootstrap?.Modal) return null;
+    if (!studentPickModalInstance) {
+      studentPickModalInstance = global.bootstrap.Modal.getOrCreateInstance(el);
+    }
+    return studentPickModalInstance;
+  }
+
+  function renderStudentPickList(filterText = '') {
+    const list = qs('ribStudentPickList');
+    if (!list) return;
+    const query = String(filterText || '').trim().toLowerCase();
+    const rows = studentInstanceNav.students.filter((student) => {
+      if (!query) return true;
+      const name = String(student.studentName || '').toLowerCase();
+      const id = String(student.studentId || '').toLowerCase();
+      return name.includes(query) || id.includes(query);
+    });
+    if (!rows.length) {
+      list.innerHTML = '<div class="list-group-item small text-muted">No matching students.</div>';
+      return;
+    }
+    list.innerHTML = rows.map((student) => {
+      const active = student.studentId === activeStudentId ? ' active' : '';
+      const count = student.slots.length;
+      const suffix = count === 1 ? '1 report' : `${count} reports`;
+      return `<button type="button" class="list-group-item list-group-item-action rib-student-pick-item${active}" data-student-id="${escape(student.studentId)}" role="option">${escape(student.studentName || student.studentId)}<span class="small text-muted ms-1">(${escape(suffix)})</span></button>`;
+    }).join('');
+  }
+
+  function openStudentPickModal() {
+    if (!studentNavEnabled()) return;
+    const search = qs('ribStudentPickSearch');
+    if (search) search.value = '';
+    renderStudentPickList('');
+    getStudentPickModal()?.show();
+    global.requestAnimationFrame(() => search?.focus());
   }
 
   function setLoading(active) {
@@ -156,16 +308,15 @@
     });
     const selected = select.options[select.selectedIndex];
     if (selected) maxText = Math.max(maxText, measureSelectTextWidth(select, selected.text));
-    const arrowPad = select.id === 'ribClassSelect' ? 44 : 40;
-    const min = select.id === 'ribClassSelect' ? 256 : 224;
-    const cap = Math.floor(global.innerWidth * (select.id === 'ribClassSelect' ? 0.52 : 0.48));
+    const arrowPad = 40;
+    const min = 224;
+    const cap = Math.floor(global.innerWidth * 0.48);
     const width = Math.min(Math.max(Math.ceil(maxText + arrowPad), min), cap);
     select.style.width = `${width}px`;
   }
 
   function fitHeaderSelects() {
-    fitHeaderSelectWidth(qs('ribClassSelect'));
-    fitHeaderSelectWidth(qs('ribStudentSelect'));
+    fitHeaderSelectWidth(qs('ribTemplateSelect'));
   }
 
   function displayValue(value) {
@@ -898,109 +1049,112 @@
     if (expandedTextFieldIds.size) scheduleExpandedTextSync();
   }
 
-  function uniqueClassNames() {
-    const names = [];
-    const seen = new Set();
-    if (assignmentQueue.length) {
-      assignmentQueue.forEach((entry) => {
-        const name = String(entry?.className || '').trim() || 'Class';
-        if (!seen.has(name)) {
-          seen.add(name);
-          names.push(name);
-        }
-      });
-      return names;
+  function syncStudentPickerButton() {
+    const btn = qs('ribStudentPickBtn');
+    const wrap = qs('ribStudentPickWrap');
+    if (!btn) return;
+    const enabled = studentNavEnabled();
+    wrap?.classList.toggle('d-none', !enabled);
+    if (!enabled) {
+      btn.textContent = 'Choose student…';
+      btn.disabled = true;
+      return;
     }
-    const single = String(book?.className || activeBookContext?.className || '').trim();
-    return single ? [single] : [];
+    const entry = activeStudentEntry();
+    btn.textContent = entry?.studentName || entry?.studentId || 'Choose student…';
+    btn.disabled = studentInstanceNav.students.length <= 1;
   }
 
-  function currentClassName() {
-    return String(
-      book?.className
-      || assignmentQueue[assignmentQueueIndex]?.className
-      || activeBookContext?.className
-      || ''
-    ).trim();
-  }
-
-  function queueIndexForClassName(className) {
-    const target = String(className || '').trim();
-    if (!target) return assignmentQueueIndex;
-    const indices = [];
-    assignmentQueue.forEach((entry, index) => {
-      if (String(entry?.className || '').trim() === target) indices.push(index);
+  function syncTemplateSelect() {
+    const select = qs('ribTemplateSelect');
+    const wrap = qs('ribTemplateSelectWrap');
+    if (!select) return;
+    const slots = activeStudentSlots();
+    const enabled = studentNavEnabled();
+    wrap?.classList.toggle('d-none', !enabled);
+    if (!enabled) {
+      select.innerHTML = '';
+      select.disabled = true;
+      return;
+    }
+    const titleCounts = new Map();
+    slots.forEach((slot) => {
+      const token = String(slot?.templateTitle || '').trim().toLowerCase();
+      if (!token) return;
+      titleCounts.set(token, (titleCounts.get(token) || 0) + 1);
     });
-    if (!indices.length) return assignmentQueueIndex;
-    if (indices.includes(assignmentQueueIndex)) return assignmentQueueIndex;
-    return indices[0];
-  }
-
-  function syncHeaderReportLabel() {
-    const nameEl = qs('ribHeaderReportName');
-    const wrap = qs('ribHeaderReportWrap');
-    if (!nameEl) return;
-    const title = String(
-      book?.templateTitle
-      || assignmentQueue[assignmentQueueIndex]?.templateTitle
-      || activeBookContext?.templateTitle
-      || ''
-    ).trim();
-    nameEl.textContent = title;
-    if (wrap) wrap.classList.toggle('d-none', !title);
-  }
-
-  function syncClassSelect() {
-    const select = qs('ribClassSelect');
-    if (!select) return;
-    uniqueClassNameList = uniqueClassNames();
-    select.innerHTML = uniqueClassNameList.map((name, index) =>
-      `<option value="${index}">${escape(name)}</option>`
-    ).join('');
-    suppressClassSelectChange = true;
-    const current = currentClassName();
-    const selectedIndex = uniqueClassNameList.indexOf(current);
-    if (selectedIndex >= 0) select.value = String(selectedIndex);
-    else if (uniqueClassNameList.length) select.value = '0';
-    select.disabled = uniqueClassNameList.length <= 1;
-    suppressClassSelectChange = false;
-    syncHeaderReportLabel();
-    fitHeaderSelectWidth(select);
-  }
-
-  function syncStudentSelect() {
-    const select = qs('ribStudentSelect');
-    if (!select) return;
-    const pages = Array.isArray(book?.pages) ? book.pages : [];
-    select.innerHTML = pages.map((page, index) => {
-      const name = escape(page.studentName || page.studentId || `Student ${index + 1}`);
-      const status = String(page.status || '').trim();
-      const statusSuffix = status ? ` (${status})` : '';
-      return `<option value="${index}">${name}${escape(statusSuffix)}</option>`;
+    const duplicateTitleKeys = new Set(
+      [...titleCounts.entries()].filter(([, count]) => count > 1).map(([token]) => token)
+    );
+    select.innerHTML = slots.map((slot, index) => {
+      const label = escape(templateOptionLabel(slot, duplicateTitleKeys));
+      return `<option value="${index}">${label}</option>`;
     }).join('');
-    suppressStudentSelectChange = true;
-    select.value = String(pageIndex);
-    select.disabled = pages.length <= 1;
-    qs('ribStudentSelectWrap')?.classList.toggle('d-none', pages.length === 0);
-    suppressStudentSelectChange = false;
+    const selectedIndex = slots.findIndex((slot) => slot.slotKey === activeSlotKey);
+    suppressTemplateSelectChange = true;
+    select.value = String(selectedIndex >= 0 ? selectedIndex : 0);
+    select.disabled = slots.length <= 1;
+    suppressTemplateSelectChange = false;
     fitHeaderSelectWidth(select);
+  }
+
+  function syncClassNameLabel() {
+    const el = qs('ribClassName');
+    const wrap = qs('ribClassNameWrap');
+    if (!el) return;
+    const fromBook = String(book?.className || '').trim();
+    const fromSlot = String(activeSlot()?.className || '').trim();
+    const name = fromBook || fromSlot || '—';
+    el.textContent = name;
+    wrap?.classList.toggle('d-none', !studentNavEnabled() && !fromBook);
+  }
+
+  function syncHeaderNav() {
+    syncStudentPickerButton();
+    syncTemplateSelect();
+    syncClassNameLabel();
+    fitHeaderSelects();
   }
 
   function updatePageChrome() {
     const pages = Array.isArray(book?.pages) ? book.pages : [];
-    const total = pages.length || 0;
     const meta = currentPageMeta();
-    qs('ribPageLabel').textContent = total ? `${pageIndex + 1} of ${total}` : 'No instances';
-    syncClassSelect();
-    syncStudentSelect();
+    if (studentNavEnabled()) {
+      const slots = activeStudentSlots();
+      const slotIndex = slots.findIndex((slot) => slot.slotKey === activeSlotKey);
+      qs('ribPageLabel').textContent = slots.length
+        ? `${(slotIndex >= 0 ? slotIndex : 0) + 1} of ${slots.length}`
+        : 'No instances';
+    } else {
+      const total = pages.length || 0;
+      qs('ribPageLabel').textContent = total ? `${pageIndex + 1} of ${total}` : 'No instances';
+    }
+    syncHeaderNav();
     syncHeaderAside(activeBookContext);
-    qs('ribBtnPrevPage').disabled = pageIndex <= 0;
-    const canAdvance = pageIndex < total - 1 || assignmentQueueIndex < assignmentQueue.length - 1;
-    qs('ribBtnNextPage').disabled = !canAdvance;
+    if (studentNavEnabled()) {
+      const slots = activeStudentSlots();
+      const slotIndex = slots.findIndex((slot) => slot.slotKey === activeSlotKey);
+      qs('ribBtnPrevPage').disabled = slotIndex <= 0;
+      qs('ribBtnNextPage').disabled = slotIndex < 0 || slotIndex >= slots.length - 1;
+    } else {
+      const total = pages.length || 0;
+      qs('ribBtnPrevPage').disabled = pageIndex <= 0;
+      const canAdvance = pageIndex < total - 1 || assignmentQueueIndex < assignmentQueue.length - 1;
+      qs('ribBtnNextPage').disabled = !canAdvance;
+    }
     const canSave = !saving && Boolean(book?.assignmentId) && pageDetail?.canEdit && !pageDetail.locked;
     qs('ribBtnSave').disabled = !canSave;
     qs('ribBtnSaveHeader') && (qs('ribBtnSaveHeader').disabled = !canSave);
-    qs('ribBtnSaveNext').disabled = !canSave || !canAdvance;
+    let canAdvanceAfterSave = false;
+    if (studentNavEnabled()) {
+      const slots = activeStudentSlots();
+      const slotIndex = slots.findIndex((slot) => slot.slotKey === activeSlotKey);
+      canAdvanceAfterSave = slotIndex >= 0 && slotIndex < slots.length - 1;
+    } else {
+      const total = pages.length || 0;
+      canAdvanceAfterSave = pageIndex < total - 1 || assignmentQueueIndex < assignmentQueue.length - 1;
+    }
+    qs('ribBtnSaveNext').disabled = !canSave || !canAdvanceAfterSave;
     const editor = qs('ribOpenEditorLink');
     if (editor) {
       const href = String(pageDetail?.editHref || meta?.editHref || '').trim();
@@ -1523,12 +1677,64 @@
   async function advanceToNextAssignmentInQueue() {
     if (assignmentQueueIndex >= assignmentQueue.length - 1) return false;
     assignmentQueueIndex += 1;
-    await openBook(assignmentQueue[assignmentQueueIndex], { internalAdvance: true });
+    await openBook(assignmentQueue[assignmentQueueIndex], {
+      internalAdvance: true,
+      studentInstanceNav,
+      keepQueue: true
+    });
     return true;
+  }
+
+  async function applySlot(slot, options = {}) {
+    if (!slot?.assignmentId) return;
+    activeStudentId = cleanId(slot.studentId);
+    activeSlotKey = cleanId(slot.slotKey) || slotKeyFromSlot(slot);
+    const context = {
+      assignmentId: slot.assignmentId,
+      assignmentRowId: slot.assignmentRowId,
+      teacherId: slot.teacherId,
+      className: slot.className,
+      templateTitle: slot.templateTitle,
+      periodLabel: slot.periodLabel
+    };
+    await openBook(context, {
+      internalAdvance: Boolean(options.internalAdvance),
+      keepQueue: true,
+      studentInstanceNav,
+      targetStudentId: cleanId(slot.studentId),
+      skipNavReinit: true
+    });
+  }
+
+  async function goToSlotIndex(nextSlotIndex) {
+    if (saving || opening) return;
+    const slots = activeStudentSlots();
+    if (!slots.length) return;
+    if (nextSlotIndex < 0) return;
+    if (nextSlotIndex >= slots.length) {
+      showMessage({ icon: 'info', message: 'End of reports for this student.' });
+      return;
+    }
+    const currentIndex = slots.findIndex((slot) => slot.slotKey === activeSlotKey);
+    if (nextSlotIndex === currentIndex) return;
+    if (!(await confirmDiscardIfDirty())) {
+      syncTemplateSelect();
+      return;
+    }
+    await applySlot(slots[nextSlotIndex], { internalAdvance: true });
   }
 
   async function goToPage(nextIndex) {
     if (saving || opening || !qs('ribLoading')?.classList.contains('d-none')) return;
+    if (studentNavEnabled()) {
+      const slots = activeStudentSlots();
+      const currentSlotIndex = slots.findIndex((slot) => slot.slotKey === activeSlotKey);
+      let targetSlotIndex = currentSlotIndex;
+      if (nextIndex > pageIndex) targetSlotIndex = currentSlotIndex + 1;
+      else if (nextIndex < pageIndex) targetSlotIndex = currentSlotIndex - 1;
+      await goToSlotIndex(targetSlotIndex);
+      return;
+    }
     const pageTotal = Array.isArray(book?.pages) ? book.pages.length : 0;
     if (nextIndex >= pageTotal && pageTotal > 0) {
       if (!(await confirmDiscardIfDirty())) return;
@@ -1539,12 +1745,24 @@
       return;
     }
     if (nextIndex < 0 || nextIndex === pageIndex) return;
-    if (!(await confirmDiscardIfDirty())) {
-      syncStudentSelect();
-      return;
-    }
+    if (!(await confirmDiscardIfDirty())) return;
     pageIndex = nextIndex;
     await loadPageDetail();
+  }
+
+  async function selectStudentById(studentId) {
+    const id = cleanId(studentId);
+    const entry = findStudentEntry(id);
+    if (!entry || !entry.slots.length) return;
+    if (id === activeStudentId && entry.slots.some((slot) => slot.slotKey === activeSlotKey)) {
+      getStudentPickModal()?.hide();
+      return;
+    }
+    if (!(await confirmDiscardIfDirty())) return;
+    getStudentPickModal()?.hide();
+    activeStudentId = id;
+    activeSlotKey = cleanId(entry.slots[0]?.slotKey) || slotKeyFromSlot(entry.slots[0]);
+    await applySlot(entry.slots[0], { internalAdvance: true });
   }
 
   async function saveCurrent({ goNext = false } = {}) {
@@ -1624,8 +1842,7 @@
   }
 
   function renderHeader(context) {
-    syncClassSelect();
-    syncStudentSelect();
+    syncHeaderNav();
     syncHeaderAside(context);
     fitHeaderSelects();
   }
@@ -1634,6 +1851,9 @@
     if (opening && !options.internalAdvance) return;
     opening = true;
     activeBookContext = context;
+    if (options.studentInstanceNav && !options.skipNavReinit) {
+      studentInstanceNav = normalizeStudentInstanceNav(options.studentInstanceNav);
+    }
     if (!options.internalAdvance) {
       setFieldCustomizeMode(false, { render: false });
       if (Array.isArray(options.queue) && options.queue.length) {
@@ -1642,6 +1862,13 @@
       } else if (!options.keepQueue) {
         assignmentQueue = [];
         assignmentQueueIndex = 0;
+      }
+      if (studentNavEnabled()) {
+        const initialSlot = resolveInitialSlotFromContext(context, studentInstanceNav, options.initialSlot);
+        if (initialSlot) {
+          activeStudentId = cleanId(initialSlot.studentId);
+          activeSlotKey = cleanId(initialSlot.slotKey) || slotKeyFromSlot(initialSlot);
+        }
       }
       getModal()?.show();
     } else if (options.keepQueue && Array.isArray(options.queue) && options.queue.length) {
@@ -1653,7 +1880,17 @@
     setLoading(true);
     renderHeader(context);
     resetPageState();
+    if (options.studentInstanceNav && !options.skipNavReinit) {
+      studentInstanceNav = normalizeStudentInstanceNav(options.studentInstanceNav);
+    }
+    if (studentNavEnabled() && activeStudentId) {
+      const current = findStudentEntry(activeStudentId);
+      if (current && !activeSlotKey && current.slots[0]) {
+        activeSlotKey = cleanId(current.slots[0].slotKey) || slotKeyFromSlot(current.slots[0]);
+      }
+    }
     opening = true;
+    const targetStudentId = cleanId(options.targetStudentId || activeStudentId);
     try {
       const params = new URLSearchParams({
         assignmentId: String(context.assignmentId || '').trim(),
@@ -1663,7 +1900,7 @@
       const payload = await fetchJson(`${API_BASE}?${params.toString()}`);
       if (context !== activeBookContext) return;
       book = payload.book || null;
-      pageIndex = 0;
+      pageIndex = targetStudentId ? resolvePageIndexForStudent(targetStudentId) : 0;
       await loadFieldPreferences(book?.templateId);
       if (context !== activeBookContext) return;
       renderHeader(context);
@@ -1694,7 +1931,26 @@
     }
   }
 
-  function openQueue(contexts) {
+  function openQueue(contexts, options = {}) {
+    const nav = options.studentInstanceNav ? normalizeStudentInstanceNav(options.studentInstanceNav) : studentInstanceNav;
+    const firstSlot = nav.students[0]?.slots?.[0] || null;
+    if (firstSlot) {
+      const context = {
+        assignmentId: firstSlot.assignmentId,
+        assignmentRowId: firstSlot.assignmentRowId,
+        teacherId: firstSlot.teacherId,
+        className: firstSlot.className,
+        templateTitle: firstSlot.templateTitle,
+        periodLabel: firstSlot.periodLabel
+      };
+      openBook(context, {
+        queue: Array.isArray(contexts) ? contexts.filter(Boolean) : [],
+        queueStartIndex: 0,
+        studentInstanceNav: nav,
+        initialSlot: firstSlot
+      });
+      return;
+    }
     const queue = Array.isArray(contexts) ? contexts.filter(Boolean) : [];
     if (!queue.length) {
       showMessage({ icon: 'warning', message: 'No reviewable assignment rows are loaded.' });
@@ -1735,20 +1991,33 @@
     qs('ribFieldChartDialog')?.addEventListener('keydown', (event) => event.stopPropagation());
     global.addEventListener('resize', renderFieldChart);
 
-    qs('ribClassSelect')?.addEventListener('change', () => {
-      if (suppressClassSelectChange) return;
-      const pick = Number(qs('ribClassSelect')?.value);
-      const className = uniqueClassNameList[pick];
-      const index = queueIndexForClassName(className);
-      if (!assignmentQueue.length || index === assignmentQueueIndex) return;
+    qs('ribStudentPickBtn')?.addEventListener('click', () => {
+      openStudentPickModal();
+    });
+    qs('ribStudentPickSearch')?.addEventListener('input', (event) => {
+      renderStudentPickList(event.target?.value || '');
+    });
+    qs('ribStudentPickList')?.addEventListener('click', (event) => {
+      const item = event.target.closest('[data-student-id]');
+      if (!item) return;
+      selectStudentById(item.dataset.studentId).catch((error) => {
+        showMessage({ icon: 'error', message: error.message || 'Could not change student.' });
+      });
+    });
+    qs('ribTemplateSelect')?.addEventListener('change', () => {
+      if (suppressTemplateSelectChange) return;
+      const slots = activeStudentSlots();
+      const pick = Number(qs('ribTemplateSelect')?.value);
+      if (!Number.isFinite(pick) || !slots[pick]) return;
+      const slot = slots[pick];
+      if (slot.slotKey === activeSlotKey) return;
       confirmDiscardIfDirty().then((ok) => {
         if (!ok) {
-          syncClassSelect();
+          syncTemplateSelect();
           return;
         }
-        assignmentQueueIndex = index;
-        openBook(assignmentQueue[index], { internalAdvance: true, keepQueue: true }).catch((error) => {
-          showMessage({ icon: 'error', message: error.message || 'Could not switch class.' });
+        applySlot(slot, { internalAdvance: true }).catch((error) => {
+          showMessage({ icon: 'error', message: error.message || 'Could not change report.' });
         });
       });
     });
@@ -1788,21 +2057,28 @@
       scheduleMatrixColumnLayout();
       fitHeaderSelects();
     });
-    qs('ribStudentSelect')?.addEventListener('change', () => {
-      if (suppressStudentSelectChange) return;
-      const nextIndex = Number(qs('ribStudentSelect')?.value);
-      if (!Number.isFinite(nextIndex)) return;
-      goToPage(nextIndex).catch((error) => {
-        showMessage({ icon: 'error', message: error.message || 'Could not change student.' });
-        syncStudentSelect();
-      });
-    });
     qs('ribBtnPrevPage')?.addEventListener('click', () => {
+      if (studentNavEnabled()) {
+        const slots = activeStudentSlots();
+        const slotIndex = slots.findIndex((slot) => slot.slotKey === activeSlotKey);
+        goToSlotIndex(slotIndex - 1).catch((error) => {
+          showMessage({ icon: 'error', message: error.message || 'Could not change report.' });
+        });
+        return;
+      }
       goToPage(pageIndex - 1).catch((error) => {
         showMessage({ icon: 'error', message: error.message || 'Could not change page.' });
       });
     });
     qs('ribBtnNextPage')?.addEventListener('click', () => {
+      if (studentNavEnabled()) {
+        const slots = activeStudentSlots();
+        const slotIndex = slots.findIndex((slot) => slot.slotKey === activeSlotKey);
+        goToSlotIndex(slotIndex + 1).catch((error) => {
+          showMessage({ icon: 'error', message: error.message || 'Could not change report.' });
+        });
+        return;
+      }
       goToPage(pageIndex + 1).catch((error) => {
         showMessage({ icon: 'error', message: error.message || 'Could not change page.' });
       });
@@ -1834,11 +2110,23 @@
       if (event.target.closest('input, textarea, select, #ribTimeline, #ribFieldChartDialog, #ribTextFieldDialog')) return;
       if (event.key === 'ArrowLeft') {
         event.preventDefault();
-        goToPage(pageIndex - 1).catch(() => {});
+        if (studentNavEnabled()) {
+          const slots = activeStudentSlots();
+          const slotIndex = slots.findIndex((slot) => slot.slotKey === activeSlotKey);
+          goToSlotIndex(slotIndex - 1).catch(() => {});
+        } else {
+          goToPage(pageIndex - 1).catch(() => {});
+        }
       }
       if (event.key === 'ArrowRight') {
         event.preventDefault();
-        goToPage(pageIndex + 1).catch(() => {});
+        if (studentNavEnabled()) {
+          const slots = activeStudentSlots();
+          const slotIndex = slots.findIndex((slot) => slot.slotKey === activeSlotKey);
+          goToSlotIndex(slotIndex + 1).catch(() => {});
+        } else {
+          goToPage(pageIndex + 1).catch(() => {});
+        }
       }
     });
   }

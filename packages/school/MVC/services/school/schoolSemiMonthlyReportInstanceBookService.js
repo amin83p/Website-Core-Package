@@ -343,7 +343,7 @@ async function buildBookIndexFromInstances({
     teacherId: clean(teacherId) || schoolSemiMonthlyReportReviewService.resolveSessionDelivererTeacherId(assignment, targetRow),
     teacherName: '',
     templateId: toPublicId(assignment.templateId),
-    templateTitle: semiMonthlyReportPolicyService.formatTemplateLabel(template, assignment.templateId),
+    templateTitle: semiMonthlyReportPolicyService.formatTemplateTitleOnly(template, assignment.templateId),
     classId: toPublicId(assignment.classId),
     className: '',
     reportStartDate: normalizeDateOnly(targetRow.reportStartDate),
@@ -428,7 +428,7 @@ async function buildBookPage({ instanceId, req } = {}) {
         assignmentId: toPublicId(assignment.id),
         assignmentRowId,
         teacherId,
-        templateTitle: semiMonthlyReportPolicyService.formatTemplateLabel(template, template.id),
+        templateTitle: semiMonthlyReportPolicyService.formatTemplateTitleOnly(template, template.id),
         limitedScope: true
       };
     }
