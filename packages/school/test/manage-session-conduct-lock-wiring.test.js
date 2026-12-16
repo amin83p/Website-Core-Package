@@ -58,3 +58,13 @@ test('sessionManager syncs conduct lock from report refresh and assignment', () 
   assert.match(sessionManagerSource, /gradebooks\/save/);
   assert.match(sessionManagerSource, /void persistSessionGradebooks\(\)/);
 });
+
+test('sessionManager section auto-save wires conduct and gradebook persist', () => {
+  assert.match(sessionManagerSource, /async function persistSessionConduct/);
+  assert.match(sessionManagerSource, /function mergeConductRosterPayloads/);
+  assert.match(sessionManagerSource, /function onConductRatingChanged/);
+  assert.match(sessionManagerSource, /Save and close/);
+  assert.match(sessionManagerSource, /function scheduleGradebookPersist/);
+  assert.match(sessionManagerSource, /scheduleGradebookPersist\(\)/);
+  assert.match(sessionManagerSource, /Ratings save automatically/);
+});

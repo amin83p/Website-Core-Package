@@ -230,17 +230,17 @@ test('shift preview honors skipHolidays toggle and alternate holiday date fields
   assert.equal(included.actions[0].after.date, '2026-07-01');
 });
 
-test('date and hour caps support earlier start dates, holidays, and new scheduled sessions', async (t) => {
+test('date caps support earlier start dates, holidays, and reject hour caps on shift-start', async (t) => {
   const fixture = shiftFixture(t, { related: { holidays: [{ date: '2026-05-06' }] } });
-  const settings = { ...fixture.input, newStartDate: '2026-05-06', cap: { type: 'hours', value: 7 } };
-  const preview = await adjustService.buildShiftStartPreview(settings);
+  await assert.rejects(
+    adjustService.buildShiftStartPreview({ ...fixture.input, newStartDate: '2026-05-06', cap: { type: 'hours', value: 7 } }),
+    /Hour-based enrollment caps/
+  );
+  const sessionsCap = { ...fixture.input, newStartDate: '2026-05-06', cap: { type: 'sessions', value: 5 } };
+  const preview = await adjustService.buildShiftStartPreview(sessionsCap);
   assert.equal(preview.canContinue, true);
-  assert.equal(preview.plannedCount, 5);
-  assert.equal(preview.plannedHours, 7.5);
   assert.equal(preview.actions[0].after.date, '2026-05-13');
-  assert.equal(preview.actions.at(-1).action, 'add');
-  assert.equal(preview.actions.at(-1).after.status, 'scheduled');
-  const dates = await adjustService.buildShiftStartPreview({ ...settings, cap: { type: 'date', value: '2026-05-20' } });
+  const dates = await adjustService.buildShiftStartPreview({ ...sessionsCap, cap: { type: 'date', value: '2026-05-20' } });
   assert.equal(dates.canContinue, true);
   assert.equal(dates.proposedEndDate, '2026-05-20');
   assert.equal(dates.plannedCount, 2);
@@ -331,6 +331,43 @@ test('classifyMoveEnrollments honors targetEnrollmentStartDate override', () => 
   assert.equal(rows[0].closeDate, '2026-06-14');
 });
 
+test('adjust enrollment shift panel uses shared stage modal entry points', () => {
+  const view = read('MVC/views/school/schedule/partials/scheduleOneOnOneEnrollmentAdjustModal.ejs');
+  const scripts = read('MVC/views/school/schedule/partials/personScheduleScriptsAdmin.ejs');
+  assert.match(view, /scheduleOneOnOneAdjustShiftSavedPanel/);
+  assert.match(view, /scheduleOneOnOneAdjustShiftProposedPanel/);
+  assert.doesNotMatch(view, /scheduleOneOnOneAdjustShiftComparison/);
+  assert.match(view, /btn_scheduleOneOnOneAdjustEditShiftSettings/);
+  assert.doesNotMatch(view, /scheduleOneOnOneAdjustShiftFields/);
+  assert.doesNotMatch(view, /scheduleOneOnOneAdjustLimitModeHours/);
+  assert.doesNotMatch(view, /btn_scheduleOneOnOneAdjustViewShiftPreview/);
+  assert.doesNotMatch(view, /scheduleOneOnOneAdjustShiftPreviewTableWrap/);
+  assert.match(scripts, /sessionEnrollmentStageModal\.js/);
+});
+
+test('mapOneOnOneShiftFormToApi builds shift-start payload', () => {
+  const window = {};
+  const ctx = vm.createContext({ window, global: window, document: { getElementById: () => null, addEventListener() {} } });
+  vm.runInContext(read('public/scripts/masterScheduleOneOnOneEnrollmentAdjust.js'), ctx);
+  vm.runInContext('global.installMasterScheduleOneOnOneEnrollmentAdjust({});', ctx);
+  const payload = vm.runInContext(`global.mapOneOnOneShiftFormToApi({
+      classId: 'CLS_1', periodId: 'PER_1', sessionId: 'SES_1'
+    }, {
+      startDate: '2026-06-01',
+      startTime24: '09:00',
+      durationHours: 1.5,
+      weekdays: [1, 3],
+      limitMode: 'count',
+      count: 4,
+      skipHolidays: true
+    });`, ctx);
+  assert.equal(payload.classId, 'CLS_1');
+  assert.equal(payload.durationMinutes, 90);
+  assert.equal(JSON.stringify(payload.weekdays), '[1,3]');
+  assert.equal(payload.cap.type, 'sessions');
+  assert.equal(payload.cap.value, '4');
+});
+
 test('admin schedule bundle includes one-on-one adjust assets', () => {
   const routes = read('MVC/routes/scheduleRoutes.js');
   assert.match(routes, /\/api\/one-on-one-enrollment\/scope/);
@@ -356,13 +393,16 @@ test('schedule reviews share Week and List cards and preserve each entry pointâ€
     const listeners = new Map();
     const attributes = new Map();
     return {
+      id,
       innerHTML: '',
       dataset: {},
+      value: '',
+      checked: false,
       style: { setProperty() {} },
       classList: {
         add: (...names) => names.forEach((name) => classes.add(name)),
         remove: (...names) => names.forEach((name) => classes.delete(name)),
-        toggle: (name, force) => (force ? classes.add(name) : classes.delete(name)),
+        toggle: (name, force) => (force !== undefined ? (force ? classes.add(name) : classes.delete(name)) : (classes.has(name) ? classes.delete(name) : classes.add(name))),
         contains: (name) => classes.has(name)
       },
       addEventListener(type, listener, options = {}) {
@@ -380,7 +420,11 @@ test('schedule reviews share Week and List cards and preserve each entry pointâ€
       focus: () => { activeElement = id; },
       setAttribute: (key, value) => attributes.set(key, value),
       getAttribute: (key) => attributes.get(key),
-      querySelector: () => null
+      contains: () => false,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      matches: () => false,
+      closest: () => null
     };
   }
   const elements = Object.fromEntries([...view.matchAll(/\bid="([^"]+)"/g)].map(([, id]) => [id, makeElement(id)]));
@@ -413,7 +457,7 @@ test('schedule reviews share Week and List cards and preserve each entry pointâ€
     window,
     document: {
       getElementById: (id) => elements[id], body: makeElement('body'), addEventListener() {},
-      querySelector: (selector) => selector.endsWith(' .session-enrollment-viewmode-group') ? viewModeGroup : null,
+      querySelector: (selector) => (selector.endsWith(' .session-enrollment-viewmode-group') ? viewModeGroup : null),
       querySelectorAll: (selector) => selector === '[data-session-picker-view]' ? [listView, weekView, timelineView] : []
     },
     ResizeObserver: class { observe() {} },
@@ -464,7 +508,8 @@ test('schedule reviews share Week and List cards and preserve each entry pointâ€
     escapeHtml: window.SessionCalendarCore.escapeHtml,
     uiAlert: (message) => alerts.push(message),
     showBootstrapModal: (el) => modalFor(el).show(),
-    hideBootstrapModal: (el) => modalFor(el).hide()
+    hideBootstrapModal: (el) => modalFor(el).hide(),
+    sessionEnrollmentStageModal: { open() {}, hide() {} }
   });
   window.openOneOnOneEnrollmentAdjustForSession({ classId: 'CLASS1', sessionId: 'SES_1' });
   await flushEvents();

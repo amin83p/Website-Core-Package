@@ -356,10 +356,12 @@ function normalizeSettings({ newStartDate, startTime, durationMinutes, weekdays,
   if (!days.length || days.some((day) => !Number.isInteger(day) || day < 0 || day > 6)) {
     throw new Error('Select at least one weekday.');
   }
+  if (cap?.type === 'hours') {
+    throw new Error('Hour-based enrollment caps are not supported here. Use a session count or through date.');
+  }
   const validCap = (cap?.type === 'date' && endDate >= startDate)
-    || (cap?.type === 'sessions' && Number.isSafeInteger(targetSessionCount) && targetSessionCount > 0)
-    || (cap?.type === 'hours' && Number.isSafeInteger(targetHours * 4) && targetHours > 0);
-  if (!validCap) throw new Error('Select an end date on or after the start date, a positive session count, or a positive number of hours in quarter-hour increments.');
+    || (cap?.type === 'sessions' && Number.isSafeInteger(targetSessionCount) && targetSessionCount > 0);
+  if (!validCap) throw new Error('Select an end date on or after the start date or a positive session count.');
   return {
     startDate,
     startTime: formatClock(start),

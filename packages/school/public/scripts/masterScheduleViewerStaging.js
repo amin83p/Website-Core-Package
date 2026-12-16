@@ -30,7 +30,11 @@
             return best;
         }
     
+        const stageModalApi = () => global.SessionEnrollmentStageModal;
+
         function getScheduleStageModalEl() {
+            const fromApi = stageModalApi()?.getEl?.();
+            if (fromApi) return fromApi;
             const visible = document.querySelector('#sessionEnrollmentStageModal.show');
             if (visible) return visible;
             const calendarModal = document.getElementById('sessionEnrollmentCalendarModal');
@@ -39,20 +43,8 @@
         }
     
         function hideScheduleStageModal() {
-            document.body.classList.remove('schedule-stage-overlay-open');
-            const modalEl = getScheduleStageModalEl();
             scheduleStageContext = null;
-            if (!modalEl) return;
-            modalEl.classList.add('d-none');
-            modalEl.classList.remove('show');
-            modalEl.style.display = 'none';
-            modalEl.setAttribute('aria-hidden', 'true');
-            const createBtn = modalEl.querySelector('#btn_sessionEnrollmentStageCreate');
-            if (createBtn) {
-                createBtn.disabled = false;
-                createBtn.textContent = 'Create staged sessions';
-                createBtn.removeAttribute('title');
-            }
+            stageModalApi()?.hide?.();
         }
     
         function showScheduleStageModal() {
@@ -67,15 +59,6 @@
             modalEl.classList.add('show');
             modalEl.style.display = 'flex';
             modalEl.setAttribute('aria-hidden', 'false');
-            const createBtn = modalEl.querySelector('#btn_sessionEnrollmentStageCreate');
-            if (createBtn) {
-                createBtn.disabled = false;
-                createBtn.removeAttribute('title');
-            }
-            const countDisplay = modalEl.querySelector('#sessionEnrollmentStageCountDisplay');
-            if (countDisplay && typeof countDisplay.focus === 'function') {
-                countDisplay.focus();
-            }
         }
     
         function readScheduleStageSessionCount() {
@@ -770,27 +753,15 @@
         }
     
         function readScheduleStageFormValues() {
-            const modalEl = getScheduleStageModalEl();
-            const durationBtn = modalEl?.querySelector('[data-stage-duration].active');
-            const durationHours = Number(durationBtn?.getAttribute('data-stage-duration') || 1);
-            const weekdays = [];
-            modalEl?.querySelectorAll('[data-stage-weekday].active').forEach((btn) => {
-                const dow = Number(btn.getAttribute('data-stage-weekday'));
-                if (Number.isFinite(dow)) weekdays.push(dow);
-            });
-            const count = readScheduleStageSessionCount();
-            const skipHolidays = Boolean(modalEl?.querySelector('#sessionEnrollmentStageSkipHolidays')?.checked);
-            const limitMode = readScheduleStageLimitMode();
-            const throughDate = readScheduleStageThroughDate();
-            const startDate = readScheduleStageStartDate();
+            if (stageModalApi()?.readForm) return stageModalApi().readForm();
             return {
-                durationHours,
-                weekdays: deps.scheduleCalendarCore?.normalizeWeekdays ? deps.scheduleCalendarCore.normalizeWeekdays(weekdays) : weekdays,
-                count,
-                skipHolidays,
-                limitMode,
-                throughDate,
-                startDate
+                durationHours: 1,
+                weekdays: [],
+                count: 4,
+                skipHolidays: true,
+                limitMode: 'count',
+                throughDate: '',
+                startDate: ''
             };
         }
     
@@ -1976,157 +1947,53 @@
     
         function openScheduleStageModal(context) {
             if (!context) return;
-            scheduleStageContext = context;
-            initScheduleStageModal();
-            const modalEl = getScheduleStageModalEl();
-            syncScheduleStageStartDateInput(context.date);
-            syncScheduleStageStartTimeInput(context.startTime24);
-            syncScheduleStageContextHeader();
+            scheduleStageContext = { ...context, purpose: 'stageCreate' };
+            const api = stageModalApi();
+            if (!api?.open) return;
+            scheduleStageModalBound = true;
+            api.configureStaging?.({
+                onHide: () => { scheduleStageContext = null; },
+                onPrimaryStaging: () => commitScheduleStageCreate(),
+                onPrimaryError: (err) => {
+                    if (typeof deps.uiAlert === 'function') {
+                        deps.uiAlert(err?.message || 'Unable to create staged sessions.', 'Stage Sessions', { icon: 'error' });
+                    }
+                },
+                syncHeader: () => syncScheduleStageContextHeader(),
+                updatePreview: () => updateScheduleStageSessionPreview(),
+                afterOpen: () => refreshScheduleStageClassMetadata().finally(() => {
+                    if (scheduleStageContext?.enrollmentCapPrefill) {
+                        applyScheduleStageEnrollmentCapPrefill(scheduleStageContext.enrollmentCapPrefill);
+                    }
+                    if (readScheduleStageLimitMode() === 'throughDate') {
+                        updateScheduleStageSessionPreview().catch(() => {});
+                    }
+                }),
+                onStartFieldChange: () => {
+                    handleScheduleStageStartDateInputChange();
+                    handleScheduleStageStartTimeInputChange();
+                }
+            });
+            bindScheduleThroughDatePreviewDelegation();
             const durationHours = nearestScheduleStageDurationChip(context.durationHours);
-            modalEl?.querySelectorAll('[data-stage-duration]').forEach((btn) => {
-                const hours = Number(btn.getAttribute('data-stage-duration'));
-                btn.classList.toggle('active', hours === durationHours);
-            });
-            modalEl?.querySelectorAll('[data-stage-weekday]').forEach((btn) => {
-                const dow = Number(btn.getAttribute('data-stage-weekday'));
-                btn.classList.toggle('active', SCHEDULE_STAGE_DEFAULT_WEEKDAYS.includes(dow));
-            });
-            syncScheduleStageCountDisplay(4);
-            setScheduleStageLimitMode('count');
-            const throughInput = modalEl?.querySelector('#sessionEnrollmentStageThroughDate');
-            if (throughInput) throughInput.value = '';
-            const skipEl = modalEl?.querySelector('#sessionEnrollmentStageSkipHolidays');
-            if (skipEl) skipEl.checked = true;
-            const holidayHint = modalEl?.querySelector('#sessionEnrollmentStageHolidayHint');
-            if (holidayHint) {
-                holidayHint.classList.add('d-none');
-                holidayHint.textContent = '';
-            }
-            const warningEl = modalEl?.querySelector('#sessionEnrollmentStageCapacityWarning');
-            if (warningEl) {
-                warningEl.classList.add('d-none');
-                warningEl.textContent = '';
-            }
-            void refreshScheduleStageClassMetadata().finally(() => {
-                if (scheduleStageContext?.enrollmentCapPrefill) {
-                    applyScheduleStageEnrollmentCapPrefill(scheduleStageContext.enrollmentCapPrefill);
-                }
-                showScheduleStageModal();
-                if (readScheduleStageLimitMode() === 'throughDate') {
-                    updateScheduleStageSessionPreview().catch(() => {});
-                }
+            api.open({
+                purpose: 'stageCreate',
+                title: 'Stage sessions',
+                primaryLabel: global.SessionEnrollmentStageModal?.DEFAULT_PRIMARY_LABEL || 'Create staged sessions',
+                date: context.date,
+                startTime24: context.startTime24,
+                startTimeLabel: context.startTimeLabel,
+                durationHours,
+                weekdays: SCHEDULE_STAGE_DEFAULT_WEEKDAYS,
+                prefill: context.enrollmentCapPrefill,
+                skipClassMetadata: false
             });
         }
     
         function initScheduleStageModal() {
             bindScheduleThroughDatePreviewDelegation();
-            const modalEl = getScheduleStageModalEl();
-            if (!modalEl) return;
-            if (scheduleStageModalBound) return;
             scheduleStageModalBound = true;
-    
-            modalEl.addEventListener('click', (event) => {
-                if (event.target.closest('#btn_sessionEnrollmentStageCreate')) {
-                    event.preventDefault();
-                    commitScheduleStageCreate().catch((err) => {
-                        console.error(err);
-                        if (typeof deps.uiAlert === 'function') deps.uiAlert(err.message || 'Unable to create staged sessions.', 'Stage Sessions', { icon: 'error' });
-                    });
-                    return;
-                }
-                if (event.target.closest('[data-stage-dismiss]')) {
-                    hideScheduleStageModal();
-                    return;
-                }
-                if (!event.target.closest('.session-enrollment-stage-panel')) {
-                    event.stopPropagation();
-                }
-            });
-    
-            modalEl.querySelectorAll('[data-stage-duration]').forEach((btn) => {
-                btn.addEventListener('click', () => {
-                    modalEl.querySelectorAll('[data-stage-duration]').forEach((row) => row.classList.remove('active'));
-                    btn.classList.add('active');
-                });
-            });
-    
-            modalEl.querySelectorAll('[data-stage-weekday]').forEach((btn) => {
-                btn.addEventListener('click', () => {
-                    btn.classList.toggle('active');
-                    if (!modalEl.querySelectorAll('[data-stage-weekday].active').length) btn.classList.add('active');
-                });
-            });
-    
-            modalEl.querySelector('#btn_sessionEnrollmentStageCountDown')?.addEventListener('click', () => {
-                syncScheduleStageCountDisplay(readScheduleStageSessionCount() - 1);
-            });
-    
-            modalEl.querySelector('#btn_sessionEnrollmentStageCountUp')?.addEventListener('click', () => {
-                syncScheduleStageCountDisplay(readScheduleStageSessionCount() + 1);
-            });
-    
-            modalEl.querySelectorAll('[data-stage-count]').forEach((btn) => {
-                btn.addEventListener('click', () => {
-                    syncScheduleStageCountDisplay(Number(btn.getAttribute('data-stage-count') || 1));
-                });
-            });
-    
-            modalEl.querySelector('#sessionEnrollmentStageCountDisplay')?.addEventListener('change', () => {
-                syncScheduleStageCountDisplay(readScheduleStageSessionCount());
-            });
-            modalEl.querySelector('#sessionEnrollmentStageCountDisplay')?.addEventListener('input', () => {
-                const display = modalEl.querySelector('#sessionEnrollmentStageCountDisplay');
-                if (!display || !('value' in display)) return;
-                const parsed = Number(display.value);
-                if (!Number.isFinite(parsed)) return;
-                modalEl.querySelectorAll('[data-stage-count]').forEach((btn) => {
-                    const chip = Number(btn.getAttribute('data-stage-count'));
-                    btn.classList.toggle('active', chip === Math.round(parsed));
-                });
-            });
-
-            modalEl.querySelector('.session-stage-limit-mode')?.addEventListener('change', (event) => {
-                const input = event.target;
-                if (!input || input.name !== 'sessionEnrollmentStageLimitMode') return;
-                const mode = String(input.value || '').trim() === 'throughDate' ? 'throughDate' : 'count';
-                setScheduleStageLimitMode(mode);
-            });
-
-            modalEl.querySelector('#sessionEnrollmentStageThroughDate')?.addEventListener('change', () => {
-                updateScheduleStageSessionPreview().catch(() => {});
-            });
-            modalEl.querySelector('#sessionEnrollmentStageThroughDate')?.addEventListener('input', () => {
-                updateScheduleStageSessionPreview().catch(() => {});
-            });
-            modalEl.querySelector('#sessionEnrollmentStageStartDate')?.addEventListener('change', () => {
-                handleScheduleStageStartDateInputChange();
-            });
-            modalEl.querySelector('#sessionEnrollmentStageStartDate')?.addEventListener('input', () => {
-                handleScheduleStageStartDateInputChange();
-            });
-            modalEl.querySelector('#sessionEnrollmentStageStartTime')?.addEventListener('change', () => {
-                handleScheduleStageStartTimeInputChange();
-            });
-            modalEl.querySelector('#sessionEnrollmentStageStartTime')?.addEventListener('input', () => {
-                handleScheduleStageStartTimeInputChange();
-            });
-            modalEl.querySelector('#sessionEnrollmentStageSkipHolidays')?.addEventListener('change', () => {
-                updateScheduleStageSessionPreview().catch(() => {});
-            });
-            modalEl.querySelectorAll('[data-stage-duration]').forEach((btn) => {
-                btn.addEventListener('click', () => {
-                    if (readScheduleStageLimitMode() === 'throughDate') {
-                        updateScheduleStageSessionPreview().catch(() => {});
-                    }
-                });
-            });
-            modalEl.querySelectorAll('[data-stage-weekday]').forEach((btn) => {
-                btn.addEventListener('click', () => {
-                    if (readScheduleStageLimitMode() === 'throughDate') {
-                        updateScheduleStageSessionPreview().catch(() => {});
-                    }
-                });
-            });
+            stageModalApi()?.ensureBound?.();
         }
     
         function isScheduleSavedSessionBlock(block) {

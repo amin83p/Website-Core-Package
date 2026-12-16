@@ -10379,9 +10379,13 @@ if (canLoadAllSchedules) {
             escapeHtml,
             showBootstrapModal: showScheduleBootstrapModal,
             hideBootstrapModal: hideScheduleBootstrapModal,
+            showLoading: typeof global.showLoading === 'function' ? global.showLoading.bind(global) : null,
+            updateLoading: typeof global.updateLoading === 'function' ? global.updateLoading.bind(global) : null,
+            hideLoading: typeof global.hideLoading === 'function' ? global.hideLoading.bind(global) : null,
             refreshScheduleViewWithHolidays,
             reloadLoadedSchedulePersons,
-            applyScheduleSessionChangesInView
+            applyScheduleSessionChangesInView,
+            sessionEnrollmentStageModal: global.SessionEnrollmentStageModal
         });
     }
     if (canSelectAnyPerson && typeof global.installMasterScheduleMoveSessions === 'function') {

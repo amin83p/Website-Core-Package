@@ -1476,6 +1476,10 @@ body.session-enrollment-calendar-modal-open #scheduleBulkSessionDeleteModal.show
   z-index: 30;
 }
 
+#sessionEnrollmentStageModal.show.session-enrollment-stage-standalone {
+  z-index: 1100;
+}
+
 #sessionEnrollmentCalendarModal .modal-dialog {
   position: relative;
 }
@@ -1670,6 +1674,108 @@ body.session-enrollment-calendar-modal-open #scheduleBulkSessionDeleteModal.show
 #sessionEnrollmentStageModal.is-stage-limit-through-date #sessionEnrollmentStageThroughDateSection,
 .session-stage-section:has(#sessionEnrollmentStageLimitModeThroughDate:checked) #sessionEnrollmentStageThroughDateSection {
   display: block !important;
+}
+
+/* Enrollment adjust, stage, and calendar modals — hover / focus affordance */
+#scheduleOneOnOneEnrollmentAdjustModal .btn:not(:disabled):not(.btn-close),
+#sessionEnrollmentStageModal .btn:not(:disabled):not(.btn-close),
+#sessionEnrollmentCalendarModal .btn:not(:disabled):not(.btn-close) {
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease,
+    transform 0.12s ease,
+    filter 0.15s ease;
+}
+
+#scheduleOneOnOneEnrollmentAdjustModal .btn:not(:disabled):not(.btn-close):hover,
+#sessionEnrollmentStageModal .btn:not(:disabled):not(.btn-close):hover,
+#sessionEnrollmentCalendarModal .btn:not(:disabled):not(.btn-close):hover {
+  transform: translateY(-1px);
+  box-shadow: 0 0.25rem 0.55rem rgba(15, 23, 42, 0.14);
+}
+
+#scheduleOneOnOneEnrollmentAdjustModal .btn:not(:disabled):not(.btn-close):focus-visible,
+#sessionEnrollmentStageModal .btn:not(:disabled):not(.btn-close):focus-visible,
+#sessionEnrollmentCalendarModal .btn:not(:disabled):not(.btn-close):focus-visible {
+  outline: 0;
+  box-shadow:
+    0 0 0 0.25rem rgba(13, 110, 253, 0.35),
+    0 0.25rem 0.55rem rgba(15, 23, 42, 0.12);
+}
+
+#scheduleOneOnOneAdjustActionChooser .btn:not(:disabled):hover {
+  box-shadow: 0 0.35rem 0.85rem rgba(13, 110, 253, 0.2);
+}
+
+#sessionEnrollmentStageModal .session-stage-chip:not(:disabled):not(.active):hover {
+  background-color: var(--bs-tertiary-bg, #f8f9fa);
+  border-color: var(--bs-primary, #0d6efd);
+  color: var(--bs-primary, #0d6efd);
+}
+
+#sessionEnrollmentStageModal .session-stage-chip.active:not(:disabled):hover {
+  filter: brightness(1.06);
+}
+
+.session-enrollment-viewmode-group .schedule-view-icon-btn:not(.active):not(:disabled):hover,
+.session-enrollment-toolbar .btn-group .btn:not(.active):not(:disabled):hover {
+  background-color: rgba(13, 110, 253, 0.1);
+  border-color: var(--bs-primary, #0d6efd);
+  color: var(--bs-primary, #0d6efd);
+}
+
+.session-enrollment-viewmode-group .schedule-view-icon-btn.active:not(:disabled):hover {
+  filter: brightness(1.08);
+}
+
+#scheduleOneOnOneEnrollmentAdjustModal .modal-footer .btn-primary:not(:disabled):hover,
+#sessionEnrollmentStageModal .btn-primary:not(:disabled):hover,
+#sessionEnrollmentCalendarModal .modal-footer .btn-primary:not(:disabled):hover {
+  filter: brightness(1.05);
+}
+
+#scheduleOneOnOneEnrollmentAdjustModal .btn-link:not(:disabled):hover {
+  text-decoration: underline;
+  color: var(--bs-primary, #0d6efd);
+}
+
+.schedule-one-on-one-shift-settings {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.schedule-one-on-one-shift-field-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--bs-secondary-color, #6c757d);
+  margin-bottom: 0.1rem;
+}
+
+.schedule-one-on-one-shift-field-value {
+  font-size: 0.92rem;
+  line-height: 1.35;
+}
+
+.schedule-one-on-one-shift-field.is-changed .schedule-one-on-one-shift-field-value {
+  color: var(--bs-primary, #0d6efd);
+  font-weight: 600;
+}
+
+.schedule-one-on-one-shift-panel--saved .card-header {
+  color: var(--bs-secondary-color, #6c757d);
+}
+
+.schedule-one-on-one-shift-preview-stats dt {
+  font-weight: 500;
+}
+
+.schedule-one-on-one-shift-apply-progress {
+  max-width: 16rem;
+  height: 0.65rem;
 }
 
 /* Master Schedule Viewer — week grid host */

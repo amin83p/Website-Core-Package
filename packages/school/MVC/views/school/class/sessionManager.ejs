@@ -3413,7 +3413,7 @@
                     <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between align-items-start flex-wrap gap-2">
                         <div>
                             <h5 class="m-0 fw-bold text-primary"><i class="bi bi-emoji-smile me-2"></i>Class Conduct</h5>
-                            <div class="conduct-rating-help mt-1">Optionally rate selected students for this session. These ratings are used later in reports. Changes are saved with <strong>Save session</strong>.</div>
+                            <div class="conduct-rating-help mt-1">Optionally rate selected students for this session. These ratings are used later in reports. Ratings save automatically after you change them.</div>
                             <div class="d-flex flex-wrap gap-2 mt-2">
                                 <% conductPickerLevels.forEach((level) => { %>
                                     <span class="conduct-legend-chip" title="<%= level.label %><%= level.minPercent != null ? (' (' + level.minPercent + '%–' + level.maxPercent + '%)') : '' %>">
@@ -6731,7 +6731,7 @@ document.addEventListener('DOMContentLoaded', () => {
         updateConductCellUi(cell);
     }
 
-    function applyConductPercent(cell, percent) {
+    function applyConductPercent(cell, percent, options = {}) {
         if (!cell) return;
         const percentInput = cell.querySelector('.conduct-percent-input');
         if (percentInput) {
@@ -6739,7 +6739,7 @@ document.addEventListener('DOMContentLoaded', () => {
             percentInput.value = normalized === null ? '' : String(normalized);
         }
         updateConductCellUi(cell);
-        markSessionAutosaveRosterDirty();
+        if (!options.silent) onConductRatingChanged();
     }
 
     function readConductPercentFromCell(cell, fallback = null) {
@@ -6770,20 +6770,17 @@ document.addEventListener('DOMContentLoaded', () => {
             btn.addEventListener('click', () => {
                 if (isConductCellReadOnly(cell)) return;
                 applyConductLevel(cell, btn.dataset.code);
-                markSessionAutosaveRosterDirty();
-                markConductModalDirty();
+                onConductRatingChanged();
             });
         });
         const percentInput = cell.querySelector('.conduct-percent-input');
         percentInput?.addEventListener('change', () => {
             updateConductCellUi(cell);
-            markSessionAutosaveRosterDirty();
-            markConductModalDirty();
+            onConductRatingChanged();
         });
         percentInput?.addEventListener('input', () => {
             updateConductCellUi(cell);
-            markSessionAutosaveRosterDirty();
-            markConductModalDirty();
+            onConductRatingChanged();
         });
     }
 
@@ -6848,6 +6845,8 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    const OPTIONAL_CONDUCT_TABLE_SELECTOR = '#optionalConductTable';
+
     function collectConductRosterPayload(rootSelector = '#conductTable') {
         return Array.from(document.querySelectorAll(`${rootSelector} .conduct-row`)).map((row) => {
             const personId = String(row.dataset.personid || '').trim();
@@ -6859,6 +6858,63 @@ document.addEventListener('DOMContentLoaded', () => {
             });
             return payload;
         }).filter((row) => row.personId);
+    }
+
+    function mergeConductRosterPayloads(optionalRows = [], reportRows = []) {
+        const byPersonId = new Map();
+        (Array.isArray(optionalRows) ? optionalRows : []).forEach((row) => {
+            const personId = String(row?.personId || '').trim();
+            if (!personId) return;
+            byPersonId.set(personId, { ...row, personId });
+        });
+        (Array.isArray(reportRows) ? reportRows : []).forEach((row) => {
+            const personId = String(row?.personId || '').trim();
+            if (!personId) return;
+            byPersonId.set(personId, { ...byPersonId.get(personId), ...row, personId });
+        });
+        return [...byPersonId.values()];
+    }
+
+    function collectMergedConductRosterPayload() {
+        const optionalRows = document.querySelector(OPTIONAL_CONDUCT_TABLE_SELECTOR)
+            ? collectConductRosterPayload(OPTIONAL_CONDUCT_TABLE_SELECTOR)
+            : [];
+        const reportHost = document.querySelector(REPORT_CONDUCT_TABLE_SELECTOR);
+        const reportRows = reportHost ? collectConductRosterPayload(REPORT_CONDUCT_TABLE_SELECTOR) : [];
+        return mergeConductRosterPayloads(optionalRows, reportRows);
+    }
+
+    function conductRosterRowIsFullyRated(row = {}) {
+        return (conductDimensionMeta || []).every((dim) => {
+            const value = normalizeConductPercent(row?.[dim.valueKey], null);
+            return value !== null;
+        });
+    }
+
+    function isReportConductCompleteForPersist() {
+        if (!sessionHasConductRequiredReports) return false;
+        const roster = collectConductRosterPayload(REPORT_CONDUCT_TABLE_SELECTOR);
+        if (!roster.length) return false;
+        return roster.every((row) => conductRosterRowIsFullyRated(row));
+    }
+
+    function resolveConductPersistReadyFlag(options = {}) {
+        if (options.ready !== undefined) return Boolean(options.ready);
+        if (sessionHasConductRequiredReports) return isReportConductCompleteForPersist();
+        return false;
+    }
+
+    let conductPersistDebounceTimer = null;
+    let conductPersistInFlight = null;
+
+    function onConductRatingChanged() {
+        if (sessionConductReadOnly || !sessionCanManageClassConduct) return;
+        markConductModalDirty();
+        if (conductPersistDebounceTimer) clearTimeout(conductPersistDebounceTimer);
+        conductPersistDebounceTimer = setTimeout(() => {
+            conductPersistDebounceTimer = null;
+            void persistSessionConduct({ source: 'debounced', showErrors: false });
+        }, 1500);
     }
 
     async function postSessionConductRoster({ roster, ready, loadingMessage }) {
@@ -6882,50 +6938,91 @@ document.addEventListener('DOMContentLoaded', () => {
         return result;
     }
 
-    async function saveSessionConductForReports(options = {}) {
+    async function persistSessionConduct(options = {}) {
         if (!sessionCanManageClassConduct) {
-            return showStudentCaseMessage('Not Allowed', 'Only class administrators can manage class conduct.', 'error');
+            if (options.showErrors !== false) {
+                await showStudentCaseMessage('Not Allowed', 'Only class administrators can manage class conduct.', 'error');
+            }
+            return { ok: false, skipped: true };
         }
-        if (sessionConductReadOnly) return false;
-        const fromModal = options.fromModal === true;
-        const btn = fromModal ? document.getElementById('btnSaveConductFromModal') : null;
-        if (fromModal) {
-            syncConductTableFromModal();
-        }
-        if (btn) btn.disabled = true;
-        if (typeof window.showLoading === 'function') window.showLoading('Saving class conduct...');
-        try {
-            const result = await postSessionConductRoster({
-                roster: collectConductRosterPayload(REPORT_CONDUCT_TABLE_SELECTOR),
-                ready: true,
-                loadingMessage: 'Failed to save class conduct.'
-            });
-            setConductReadyUi(true);
-            if (!fromModal) {
-                await sessionMessageBox({
-                    title: 'Class conduct saved',
-                    icon: 'success',
-                    message: result.message || 'You can now fill reports for this session.'
+        if (sessionConductReadOnly) return { ok: false, skipped: true };
+
+        if (conductPersistInFlight) return conductPersistInFlight;
+
+        conductPersistInFlight = (async () => {
+            const showLoadingUi = options.showLoading === true
+                || (options.fromModal === true && options.showLoading !== false);
+            const btn = options.fromModal === true ? document.getElementById('btnSaveConductFromModal') : null;
+            if (options.syncModal === true) {
+                syncConductTableFromModal();
+            }
+            if (btn) btn.disabled = true;
+            if (showLoadingUi && typeof window.showLoading === 'function') {
+                window.showLoading('Saving class conduct...');
+            }
+            try {
+                const ready = resolveConductPersistReadyFlag(options);
+                const roster = collectMergedConductRosterPayload();
+                if (!roster.length) return { ok: true, skipped: true };
+                const result = await postSessionConductRoster({
+                    roster,
+                    ready,
+                    loadingMessage: 'Failed to save class conduct.'
                 });
-            }
-            if (fromModal) {
+                if (ready || result.conductReadyForReports === true) {
+                    setConductReadyUi(true);
+                } else if (Object.prototype.hasOwnProperty.call(result, 'conductReadyForReports')) {
+                    setConductReadyUi(Boolean(result.conductReadyForReports));
+                }
                 conductModalDirty = false;
-                conductModalCloseConfirmed = true;
-                conductBulkModalInstance?.hide();
+                return { ok: true, result };
+            } catch (error) {
+                if (options.showErrors !== false) {
+                    await sessionMessageBox({
+                        title: 'Unable to save class conduct',
+                        icon: 'error',
+                        message: error?.message || 'Failed to save class conduct.',
+                        okClass: 'btn-danger'
+                    });
+                }
+                return { ok: false, message: error?.message || 'Failed to save class conduct.' };
+            } finally {
+                if (btn) btn.disabled = false;
+                if (showLoadingUi && typeof window.hideLoading === 'function') {
+                    window.hideLoading({ force: true });
+                }
+                conductPersistInFlight = null;
             }
-            return true;
-        } catch (error) {
+        })();
+        return conductPersistInFlight;
+    }
+
+    async function saveSessionConductForReports(options = {}) {
+        const fromModal = options.fromModal === true;
+        const ready = options.ready !== undefined
+            ? Boolean(options.ready)
+            : (conductModalContext === 'report' ? true : resolveConductPersistReadyFlag({}));
+        const outcome = await persistSessionConduct({
+            fromModal,
+            syncModal: fromModal,
+            ready,
+            showLoading: fromModal,
+            showErrors: true,
+            source: fromModal ? 'modal' : 'explicit'
+        });
+        if (!outcome?.ok) return false;
+        if (!fromModal) {
             await sessionMessageBox({
-                title: 'Unable to save class conduct',
-                icon: 'error',
-                message: error?.message || 'Failed to save class conduct.',
-                okClass: 'btn-danger'
+                title: 'Class conduct saved',
+                icon: 'success',
+                message: outcome.result?.message || 'You can now fill reports for this session.'
             });
-            return false;
-        } finally {
-            if (btn) btn.disabled = false;
-            if (typeof window.hideLoading === 'function') window.hideLoading({ force: true });
         }
+        if (fromModal) {
+            conductModalCloseConfirmed = true;
+            conductBulkModalInstance?.hide();
+        }
+        return true;
     }
 
     const optionalConductTablePersonIds = new Set();
@@ -7159,6 +7256,7 @@ document.addEventListener('DOMContentLoaded', () => {
         optionalConductTablePersonIds.add(personId);
         select.value = '';
         renderOptionalConductTable();
+        onConductRatingChanged();
     }
 
     function removeOptionalConductStudentFromTable(personId) {
@@ -7176,6 +7274,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         optionalConductTablePersonIds.delete(id);
         renderOptionalConductTable();
+        onConductRatingChanged();
     }
 
     function initOptionalConductTableFromSavedStudents() {
@@ -7253,7 +7352,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const dimensionKey = cell.closest('.conduct-bulk-cell')?.dataset.dimension || cell.dataset.dimension;
             const tableCell = getConductTableCell(personId, dimensionKey, rootSelector);
             const percent = readConductPercentFromCell(tableCell, null);
-            applyConductPercent(cell, percent);
+            applyConductPercent(cell, percent, { silent: true });
             initConductRatingCell(cell);
         });
         body.dataset.conductSyncRoot = rootSelector;
@@ -7274,7 +7373,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 
     function markConductModalDirty() {
-        if (conductModalContext !== 'report' || sessionConductReadOnly) return;
+        if (sessionConductReadOnly) return;
         if (!conductBulkModalEl?.classList.contains('show')) return;
         conductModalDirty = true;
     }
@@ -7309,28 +7408,46 @@ document.addEventListener('DOMContentLoaded', () => {
     function updateConductModalFooterForContext() {
         const saveBtn = document.getElementById('btnSaveConductFromModal');
         if (saveBtn) {
-            saveBtn.classList.toggle('d-none', conductModalContext !== 'report');
+            saveBtn.classList.toggle('d-none', sessionConductReadOnly);
+            const isReport = conductModalContext === 'report';
+            saveBtn.innerHTML = isReport
+                ? '<i class="bi bi-check2-circle me-1"></i>Save class conduct'
+                : '<i class="bi bi-check2-circle me-1"></i>Save ratings';
         }
     }
 
     async function requestCloseConductModal() {
-        if (conductModalContext === 'report' && conductModalDirty && !conductModalCloseConfirmed) {
+        if (conductModalDirty && !conductModalCloseConfirmed) {
             const choice = await sessionMessageBox({
-                title: 'Discard unsaved conduct ratings?',
+                title: 'Unsaved conduct ratings',
                 icon: 'warning',
                 html: true,
-                message: '<p class="mb-0">You have unsaved changes to class conduct. Keep editing or discard your changes.</p>',
+                message: '<p class="mb-0">You have unsaved changes to class conduct.</p>',
                 buttons: [
                     { text: 'Keep editing', class: 'btn-primary' },
+                    { text: 'Save and close', class: 'btn-success' },
                     { text: 'Discard changes', class: 'btn-outline-danger' }
                 ]
             });
-            if (choice !== 'Discard changes') return;
-            const body = document.getElementById('conductBulkRatingBody');
-            const rootSelector = body?.dataset?.conductSyncRoot || REPORT_CONDUCT_TABLE_SELECTOR;
-            restoreConductFromSnapshot(rootSelector, conductModalSnapshot);
-            syncConductModalFromTable(rootSelector);
-            conductModalDirty = false;
+            if (choice === 'Save and close') {
+                const ready = conductModalContext === 'report' ? true : undefined;
+                const outcome = await persistSessionConduct({
+                    syncModal: true,
+                    ready,
+                    showLoading: true,
+                    fromModal: true,
+                    showErrors: true
+                });
+                if (!outcome?.ok) return;
+            } else if (choice !== 'Discard changes') {
+                return;
+            } else {
+                const body = document.getElementById('conductBulkRatingBody');
+                const rootSelector = body?.dataset?.conductSyncRoot || REPORT_CONDUCT_TABLE_SELECTOR;
+                restoreConductFromSnapshot(rootSelector, conductModalSnapshot);
+                syncConductModalFromTable(rootSelector);
+                conductModalDirty = false;
+            }
         }
         conductModalCloseConfirmed = true;
         conductBulkModalInstance?.hide();
@@ -7340,10 +7457,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const level = levelByConductCode(code);
         if (!level || sessionConductReadOnly) return;
         root.querySelectorAll(".conduct-rating-cell").forEach((cell) => applyConductLevel(cell, level.code));
-        markSessionAutosaveRosterDirty();
-        if (root.id === 'conductBulkRatingBody' || root.closest('#conductBulkRatingModal')) {
-            markConductModalDirty();
-        }
+        onConductRatingChanged();
     }
 
     function setConductColumnToLevel(dimensionKey, code, root = document) {
@@ -7351,10 +7465,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!level || sessionConductReadOnly) return;
         const selector = '.conduct-rating-cell[data-dimension="' + CSS.escape(String(dimensionKey || '')) + '"]';
         root.querySelectorAll(selector).forEach((cell) => applyConductLevel(cell, level.code));
-        markSessionAutosaveRosterDirty();
-        if (root === conductBulkModalEl || root?.closest?.('#conductBulkRatingModal')) {
-            markConductModalDirty();
-        }
+        onConductRatingChanged();
     }
 
     let conductBulkModalInstance = null;
@@ -7382,17 +7493,18 @@ document.addEventListener('DOMContentLoaded', () => {
         updateConductModalFooterForContext();
         renderConductBulkLegend();
         syncConductModalFromTable('#optionalConductTable');
+        conductModalSnapshot = snapshotConductTableRoster('#optionalConductTable');
         conductBulkModalInstance?.show();
     });
     document.getElementById('btnSaveConductFromModal')?.addEventListener('click', () => {
-        if (conductModalContext !== 'report') return;
-        saveSessionConductForReports({ fromModal: true });
+        const ready = conductModalContext === 'report' ? true : false;
+        void saveSessionConductForReports({ fromModal: true, ready });
     });
     document.getElementById('btnCancelConductModal')?.addEventListener('click', () => {
         requestCloseConductModal();
     });
     conductBulkModalEl?.addEventListener('hide.bs.modal', (event) => {
-        if (conductModalContext === 'report' && conductModalDirty && !conductModalCloseConfirmed) {
+        if (conductModalDirty && !conductModalCloseConfirmed) {
             event.preventDefault();
             event.stopImmediatePropagation();
             requestCloseConductModal();
@@ -11789,7 +11901,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (gb.scoreComments && typeof gb.scoreComments === 'object') delete gb.scoreComments[pid];
         gbPrunePeriodLogScores(gb);
         gbRenderList();
-        markSessionAutosaveGradebookDirty();
+        scheduleGradebookPersist();
     }
 
     function gbPeriodLogAddableStudents(gb) {
@@ -11809,7 +11921,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (gb.scores[pid] === undefined) gb.scores[pid] = null;
         gbPrunePeriodLogScores(gb);
         gbRenderList();
-        markSessionAutosaveGradebookDirty();
+        scheduleGradebookPersist();
     }
 
     function gbIncludePersonsInPeriodLog(gb, personIds = []) {
@@ -11826,7 +11938,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         gbPrunePeriodLogScores(gb);
         gbRenderList();
-        markSessionAutosaveGradebookDirty();
+        scheduleGradebookPersist();
     }
 
     function gbUpdatePeriodPerformanceLogHelpVisibility() {
@@ -12162,7 +12274,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 void sessionMessageBox({
                     title: 'Gradebook save',
                     icon: 'error',
-                    message: err.message || 'Failed to save gradebook activities. Use Save session to retry.'
+                    message: err.message || 'Failed to save gradebook activities.'
                 });
                 markSessionAutosaveGradebookDirty();
                 return { ok: false, message: err.message };
@@ -12171,6 +12283,18 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         })();
         return gbPersistInFlight;
+    }
+
+    let gbPersistDebounceTimer = null;
+
+    function scheduleGradebookPersist() {
+        if (gbReadOnly || sessionGradebookSectionReadOnly) return;
+        markSessionAutosaveGradebookDirty();
+        if (gbPersistDebounceTimer) clearTimeout(gbPersistDebounceTimer);
+        gbPersistDebounceTimer = setTimeout(() => {
+            gbPersistDebounceTimer = null;
+            void persistSessionGradebooks();
+        }, 1500);
     }
 
     let gbMakeupActivitiesHydrated = false;
@@ -12334,7 +12458,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const wtCell = inp.closest('tr')?.querySelector('.gb-wt-pct');
                 if (pctCell) pctCell.textContent = gbFormatPct(n, total);
                 if (wtCell) wtCell.textContent = gbFormatWeightContribution(n, total, gbExplicitWeight(gb));
-                markSessionAutosaveGradebookDirty();
+                scheduleGradebookPersist();
             });
             if (gb.periodPerformanceLog) gbPrunePeriodLogScores(gb);
         });
@@ -12525,7 +12649,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         if (pctCell) pctCell.textContent = '—';
                         if (wtCell) wtCell.textContent = '—';
                     }
-                    markSessionAutosaveGradebookDirty();
+                    scheduleGradebookPersist();
                     return;
                 }
                 let n = Number(raw);
@@ -12541,7 +12665,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (pctCell) pctCell.textContent = gbFormatPct(n, total);
                     if (wtCell) wtCell.textContent = gbFormatWeightContribution(n, total, gbExplicitWeight(gb));
                 }
-                markSessionAutosaveGradebookDirty();
+                scheduleGradebookPersist();
             });
         });
 
@@ -12571,7 +12695,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     title: 'Remove student from period log?',
                     icon: 'warning',
                     html: true,
-                    message: `<p class="mb-0">Remove <strong>${gbEscapeHtml(studentName)}</strong> from this period log activity? They will not receive an overall grade here until you add them again. Save the session to keep this change.</p>`,
+                    message: `<p class="mb-0">Remove <strong>${gbEscapeHtml(studentName)}</strong> from this period log activity? They will not receive an overall grade here until you add them again.</p>`,
                     confirmText: 'Remove',
                     confirmClass: 'btn-danger'
                 }).then((confirmed) => {
@@ -12626,7 +12750,7 @@ document.addEventListener('DOMContentLoaded', () => {
         void sessionConfirmBox({
             title: 'Remove activity?',
             icon: 'warning',
-            message: '<p class="mb-0">Remove this activity from the gradebook? It will be removed when you save the session (or autosave runs).</p>',
+            message: '<p class="mb-0">Remove this activity from the gradebook? This cannot be undone after you confirm.</p>',
             confirmText: 'Remove',
             confirmClass: 'btn-danger',
             html: true
@@ -12635,7 +12759,7 @@ document.addEventListener('DOMContentLoaded', () => {
             gradebooksState = gradebooksState.filter((g) => String(g.id) !== String(id));
             gbCollapsedIds.delete(id);
             gbRenderList();
-            markSessionAutosaveGradebookDirty();
+            void persistSessionGradebooks();
         });
     }
 
@@ -12754,7 +12878,7 @@ document.addEventListener('DOMContentLoaded', () => {
         else delete gb.scoreComments[personId];
         if (gradebookCommentModalInstance) gradebookCommentModalInstance.hide();
         gbRenderList();
-        markSessionAutosaveGradebookDirty();
+        void persistSessionGradebooks();
     }
 
     document.getElementById('gbCommentModalSaveBtn')?.addEventListener('click', gbApplyCommentModalSave);
@@ -12922,11 +13046,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (gradebookModalInstance) gradebookModalInstance.hide();
         gbRenderList();
-        if (editId) {
-            markSessionAutosaveGradebookDirty();
-        } else {
-            void persistSessionGradebooks();
-        }
+        void persistSessionGradebooks();
     }
 
     const btnOpenGradebookModal = document.getElementById('btnOpenGradebookModal');
@@ -13081,7 +13201,7 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         });
         gbRenderList();
-        markSessionAutosaveGradebookDirty();
+        scheduleGradebookPersist();
     }
 
     let attendanceNameSortDir = 'asc';

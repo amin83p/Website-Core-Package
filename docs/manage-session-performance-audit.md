@@ -49,8 +49,17 @@ When `deferSessionReportsPanelLoad` (and related flags) are set from `manageSess
 
 ## Gradebook activity auto-save
 
-- Adding an activity (modal **Add activity** or make-up picker) calls `POST .../gradebooks/save` immediately via `persistSessionGradebooks()` in `sessionManager.ejs`.
-- Editing scores, editing activity metadata, or deleting an activity still relies on **Save session** or debounced autosave unless changed later.
+- Adding, editing, or removing an activity (modal **Add activity**, **Edit activity**, make-up picker, or delete) calls `POST .../gradebooks/save` via `persistSessionGradebooks()` in `sessionManager.ejs`.
+- Score and comment grid edits debounce (~1.5s) into the same endpoint through `scheduleGradebookPersist()`.
+
+## Class conduct section auto-save
+
+- Optional and report class conduct ratings call `POST .../conduct` via `persistSessionConduct()` (debounced inline edits, modal **Save**, or **Save and close**).
+- Merged optional + report roster rows are sent together; report `ready` is set when the report conduct step is complete.
+
+## Book coverage and student cases
+
+- Book coverage entries and student case modals already persist through their dedicated APIs (`book-covering-reports/entries`, case save URLs); no **Save session** dependency.
 
 ## Tests
 
