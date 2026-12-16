@@ -117,6 +117,15 @@
     user-select: none;
   }
 
+  #hubStudentsTimelineModal .hub-students-timeline-viewport-reset {
+    pointer-events: auto;
+    flex-shrink: 0;
+    font-size: 0.72rem;
+    padding: 0.15rem 0.5rem;
+    line-height: 1.3;
+    border-radius: 0.35rem;
+  }
+
   #hubStudentsTimelineModal .hub-students-timeline-range-sync-label {
     white-space: nowrap;
     font-weight: 600;
@@ -142,11 +151,136 @@
     user-select: none;
   }
 
+  #hubStudentsTimelineModal .hub-students-timeline-track-stage {
+    position: relative;
+    box-sizing: border-box;
+    margin-left: auto;
+    margin-right: auto;
+  }
+
   #hubStudentsTimelineModal .hub-students-timeline-track {
     position: relative;
     box-sizing: border-box;
     margin-left: auto;
     margin-right: auto;
+  }
+
+  #hubStudentsTimelineModal .hub-students-timeline-viewport {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    pointer-events: none;
+  }
+
+  #hubStudentsTimelineModal .hub-students-timeline-viewport-shade {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    pointer-events: none;
+    background: linear-gradient(
+      180deg,
+      rgba(15, 23, 42, 0.04) 0%,
+      rgba(15, 23, 42, 0.12) 42%,
+      rgba(15, 23, 42, 0.14) 50%,
+      rgba(15, 23, 42, 0.12) 58%,
+      rgba(15, 23, 42, 0.04) 100%
+    );
+    box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.12);
+    transition: width 0.08s ease-out, left 0.08s ease-out;
+  }
+
+  #hubStudentsTimelineModal .hub-students-timeline-viewport-shade--left {
+    left: 0;
+    width: 0;
+    border-radius: 0.75rem 0 0 0.75rem;
+  }
+
+  #hubStudentsTimelineModal .hub-students-timeline-viewport-shade--right {
+    right: 0;
+    width: 0;
+    border-radius: 0 0.75rem 0.75rem 0;
+  }
+
+  #hubStudentsTimelineModal .hub-students-timeline-viewport--zoomed .hub-students-timeline-viewport-handle--start .hub-students-timeline-span-cap,
+  #hubStudentsTimelineModal .hub-students-timeline-viewport--zoomed .hub-students-timeline-viewport-handle--end .hub-students-timeline-span-cap {
+    background: #1d4ed8;
+    box-shadow:
+      0 0 0 1px rgba(255, 255, 255, 0.9),
+      0 0 0 2px rgba(37, 99, 235, 0.35);
+  }
+
+  #hubStudentsTimelineModal .hub-students-timeline-viewport--dragging .hub-students-timeline-viewport-handle {
+    z-index: 6;
+  }
+
+  #hubStudentsTimelineModal .hub-students-timeline-viewport--dragging .hub-students-timeline-viewport-handle .hub-students-timeline-span-cap {
+    background: #0f172a;
+    height: 22px;
+  }
+
+  #hubStudentsTimelineModal .hub-students-timeline-viewport-handle {
+    position: absolute;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    margin: 0;
+    padding: 6px 4px;
+    border: none;
+    background: transparent;
+    cursor: ew-resize;
+    pointer-events: auto;
+    z-index: 5;
+    touch-action: none;
+  }
+
+  #hubStudentsTimelineModal .hub-students-timeline-viewport-handle .hub-students-timeline-span-cap {
+    position: relative;
+    left: auto;
+    right: auto;
+    top: auto;
+    transform: none;
+    height: 18px;
+    width: 3px;
+    background: #334155;
+    box-shadow:
+      0 0 0 1px rgba(255, 255, 255, 0.85),
+      0 1px 4px rgba(15, 23, 42, 0.35);
+  }
+
+  #hubStudentsTimelineModal .hub-students-timeline-viewport-chevron {
+    width: 0;
+    height: 0;
+    border-style: solid;
+    flex: 0 0 auto;
+  }
+
+  #hubStudentsTimelineModal .hub-students-timeline-viewport-chevron--inward-left {
+    border-width: 5px 0 5px 7px;
+    border-color: transparent transparent transparent #475569;
+  }
+
+  #hubStudentsTimelineModal .hub-students-timeline-viewport-chevron--inward-right {
+    border-width: 5px 7px 5px 0;
+    border-color: transparent #475569 transparent transparent;
+  }
+
+  #hubStudentsTimelineModal .hub-students-timeline-viewport-handle:focus-visible {
+    outline: none;
+  }
+
+  #hubStudentsTimelineModal .hub-students-timeline-viewport-handle:focus-visible .hub-students-timeline-span-cap {
+    box-shadow:
+      0 0 0 2px rgba(37, 99, 235, 0.45),
+      0 0 0 1px rgba(255, 255, 255, 0.9);
+  }
+
+  #hubStudentsTimelineModal .hub-students-timeline-range-sync.hub-students-timeline-range-sync--viewport .hub-students-timeline-range-sync-label {
+    border-color: rgba(37, 99, 235, 0.4);
+    background: rgba(239, 246, 255, 0.92);
+    color: #1e40af;
   }
 
   #hubStudentsTimelineModal .hub-students-timeline-track::before {

@@ -294,6 +294,53 @@
     return Math.min(100, Math.max(0, pct));
   }
 
+  function hubStudentsTimelineFormatIsoLocal(dateObj) {
+    if (!dateObj || Number.isNaN(dateObj.getTime())) return '';
+    const y = dateObj.getFullYear();
+    const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+    const d = String(dateObj.getDate()).padStart(2, '0');
+    return y + '-' + m + '-' + d;
+  }
+
+  function hubStudentsTimelineDateFromAxisPercent(pct, minDate, maxDate) {
+    const min = hubStudentsTimelineParseDate(minDate);
+    const max = hubStudentsTimelineParseDate(maxDate);
+    const p = Math.min(100, Math.max(0, Number(pct) || 0));
+    if (!min || !max) return '';
+    if (min.getTime() === max.getTime()) return hubStudentsTimelineFormatIsoLocal(min);
+    const t = min.getTime() + (p / 100) * (max.getTime() - min.getTime());
+    return hubStudentsTimelineFormatIsoLocal(new Date(t));
+  }
+
+  function hubStudentsTimelineRawPercentFromDisplayPercent(displayPct) {
+    const pad = HUB_TIMELINE_AXIS_EDGE_PAD_PCT;
+    const inner = 100 - pad * 2;
+    if (inner <= 0) return 0;
+    const raw = ((Number(displayPct) || 0) - pad) * 100 / inner;
+    return Math.min(100, Math.max(0, raw));
+  }
+
+  function hubStudentsTimelinePointerToAxisPercent(clientX, track) {
+    if (!track) return 50;
+    const rect = track.getBoundingClientRect();
+    if (!rect.width) return 50;
+    const displayPct = ((clientX - rect.left) / rect.width) * 100;
+    const innerPct = hubStudentsTimelineRawPercentFromDisplayPercent(displayPct);
+    return innerPct;
+  }
+
+  function hubStudentsTimelineTrackScrollEl(track) {
+    return track && track.closest ? track.closest('.hub-students-timeline-track-scroll') : null;
+  }
+
+  function hubStudentsTimelineTrackStageEl(track) {
+    const parent = track && track.parentElement;
+    if (parent && parent.classList && parent.classList.contains('hub-students-timeline-track-stage')) {
+      return parent;
+    }
+    return null;
+  }
+
   function hubStudentsTimelineMonthStartIso(year, monthIndex) {
     const y = Number(year);
     const m = Number(monthIndex);
@@ -471,12 +518,29 @@
   const HUB_TIMELINE_ZOOM_MIN = 1;
   const HUB_TIMELINE_ZOOM_MAX = 4;
   const HUB_TIMELINE_ZOOM_STEP = 0.12;
+  const HUB_TIMELINE_VIEWPORT_SNAP_PCT = 1;
+  const HUB_TIMELINE_VIEWPORT_MIN_WINDOW_DAYS = 7;
+  const HUB_TIMELINE_VIEWPORT_MIN_WINDOW_RATIO = 0.05;
+
+  let hubStudentsTimelineAxisRange = { minDate: '', maxDate: '' };
+  let hubStudentsTimelineViewRange = { startDate: '', endDate: '' };
+  let hubStudentsTimelineViewportDragState = null;
 
   let hubStudentsTimelineLiveLayouts = null;
   let hubStudentsTimelineActiveStudentId = '';
   let hubStudentsTimelineDragState = null;
   let hubStudentsTimelinePanState = null;
   let hubStudentsTimelineZoom = { level: HUB_TIMELINE_ZOOM_MIN, baseAxisPx: 0 };
+
+  function hubStudentsResetTimelineViewport() {
+    hubStudentsTimelineAxisRange = { minDate: '', maxDate: '' };
+    hubStudentsTimelineViewRange = { startDate: '', endDate: '' };
+    hubStudentsTimelineViewportDragState = null;
+    const viewport = document.getElementById('hubStudentsTimelineViewport');
+    if (viewport) viewport.classList.add('d-none');
+    const rangeSync = document.getElementById('hubStudentsTimelineRangeSync');
+    if (rangeSync) rangeSync.classList.remove('hub-students-timeline-range-sync--viewport');
+  }
 
   function hubStudentsResetTimelineZoom() {
     hubStudentsTimelineZoom = { level: HUB_TIMELINE_ZOOM_MIN, baseAxisPx: 0 };
@@ -504,13 +568,277 @@
   }
 
   function hubStudentsSyncTimelineRangeWidth(track) {
+    if (!track) return;
+    const targets = [
+      hubStudentsTimelineTrackStageEl(track),
+      document.getElementById('hubStudentsTimelineRangeSync'),
+      document.getElementById('hubStudentsTimelineViewport')
+    ];
+    targets.forEach(function (el) {
+      if (!el) return;
+      el.style.width = track.style.width || '';
+      el.style.minWidth = track.style.minWidth || '';
+      el.style.maxWidth = track.style.maxWidth || '';
+      el.style.marginLeft = track.style.marginLeft || '';
+      el.style.marginRight = track.style.marginRight || '';
+    });
+    hubStudentsSyncTimelineViewportUi();
+  }
+
+  function hubStudentsTimelineMinViewWindowDays(axisMin, axisMax) {
+    const min = hubStudentsTimelineParseDate(axisMin);
+    const max = hubStudentsTimelineParseDate(axisMax);
+    if (!min || !max || min.getTime() >= max.getTime()) {
+      return HUB_TIMELINE_VIEWPORT_MIN_WINDOW_DAYS;
+    }
+    const spanMs = max.getTime() - min.getTime();
+    const ratioDays = Math.ceil((spanMs * HUB_TIMELINE_VIEWPORT_MIN_WINDOW_RATIO) / 86400000);
+    return Math.max(HUB_TIMELINE_VIEWPORT_MIN_WINDOW_DAYS, ratioDays);
+  }
+
+  function hubStudentsTimelineAddDays(isoDate, dayDelta) {
+    const text = String(isoDate || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return '';
+    const parts = text.split('-').map(Number);
+    const dt = new Date(parts[0], parts[1] - 1, parts[2]);
+    dt.setDate(dt.getDate() + dayDelta);
+    return hubStudentsTimelineFormatIsoLocal(dt);
+  }
+
+  function hubStudentsTimelineViewRangeIsFull() {
+    const axisMin = String(hubStudentsTimelineAxisRange.minDate || '').trim();
+    const axisMax = String(hubStudentsTimelineAxisRange.maxDate || '').trim();
+    const start = String(hubStudentsTimelineViewRange.startDate || '').trim();
+    const end = String(hubStudentsTimelineViewRange.endDate || '').trim();
+    return Boolean(axisMin && axisMax && start === axisMin && end === axisMax);
+  }
+
+  function hubStudentsTimelineExcludedFractions() {
+    const axisMin = hubStudentsTimelineParseDate(hubStudentsTimelineAxisRange.minDate);
+    const axisMax = hubStudentsTimelineParseDate(hubStudentsTimelineAxisRange.maxDate);
+    const viewStart = hubStudentsTimelineParseDate(hubStudentsTimelineViewRange.startDate);
+    const viewEnd = hubStudentsTimelineParseDate(hubStudentsTimelineViewRange.endDate);
+    if (!axisMin || !axisMax || !viewStart || !viewEnd) {
+      return { left: 0, right: 0 };
+    }
+    const span = axisMax.getTime() - axisMin.getTime();
+    if (span <= 0) return { left: 0, right: 0 };
+    const left = Math.max(0, (viewStart.getTime() - axisMin.getTime()) / span);
+    const right = Math.max(0, (axisMax.getTime() - viewEnd.getTime()) / span);
+    return { left: left, right: right };
+  }
+
+  function hubStudentsResetTimelineScrollForViewport() {
+    hubStudentsTimelineZoom.level = HUB_TIMELINE_ZOOM_MIN;
+    const scroll = document.querySelector('#hubStudentsTimelineModal .hub-students-timeline-track-scroll');
+    if (scroll) scroll.scrollLeft = 0;
+  }
+
+  function hubStudentsNormalizeTimelineViewRange(normOpts) {
+    const opts = normOpts && typeof normOpts === 'object' ? normOpts : {};
+    const activeEdge = opts.activeEdge === 'start' || opts.activeEdge === 'end' ? opts.activeEdge : '';
+    const axisMin = String(hubStudentsTimelineAxisRange.minDate || '').trim();
+    const axisMax = String(hubStudentsTimelineAxisRange.maxDate || '').trim();
+    if (!axisMin || !axisMax) return;
+    let start = hubStudentsTimelineClampIsoDate(hubStudentsTimelineViewRange.startDate, axisMin, axisMax);
+    let end = hubStudentsTimelineClampIsoDate(hubStudentsTimelineViewRange.endDate, axisMin, axisMax);
+    if (!start) start = axisMin;
+    if (!end) end = axisMax;
+    const minWindowDays = hubStudentsTimelineMinViewWindowDays(axisMin, axisMax);
+    const maxStart = hubStudentsTimelineAddDays(end, -minWindowDays);
+    const minEnd = hubStudentsTimelineAddDays(start, minWindowDays);
+    if (start > end) {
+      if (activeEdge === 'start') {
+        start = maxStart && maxStart < end ? maxStart : end;
+      } else if (activeEdge === 'end') {
+        end = minEnd && minEnd > start ? minEnd : start;
+      } else {
+        const tmp = start;
+        start = end;
+        end = tmp;
+      }
+    }
+    if (activeEdge === 'start') {
+      if (maxStart && start > maxStart) start = maxStart;
+    } else if (activeEdge === 'end') {
+      if (minEnd && end < minEnd) end = minEnd;
+    } else {
+      if (maxStart && start > maxStart) start = maxStart;
+      if (minEnd && end < minEnd) end = minEnd;
+    }
+    start = hubStudentsTimelineClampIsoDate(start, axisMin, axisMax);
+    end = hubStudentsTimelineClampIsoDate(end, axisMin, axisMax);
+    hubStudentsTimelineViewRange = { startDate: start, endDate: end };
+  }
+
+  function hubStudentsTimelineEventInView(event, viewStart, viewEnd) {
+    const row = event && typeof event === 'object' ? event : {};
+    const vs = String(viewStart || '').trim();
+    const ve = String(viewEnd || '').trim();
+    if (!vs || !ve) return true;
+    if (hubStudentsIsTimelineSpanEvent(row)) {
+      const start = String(row.date || '').trim();
+      const end = String(row.endDate || '').trim() || start;
+      if (!start || !end) return false;
+      return start <= ve && end >= vs;
+    }
+    const date = String(row.date || '').trim();
+    if (!date) return false;
+    return date >= vs && date <= ve;
+  }
+
+  function hubStudentsTimelineViewportHandleLayout() {
+    const pad = HUB_TIMELINE_AXIS_EDGE_PAD_PCT;
+    const axisMin = String(hubStudentsTimelineAxisRange.minDate || '').trim();
+    const axisMax = String(hubStudentsTimelineAxisRange.maxDate || '').trim();
+    const vs = String(hubStudentsTimelineViewRange.startDate || '').trim();
+    const ve = String(hubStudentsTimelineViewRange.endDate || '').trim();
+    const dragging = Boolean(hubStudentsTimelineViewportDragState);
+    const zoomed = !hubStudentsTimelineViewRangeIsFull();
+    if (dragging) {
+      const startRaw = hubStudentsTimelinePositionPercent(vs, axisMin, axisMax);
+      const endRaw = hubStudentsTimelinePositionPercent(ve, axisMin, axisMax);
+      return {
+        startDisplay: hubStudentsTimelineDisplayPercent(startRaw, 0),
+        endDisplay: hubStudentsTimelineDisplayPercent(endRaw, 0),
+        showShades: true
+      };
+    }
+    if (!zoomed) {
+      const startRaw = hubStudentsTimelinePositionPercent(vs, axisMin, axisMax);
+      const endRaw = hubStudentsTimelinePositionPercent(ve, axisMin, axisMax);
+      return {
+        startDisplay: hubStudentsTimelineDisplayPercent(startRaw, 0),
+        endDisplay: hubStudentsTimelineDisplayPercent(endRaw, 0),
+        showShades: false
+      };
+    }
+    return {
+      startDisplay: pad,
+      endDisplay: 100 - pad,
+      showShades: false
+    };
+  }
+
+  function hubStudentsSyncTimelineViewportUi(options) {
+    const opts = options && typeof options === 'object' ? options : {};
+    const viewport = document.getElementById('hubStudentsTimelineViewport');
+    const track = document.getElementById('hubStudentsTimelineTrack');
     const rangeSync = document.getElementById('hubStudentsTimelineRangeSync');
-    if (!rangeSync || !track) return;
-    rangeSync.style.width = track.style.width || '';
-    rangeSync.style.minWidth = track.style.minWidth || '';
-    rangeSync.style.maxWidth = track.style.maxWidth || '';
-    rangeSync.style.marginLeft = track.style.marginLeft || '';
-    rangeSync.style.marginRight = track.style.marginRight || '';
+    const handleStart = document.getElementById('hubStudentsTimelineViewportHandleStart');
+    const handleEnd = document.getElementById('hubStudentsTimelineViewportHandleEnd');
+    const axisMin = String(hubStudentsTimelineAxisRange.minDate || '').trim();
+    const axisMax = String(hubStudentsTimelineAxisRange.maxDate || '').trim();
+    if (!viewport || !track || !axisMin || !axisMax) {
+      if (viewport) viewport.classList.add('d-none');
+      return;
+    }
+    if (!opts.skipNormalize) hubStudentsNormalizeTimelineViewRange();
+    const viewStart = hubStudentsTimelineViewRange.startDate;
+    const viewEnd = hubStudentsTimelineViewRange.endDate;
+    viewport.classList.remove('d-none');
+    viewport.setAttribute('aria-hidden', 'false');
+    const zoomedToViewWindow = !hubStudentsTimelineViewRangeIsFull();
+    const dragging = Boolean(hubStudentsTimelineViewportDragState);
+    const layout = hubStudentsTimelineViewportHandleLayout();
+    const startDisplay = layout.startDisplay;
+    const endDisplay = layout.endDisplay;
+    const resetBtn = document.getElementById('hubStudentsTimelineViewportReset');
+    if (resetBtn) {
+      resetBtn.classList.toggle('d-none', hubStudentsTimelineViewRangeIsFull());
+    }
+    viewport.classList.toggle('hub-students-timeline-viewport--zoomed', zoomedToViewWindow && !dragging);
+    viewport.classList.toggle('hub-students-timeline-viewport--dragging', dragging);
+    const shadeLeft = viewport.querySelector('.hub-students-timeline-viewport-shade--left');
+    const shadeRight = viewport.querySelector('.hub-students-timeline-viewport-shade--right');
+    if (shadeLeft) {
+      shadeLeft.style.width = layout.showShades ? String(Math.max(0, startDisplay)) + '%' : '0';
+    }
+    if (shadeRight) {
+      shadeRight.style.width = layout.showShades ? String(Math.max(0, 100 - endDisplay)) + '%' : '0';
+    }
+    if (handleStart) {
+      handleStart.style.left = String(startDisplay) + '%';
+      handleStart.setAttribute('aria-valuemin', axisMin);
+      handleStart.setAttribute('aria-valuemax', viewEnd);
+      handleStart.setAttribute('aria-valuenow', viewStart);
+      handleStart.setAttribute('aria-valuetext', formatHubDateKey(viewStart));
+    }
+    if (handleEnd) {
+      handleEnd.style.left = String(endDisplay) + '%';
+      handleEnd.setAttribute('aria-valuemin', viewStart);
+      handleEnd.setAttribute('aria-valuemax', axisMax);
+      handleEnd.setAttribute('aria-valuenow', viewEnd);
+      handleEnd.setAttribute('aria-valuetext', formatHubDateKey(viewEnd));
+    }
+    if (rangeSync) {
+      rangeSync.classList.toggle('hub-students-timeline-range-sync--viewport', !hubStudentsTimelineViewRangeIsFull());
+    }
+  }
+
+  function hubStudentsApplyTimelineViewportFromPointer(clientX, track, edge) {
+    const axisMin = String(hubStudentsTimelineAxisRange.minDate || '').trim();
+    const axisMax = String(hubStudentsTimelineAxisRange.maxDate || '').trim();
+    if (!track || !axisMin || !axisMax) return;
+    let rawPct = hubStudentsTimelinePointerToAxisPercent(clientX, track);
+    if (rawPct <= HUB_TIMELINE_VIEWPORT_SNAP_PCT) rawPct = 0;
+    if (rawPct >= 100 - HUB_TIMELINE_VIEWPORT_SNAP_PCT) rawPct = 100;
+    const iso = hubStudentsTimelineDateFromAxisPercent(rawPct, axisMin, axisMax);
+    if (!iso) return;
+    if (edge === 'start') {
+      hubStudentsTimelineViewRange.startDate = iso;
+    } else {
+      hubStudentsTimelineViewRange.endDate = iso;
+    }
+    hubStudentsNormalizeTimelineViewRange({ activeEdge: edge });
+    hubStudentsSyncTimelineViewportUi({ skipNormalize: true });
+    const minLabel = document.getElementById('hubStudentsTimelineMinLabel');
+    const maxLabel = document.getElementById('hubStudentsTimelineMaxLabel');
+    if (minLabel) minLabel.textContent = hubStudentsTimelineViewRange.startDate;
+    if (maxLabel) maxLabel.textContent = hubStudentsTimelineViewRange.endDate;
+  }
+
+  async function hubStudentsCommitTimelineViewport() {
+    if (!hubStudentsTimelineRawPayload) return;
+    await hubStudentsRenderTimeline(hubStudentsTimelineRawPayload, {
+      visibilityOnly: true,
+      preserveViewRange: true
+    });
+  }
+
+  async function hubStudentsResetTimelineViewportToLoaded() {
+    const axisMin = String(hubStudentsTimelineAxisRange.minDate || '').trim();
+    const axisMax = String(hubStudentsTimelineAxisRange.maxDate || '').trim();
+    if (!axisMin || !axisMax || !hubStudentsTimelineRawPayload) return;
+    hubStudentsTimelineViewRange = { startDate: axisMin, endDate: axisMax };
+    await hubStudentsCommitTimelineViewport();
+  }
+
+  function hubStudentsBeginTimelineViewportDrag(pointerEvent, handle, edge) {
+    const committedZoomed = !hubStudentsTimelineViewRangeIsFull();
+    hubStudentsTimelineViewportDragState = {
+      pointerId: pointerEvent.pointerId,
+      edge: edge,
+      moved: false,
+      fullAxisPreview: committedZoomed
+    };
+    try {
+      handle.setPointerCapture(pointerEvent.pointerId);
+    } catch (captureErr) { /* ignore */ }
+    function applyFromPointer() {
+      const trackEl = document.getElementById('hubStudentsTimelineTrack');
+      if (!trackEl || !hubStudentsTimelineViewportDragState) return;
+      hubStudentsApplyTimelineViewportFromPointer(pointerEvent.clientX, trackEl, edge);
+    }
+    if (committedZoomed && hubStudentsTimelineRawPayload) {
+      void hubStudentsRenderTimeline(hubStudentsTimelineRawPayload, {
+        visibilityOnly: true,
+        preserveViewRange: true,
+        viewportDragFullAxis: true
+      }).then(applyFromPointer);
+    } else {
+      applyFromPointer();
+    }
   }
 
   function hubStudentsChangeTimelineZoom(delta, wheelEvent) {
@@ -522,7 +850,7 @@
       Math.max(HUB_TIMELINE_ZOOM_MIN, hubStudentsTimelineZoom.level + delta)
     );
     if (Math.abs(next - hubStudentsTimelineZoom.level) < 0.001) return;
-    const scroll = track.parentElement;
+    const scroll = hubStudentsTimelineTrackScrollEl(track);
     const prevScrollWidth = scroll ? scroll.scrollWidth : 0;
     const prevScrollLeft = scroll ? scroll.scrollLeft : 0;
     const prevTrackW = track.offsetWidth || Math.round(hubStudentsTimelineZoom.baseAxisPx * prevLevel);
@@ -553,8 +881,10 @@
     if (!event || event.button !== 0) return false;
     if (hubStudentsTimelineZoom.level <= HUB_TIMELINE_ZOOM_MIN + 0.001) return false;
     if (hubStudentsTimelineDragState) return false;
+    if (hubStudentsTimelineViewportDragState) return false;
     const target = event.target;
     if (target && target.closest && target.closest('[data-hub-timeline-draggable]')) return false;
+    if (target && target.closest && target.closest('.hub-students-timeline-viewport-handle')) return false;
     return true;
   }
 
@@ -657,7 +987,7 @@
   }
 
   function hubStudentsTimelineDragLimits(track) {
-    const scroll = track && track.parentElement;
+    const scroll = hubStudentsTimelineTrackScrollEl(track);
     const viewH = scroll && scroll.clientHeight > 0 ? scroll.clientHeight : 520;
     const stemMax = Math.min(
       HUB_TIMELINE_STEM_MAX_PX,
@@ -1034,7 +1364,7 @@
   function hubStudentsApplyTimelineTrackWidth(track, options) {
     const opts = options && typeof options === 'object' ? options : {};
     if (!track) return { availW: 0, trackW: 0, axisTarget: 0, baseAxisPx: 0, zoomLevel: HUB_TIMELINE_ZOOM_MIN };
-    const scroll = track.parentElement;
+    const scroll = hubStudentsTimelineTrackScrollEl(track);
     const availW = scroll && scroll.clientWidth > 0 ? scroll.clientWidth : 0;
     const computedBase = availW > 0 ? Math.round(availW * HUB_TIMELINE_AXIS_WIDTH_RATIO) : 960;
     if (opts.captureBase === true || !hubStudentsTimelineZoom.baseAxisPx) {
@@ -1264,14 +1594,16 @@
     const typeClass = hubStudentsTimelineEventTypeClass(event);
     const leftPct = hubStudentsTimelinePositionPercent(start, axisMinDate, axisMaxDate);
     const rightPct = hubStudentsTimelinePositionPercent(end, axisMinDate, axisMaxDate);
-    const widthPct = Math.max(0.4, rightPct - leftPct);
+    const leftPos = hubStudentsTimelineDisplayPercent(leftPct, 0);
+    const rightPos = hubStudentsTimelineDisplayPercent(rightPct, 0);
+    const widthPct = Math.max(0.4, rightPos - leftPos);
     const tipText = escapeHtml(hubStudentsFormatTimelineTipText(event || {}));
     const actionAttr = hubStudentsEncodeTimelineAction(event?.action);
     const eventId = escapeHtml(String(event?.id || ''));
     const label = escapeHtml(String(event?.label || 'On hold'));
     return [
       '<button type="button" class="hub-students-timeline-span ' + typeClass + '"',
-      ' style="left:' + String(leftPct) + '%;width:' + String(widthPct) + '%;"',
+      ' style="left:' + String(leftPos) + '%;width:' + String(widthPct) + '%;"',
       ' data-hub-timeline-event-id="' + eventId + '"',
       ' data-hub-timeline-span="1"',
       ' data-hub-timeline-action="' + actionAttr + '"',
@@ -1340,6 +1672,8 @@
   async function hubStudentsRenderTimeline(timeline, renderOpts) {
     const opts = renderOpts && typeof renderOpts === 'object' ? renderOpts : {};
     const visibilityOnly = opts.visibilityOnly === true;
+    const preserveViewRange = opts.preserveViewRange === true;
+    const viewportDragFullAxis = opts.viewportDragFullAxis === true;
     const wrap = document.getElementById('hubStudentsTimelineWrap');
     const empty = document.getElementById('hubStudentsTimelineEmpty');
     const track = document.getElementById('hubStudentsTimelineTrack');
@@ -1361,10 +1695,25 @@
     const applied = hubStudentsTimelineAppliedRange(payload);
     const axisMinDate = String(applied.minDate || '').trim();
     const axisMaxDate = String(applied.maxDate || '').trim();
+    hubStudentsTimelineAxisRange = { minDate: axisMinDate, maxDate: axisMaxDate };
+    if (!preserveViewRange || !String(hubStudentsTimelineViewRange.startDate || '').trim()) {
+      hubStudentsTimelineViewRange = { startDate: axisMinDate, endDate: axisMaxDate };
+    } else {
+      hubStudentsNormalizeTimelineViewRange();
+    }
+    const viewMinDate = String(hubStudentsTimelineViewRange.startDate || axisMinDate).trim();
+    const viewMaxDate = String(hubStudentsTimelineViewRange.endDate || axisMaxDate).trim();
+    const layoutMinDate = viewportDragFullAxis ? axisMinDate : viewMinDate;
+    const layoutMaxDate = viewportDragFullAxis ? axisMaxDate : viewMaxDate;
+    const filterMinDate = viewportDragFullAxis ? axisMinDate : viewMinDate;
+    const filterMaxDate = viewportDragFullAxis ? axisMaxDate : viewMaxDate;
     const allEvents = Array.isArray(payload.events) ? payload.events : [];
     const events = hubStudentsFilterTimelineEventsByVisibility(allEvents);
-    const spanEvents = events.filter(hubStudentsIsTimelineSpanEvent);
-    const pointEvents = events.filter(function (row) {
+    const visibleEvents = events.filter(function (row) {
+      return hubStudentsTimelineEventInView(row, filterMinDate, filterMaxDate);
+    });
+    const spanEvents = visibleEvents.filter(hubStudentsIsTimelineSpanEvent);
+    const pointEvents = visibleEvents.filter(function (row) {
       return !hubStudentsIsTimelineSpanEvent(row);
     });
 
@@ -1382,10 +1731,10 @@
       const name = String(subject.label || subject.name || subject.id || '').trim();
       titleEl.textContent = name ? baseTitle + ' — ' + name : baseTitle;
     }
-    if (minLabel) minLabel.textContent = axisMinDate || '…';
-    if (maxLabel) maxLabel.textContent = axisMaxDate || '…';
+    if (minLabel) minLabel.textContent = viewMinDate || axisMinDate || '…';
+    if (maxLabel) maxLabel.textContent = viewMaxDate || axisMaxDate || '…';
 
-    if (!events.length || !axisMinDate || !axisMaxDate) {
+    if (!visibleEvents.length || !axisMinDate || !axisMaxDate || !viewMinDate || !viewMaxDate) {
       if (!visibilityOnly) {
         hubStudentsUpdateTimelineAxisProgress(100, allEvents.length
           ? 'No events match the current visibility filters.'
@@ -1396,7 +1745,11 @@
         empty.classList.remove('d-none');
         wrap.classList.remove('d-none');
         track.innerHTML = '';
+        hubStudentsSyncTimelineViewportUi();
         hubStudentsTimelineLoadUi(false);
+        empty.textContent = events.length
+          ? 'No events fall inside the visible date range. Widen the axis handles or adjust legend filters.'
+          : 'No events are visible for the selected filters. Adjust the legend toggles or reload with different sources and dates.';
         return;
       }
       wrap.classList.add('d-none');
@@ -1425,7 +1778,7 @@
       hubStudentsUpdateTimelineAxisProgress(56, 'Placing ' + String(pointEvents.length) + ' events on the axis…');
       await hubStudentsTimelineForcePaint();
     }
-    let layouts = hubStudentsAssignTimelineLayout(pointEvents, axisMinDate, axisMaxDate);
+    let layouts = hubStudentsAssignTimelineLayout(pointEvents, layoutMinDate, layoutMaxDate);
 
     if (!visibilityOnly) {
       hubStudentsUpdateTimelineAxisProgress(68, 'Applying saved card layout preferences…');
@@ -1433,7 +1786,7 @@
     }
     layouts = hubStudentsApplyTimelineLayoutPrefs(layouts, studentId);
 
-    const scroll = track.parentElement;
+    const scroll = hubStudentsTimelineTrackScrollEl(track);
     const estTrackW = scroll && scroll.clientWidth > 0
       ? Math.round(scroll.clientWidth * HUB_TIMELINE_AXIS_WIDTH_RATIO)
       : 960;
@@ -1457,13 +1810,14 @@
     const spanLayerHtml = spanEvents.length
       ? '<div class="hub-students-timeline-span-layer" aria-hidden="false">' +
         spanEvents.map(function (row) {
-          return hubStudentsRenderTimelineSpan(row, axisMinDate, axisMaxDate);
+          return hubStudentsRenderTimelineSpan(row, layoutMinDate, layoutMaxDate);
         }).join('') +
         '</div>'
       : '';
-    const monthLayerHtml = hubStudentsRenderTimelineMonthMarkers(axisMinDate, axisMaxDate);
+    const monthLayerHtml = hubStudentsRenderTimelineMonthMarkers(layoutMinDate, layoutMaxDate);
     track.innerHTML = monthLayerHtml + spanLayerHtml + layouts.map(hubStudentsRenderTimelineMarker).join('');
     track.setAttribute('role', 'list');
+    hubStudentsResetTimelineScrollForViewport();
     hubStudentsApplyTimelineTrackWidth(track, visibilityOnly ? undefined : { captureBase: true });
 
     if (!visibilityOnly) {
@@ -1473,11 +1827,13 @@
     if (typeof global.requestAnimationFrame === 'function') {
       await new Promise(function (resolve) {
         global.requestAnimationFrame(function () {
+          hubStudentsResetTimelineScrollForViewport();
           hubStudentsApplyTimelineTrackWidth(track);
           resolve();
         });
       });
     }
+    hubStudentsSyncTimelineViewportUi();
     hubStudentsTimelineLoadUi(false);
   }
 
@@ -1882,6 +2238,7 @@
       if (maxLabel) maxLabel.textContent = '…';
     }
     hubStudentsResetTimelineZoom();
+    hubStudentsResetTimelineViewport();
     const track = document.getElementById('hubStudentsTimelineTrack');
     if (track) track.innerHTML = '';
     hubStudentsSetTimelineLoading(true);
@@ -1905,6 +2262,81 @@
   }
 
   let hubStudentsTimelineHelpPanelBound = false;
+  let hubStudentsTimelineViewportBound = false;
+
+  function hubStudentsBindTimelineViewportHandles() {
+    if (hubStudentsTimelineViewportBound) return;
+    const handleStart = document.getElementById('hubStudentsTimelineViewportHandleStart');
+    const handleEnd = document.getElementById('hubStudentsTimelineViewportHandleEnd');
+    const track = document.getElementById('hubStudentsTimelineTrack');
+    if (!handleStart || !handleEnd || !track) return;
+    hubStudentsTimelineViewportBound = true;
+
+    function bindViewportHandle(handle, edge) {
+      handle.addEventListener('pointerdown', function (event) {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        hubStudentsHideTimelineTip();
+        hubStudentsBeginTimelineViewportDrag(event, handle, edge);
+      });
+      handle.addEventListener('pointermove', function (event) {
+        const drag = hubStudentsTimelineViewportDragState;
+        if (!drag || drag.edge !== edge || event.pointerId !== drag.pointerId) return;
+        drag.moved = true;
+        const trackEl = document.getElementById('hubStudentsTimelineTrack');
+        if (trackEl) hubStudentsApplyTimelineViewportFromPointer(event.clientX, trackEl, edge);
+        event.preventDefault();
+      });
+      function endViewportDrag(event) {
+        const drag = hubStudentsTimelineViewportDragState;
+        if (!drag || drag.edge !== edge || event.pointerId !== drag.pointerId) return;
+        const moved = drag.moved;
+        const fullAxisPreview = drag.fullAxisPreview === true;
+        hubStudentsTimelineViewportDragState = null;
+        try {
+          if (handle.hasPointerCapture(event.pointerId)) {
+            handle.releasePointerCapture(event.pointerId);
+          }
+        } catch (releaseErr) { /* ignore */ }
+        if (moved) {
+          void hubStudentsCommitTimelineViewport();
+        } else if (fullAxisPreview && hubStudentsTimelineRawPayload) {
+          void hubStudentsRenderTimeline(hubStudentsTimelineRawPayload, {
+            visibilityOnly: true,
+            preserveViewRange: true
+          });
+        } else {
+          hubStudentsSyncTimelineViewportUi({ skipNormalize: true });
+        }
+      }
+      handle.addEventListener('pointerup', endViewportDrag);
+      handle.addEventListener('pointercancel', endViewportDrag);
+      handle.addEventListener('dblclick', function (event) {
+        event.preventDefault();
+        event.stopPropagation();
+        const axisMin = String(hubStudentsTimelineAxisRange.minDate || '').trim();
+        const axisMax = String(hubStudentsTimelineAxisRange.maxDate || '').trim();
+        if (!axisMin || !axisMax) return;
+        if (edge === 'start') hubStudentsTimelineViewRange.startDate = axisMin;
+        else hubStudentsTimelineViewRange.endDate = axisMax;
+        hubStudentsNormalizeTimelineViewRange();
+        hubStudentsSyncTimelineViewportUi();
+        void hubStudentsCommitTimelineViewport();
+      });
+    }
+
+    const resetBtn = document.getElementById('hubStudentsTimelineViewportReset');
+    if (resetBtn) {
+      resetBtn.addEventListener('click', function (event) {
+        event.preventDefault();
+        void hubStudentsResetTimelineViewportToLoaded();
+      });
+    }
+
+    bindViewportHandle(handleStart, 'start');
+    bindViewportHandle(handleEnd, 'end');
+  }
 
   function hubStudentsSetTimelineHelpOpen(open) {
     const helpBtn = document.getElementById('hubStudentsTimelineHelpBtn');
@@ -2112,8 +2544,10 @@
       timelineModal.addEventListener('hidden.bs.modal', function () {
         hubStudentsHideTimelineTip();
         hubStudentsResetTimelineZoom();
+        hubStudentsResetTimelineViewport();
       });
     }
+    hubStudentsBindTimelineViewportHandles();
     hubStudentsBindTimelineHelpPanel();
     const changeFiltersBtn = document.getElementById('hubStudentsTimelineChangeFilters');
     if (changeFiltersBtn) {

@@ -262,9 +262,29 @@
   .rib-period-kind-end {
     display: inline-flex;
     align-items: center;
-    gap: 0.45rem;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.35rem;
     margin-left: auto;
     flex-shrink: 0;
+    max-width: 100%;
+  }
+  .rib-current-actions {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+  }
+  #reviewInstanceBookModal .modal-footer {
+    flex-wrap: wrap;
+    gap: 0.35rem 0.5rem;
+  }
+  #ribFooterExportWrap .form-select {
+    max-width: 11rem;
+    font-size: 0.84rem;
+  }
+  #ribFooterExportWrap #ribOverallVariantSelect {
+    max-width: 9rem;
   }
   .rib-current-save {
     font-size: 0.72rem;
@@ -696,13 +716,25 @@
           </div>
         </div>
       </div>
-      <div class="modal-footer py-2">
-        <a href="#" class="btn btn-outline-primary btn-sm rib-open-editor-btn me-auto d-none" id="ribOpenEditorLink" target="_blank" rel="noopener noreferrer">
-          <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>Open full editor
-        </a>
+      <div class="modal-footer py-2 align-items-center">
+        <div class="d-flex flex-wrap align-items-center gap-2 me-auto d-none" id="ribFooterExportWrap">
+          <span class="small text-muted text-nowrap">Export overall</span>
+          <select id="ribOverallTemplateSelect" class="form-select form-select-sm" aria-label="Overall report template"></select>
+          <select id="ribOverallVariantSelect" class="form-select form-select-sm d-none" aria-label="Overall document template"></select>
+          <div class="dropdown">
+            <button type="button" class="btn btn-outline-success btn-sm dropdown-toggle" id="ribOverallExportToggle" data-bs-toggle="dropdown" aria-expanded="false" disabled>
+              Download
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end" id="ribOverallExportMenu" aria-labelledby="ribOverallExportToggle">
+              <li><button type="button" class="dropdown-item" data-rib-export-scope="overall" data-format="docx" id="ribExportOverallDocx">DOCX</button></li>
+              <li><button type="button" class="dropdown-item" data-rib-export-scope="overall" data-format="pdf" id="ribExportOverallPdf">PDF</button></li>
+              <li><button type="button" class="dropdown-item" data-rib-export-scope="overall" data-format="json" id="ribExportOverallJson">Payload</button></li>
+            </ul>
+          </div>
+        </div>
         <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Close</button>
-        <button type="button" class="btn btn-primary btn-sm d-none" id="ribBtnSave" disabled aria-hidden="true" tabindex="-1">Save</button>
-        <button type="button" class="btn btn-success btn-sm" id="ribBtnSaveNext" disabled>Save &amp; next</button>
+        <button type="button" class="btn btn-primary btn-sm" id="ribBtnSave" disabled>Save</button>
+        <button type="button" class="btn btn-outline-primary btn-sm" id="ribBtnNext" disabled>Next</button>
       </div>
       <dialog id="ribTextFieldDialog" aria-labelledby="ribTextFieldTitle">
         <div class="rib-text-dialog-content">

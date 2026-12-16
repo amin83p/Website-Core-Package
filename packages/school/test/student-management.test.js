@@ -258,6 +258,17 @@ test('student management view and client expose workspace', () => {
   assert.match(studentManagementScript, /hubStudentsWithEmbedParams/);
   assert.match(studentFileTimelineClient, /hubStudentsRenderTimelineSpan/);
   assert.match(studentFileTimelineClient, /hub-students-timeline-span/);
+  assert.match(timelineModalsPartial, /hubStudentsTimelineViewport/);
+  assert.match(timelineModalsPartial, /hub-students-timeline-viewport-handle--start/);
+  assert.match(studentFileTimelineClient, /hubStudentsTimelineViewRange/);
+  assert.match(studentFileTimelineClient, /hubStudentsTimelineEventInView/);
+  assert.match(studentFileTimelineClient, /hubStudentsSyncTimelineViewportUi/);
+  assert.match(studentFileTimelineClient, /hubStudentsCommitTimelineViewport/);
+  assert.match(timelineStylesPartial, /hub-students-timeline-viewport-shade/);
+  assert.match(timelineModalsPartial, /Axis handles/);
+  assert.match(timelineModalsPartial, /hubStudentsTimelineViewportReset/);
+  assert.match(studentFileTimelineClient, /hubStudentsResetTimelineViewportToLoaded/);
+  assert.match(studentFileTimelineClient, /viewportDragFullAxis/);
   assert.match(studentFileTimelineClient, /enrollment_on_hold_embed/);
   assert.match(timelineStylesPartial, /hub-students-timeline-type--on-hold/);
   assert.match(studentFileTimelineService, /class_enrollment_on_hold/);

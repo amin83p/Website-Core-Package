@@ -377,6 +377,13 @@
     };
   }
 
+  function reviewPeriodFromModal() {
+    return {
+      startDate: String(qs('reviewReportsStartDate')?.value || lastReviewPayload?.startDate || '').trim(),
+      endDate: String(qs('reviewReportsEndDate')?.value || lastReviewPayload?.endDate || '').trim()
+    };
+  }
+
   function openInstanceBookWithQueue(context) {
     const queue = collectReviewBookQueue(lastReviewPayload);
     const queueStartIndex = reviewBookQueueStartIndex(queue, context);
@@ -385,7 +392,8 @@
     const openContext = initialSlot ? bookContextFromSlot(initialSlot, context) : context;
     const options = {
       ...(queue.length ? { queue, queueStartIndex } : {}),
-      ...(studentInstanceNav ? { studentInstanceNav, initialSlot } : {})
+      ...(studentInstanceNav ? { studentInstanceNav, initialSlot } : {}),
+      reviewPeriod: reviewPeriodFromModal()
     };
     if (typeof global.ReviewInstanceBookModal?.open === 'function') {
       global.ReviewInstanceBookModal.open(openContext, options);
@@ -606,7 +614,10 @@
       }
       if (typeof global.ReviewInstanceBookModal?.openQueue === 'function') {
         const studentInstanceNav = lastReviewPayload?.studentInstanceNav || null;
-        global.ReviewInstanceBookModal.openQueue(queue, { studentInstanceNav });
+        global.ReviewInstanceBookModal.openQueue(queue, {
+          studentInstanceNav,
+          reviewPeriod: reviewPeriodFromModal()
+        });
       } else {
         showMessage({ icon: 'error', message: 'Instance review is unavailable. Refresh the page and try again.' });
       }

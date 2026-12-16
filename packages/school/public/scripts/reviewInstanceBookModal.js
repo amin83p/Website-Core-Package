@@ -24,6 +24,10 @@
   let activeStudentId = '';
   let activeSlotKey = '';
   let studentPickModalInstance = null;
+  let reviewPeriod = { startDate: '', endDate: '' };
+  let exportPlanCacheKey = '';
+  let exportPlanStudents = [];
+  let exportPlanLoading = false;
   let hiddenFieldIds = new Set();
   let fieldCustomizeMode = false;
   let fieldPreferencesTemplateId = '';
@@ -110,6 +114,284 @@
     studentInstanceNav = { students: [] };
     activeStudentId = '';
     activeSlotKey = '';
+    exportPlanCacheKey = '';
+    exportPlanStudents = [];
+  }
+
+  function canExportFromContext() {
+    return ctx?.canExportReport === true;
+  }
+
+  function reviewPeriodReady() {
+    return Boolean(cleanId(reviewPeriod.startDate) && cleanId(reviewPeriod.endDate));
+  }
+
+  function exportControlsEnabled() {
+    return canExportFromContext() && reviewPeriodReady();
+  }
+
+  function buildExportPlanCacheKey(studentId) {
+    return [
+      cleanId(reviewPeriod.startDate),
+      cleanId(reviewPeriod.endDate),
+      cleanId(studentId)
+    ].join('|');
+  }
+
+  function findExportPlanStudent(studentId) {
+    const id = cleanId(studentId);
+    return exportPlanStudents.find((row) => cleanId(row?.personId) === id) || null;
+  }
+
+  function overallOptionsForPlanStudent(student) {
+    if (Array.isArray(student?.overallOptions) && student.overallOptions.length) {
+      return student.overallOptions;
+    }
+    return student?.overall ? [student.overall] : [];
+  }
+
+  function overallVariantOptions(option) {
+    const rows = Array.isArray(option?.templateVariantOptions) ? option.templateVariantOptions : [];
+    return rows.filter((row) => cleanId(row?.key));
+  }
+
+  function overallFormatFlags(option, variantKey) {
+    const variants = overallVariantOptions(option);
+    const key = cleanId(variantKey)
+      || cleanId(option?.suggestedTemplateVariantKey)
+      || cleanId(variants[0]?.key);
+    const variant = variants.find((row) => cleanId(row.key) === key) || variants[0];
+    if (variant) {
+      return {
+        hasDocx: Boolean(variant.hasDocx),
+        hasPdf: Boolean(variant.hasPdf),
+        hasPayload: option?.hasPayload !== false
+      };
+    }
+    return {
+      hasDocx: Boolean(option?.hasDocx),
+      hasPdf: Boolean(option?.hasPdf),
+      hasPayload: option?.hasPayload !== false
+    };
+  }
+
+  async function fetchExportPlanForActiveStudent() {
+    if (!exportControlsEnabled()) {
+      exportPlanStudents = [];
+      exportPlanCacheKey = '';
+      return null;
+    }
+    const studentId = cleanId(activeStudentId);
+    if (!studentId) {
+      exportPlanStudents = [];
+      return null;
+    }
+    const cacheKey = buildExportPlanCacheKey(studentId);
+    if (cacheKey === exportPlanCacheKey && exportPlanStudents.length) {
+      return findExportPlanStudent(studentId);
+    }
+    exportPlanLoading = true;
+    try {
+      const params = new URLSearchParams({
+        startDate: cleanId(reviewPeriod.startDate),
+        endDate: cleanId(reviewPeriod.endDate),
+        studentIds: studentId
+      });
+      const payload = await fetchJson(`/school/reports/semi-monthly/api/report-plan?${params.toString()}`);
+      const plan = payload?.plan && typeof payload.plan === 'object' ? payload.plan : {};
+      exportPlanStudents = Array.isArray(plan.students) ? plan.students : [];
+      exportPlanCacheKey = cacheKey;
+      return findExportPlanStudent(studentId);
+    } catch (error) {
+      exportPlanStudents = [];
+      exportPlanCacheKey = '';
+      showMessage({ icon: 'warning', message: error.message || 'Could not load export options.' });
+      return null;
+    } finally {
+      exportPlanLoading = false;
+      syncExportUi();
+    }
+  }
+
+  function syncOverallExportControls() {
+    const wrap = qs('ribFooterExportWrap');
+    const templateSelect = qs('ribOverallTemplateSelect');
+    const variantSelect = qs('ribOverallVariantSelect');
+    const exportToggle = qs('ribOverallExportToggle');
+    if (!wrap || !templateSelect) return;
+    const show = exportControlsEnabled();
+    wrap.classList.toggle('d-none', !show);
+    if (!show) {
+      templateSelect.innerHTML = '';
+      variantSelect?.classList.add('d-none');
+      if (exportToggle) exportToggle.disabled = true;
+      return;
+    }
+    const student = findExportPlanStudent(activeStudentId);
+    const options = overallOptionsForPlanStudent(student).filter((row) => row && (row.eligible !== false || row.eligible === undefined));
+    const eligible = options.filter((row) => row.eligible !== false);
+    const list = eligible.length ? eligible : options;
+    const previousTemplateId = cleanId(templateSelect.value);
+    if (!list.length) {
+      templateSelect.innerHTML = '<option value="">No overall report</option>';
+      templateSelect.disabled = true;
+      variantSelect?.classList.add('d-none');
+      if (exportToggle) exportToggle.disabled = true;
+      return;
+    }
+    templateSelect.innerHTML = list.map((row) => {
+      const id = cleanId(row.templateId);
+      const label = String(row.templateTitle || row.label || id).trim();
+      return `<option value="${escape(id)}">${escape(label)}</option>`;
+    }).join('');
+    templateSelect.disabled = list.length <= 1;
+    const preferredId = list.some((row) => cleanId(row.templateId) === previousTemplateId)
+      ? previousTemplateId
+      : cleanId(list[0]?.templateId);
+    if (preferredId) templateSelect.value = preferredId;
+    const selectedOption = list.find((row) => cleanId(row.templateId) === cleanId(templateSelect.value)) || list[0];
+    const variants = overallVariantOptions(selectedOption);
+    if (variantSelect) {
+      if (variants.length > 1) {
+        const suggested = cleanId(selectedOption?.suggestedTemplateVariantKey) || cleanId(variants[0]?.key);
+        variantSelect.classList.remove('d-none');
+        variantSelect.innerHTML = variants.map((row) => {
+          const key = cleanId(row.key);
+          const label = String(row.label || key).trim();
+          return `<option value="${escape(key)}">${escape(label)}</option>`;
+        }).join('');
+        variantSelect.value = suggested;
+        variantSelect.disabled = false;
+      } else {
+        variantSelect.classList.add('d-none');
+        variantSelect.innerHTML = '';
+      }
+    }
+    const flags = overallFormatFlags(
+      selectedOption,
+      variantSelect && !variantSelect.classList.contains('d-none') ? variantSelect.value : ''
+    );
+    if (exportToggle) exportToggle.disabled = exportPlanLoading || !selectedOption;
+    const setDisabled = (id, allowed) => {
+      const btn = qs(id);
+      if (btn) btn.classList.toggle('disabled', !allowed);
+    };
+    setDisabled('ribExportOverallDocx', Boolean(flags.hasDocx));
+    setDisabled('ribExportOverallPdf', Boolean(flags.hasPdf));
+    setDisabled('ribExportOverallJson', flags.hasPayload !== false);
+  }
+
+  function syncCurrentHeaderActions() {
+    const editor = qs('ribOpenEditorLink');
+    const href = String(pageDetail?.editHref || currentPageMeta()?.editHref || '').trim();
+    if (editor) {
+      if (href) {
+        editor.href = href;
+        editor.classList.remove('d-none');
+      } else {
+        editor.classList.add('d-none');
+      }
+    }
+  }
+
+  function syncExportUi() {
+    syncOverallExportControls();
+  }
+
+  function buildOverallExportTarget(format) {
+    const personId = cleanId(activeStudentId);
+    const templateId = cleanId(qs('ribOverallTemplateSelect')?.value);
+    if (!personId || !templateId) return null;
+    const student = findExportPlanStudent(personId);
+    const option = overallOptionsForPlanStudent(student)
+      .find((row) => cleanId(row.templateId) === templateId);
+    if (!option) return null;
+    const variantSelect = qs('ribOverallVariantSelect');
+    const variantKey = variantSelect && !variantSelect.classList.contains('d-none')
+      ? cleanId(variantSelect.value)
+      : cleanId(option.suggestedTemplateVariantKey);
+    const flags = overallFormatFlags(option, variantKey);
+    const token = String(format || '').trim().toLowerCase();
+    if (token === 'docx' && !flags.hasDocx) return null;
+    if (token === 'pdf' && !flags.hasPdf) return null;
+    if (token === 'json' && flags.hasPayload === false) return null;
+    return {
+      type: 'overall',
+      studentId: personId,
+      overallTemplateId: templateId,
+      templateVariantKey: variantKey
+    };
+  }
+
+  async function runRibExport(format, targets) {
+    if (!exportControlsEnabled() || !Array.isArray(targets) || !targets.length) {
+      showMessage({ icon: 'warning', message: 'Select at least one export that supports this format.' });
+      return;
+    }
+    const studentIds = [...new Set(targets.map((t) => cleanId(t.studentId)).filter(Boolean))];
+    const loadingToken = typeof ctx?.showLoading === 'function'
+      ? ctx.showLoading({ title: 'Exporting Reports', note: 'Generating file…', operation: 'Export' })
+      : (typeof global.showLoading === 'function'
+        ? global.showLoading({ title: 'Exporting Reports', note: 'Generating file…', operation: 'Export' })
+        : null);
+    try {
+      const params = {
+        startDate: cleanId(reviewPeriod.startDate),
+        endDate: cleanId(reviewPeriod.endDate),
+        studentIds: studentIds.join(','),
+        format: String(format || 'json'),
+        targets: JSON.stringify(targets)
+      };
+      const stateId = actionStateId();
+      if (stateId) params.actionStateId = stateId;
+      const res = await fetch('/school/reports/semi-monthly/api/export', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Accept: 'application/octet-stream, application/json',
+          'X-Requested-With': 'XMLHttpRequest'
+        },
+        body: new URLSearchParams(params).toString()
+      });
+      if (!res.ok) {
+        const payload = await res.json().catch(() => ({}));
+        const err = new Error(payload.message || `Export failed (${res.status}).`);
+        err.exportFailureReport = payload.exportFailureReport || null;
+        throw err;
+      }
+      const blob = await res.blob();
+      if (!blob || blob.size === 0) throw new Error('Export returned an empty file.');
+      const disposition = res.headers.get('Content-Disposition') || '';
+      const fileNameMatch = disposition.match(/filename="([^"]+)"/i);
+      const fileName = fileNameMatch?.[1] || `semi_monthly_export_${params.startDate}_${params.endDate}`;
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      showMessage({ icon: 'success', message: 'Export downloaded successfully.' });
+    } catch (error) {
+      showMessage({
+        icon: 'error',
+        message: error.message || 'Export failed.',
+        exportFailureReport: error.exportFailureReport || null
+      });
+    } finally {
+      if (loadingToken && typeof ctx?.hideLoading === 'function') ctx.hideLoading(loadingToken);
+      else if (loadingToken && typeof global.hideLoading === 'function') global.hideLoading(loadingToken);
+    }
+  }
+
+  function scheduleExportPlanRefresh() {
+    if (!exportControlsEnabled()) {
+      syncExportUi();
+      return;
+    }
+    void fetchExportPlanForActiveStudent();
   }
 
   function cleanId(value) {
@@ -567,11 +849,19 @@
     const saveBtn = current
       ? '<button type="button" class="btn btn-primary btn-sm rib-current-save" id="ribBtnSaveHeader" disabled>Save</button>'
       : '';
+    const currentActions = current ? [
+      '<span class="rib-current-actions">',
+      '<a href="#" class="btn btn-outline-primary btn-sm rib-open-editor-btn d-none" id="ribOpenEditorLink" target="_blank" rel="noopener noreferrer">',
+      '<i class="bi bi-box-arrow-up-right" aria-hidden="true"></i><span class="d-none d-md-inline"> Editor</span>',
+      '</a>',
+      saveBtn,
+      '</span>'
+    ].join('') : '';
     return [
       `<div class="rib-period-name"${current ? ' id="ribCurrentPeriod"' : ''}>${escape(periodLabel(period) || 'Reporting period')}</div>`,
       '<div class="rib-period-kind">',
       `<span>${current ? 'Current report' : 'Earlier report'}</span>`,
-      `<span class="rib-period-kind-end">${status ? `<span class="rib-status-pill ${statusPillClass(status)}">${escape(status)}</span>` : ''}${saveBtn}</span>`,
+      `<span class="rib-period-kind-end">${status ? `<span class="rib-status-pill ${statusPillClass(status)}">${escape(status)}</span>` : ''}${currentActions}</span>`,
       '</div>'
     ].join('');
   }
@@ -1154,17 +1444,8 @@
       const total = pages.length || 0;
       canAdvanceAfterSave = pageIndex < total - 1 || assignmentQueueIndex < assignmentQueue.length - 1;
     }
-    qs('ribBtnSaveNext').disabled = !canSave || !canAdvanceAfterSave;
-    const editor = qs('ribOpenEditorLink');
-    if (editor) {
-      const href = String(pageDetail?.editHref || meta?.editHref || '').trim();
-      if (href) {
-        editor.href = href;
-        editor.classList.remove('d-none');
-      } else {
-        editor.classList.add('d-none');
-      }
-    }
+    qs('ribBtnNext').disabled = !canAdvanceAfterSave;
+    syncCurrentHeaderActions();
   }
 
   function renderPageView(options = {}) {
@@ -1223,6 +1504,7 @@
     if (sourceBook === book && meta === currentPageMeta()) {
       await loadVisiblePrevious();
       if (expandedTextFieldIds.size) scheduleExpandedTextSync();
+      scheduleExportPlanRefresh();
     }
   }
 
@@ -1851,6 +2133,12 @@
     if (opening && !options.internalAdvance) return;
     opening = true;
     activeBookContext = context;
+    if (options.reviewPeriod && typeof options.reviewPeriod === 'object') {
+      reviewPeriod = {
+        startDate: cleanId(options.reviewPeriod.startDate),
+        endDate: cleanId(options.reviewPeriod.endDate)
+      };
+    }
     if (options.studentInstanceNav && !options.skipNavReinit) {
       studentInstanceNav = normalizeStudentInstanceNav(options.studentInstanceNav);
     }
@@ -1947,7 +2235,8 @@
         queue: Array.isArray(contexts) ? contexts.filter(Boolean) : [],
         queueStartIndex: 0,
         studentInstanceNav: nav,
-        initialSlot: firstSlot
+        initialSlot: firstSlot,
+        reviewPeriod: options.reviewPeriod
       });
       return;
     }
@@ -2094,14 +2383,39 @@
       loadVisiblePrevious();
     });
     qs('ribCurrentHeader')?.addEventListener('click', (event) => {
-      if (!event.target.closest('#ribBtnSaveHeader')) return;
-      saveCurrent().catch((error) => showMessage({ icon: 'error', message: error.message || 'Save failed.' }));
+      if (event.target.closest('#ribBtnSaveHeader')) {
+        saveCurrent().catch((error) => showMessage({ icon: 'error', message: error.message || 'Save failed.' }));
+      }
+    });
+    qs('ribOverallTemplateSelect')?.addEventListener('change', () => syncOverallExportControls());
+    qs('ribOverallVariantSelect')?.addEventListener('change', () => syncOverallExportControls());
+    qs('ribOverallExportMenu')?.addEventListener('click', (event) => {
+      const btn = event.target.closest('[data-rib-export-scope="overall"][data-format]');
+      if (!btn || btn.classList.contains('disabled')) return;
+      event.preventDefault();
+      const format = String(btn.dataset.format || '').trim().toLowerCase();
+      const target = buildOverallExportTarget(format);
+      if (!target) {
+        showMessage({ icon: 'warning', message: 'This format is not available for the selected overall report.' });
+        return;
+      }
+      void runRibExport(format, [target]);
     });
     qs('ribBtnSave')?.addEventListener('click', () => {
       saveCurrent().catch((error) => showMessage({ icon: 'error', message: error.message || 'Save failed.' }));
     });
-    qs('ribBtnSaveNext')?.addEventListener('click', () => {
-      saveCurrent({ goNext: true }).catch((error) => showMessage({ icon: 'error', message: error.message || 'Save failed.' }));
+    qs('ribBtnNext')?.addEventListener('click', () => {
+      if (studentNavEnabled()) {
+        const slots = activeStudentSlots();
+        const slotIndex = slots.findIndex((slot) => slot.slotKey === activeSlotKey);
+        goToSlotIndex(slotIndex + 1).catch((error) => {
+          showMessage({ icon: 'error', message: error.message || 'Could not go to next report.' });
+        });
+        return;
+      }
+      goToPage(pageIndex + 1).catch((error) => {
+        showMessage({ icon: 'error', message: error.message || 'Could not go to next page.' });
+      });
     });
 
     document.addEventListener('keydown', (event) => {
