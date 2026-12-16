@@ -26,7 +26,8 @@ function pickStoredPolicyFields(row) {
     reportTemplateIds: row.reportTemplateIds,
     overallReportTemplateId: row.overallReportTemplateId,
     overallReportTemplateIds: row.overallReportTemplateIds,
-    templateExportFormats: row.templateExportFormats
+    templateExportFormats: row.templateExportFormats,
+    reviewInstancePreviousCount: row.reviewInstancePreviousCount
   };
 }
 

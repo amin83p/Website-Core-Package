@@ -33,6 +33,20 @@
   const MATRIX_MAX_VISIBLE_COLUMNS = 4;
   const MATRIX_MIN_COLUMN_WIDTH = 200;
 
+  function defaultReviewInstancePreviousCount() {
+    const configured = Number(global.SMMR_REVIEW_INSTANCE_PREVIOUS_COUNT);
+    if (Number.isFinite(configured) && configured >= 1) {
+      return Math.min(5, Math.floor(configured));
+    }
+    return 3;
+  }
+
+  function applyDefaultReviewInstancePreviousCount() {
+    const select = qs('ribPreviousCount');
+    if (!select) return;
+    select.value = String(defaultReviewInstancePreviousCount());
+  }
+
   function qs(id) {
     return document.getElementById(id);
   }
@@ -1666,7 +1680,7 @@
         updatePageChrome();
         return;
       }
-      qs('ribPreviousCount').value = '3';
+      applyDefaultReviewInstancePreviousCount();
       await loadPageDetail();
     } catch (error) {
       if (context === activeBookContext) {
@@ -1692,6 +1706,7 @@
   function bindEvents() {
     if (document.body.dataset.ribBound === '1') return;
     document.body.dataset.ribBound = '1';
+    applyDefaultReviewInstancePreviousCount();
 
     const handleInput = (event) => {
       const input = event.target.closest('.js-rib-input');

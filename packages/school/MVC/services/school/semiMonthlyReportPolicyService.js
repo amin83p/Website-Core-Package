@@ -13,6 +13,10 @@ const {
   formatTemplateLabel
 } = studentAttendanceReportPolicyService;
 
+const REVIEW_INSTANCE_PREVIOUS_COUNT_MIN = 1;
+const REVIEW_INSTANCE_PREVIOUS_COUNT_MAX = 5;
+const DEFAULT_REVIEW_INSTANCE_PREVIOUS_COUNT = 3;
+
 const DEFAULT_POLICY = Object.freeze({
   reportTemplateIds: Object.freeze([]),
   overallReportTemplateId: '',
@@ -20,8 +24,18 @@ const DEFAULT_POLICY = Object.freeze({
   templateExportFormats: Object.freeze({
     report: Object.freeze({}),
     overall: Object.freeze({})
-  })
+  }),
+  reviewInstancePreviousCount: DEFAULT_REVIEW_INSTANCE_PREVIOUS_COUNT
 });
+
+function parseReviewInstancePreviousCount(value, fallback = DEFAULT_REVIEW_INSTANCE_PREVIOUS_COUNT) {
+  const n = Number.parseInt(String(value ?? '').trim(), 10);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(
+    REVIEW_INSTANCE_PREVIOUS_COUNT_MAX,
+    Math.max(REVIEW_INSTANCE_PREVIOUS_COUNT_MIN, n)
+  );
+}
 
 function normalizePolicyFromStored(input = {}) {
   const reportTemplateIds = normalizeIdList(input.reportTemplateIds);
@@ -39,7 +53,8 @@ function normalizePolicyFromStored(input = {}) {
     templateExportFormats: studentAttendanceReportExportFormatService.sanitizeSmmrTemplateExportFormats(
       input.templateExportFormats,
       base
-    )
+    ),
+    reviewInstancePreviousCount: parseReviewInstancePreviousCount(input.reviewInstancePreviousCount)
   };
 }
 
@@ -52,18 +67,13 @@ function normalizePolicyFromForm(input = {}) {
   if (overallSource === undefined || overallSource === null) {
     overallSource = input.overallReportTemplateIdsJson;
   }
-  const base = normalizePolicyFromStored({
+  return normalizePolicyFromStored({
     reportTemplateIds: reportSource,
     overallReportTemplateId: input.overallReportTemplateId,
-    overallReportTemplateIds: overallSource
+    overallReportTemplateIds: overallSource,
+    templateExportFormats: input.templateExportFormats,
+    reviewInstancePreviousCount: input.reviewInstancePreviousCount
   });
-  return {
-    ...base,
-    templateExportFormats: studentAttendanceReportExportFormatService.sanitizeSmmrTemplateExportFormats(
-      input.templateExportFormats,
-      base
-    )
-  };
 }
 
 function resolvePolicy(input = {}) {
@@ -89,6 +99,10 @@ async function validatePolicyInput(input = {}, reqUser) {
 
 module.exports = {
   DEFAULT_POLICY,
+  REVIEW_INSTANCE_PREVIOUS_COUNT_MIN,
+  REVIEW_INSTANCE_PREVIOUS_COUNT_MAX,
+  DEFAULT_REVIEW_INSTANCE_PREVIOUS_COUNT,
+  parseReviewInstancePreviousCount,
   normalizePolicyFromStored,
   normalizePolicyFromForm,
   resolvePolicy,

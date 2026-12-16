@@ -43,6 +43,31 @@ function buildRollingProgramChoices(classData = {}) {
   return out;
 }
 
+function buildDistinctEnrollProgramOptions(classData = {}) {
+  const rows = Array.isArray(classData?.allowedProgramTerms) ? classData.allowedProgramTerms : [];
+  const byProgram = new Map();
+  rows.forEach((row, index) => {
+    const programId = toPublicId(row?.programId);
+    if (!programId || byProgram.has(programId)) return;
+    const programName = String(row?.programName || '').trim();
+    const programCode = String(row?.programCode || '').trim();
+    let label = programName || programId;
+    if (programCode) label += ` (${programCode})`;
+    byProgram.set(programId, {
+      programId,
+      label,
+      order: Number(row?.order) || index + 1
+    });
+  });
+  return [...byProgram.values()].sort((a, b) => a.order - b.order);
+}
+
+function resolveAllowedProgramIdSet(classData) {
+  return new Set(
+    buildRollingProgramChoices(classData).map((c) => c.programId).filter(Boolean)
+  );
+}
+
 function parseSessionsFromBody(body = {}) {
   const mode = String(body?.sessionMode || body?.mode || '').trim().toLowerCase();
   const normalizedMode = mode === 'staged'
@@ -138,6 +163,7 @@ function buildPrepareClassMetadata(classData, sessionMode, sessions, windowExtra
     cycleStartDate: cycleStart,
     cycleEndDate: cycleEnd,
     sessions: Array.isArray(sessions) ? sessions : [],
+    enrollProgramOptions: buildDistinctEnrollProgramOptions(classData),
     ...windowExtras
   };
 }
@@ -483,10 +509,26 @@ async function resolveStudentDisplayLabel(student, reqUser) {
   return studentId || legacy;
 }
 
-async function buildProgramRegistrationRows({ classId, studentIds, firstSessionDate, reqUser, accessContext }) {
+async function buildProgramRegistrationRows({
+  classId,
+  studentIds,
+  firstSessionDate,
+  selectedProgramId,
+  reqUser,
+  accessContext
+}) {
   const classData = await loadClassOrThrow(classId, reqUser, accessContext);
   const choices = buildRollingProgramChoices(classData);
-  const defaultProgramId = choices[0]?.programId || '';
+  const distinctOptions = buildDistinctEnrollProgramOptions(classData);
+  const allowedProgramIds = resolveAllowedProgramIdSet(classData);
+  const requestedProgramId = toPublicId(selectedProgramId);
+  if (requestedProgramId && !allowedProgramIds.has(requestedProgramId)) {
+    throw new Error('The selected program is not allowed for this class.');
+  }
+  const defaultProgramId = requestedProgramId || choices[0]?.programId || '';
+  const defaultProgramLabel = distinctOptions.find((o) => idsEqual(o.programId, defaultProgramId))?.label
+    || choices.find((c) => idsEqual(c.programId, defaultProgramId))?.label
+    || '';
   const maxDate = normalizeDateOnly(firstSessionDate);
   const rows = [];
   for (const rawId of studentIds) {
@@ -516,7 +558,7 @@ async function buildProgramRegistrationRows({ classId, studentIds, firstSessionD
       studentLabel,
       status: 'missing',
       programId: defaultProgramId,
-      programLabel: choices[0]?.label || '',
+      programLabel: defaultProgramLabel,
       registrationDate: maxDate,
       suggestedRegistrationDate: maxDate
     });
@@ -600,6 +642,7 @@ async function autoEnsureProgramRegistrationsForStudents({
   classId = '',
   studentIds = [],
   firstSessionDate = '',
+  programId = '',
   reqUser = null,
   req = null
 } = {}) {
@@ -609,6 +652,7 @@ async function autoEnsureProgramRegistrationsForStudents({
     classId,
     studentIds,
     firstSessionDate: sessionDate,
+    selectedProgramId: programId,
     reqUser,
     accessContext
   });
@@ -1109,6 +1153,7 @@ module.exports = {
   parsePendingEnrollmentsFromBody,
   pendingEntryStudentId,
   buildRollingProgramChoices,
+  buildDistinctEnrollProgramOptions,
   summarizeSessionWindow,
   sumSelectedSessionDurationHours,
   normalizeDateOnly,

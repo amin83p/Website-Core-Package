@@ -247,6 +247,7 @@
     /* Comment Thread CSS */
     .comment-thread { max-height: 300px; overflow-y: auto; background: #f8f9fa; border-radius: 6px; padding: 10px; }
     .comment-bubble { background: #fff; border: 1px solid #e9ecef; border-radius: 8px; padding: 10px; margin-bottom: 10px; box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
+    .comment-bubble.attendance-comment-highlight { outline: 2px solid #0d6efd; outline-offset: 2px; background: #f0f7ff; }
     .comment-author { font-weight: bold; font-size: 0.8rem; color: #495057; }
     .comment-time { font-size: 0.7rem; color: #adb5bd; float: right; }
     .mention-badge { background-color: #e7f1ff; color: #0d6efd; font-size: 0.75rem; padding: 2px 6px; border-radius: 12px; font-weight: bold; border: 1px solid #b6d4fe; }
@@ -1416,8 +1417,69 @@ window.ATTENDANCE_PAGE_INITIAL = <%- JSON.stringify({
     endDate: typeof initialEndDate !== 'undefined' ? initialEndDate : '',
     studentId: typeof initialStudentId !== 'undefined' ? initialStudentId : '',
     sessionId: typeof initialSessionId !== 'undefined' ? initialSessionId : '',
+    sessionDate: typeof initialSessionDate !== 'undefined' ? initialSessionDate : '',
+    commentId: typeof initialCommentId !== 'undefined' ? initialCommentId : '',
+    openNote: typeof initialOpenNote !== 'undefined' ? initialOpenNote : false,
+    studentName: typeof initialStudentName !== 'undefined' ? initialStudentName : '',
     range: typeof initialRange !== 'undefined' ? initialRange : ''
 }) %>;
+window.__attendanceNoteDeepLinkPending = null;
+
+function captureAttendanceNoteDeepLinkFromPage() {
+    const init = window.ATTENDANCE_PAGE_INITIAL || {};
+    const urlParams = new URLSearchParams(window.location.search);
+    const studentId = String(urlParams.get('studentId') || init.studentId || '').trim();
+    const sessionId = String(urlParams.get('sessionId') || init.sessionId || '').trim();
+    const sessionDate = String(urlParams.get('sessionDate') || init.sessionDate || '').trim();
+    const commentId = String(urlParams.get('commentId') || init.commentId || '').trim();
+    const studentName = String(urlParams.get('studentName') || init.studentName || '').trim();
+    const openNote = attendanceFlagIsTrue(urlParams.get('openNote')) || attendanceFlagIsTrue(init.openNote);
+    if (!studentId && !sessionId && !commentId && !openNote) return null;
+    if (!studentId || !sessionId) return null;
+    return { studentId, sessionId, sessionDate, commentId, openNote, studentName };
+}
+
+function getAttendanceNoteDeepLinkTargets() {
+    const pending = window.__attendanceNoteDeepLinkPending;
+    if (!pending) return null;
+    return { ...pending };
+}
+
+function clearAttendanceNoteDeepLinkPending() {
+    window.__attendanceNoteDeepLinkPending = null;
+}
+
+function buildAttendanceCommentBubbleHtml(comment) {
+    if (!comment || typeof comment !== 'object') return '';
+    const commentId = String(comment.id || '').trim();
+    const idAttr = commentId ? ` id="att-cmt-${commentId.replace(/[^a-zA-Z0-9_-]/g, '')}"` : '';
+    let mentionHtml = '';
+    (comment.mentions || []).forEach((m) => {
+        mentionHtml += `<span class="mention-badge me-1">@${attEscapeHtml(m.name || '')}</span>`;
+    });
+    const attachmentHtml = comment.attachment
+        ? `<div class="small mt-1">${renderAttendanceAttachmentLink(comment.attachment)}</div>`
+        : '';
+    const text = attEscapeHtml(comment.text || '');
+    const author = attEscapeHtml(comment.authorName || '');
+    const timeLabel = formatSchoolInstant(comment.timestamp);
+    return `<div class="comment-bubble"${idAttr}>
+        <span class="comment-time">${timeLabel}</span>
+        <div class="comment-author">${author}</div>
+        <div class="mt-1">${mentionHtml} ${text}</div>
+        ${attachmentHtml}
+    </div>`;
+}
+
+function highlightAttendanceComment(commentId) {
+    const id = String(commentId || '').trim();
+    if (!id) return;
+    const el = document.getElementById(`att-cmt-${id}`);
+    if (!el) return;
+    el.classList.add('attendance-comment-highlight');
+    el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    window.setTimeout(() => el.classList.remove('attendance-comment-highlight'), 2500);
+}
 window.ATTENDANCE_ACTION_LIMITS = <%- JSON.stringify(typeof attendanceActionLimits !== 'undefined' ? attendanceActionLimits : {}) %>;
 
 function attendanceFlagIsTrue(value) {
@@ -3330,12 +3392,20 @@ document.addEventListener('DOMContentLoaded', () => {
                     ? (attMatrixWindowState.loadedSessions || MATRIX_SESSION_WINDOW)
                     : MATRIX_SESSION_WINDOW)
             });
+            const noteDeepLink = !mergeMode ? window.__attendanceNoteDeepLinkPending : null;
             const sessionIdsFilter = String(
                 options.sessionIds
+                || (noteDeepLink?.sessionId ? noteDeepLink.sessionId : '')
                 || new URLSearchParams(window.location.search).get('sessionIds')
                 || ''
             ).trim();
             if (sessionIdsFilter) params.set('sessionIds', sessionIdsFilter);
+            const personIdsFilter = String(
+                options.personIds
+                || (noteDeepLink?.studentId ? noteDeepLink.studentId : '')
+                || ''
+            ).trim();
+            if (personIdsFilter) params.set('personIds', personIdsFilter);
             const url = `/school/attendances/api/data?${params.toString()}`;
             const res = await fetch(url, { cache: 'no-store', headers: { 'X-AJAX-Request': 'true' } });
             const chunk = await res.json();
@@ -3454,6 +3524,8 @@ document.addEventListener('DOMContentLoaded', () => {
             syncAttendanceEnrollmentClaimHosts();
             await refreshAttendanceDisplayRollups();
 
+            const deepLinkTargets = getAttendanceNoteDeepLinkTargets();
+
             syncAttendanceMatrixUrl({
                 classId,
                 startDate,
@@ -3461,19 +3533,23 @@ document.addEventListener('DOMContentLoaded', () => {
                 range: getActiveAttendanceRangeChip()
             });
 
-            const currentUrlParams = new URLSearchParams(window.location.search);
-            const targetStudentId = currentUrlParams.get('studentId');
-            const targetSessionId = currentUrlParams.get('sessionId');
-
-            if (targetStudentId && targetSessionId) {
+            if (deepLinkTargets?.studentId && deepLinkTargets?.sessionId) {
+                const targets = { ...deepLinkTargets };
                 setTimeout(() => {
-                    openInteractiveModal(targetStudentId, targetSessionId);
-                    syncAttendanceMatrixUrl({
-                        classId,
-                        startDate,
-                        endDate,
-                        range: getActiveAttendanceRangeChip()
+                    const opened = window.openInteractiveModal(targets.studentId, targets.sessionId, {
+                        forceExpandAdminDiscussion: true,
+                        highlightCommentId: targets.commentId
                     });
+                    if (!opened) {
+                        showAttendanceMatrixMessage({
+                            title: 'Attendance note',
+                            icon: 'info',
+                            message: 'The matrix loaded, but this student or session cell was not found. You may need a wider date range or different access.',
+                            buttons: [{ text: 'Close', class: 'btn-secondary' }]
+                        });
+                    } else {
+                        clearAttendanceNoteDeepLinkPending();
+                    }
                 }, 200);
             }
 
@@ -4256,14 +4332,7 @@ document.addEventListener('DOMContentLoaded', () => {
             let mentionHtml = '';
             result.comment.mentions.forEach(m => mentionHtml += `<span class="mention-badge me-1">@${m.name}</span>`);
             const attachmentHtml = result.comment.attachment ? `<div class="small mt-1">${renderAttendanceAttachmentLink(result.comment.attachment)}</div>` : '';
-            thread.innerHTML += `
-                <div class="comment-bubble">
-                    <span class="comment-time">${formatSchoolInstant(result.comment.timestamp)}</span>
-                    <div class="comment-author">${result.comment.authorName}</div>
-                    <div class="mt-1">${mentionHtml} ${result.comment.text}</div>
-                    ${attachmentHtml}
-                </div>
-            `;
+            thread.innerHTML += buildAttendanceCommentBubbleHtml(result.comment);
             thread.scrollTop = thread.scrollHeight;
 
         } catch (err) {
@@ -4477,9 +4546,20 @@ document.addEventListener('DOMContentLoaded', () => {
     let qEnd = (urlParams.get('endDate') || init.endDate || '').trim();
     const qStudentId = (urlParams.get('studentId') || init.studentId || '').trim();
     const qSessionId = (urlParams.get('sessionId') || init.sessionId || '').trim();
+    const qSessionDate = (urlParams.get('sessionDate') || init.sessionDate || '').trim();
+    const qCommentId = (urlParams.get('commentId') || init.commentId || '').trim();
+    const qOpenNote = attendanceFlagIsTrue(urlParams.get('openNote')) || attendanceFlagIsTrue(init.openNote);
+    const qStudentName = (urlParams.get('studentName') || init.studentName || '').trim();
     const qSessionIds = (urlParams.get('sessionIds') || init.sessionIds || '').trim();
     const qRange = (urlParams.get('range') || init.range || '').trim();
     const normalizedRange = normalizeAttendanceRangeToken(qRange);
+    const isAttendanceNoteDeepLink = Boolean(qStudentId && qSessionId);
+    window.__attendanceNoteDeepLinkPending = captureAttendanceNoteDeepLinkFromPage();
+
+    if (isAttendanceNoteDeepLink && qSessionDate && !qStart) {
+        qStart = qSessionDate;
+        qEnd = qSessionDate;
+    }
 
     if (qStart && !qEnd) qEnd = qStart;
 
@@ -4505,6 +4585,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (normalizedRange) setActiveRangeChip(normalizedRange);
     } else if (normalizedRange) {
         applyAttendanceRangeSelection(normalizedRange, { autoLoad: false });
+    } else if (isAttendanceNoteDeepLink && qStart && qEnd) {
+        setActiveRangeChip('');
     } else if (qStudentId && qSessionId && !qStart) {
         applyAttendanceRangeSelection('allTime', { autoLoad: false });
     } else if (qSessionIds && qClassId && !qStart) {
@@ -4518,20 +4600,37 @@ document.addEventListener('DOMContentLoaded', () => {
         const className = attEscapeHtml(document.getElementById('filter_className')?.value || qClassName || qClassId || '—');
         const start = attEscapeHtml(document.getElementById('filter_startDate')?.value || qStart || '—');
         const end = attEscapeHtml(document.getElementById('filter_endDate')?.value || qEnd || '—');
+        const studentLabel = attEscapeHtml(qStudentName || '—');
+        const sessionDay = attEscapeHtml(qSessionDate || (qStart && qStart === qEnd ? qStart : '—'));
+        const noteIntro = isAttendanceNoteDeepLink
+            ? '<p class="mb-3">This link opens an <strong>attendance admin discussion</strong> note.</p>'
+            : '<p class="mb-3">This page was opened from a <strong>shared link</strong>.</p>';
+        const studentRow = isAttendanceNoteDeepLink
+            ? '<li class="mb-2 d-flex align-items-start gap-2">'
+            + '<i class="bi bi-person text-primary mt-1"></i>'
+            + '<span><span class="text-muted d-block small">Student</span><strong>' + studentLabel + '</strong></span></li>'
+            + '<li class="mb-2 d-flex align-items-start gap-2">'
+            + '<i class="bi bi-calendar-event text-primary mt-1"></i>'
+            + '<span><span class="text-muted d-block small">Session date</span><strong>' + sessionDay + '</strong></span></li>'
+            : '';
+        const closeCopy = isAttendanceNoteDeepLink
+            ? '<p class="mb-0">Load now to open the note in the cell modal, or choose <strong>Not now</strong> to review filters first.</p>'
+            : '<p class="mb-0">Load the matrix now with these settings, or choose <strong>Not now</strong> to review the filters first.</p>';
         return (
             '<div class="text-start att-shared-link-prompt">'
-            + '<p class="mb-3">This page was opened from a <strong>shared link</strong>.</p>'
+            + noteIntro
             + '<p class="small text-muted text-uppercase fw-semibold mb-2">Applied from the link</p>'
             + '<ul class="list-unstyled mb-3 border rounded bg-light px-3 py-2">'
             + '<li class="mb-2 d-flex align-items-start gap-2">'
             + '<i class="bi bi-book text-primary mt-1"></i>'
             + '<span><span class="text-muted d-block small">Class</span><strong>' + className + '</strong></span></li>'
+            + studentRow
             + '<li class="mb-0 d-flex align-items-start gap-2">'
             + '<i class="bi bi-calendar-range text-primary mt-1"></i>'
             + '<span><span class="text-muted d-block small">Date range</span>'
             + '<strong>' + start + '</strong> <span class="text-muted">to</span> <strong>' + end + '</strong></span></li>'
             + '</ul>'
-            + '<p class="mb-0">Load the matrix now with these settings, or choose <strong>Not now</strong> to review the filters first.</p>'
+            + closeCopy
             + '</div>'
         );
     }
@@ -4550,11 +4649,11 @@ document.addEventListener('DOMContentLoaded', () => {
         let confirmed = false;
         if (window.ReportMessaging?.confirmReportAction) {
             confirmed = await window.ReportMessaging.confirmReportAction({
-                title: 'Open matrix from link?',
+                title: isAttendanceNoteDeepLink ? 'Open attendance note from link?' : 'Open matrix from link?',
                 icon: 'info',
                 html: true,
                 message: buildAttendanceSharedLinkConfirmHtml(),
-                confirmText: 'Load matrix',
+                confirmText: isAttendanceNoteDeepLink ? 'Open note' : 'Load matrix',
                 cancelText: 'Not now',
                 confirmClass: 'btn-primary'
             });
@@ -4702,13 +4801,15 @@ window.confirmOpenSession = async function(classId, sessionId) {
 };
 
 // Global Function to handle Cell Clicks
-window.openInteractiveModal = function(studentPersonId, sessionId) {
-    if (!window.currentMatrixData) return;
+window.openInteractiveModal = function(studentPersonId, sessionId, options = {}) {
+    if (!window.currentMatrixData) return false;
     const matrix = window.currentMatrixData.matrix;
-    const student = matrix.find(s => s.personId === studentPersonId);
-    if (!student) return;
-    const record = student.records.find(r => r.sessionId === sessionId);
-    if (!record) return;
+    const targetPersonId = String(studentPersonId || '').trim();
+    const targetSessionId = String(sessionId || '').trim();
+    const student = matrix.find((s) => String(s.personId || '').trim() === targetPersonId);
+    if (!student) return false;
+    const record = (student.records || []).find((r) => String(r.sessionId || '').trim() === targetSessionId);
+    if (!record) return false;
 
     document.getElementById('modal_classId').value = window.currentMatrixData.classId;
     document.getElementById('modal_sessionId').value = sessionId;
@@ -4874,19 +4975,8 @@ window.openInteractiveModal = function(studentPersonId, sessionId) {
     const thread = document.getElementById('det_commentsThread');
     thread.innerHTML = '';
     if (record.comments && record.comments.length > 0) {
-        record.comments.forEach(c => {
-            let mentionHtml = '';
-            (c.mentions || []).forEach(m => mentionHtml += `<span class="mention-badge me-1">@${m.name}</span>`);
-            const attachmentHtml = c.attachment ? `<div class="small mt-1">${renderAttendanceAttachmentLink(c.attachment)}</div>` : '';
-            
-            thread.innerHTML += `
-                <div class="comment-bubble">
-                    <span class="comment-time">${formatSchoolInstant(c.timestamp)}</span>
-                    <div class="comment-author">${c.authorName}</div>
-                    <div class="mt-1">${mentionHtml} ${c.text}</div>
-                    ${attachmentHtml}
-                </div>
-            `;
+        record.comments.forEach((c) => {
+            thread.innerHTML += buildAttendanceCommentBubbleHtml(c);
         });
     } else {
         thread.innerHTML = '<div class="text-muted small text-center py-2">No administrative notes yet. Be the first to comment.</div>';
@@ -4898,11 +4988,21 @@ window.openInteractiveModal = function(studentPersonId, sessionId) {
             currentMentions = [];
     document.getElementById('pendingMentionsArea').innerHTML = '';
 
-    syncCellModalNotesSections(record);
+    if (options.forceExpandAdminDiscussion) {
+        setCellModalCollapseExpanded('cell_modal_admin_discussion_collapse', true);
+    } else {
+        syncCellModalNotesSections(record);
+    }
 
     if (detailsModalInstance) detailsModalInstance.show();
     detailsModalSnapshot = captureAttendanceDetailsModalSnapshot();
     detailsModalAllowClose = false;
+
+    const highlightCommentId = String(options.highlightCommentId || '').trim();
+    if (highlightCommentId) {
+        window.requestAnimationFrame(() => highlightAttendanceComment(highlightCommentId));
+    }
+    return true;
 };
 
 if (window.EnrollmentClaimToggle) {

@@ -61,6 +61,7 @@
     function dismissEnrollStudentModals() {
       deps.hideBootstrapModal?.(document.getElementById('scheduleEnrollQueueModal'));
       deps.hideBootstrapModal?.(document.getElementById('scheduleEnrollProgramRegModal'));
+      deps.hideBootstrapModal?.(document.getElementById('scheduleEnrollProgramPickModal'));
     }
 
     function resolveFirstSelectedSessionDate(prep) {
@@ -617,7 +618,64 @@
       return 'success';
     }
 
-    async function autoEnsureProgramRegistrationsAndContinue() {
+    function enrollProgramOptionsFromPrepare(prep) {
+      const raw = Array.isArray(prep?.enrollProgramOptions) ? prep.enrollProgramOptions : [];
+      return raw
+        .map((row) => ({
+          programId: clean(row?.programId),
+          label: clean(row?.label) || clean(row?.programId)
+        }))
+        .filter((row) => row.programId);
+    }
+
+    function renderProgramPickModal(options) {
+      const listEl = document.getElementById('scheduleEnrollProgramPickList');
+      const continueBtn = document.getElementById('btn_scheduleEnrollProgramPickContinue');
+      if (!listEl || !continueBtn) return;
+      const name = 'scheduleEnrollProgramPick';
+      listEl.innerHTML = (Array.isArray(options) ? options : []).map((opt, index) => {
+        const id = `scheduleEnrollProgramPick_${index}`;
+        const programId = clean(opt.programId);
+        const label = clean(opt.label) || programId;
+        return `<div class="form-check">
+  <input class="form-check-input" type="radio" name="${name}" id="${id}" value="${escapeHtml(programId)}">
+  <label class="form-check-label" for="${id}">${escapeHtml(label)}</label>
+</div>`;
+      }).join('');
+      continueBtn.disabled = true;
+      listEl.querySelectorAll(`input[name="${name}"]`).forEach((input) => {
+        input.addEventListener('change', () => {
+          continueBtn.disabled = !listEl.querySelector(`input[name="${name}"]:checked`);
+        });
+      });
+    }
+
+    function readSelectedProgramPickId() {
+      const checked = document.querySelector('#scheduleEnrollProgramPickList input[type="radio"]:checked');
+      return clean(checked?.value);
+    }
+
+    function openProgramPickModal(options) {
+      renderProgramPickModal(options);
+      const modalEl = document.getElementById('scheduleEnrollProgramPickModal');
+      if (!modalEl) {
+        void autoEnsureProgramRegistrationsAndContinue(clean(options[0]?.programId));
+        return;
+      }
+      deps.showBootstrapModal?.(modalEl);
+    }
+
+    function startProgramRegistrationStep() {
+      if (!flowState.students.length) return;
+      const options = enrollProgramOptionsFromPrepare(flowState.prepare);
+      if (options.length <= 1) {
+        void autoEnsureProgramRegistrationsAndContinue(clean(options[0]?.programId));
+        return;
+      }
+      openProgramPickModal(options);
+    }
+
+    async function autoEnsureProgramRegistrationsAndContinue(selectedProgramId) {
       const classId = clean(flowState.prepare?.classId);
       const studentIds = flowState.students.map((s) => clean(s.studentId)).filter(Boolean);
       const firstSessionDate = resolveFirstSelectedSessionDate(flowState.prepare);
@@ -626,13 +684,16 @@
       const priorById = new Map(
         flowState.students.map((s) => [clean(s.studentId), s])
       );
+      const programId = clean(selectedProgramId);
       const loadingToken = beginEnrollLoading('Checking program registrations…');
       try {
-        const response = await postJson('/school/schedules/api/enroll-students/program-registrations/auto-ensure', {
+        const payload = {
           classId,
           studentIds,
           firstSessionDate
-        });
+        };
+        if (programId) payload.programId = programId;
+        const response = await postJson('/school/schedules/api/enroll-students/program-registrations/auto-ensure', payload);
         const data = response?.data && typeof response.data === 'object' ? response.data : {};
         rememberScheduleEnrollActionStateId(response.actionStateId);
         flowState.programRegActionStateId = clean(response.actionStateId);
@@ -1609,7 +1670,7 @@
             studentId: clean(row.id),
             studentLabel: studentLabelFromPickerItem(row)
           })).filter((row) => row.studentId);
-          void autoEnsureProgramRegistrationsAndContinue();
+          startProgramRegistrationStep();
         },
         itemFilter: (item) => !excludeSet.has(clean(item?.id))
       }) || {
@@ -1854,6 +1915,13 @@
       buildQueueFromStudents();
       deps.hideBootstrapModal?.(document.getElementById('scheduleEnrollProgramRegModal'));
       renderQueueModal();
+    });
+
+    document.getElementById('btn_scheduleEnrollProgramPickContinue')?.addEventListener('click', () => {
+      const programId = readSelectedProgramPickId();
+      if (!programId) return;
+      deps.hideBootstrapModal?.(document.getElementById('scheduleEnrollProgramPickModal'));
+      void autoEnsureProgramRegistrationsAndContinue(programId);
     });
 
     document.getElementById('btn_scheduleEnrollPendingManageSave')?.addEventListener('click', () => {

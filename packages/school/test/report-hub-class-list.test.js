@@ -302,6 +302,27 @@ test('shouldIncludeClassInScheduleSection drops zero-count one-on-one only', () 
   );
 });
 
+test('parseClbLabelSortKey parses single and range labels', () => {
+  assert.deepEqual(classListHubClassClbService.parseClbLabelSortKey('4'), { sortMin: 4, sortMax: 4, hasLevel: true });
+  assert.deepEqual(classListHubClassClbService.parseClbLabelSortKey('2-4'), { sortMin: 2, sortMax: 4, hasLevel: true });
+  assert.equal(classListHubClassClbService.parseClbLabelSortKey('—').hasLevel, false);
+  assert.equal(classListHubClassClbService.parseClbLabelSortKey('').hasLevel, false);
+});
+
+test('compareClassListClbLabels orders levels and sends unknown labels last', () => {
+  assert.ok(classListHubClassClbService.compareClassListClbLabels('2', '4') < 0);
+  assert.ok(classListHubClassClbService.compareClassListClbLabels('2-4', '3') < 0);
+  assert.ok(classListHubClassClbService.compareClassListClbLabels('4', '—') < 0);
+  assert.ok(classListHubClassClbService.compareClassListClbLabels('—', '4') > 0);
+});
+
+test('compareClassListClassesByClbThenName tie-breaks by class name', () => {
+  assert.ok(classListHubClassClbService.compareClassListClassesByClbThenName(
+    { clbLabel: '3', className: 'Zebra' },
+    { clbLabel: '3', className: 'Alpha' }
+  ) > 0);
+});
+
 test('formatClassCurriculumClbLabel aggregates subject CLB levels', () => {
   const catalog = classListHubClassClbService.buildSubjectCatalogMap([
     { id: 'SUB/1', code: 'EAL-CLB5-6', configuration: { clb: { level: 5 } } },
@@ -366,17 +387,46 @@ test('buildClassSummaryTeacherGroups includes clbLabel on class rows', () => {
 
 test('buildClassSummaryTeacherGroups groups by teacher with rowspan metadata', () => {
   const groups = classListHubService.buildClassSummaryTeacherGroups([
-    { teacherNames: 'Zoe', className: 'PM Class', classId: 'C/2', studentCount: 2 },
-    { teacherNames: 'Amy', className: 'AM Class', classId: 'C/1', studentCount: 5 },
-    { teacherNames: 'Amy', className: 'Noon Class', classId: 'C/3', studentCount: 0 }
+    { teacherNames: 'Zoe', className: 'PM Class', classId: 'C/2', studentCount: 2, clbLabel: '3' },
+    { teacherNames: 'Amy', className: 'AM Class', classId: 'C/1', studentCount: 5, clbLabel: '2' },
+    { teacherNames: 'Amy', className: 'Noon Class', classId: 'C/3', studentCount: 0, clbLabel: '4' }
   ]);
   assert.equal(groups.length, 2);
   assert.equal(groups[0].teacherLabel, 'Amy');
   assert.equal(groups[0].teacherRowSpan, 2);
   assert.equal(groups[0].classes[0].className, 'AM Class');
-  assert.equal(groups[0].classes[1].studentCount, 0);
+  assert.equal(groups[0].classes[0].clbLabel, '2');
+  assert.equal(groups[0].classes[1].className, 'Noon Class');
+  assert.equal(groups[0].classes[1].clbLabel, '4');
   assert.equal(groups[1].teacherLabel, 'Zoe');
   assert.equal(groups[1].classes[0].studentCount, 2);
+});
+
+test('buildClassSummaryTeacherGroups orders teachers by lowest class CLB in section', () => {
+  const groups = classListHubService.buildClassSummaryTeacherGroups([
+    { teacherNames: 'Debbie Benko', className: 'High Intermediate', classId: 'C/1', studentCount: 5, clbLabel: '2-4' },
+    { teacherNames: 'Donna Judd', className: 'Beginner', classId: 'C/2', studentCount: 13, clbLabel: '1-2' },
+    { teacherNames: 'Hashir Majoka', className: 'Advanced', classId: 'C/3', studentCount: 12, clbLabel: '6-8' },
+    { teacherNames: 'Taylor Reimer', className: 'Intermediate', classId: 'C/4', studentCount: 13, clbLabel: '3-5' }
+  ]);
+  assert.deepEqual(
+    groups.map((g) => [g.teacherLabel, g.classes[0].clbLabel]),
+    [
+      ['Donna Judd', '1-2'],
+      ['Debbie Benko', '2-4'],
+      ['Taylor Reimer', '3-5'],
+      ['Hashir Majoka', '6-8']
+    ]
+  );
+});
+
+test('buildClassSummaryTeacherGroups sorts classes by CLB within the same teacher', () => {
+  const groups = classListHubService.buildClassSummaryTeacherGroups([
+    { teacherNames: 'Amy', className: 'Zebra', classId: 'C/2', studentCount: 1, clbLabel: '4' },
+    { teacherNames: 'Amy', className: 'Alpha', classId: 'C/1', studentCount: 1, clbLabel: '2' }
+  ]);
+  assert.equal(groups[0].classes[0].clbLabel, '2');
+  assert.equal(groups[0].classes[1].clbLabel, '4');
 });
 
 test('countUniqueStudentsInClassListRows counts distinct person ids', () => {

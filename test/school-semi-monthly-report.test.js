@@ -255,7 +255,8 @@ test('semi-monthly report viewer includes Review Reports modal and API', () => {
   assert.doesNotMatch(instanceBookPartial, /ribClassSelectHost/);
   assert.doesNotMatch(instanceBookPartial, /id="ribHeaderTeacher"/);
   assert.match(instanceBookPartial, /rib-matrix-labels/);
-  assert.match(instanceBookPartial, /value="3" selected/);
+  assert.match(instanceBookJs, /applyDefaultReviewInstancePreviousCount/);
+  assert.match(view, /SMMR_REVIEW_INSTANCE_PREVIOUS_COUNT/);
   assert.match(instanceBookPartial, /id="ribFieldChartClose"/);
   assert.match(instanceBookPartial, /z-index: 1075/);
   assert.match(instanceBookJs, /mountChartDialog/);
@@ -288,7 +289,6 @@ test('semi-monthly report viewer includes Review Reports modal and API', () => {
   assert.match(instanceBookJs, /ribBtnSaveHeader/);
   assert.match(instanceBookJs, /\$\{API_BASE\}\/save/);
   assert.match(instanceBookJs, /withSaveWaiting/);
-  assert.match(instanceBookJs, /ribPreviousCount'\)\.value = '3'/);
   assert.match(view, /reviewInstanceBookModal/);
   assert.match(view, /reviewInstanceBookModal\.js/);
   assert.match(view, /ReviewInstanceBookModal\.init/);
@@ -326,6 +326,8 @@ test('school settings semi-monthly panel includes overall templates and export t
   assert.match(settings, /js-smmr-report-export-docx/);
   assert.match(settings, /js-smmr-overall-export-docx/);
   assert.match(settings, /initializeSmmrOverallTemplates/);
+  assert.match(settings, /id="smmrReviewInstancePreviousCount"/);
+  assert.match(settings, /reviewInstancePreviousCount/);
 });
 
 test('school settings catalog includes semi-monthly report group', () => {

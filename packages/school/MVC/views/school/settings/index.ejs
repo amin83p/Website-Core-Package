@@ -12,7 +12,10 @@
   const studentAttendanceReportPolicyJson = JSON.stringify(typeof studentAttendanceReportPolicy !== 'undefined' ? studentAttendanceReportPolicy : { reportTemplateId: '', overallReportTemplateId: '', overallReportTemplateIds: [], templateExportFormats: { report: {}, overall: {} } }).replace(/</g, '\\u003c');
   const studentAttendanceReportTemplateCapabilitiesJson = JSON.stringify(typeof studentAttendanceReportTemplateCapabilities !== 'undefined' ? studentAttendanceReportTemplateCapabilities : { hasDocx: false, hasPdf: false }).replace(/</g, '\\u003c');
   const studentAttendanceReportOverallLabelsJson = JSON.stringify(typeof studentAttendanceReportOverallLabels !== 'undefined' ? studentAttendanceReportOverallLabels : []).replace(/</g, '\\u003c');
-  const semiMonthlyReportPolicyJson = JSON.stringify(typeof semiMonthlyReportPolicy !== 'undefined' ? semiMonthlyReportPolicy : { reportTemplateIds: [], overallReportTemplateId: '', overallReportTemplateIds: [], templateExportFormats: { report: {}, overall: {} } }).replace(/</g, '\\u003c');
+  const semiMonthlyReportPolicyJson = JSON.stringify(typeof semiMonthlyReportPolicy !== 'undefined' ? semiMonthlyReportPolicy : { reportTemplateIds: [], overallReportTemplateId: '', overallReportTemplateIds: [], templateExportFormats: { report: {}, overall: {} }, reviewInstancePreviousCount: 3 }).replace(/</g, '\\u003c');
+  const smmrReviewInstancePreviousCount = typeof semiMonthlyReportPolicy !== 'undefined' && semiMonthlyReportPolicy?.reviewInstancePreviousCount != null
+    ? Number(semiMonthlyReportPolicy.reviewInstancePreviousCount)
+    : 3;
   const semiMonthlyReportTemplateLabelsJson = JSON.stringify(typeof semiMonthlyReportTemplateLabels !== 'undefined' ? semiMonthlyReportTemplateLabels : []).replace(/</g, '\\u003c');
   const semiMonthlyReportOverallLabelsJson = JSON.stringify(typeof semiMonthlyReportOverallLabels !== 'undefined' ? semiMonthlyReportOverallLabels : []).replace(/</g, '\\u003c');
   const timesheetParametersPolicyJson = JSON.stringify(typeof timesheetParametersPolicy !== 'undefined' ? timesheetParametersPolicy : { emptyEnrollmentSessions: 'hide' }).replace(/</g, '\\u003c');
@@ -1573,6 +1576,17 @@
                   </tbody>
                 </table>
               </div>
+            </div>
+            <div class="mt-4">
+              <label class="form-label fw-semibold mb-1" for="smmrReviewInstancePreviousCount">Review instances — previous reports to load</label>
+              <div class="form-text mb-2">
+                Default number of earlier report instances shown when opening <strong>Review instances</strong> from the semi-monthly report (users can still change it in the modal).
+              </div>
+              <select class="form-select w-auto" id="smmrReviewInstancePreviousCount" name="reviewInstancePreviousCount" <%= canUpdateFlag ? '' : 'disabled' %>>
+                <% for (let n = 1; n <= 5; n += 1) { %>
+                  <option value="<%= n %>"<%= smmrReviewInstancePreviousCount === n ? ' selected' : '' %>><%= n %></option>
+                <% } %>
+              </select>
             </div>
             <% if (canUpdateFlag) { %>
               <div class="d-flex justify-content-end mt-4">
@@ -3768,7 +3782,8 @@
       reportTemplateIds: document.getElementById('smmrReportTemplateIds')?.value || '[]',
       overallReportTemplateId: document.getElementById('smmrOverallTemplateId')?.value || '',
       overallReportTemplateIds: document.getElementById('smmrOverallTemplateIds')?.value || '[]',
-      templateExportFormats: JSON.stringify(collectSmmrTemplateExportFormats())
+      templateExportFormats: JSON.stringify(collectSmmrTemplateExportFormats()),
+      reviewInstancePreviousCount: document.getElementById('smmrReviewInstancePreviousCount')?.value || '3'
     }, button, 'semiMonthlyReportSettingsError');
     if (!result) return;
     semiMonthlyReportPolicy = result.policy && typeof result.policy === 'object'

@@ -4690,6 +4690,7 @@ async function postEnrollStudentsProgramRegistrationsAutoEnsure(req, res) {
             classId: req.body?.classId,
             studentIds,
             firstSessionDate: req.body?.firstSessionDate,
+            programId: req.body?.programId,
             reqUser: req.user,
             req
         });

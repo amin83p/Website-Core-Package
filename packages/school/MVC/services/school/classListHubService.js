@@ -84,37 +84,39 @@ function countUniqueStudentsInClassListRows(rows = []) {
 }
 
 function buildClassSummaryTeacherGroups(classSummaryRows = []) {
-  const sorted = (Array.isArray(classSummaryRows) ? classSummaryRows : []).slice().sort((a, b) => {
-    const teacherCmp = String(a.teacherNames || 'Unassigned').localeCompare(
-      String(b.teacherNames || 'Unassigned'),
-      undefined,
-      { sensitivity: 'base' }
-    );
-    if (teacherCmp !== 0) return teacherCmp;
-    return String(a.className || '').localeCompare(String(b.className || ''), undefined, { sensitivity: 'base' });
+  const rows = Array.isArray(classSummaryRows) ? classSummaryRows : [];
+  const byTeacher = new Map();
+  rows.forEach((row) => {
+    const teacherLabel = String(row.teacherNames || 'Unassigned').trim() || 'Unassigned';
+    if (!byTeacher.has(teacherLabel)) byTeacher.set(teacherLabel, []);
+    byTeacher.get(teacherLabel).push(row);
   });
 
-  const groups = [];
-  let currentLabel = '';
-  let currentGroup = null;
-  sorted.forEach((row) => {
-    const teacherLabel = String(row.teacherNames || 'Unassigned').trim() || 'Unassigned';
-    if (teacherLabel !== currentLabel) {
-      currentLabel = teacherLabel;
-      currentGroup = { teacherLabel, classes: [] };
-      groups.push(currentGroup);
-    }
-    currentGroup.classes.push({
-      classId: toPublicId(row.classId),
-      className: String(row.className || '').trim(),
-      studentCount: Number(row.studentCount) || 0,
-      clbLabel: String(row.clbLabel || '—').trim() || '—'
-    });
+  const groups = [...byTeacher.entries()].map(([teacherLabel, teacherRows]) => {
+    const sortedClasses = teacherRows.slice().sort(classListHubClassClbService.compareClassListClassesByClbThenName);
+    return {
+      teacherLabel,
+      classes: sortedClasses.map((row) => ({
+        classId: toPublicId(row.classId),
+        className: String(row.className || '').trim(),
+        studentCount: Number(row.studentCount) || 0,
+        clbLabel: String(row.clbLabel || '—').trim() || '—'
+      })),
+      teacherRowSpan: sortedClasses.length,
+      _leadRow: sortedClasses[0]
+    };
+  });
+
+  groups.sort((a, b) => {
+    const clbCmp = classListHubClassClbService.compareClassListClassesByClbThenName(a._leadRow, b._leadRow);
+    if (clbCmp !== 0) return clbCmp;
+    return String(a.teacherLabel || '').localeCompare(String(b.teacherLabel || ''), undefined, { sensitivity: 'base' });
   });
 
   groups.forEach((group) => {
-    group.teacherRowSpan = Array.isArray(group.classes) ? group.classes.length : 0;
+    delete group._leadRow;
   });
+
   return groups;
 }
 
@@ -795,11 +797,12 @@ async function buildClassListReport({
       className,
       scheduleClassName: scheduleClassName || classId,
       teacherNames,
+      clbLabel,
       rows
     });
   }
 
-  classOutputs.sort((a, b) => String(a.className || '').localeCompare(String(b.className || ''), undefined, { sensitivity: 'base' }));
+  classOutputs.sort(classListHubClassClbService.compareClassListClassesByClbThenName);
 
   const teacherGroups = reportLayout === CLASS_SUMMARY_LAYOUT
     ? buildClassSummaryTeacherGroups(classSummaryRows)

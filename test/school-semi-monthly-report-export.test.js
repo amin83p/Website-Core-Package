@@ -42,6 +42,15 @@ test('semiMonthlyReportPolicyService normalizes overall template list and export
   assert.equal(normalized.overallReportTemplateId, 'overall-1');
   assert.equal(normalized.templateExportFormats.report['tpl-1'].docx, false);
   assert.equal(normalized.templateExportFormats.overall['overall-1'].payload, false);
+  assert.equal(normalized.reviewInstancePreviousCount, semiMonthlyPolicyService.DEFAULT_REVIEW_INSTANCE_PREVIOUS_COUNT);
+});
+
+test('semiMonthlyReportPolicyService clamps review instance previous count', () => {
+  assert.equal(semiMonthlyPolicyService.parseReviewInstancePreviousCount(0), 1);
+  assert.equal(semiMonthlyPolicyService.parseReviewInstancePreviousCount('4'), 4);
+  assert.equal(semiMonthlyPolicyService.parseReviewInstancePreviousCount(99), 5);
+  const normalized = semiMonthlyPolicyService.normalizePolicyFromForm({ reviewInstancePreviousCount: '2' });
+  assert.equal(normalized.reviewInstancePreviousCount, 2);
 });
 
 test('buildSmmrOverallExportBlock marks eligible when necessary slots have matching instances', () => {

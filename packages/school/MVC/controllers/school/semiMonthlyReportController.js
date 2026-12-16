@@ -82,7 +82,10 @@ async function showSemiMonthlyReportPage(req, res) {
       canShowEnrollmentClaims,
       funderPickerOptions,
       canOpenRollingEnrollment,
-      reportTemplateOptions
+      reportTemplateOptions,
+      reviewInstancePreviousCount: semiMonthlyReportPolicyService.parseReviewInstancePreviousCount(
+        policy.reviewInstancePreviousCount
+      )
     });
   } catch (error) {
     res.status(500).render('error', { title: 'Error', message: error.message, user: req.user });
@@ -510,13 +513,14 @@ async function getReviewInstanceBookPage(req, res) {
 async function getReviewInstanceBookPrevious(req, res) {
   try {
     const query = req.query && typeof req.query === 'object' ? req.query : {};
+    const offset = semiMonthlyReportPolicyService.parseReviewInstancePreviousCount(query.offset, 1);
     const payload = await schoolSemiMonthlyReportInstanceBookService.buildPreviousSnapshot({
       instanceId: req.params.instanceId,
       assignmentId: query.assignmentId,
       assignmentRowId: query.assignmentRowId,
       teacherId: query.teacherId,
       studentId: query.studentId,
-      offset: query.offset,
+      offset,
       req
     });
     return res.json({ status: 'success', previous: payload });

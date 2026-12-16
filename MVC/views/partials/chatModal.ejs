@@ -266,6 +266,21 @@
     .msg-system-content { white-space: normal; }
     .msg-system-content a { word-break: break-word; }
     .msg-time { font-size: 0.65rem; color: #adb5bd; margin-bottom: 8px; text-align: right; margin-right: 4px; }
+    .chat-day-divider {
+        align-self: center;
+        font-size: 0.7rem;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        text-transform: uppercase;
+        color: #6c757d;
+        background: rgba(255, 255, 255, 0.92);
+        border: 1px solid rgba(0, 0, 0, 0.06);
+        border-radius: 999px;
+        padding: 4px 12px;
+        margin: 10px auto 6px;
+        max-width: 85%;
+        text-align: center;
+    }
     
     /* Scrollbar */
     .custom-scrollbar::-webkit-scrollbar { width: 5px; }
@@ -1515,6 +1530,69 @@ function getChatAttachmentFileName(fileUrl) {
     }
 }
 
+let lastRenderedChatDayKey = '';
+
+function resetChatDaySeparatorState() {
+    lastRenderedChatDayKey = '';
+}
+
+function formatChatDayLabel(value) {
+    const ms = new Date(value || '').getTime();
+    if (!Number.isFinite(ms)) return '';
+    const tz = window.AppOrgDateTime && typeof AppOrgDateTime.resolveTimeZone === 'function'
+        ? AppOrgDateTime.resolveTimeZone()
+        : undefined;
+    const formatOptions = { month: 'short', day: 'numeric', year: 'numeric' };
+    if (tz) formatOptions.timeZone = tz;
+    try {
+        return new Intl.DateTimeFormat('en-US', formatOptions).format(new Date(ms));
+    } catch (_) {
+        return new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    }
+}
+
+function getChatMessageDayKey(msg) {
+    return formatChatDayLabel(msg?.timestamp || msg?.sentAt || Date.now());
+}
+
+function buildChatDayDividerHtml(dayKey) {
+    const label = String(dayKey || '').trim();
+    if (!label) return '';
+    return `<div class="chat-day-divider align-self-center" data-chat-day-key="${safeAttr(label)}" role="separator">${safeText(label)}</div>`;
+}
+
+function chatDayDividerExists(dayKey) {
+    const container = document.getElementById('chatMessageContainer');
+    const label = String(dayKey || '').trim();
+    if (!container || !label) return false;
+    return Boolean(container.querySelector(`.chat-day-divider[data-chat-day-key="${CSS.escape(label)}"]`));
+}
+
+function insertChatDayDividerIfNeeded(dayKey) {
+    const label = String(dayKey || '').trim();
+    if (!label || label === lastRenderedChatDayKey) return;
+    if (chatDayDividerExists(label)) {
+        lastRenderedChatDayKey = label;
+        return;
+    }
+    insertMessageHtml(buildChatDayDividerHtml(label), 'beforeend');
+    lastRenderedChatDayKey = label;
+}
+
+function recomputeLastRenderedChatDayKeyFromContainer() {
+    const container = document.getElementById('chatMessageContainer');
+    if (!container) {
+        lastRenderedChatDayKey = '';
+        return;
+    }
+    const rows = container.querySelectorAll('.chat-message-row[data-chat-day]');
+    if (!rows.length) {
+        lastRenderedChatDayKey = '';
+        return;
+    }
+    lastRenderedChatDayKey = String(rows[rows.length - 1].dataset.chatDay || '').trim();
+}
+
 function buildChatAttachmentUrl(msg, forceDownload = false) {
     if (!chatAccess.canDownloadFile) return '';
     const convId = String(msg.convId || msg.conversationId || currentConvId || '').trim();
@@ -1567,8 +1645,9 @@ function buildMessageHtml(msg, isTemp = false) {
             : '<div class="small text-muted p-2 border rounded bg-white">Attachment unavailable.</div>';
     }
 
+    const chatDayKey = getChatMessageDayKey(msg);
     return `
-    <div class="chat-message-row d-flex flex-column ${alignClass} ${isDeleted ? 'is-deleted' : ''}" style="max-width: 85%;" id="msg-row-${msg.id || 'temp'}" data-message-id="${safeAttr(msg.id || '')}" data-sender-id="${safeAttr(msg.senderId || '')}" data-message-type="${safeAttr(msg.type || 'text')}" data-deleted="${isDeleted ? '1' : '0'}" data-file-url="${safeAttr(msg.fileUrl || '')}">
+    <div class="chat-message-row d-flex flex-column ${alignClass} ${isDeleted ? 'is-deleted' : ''}" style="max-width: 85%;" id="msg-row-${msg.id || 'temp'}" data-message-id="${safeAttr(msg.id || '')}" data-sender-id="${safeAttr(msg.senderId || '')}" data-message-type="${safeAttr(msg.type || 'text')}" data-deleted="${isDeleted ? '1' : '0'}" data-file-url="${safeAttr(msg.fileUrl || '')}" data-chat-day="${safeAttr(chatDayKey)}">
         <div class="msg-bubble ${typeClass}">
             ${replyHtml}
             ${contentHtml}
@@ -1595,6 +1674,7 @@ function insertMessageHtml(html, position) {
 
 function appendMessage(msg, isTemp = false, scrollAfter = true) {
     if (messageExistsInContainer(msg.id) && !isTemp) return;
+    insertChatDayDividerIfNeeded(getChatMessageDayKey(msg));
     insertMessageHtml(buildMessageHtml(msg, isTemp), 'beforeend');
     bindMessageActionEvents();
     if (scrollAfter) scrollToBottom();
@@ -1605,11 +1685,33 @@ function prependMessages(messages) {
     if (!container || !Array.isArray(messages) || messages.length === 0) return;
     const previousHeight = container.scrollHeight;
     const previousTop = container.scrollTop;
-    messages.forEach((message) => {
+    const firstExistingRow = container.querySelector('.chat-message-row[data-chat-day]');
+    const existingBoundaryDay = firstExistingRow
+        ? String(firstExistingRow.dataset.chatDay || '').trim()
+        : '';
+    const chunks = [];
+    messages.forEach((message, index) => {
         if (messageExistsInContainer(message.id)) return;
-        insertMessageHtml(buildMessageHtml(message, false), 'afterbegin');
+        const dayKey = getChatMessageDayKey(message);
+        const priorDay = index > 0 ? getChatMessageDayKey(messages[index - 1]) : '';
+        if (dayKey && dayKey !== priorDay) {
+            chunks.push({ type: 'divider', dayKey });
+        }
+        chunks.push({ type: 'message', message });
     });
+    if (chunks[0]?.type === 'divider' && chunks[0].dayKey === existingBoundaryDay) {
+        chunks.shift();
+    }
+    for (let i = chunks.length - 1; i >= 0; i -= 1) {
+        const chunk = chunks[i];
+        if (chunk.type === 'divider') {
+            insertMessageHtml(buildChatDayDividerHtml(chunk.dayKey), 'afterbegin');
+        } else {
+            insertMessageHtml(buildMessageHtml(chunk.message, false), 'afterbegin');
+        }
+    }
     bindMessageActionEvents();
+    recomputeLastRenderedChatDayKeyFromContainer();
     container.scrollTop = previousTop + (container.scrollHeight - previousHeight);
 }
 
@@ -2842,6 +2944,7 @@ async function openChat(convId, name, targetUserId, avatarUrl = '', canMessage =
         return;
     }
 
+    resetChatDaySeparatorState();
     container.innerHTML = '<div class="text-center py-5"><div class="spinner-border spinner-border-sm text-primary"></div></div>';
     
     try {
@@ -2851,12 +2954,18 @@ async function openChat(convId, name, targetUserId, avatarUrl = '', canMessage =
         
         container.innerHTML = '';
         if(res.status === 'success') {
+            resetChatDaySeparatorState();
             renderConversationStorageWarning(res.storageWarning);
             const currentAccess = res.access || {};
             setConversationWriteState(currentAccess.canMessage !== false, currentAccess.reason || '');
             window.currentChatCanMessage = currentAccess.canMessage !== false;
             window.currentChatScopeReason = currentAccess.reason || '';
-            res.data.forEach(msg => appendMessage(msg, false, false));
+            res.data.forEach((msg) => {
+                insertChatDayDividerIfNeeded(getChatMessageDayKey(msg));
+                insertMessageHtml(buildMessageHtml(msg, false), 'beforeend');
+            });
+            bindMessageActionEvents();
+            recomputeLastRenderedChatDayKeyFromContainer();
             hasMoreOlderMessages = Boolean(res.pagination?.hasMore);
             oldestLoadedMessageId = res.pagination?.oldestId || res.data[0]?.id || null;
             updateLoadOlderIndicator();

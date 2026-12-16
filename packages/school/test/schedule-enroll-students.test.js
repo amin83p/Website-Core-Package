@@ -712,8 +712,15 @@ test('draft enrollment manage UI is wired in viewer, staging, and modals', () =>
 
 test('masterScheduleEnrollStudents auto-ensures program registrations without manual modal', () => {
   const enroll = read('public/scripts/masterScheduleEnrollStudents.js');
+  const modals = read('MVC/views/school/schedule/partials/scheduleEnrollStudentsModals.ejs');
   const controller = read('MVC/controllers/school/scheduleController.js');
   assert.match(enroll, /autoEnsureProgramRegistrationsAndContinue/);
+  assert.match(enroll, /startProgramRegistrationStep/);
+  assert.match(enroll, /scheduleEnrollProgramPickModal/);
+  assert.match(enroll, /enrollProgramOptionsFromPrepare/);
+  assert.match(modals, /scheduleEnrollProgramPickModal/);
+  assert.match(modals, /scheduleEnrollProgramPickList/);
+  assert.match(modals, /btn_scheduleEnrollProgramPickContinue/);
   assert.match(enroll, /program-registrations\/auto-ensure/);
   assert.match(enroll, /buildProgramRegOutcomeHtml/);
   assert.match(enroll, /schedule-enroll-outcome-summary/);
@@ -722,8 +729,106 @@ test('masterScheduleEnrollStudents auto-ensures program registrations without ma
   assert.doesNotMatch(enroll, /showProgramRegOutcomeAlert/);
   assert.doesNotMatch(enroll, /void openProgramRegistrationStep\(\)/);
   assert.match(controller, /postEnrollStudentsProgramRegistrationsAutoEnsure/);
+  assert.match(controller, /programId:\s*req\.body\?\.programId/);
   const viewerCss = read('public/styles/schedule-viewer.css');
   assert.match(viewerCss, /\.schedule-enroll-outcome-summary/);
+});
+
+test('buildDistinctEnrollProgramOptions dedupes by program and omits term labels', () => {
+  const options = scheduleEnrollStudentsService.buildDistinctEnrollProgramOptions({
+    allowedProgramTerms: [
+      {
+        programId: 'PROG/1',
+        programName: 'Alpha',
+        programCode: 'A',
+        termId: 'TERM/1',
+        termName: 'Fall',
+        order: 2
+      },
+      {
+        programId: 'PROG/1',
+        programName: 'Alpha',
+        programCode: 'A',
+        termId: 'TERM/2',
+        termName: 'Spring',
+        order: 3
+      },
+      { programId: 'PROG/2', programName: 'Beta', order: 1 }
+    ]
+  });
+  assert.equal(options.length, 2);
+  assert.equal(options[0].programId, 'PROG/2');
+  assert.equal(options[0].label, 'Beta');
+  assert.equal(options[1].programId, 'PROG/1');
+  assert.equal(options[1].label, 'Alpha (A)');
+  assert.doesNotMatch(options[1].label, /Fall|Spring/);
+});
+
+test('buildProgramRegistrationRows honors selectedProgramId for missing rows', async () => {
+  const originalGetById = schoolDataService.getDataById;
+  const originalFetch = schoolDataService.fetchData;
+  const classData = {
+    id: 'CLASS/1',
+    orgId: 'ORG-1',
+    registrationMode: 'rolling',
+    allowedProgramTerms: [
+      { programId: 'PROG/1', programName: 'Program A', order: 1 },
+      { programId: 'PROG/2', programName: 'Program B', order: 2 }
+    ]
+  };
+  schoolDataService.getDataById = async (entityType, id) => {
+    if (entityType === 'classes') return classData;
+    if (entityType === 'students') return { id, orgId: 'ORG-1', personId: 'PERSON/1' };
+    return null;
+  };
+  schoolDataService.fetchData = async () => [];
+  try {
+    const built = await scheduleEnrollStudentsService.buildProgramRegistrationRows({
+      classId: 'CLASS/1',
+      studentIds: ['STU/1'],
+      firstSessionDate: '2026-04-01',
+      selectedProgramId: 'PROG/2',
+      reqUser: { id: 'USER-1', activeOrgId: 'ORG-1' },
+      accessContext: {}
+    });
+    assert.equal(built.rows.length, 1);
+    assert.equal(built.rows[0].status, 'missing');
+    assert.equal(built.rows[0].programId, 'PROG/2');
+    assert.equal(built.rows[0].programLabel, 'Program B');
+  } finally {
+    schoolDataService.getDataById = originalGetById;
+    schoolDataService.fetchData = originalFetch;
+  }
+});
+
+test('buildProgramRegistrationRows rejects disallowed selectedProgramId', async () => {
+  const originalGetById = schoolDataService.getDataById;
+  schoolDataService.getDataById = async (entityType) => {
+    if (entityType === 'classes') {
+      return {
+        id: 'CLASS/1',
+        orgId: 'ORG-1',
+        registrationMode: 'rolling',
+        allowedProgramTerms: [{ programId: 'PROG/1', programName: 'Program A' }]
+      };
+    }
+    return null;
+  };
+  try {
+    await assert.rejects(
+      () => scheduleEnrollStudentsService.buildProgramRegistrationRows({
+        classId: 'CLASS/1',
+        studentIds: ['STU/1'],
+        firstSessionDate: '2026-04-01',
+        selectedProgramId: 'PROG/99',
+        reqUser: { id: 'USER-1', activeOrgId: 'ORG-1' },
+        accessContext: {}
+      }),
+      /not allowed for this class/
+    );
+  } finally {
+    schoolDataService.getDataById = originalGetById;
+  }
 });
 
 test('autoEnsureProgramRegistrationsForStudents treats existing registrations as eligible', async () => {

@@ -48,6 +48,7 @@ const classAttendanceRosterOrderService = require('../../services/school/classAt
 const attendanceOperationPolicyService = require('../../services/school/attendanceOperationPolicyService');
 const attendanceEnrollmentNaLockService = require('../../services/school/attendanceEnrollmentNaLockService');
 const attendanceNaMarkingAccessService = require('../../services/school/attendanceNaMarkingAccessService');
+const attendanceMentionChatService = require('../../services/school/attendanceMentionChatService');
 const sessionAttendanceTimingDetailService = require('../../services/school/sessionAttendanceTimingDetailService');
 const schoolRollingEnrollmentAccessService = require('../../services/school/schoolRollingEnrollmentAccessService');
 const rollingEnrollmentFunderService = require('../../services/school/rollingEnrollmentFunderService');
@@ -458,6 +459,10 @@ async function showAttendancePage(req, res) {
         const initialEndDate = String(q.endDate || '').trim();
         const initialStudentId = String(q.studentId || '').trim();
         const initialSessionId = String(q.sessionId || '').trim();
+        const initialSessionDate = String(q.sessionDate || '').trim();
+        const initialCommentId = String(q.commentId || '').trim();
+        const initialOpenNote = ['1', 'true', 'yes', 'on'].includes(String(q.openNote || '').trim().toLowerCase());
+        const initialStudentName = String(q.studentName || '').trim();
         const initialRange = String(q.range || '').trim();
         let initialClassName = String(q.className || '').trim();
         if (initialClassId && !initialClassName) {
@@ -530,6 +535,10 @@ async function showAttendancePage(req, res) {
             initialEndDate,
             initialStudentId,
             initialSessionId,
+            initialSessionDate,
+            initialCommentId,
+            initialOpenNote,
+            initialStudentName,
             initialRange,
             attendanceActionLimits,
             canOpenRollingEnrollment,
@@ -1126,7 +1135,8 @@ async function buildAttendanceMatrixPayload(req, options = {}) {
 async function getAttendanceData(req, res) {
     try {
         const payload = await buildAttendanceMatrixPayload(req, {
-            filterSessionIds: req.query?.sessionIds
+            filterSessionIds: req.query?.sessionIds,
+            filterPersonIds: req.query?.personIds
         });
         res.json({
             status: 'success',
@@ -1379,8 +1389,26 @@ async function addAttendanceComment(req, res) {
         // =========================================================================
         if (normalizedMentions.length > 0) {
             const className = classData ? classData.title : 'a class';
-            
-            const noteLink = `/school/attendances?classId=${classId}&studentId=${studentPersonId}&sessionId=${sessionId}`;
+            let studentName = '';
+            try {
+                const person = await schoolDataService.getDataById(
+                    'persons',
+                    studentPersonId,
+                    req.user,
+                    accessContext
+                );
+                studentName = String(person?.displayName || person?.name || person?.fullName || '').trim();
+            } catch (_) {
+                /* optional display label for deep link */
+            }
+            const noteLink = attendanceMentionChatService.buildOpenAttendanceNoteHref({
+                classId,
+                studentPersonId,
+                sessionId,
+                sessionDate: session.date,
+                commentId: newComment.id,
+                studentName
+            });
             const escapeHtml = (value) => String(value || '')
                 .replace(/&/g, '&amp;')
                 .replace(/</g, '&lt;')
