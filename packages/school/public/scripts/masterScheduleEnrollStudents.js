@@ -19,12 +19,60 @@
       programRegActionStateId: '',
       scheduleEnrollActionStateId: '',
       programRegOutcome: null,
-      programRegOutcomeShown: false
+      programRegOutcomeShown: false,
+      teacherAvailabilityContext: null
     };
     let oneOnOnePostEnrollContext = null;
 
     function clean(value) {
       return String(value || '').trim();
+    }
+
+    function clockToMinutes(clock) {
+      const parts = String(clock || '').trim().split(':');
+      const h = Number(parts[0]);
+      const m = Number(parts[1]);
+      if (!Number.isFinite(h) || !Number.isFinite(m)) return NaN;
+      return h * 60 + m;
+    }
+
+    function minutesToClock(totalMinutes) {
+      const min = Math.max(0, Math.min(24 * 60 - 1, Math.round(Number(totalMinutes) || 0)));
+      const h = Math.floor(min / 60);
+      const m = min % 60;
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    }
+
+    function buildStagedSessionsFromTpsaDates(context, classMeta) {
+      const ctx = context && typeof context === 'object' ? context : {};
+      const dates = (Array.isArray(ctx.displayDates) && ctx.displayDates.length)
+        ? ctx.displayDates
+        : (Array.isArray(ctx.occurrenceDates) ? ctx.occurrenceDates : []);
+      const holidaySet = new Set(Array.isArray(ctx.holidayDates) ? ctx.holidayDates : []);
+      const skipHolidays = ctx.skipHolidays === true;
+      const startTime = clean(ctx.startTime) || '09:00';
+      const durationMinutes = Math.max(15, Math.round(Number(ctx.durationMinutes) || 60));
+      const startMin = clockToMinutes(startTime);
+      const endTime = Number.isFinite(startMin)
+        ? minutesToClock(startMin + durationMinutes)
+        : minutesToClock(60);
+      const durationHours = durationMinutes / 60;
+      const classId = clean(classMeta?.classId || classMeta?.id);
+      const classLabel = clean(classMeta?.classLabel || classMeta?.title || classMeta?.className || classId);
+      const stamp = Date.now();
+      return dates.map((rawDate) => clean(rawDate)).filter((date) => {
+        if (!date) return false;
+        if (skipHolidays && holidaySet.has(date)) return false;
+        return true;
+      }).map((date, index) => ({
+        sessionId: `DRAFT_TPSA_${stamp}_${index + 1}`,
+        classId,
+        classLabel,
+        date,
+        startTime,
+        endTime,
+        durationHours
+      }));
     }
 
     function beginEnrollLoading(note) {
@@ -667,7 +715,12 @@
 
     function startProgramRegistrationStep() {
       if (!flowState.students.length) return;
+      const preferredProgramId = clean(flowState.teacherAvailabilityContext?.programId);
       const options = enrollProgramOptionsFromPrepare(flowState.prepare);
+      if (preferredProgramId) {
+        void autoEnsureProgramRegistrationsAndContinue(preferredProgramId);
+        return;
+      }
       if (options.length <= 1) {
         void autoEnsureProgramRegistrationsAndContinue(clean(options[0]?.programId));
         return;
@@ -1242,6 +1295,38 @@
       return deps.applyScheduleSessionChangesInView({ upsertRefs, showProgress: true });
     }
 
+    function syncTpsaOneOnOneQueueExtras() {
+      const block = document.getElementById('scheduleEnrollQueueTpsaStageBlock');
+      const ctx = flowState.teacherAvailabilityContext;
+      const prep = flowState.prepare || {};
+      const show = Boolean(ctx && clean(prep.sessionCapacityType) === 'one_on_one');
+      block?.classList.toggle('d-none', !show);
+    }
+
+    function openTpsaStagedSessionsFromQueue() {
+      const ctx = flowState.teacherAvailabilityContext;
+      const prep = flowState.prepare || {};
+      if (!ctx || clean(prep.sessionCapacityType) !== 'one_on_one') return;
+      const classMeta = {
+        classId: prep.classId,
+        classLabel: prep.className || prep.classId,
+        lifecycle: prep.lifecycle,
+        cycleStartDate: prep.cycleStartDate,
+        cycleEndDate: prep.cycleEndDate,
+        registrationMode: prep.registrationMode
+      };
+      if (typeof deps.openTeacherAvailabilityTpsaStageFlow !== 'function') {
+        void deps.uiAlert?.('Staged session staging is unavailable on this page.', 'Enroll students', { icon: 'warning' });
+        return;
+      }
+      deps.openTeacherAvailabilityTpsaStageFlow({
+        teacherPersonId: clean(ctx.teacherPersonId),
+        teacherDisplayName: clean(ctx.teacherDisplayName),
+        classMeta,
+        availabilityContext: ctx
+      });
+    }
+
     function renderQueueModal() {
       const prep = flowState.prepare || {};
       setEnrollmentSummaryHeader('scheduleEnrollQueue', enrollmentMetaFromPrepare(prep));
@@ -1252,6 +1337,7 @@
         mode: 'flow'
       });
       syncEnrollAllButton();
+      syncTpsaOneOnOneQueueExtras();
       deps.showBootstrapModal?.(document.getElementById('scheduleEnrollQueueModal'));
     }
 
@@ -1843,7 +1929,81 @@
       await openStudentPicker(flowState.prepare, exRes.excludeStudentIds);
     }
 
+    async function startFromTeacherAvailability(context) {
+      const ctx = context && typeof context === 'object' ? context : {};
+      flowState.teacherAvailabilityContext = ctx;
+      flowState.scheduleEnrollActionStateId = '';
+      flowState.programRegActionStateId = '';
+      flowState.programRegOutcome = null;
+      flowState.programRegOutcomeShown = false;
+      const teacherPersonId = clean(ctx.teacherPersonId);
+      const startDate = clean(ctx.startDate);
+      const endDate = clean(ctx.endDate);
+      if (!teacherPersonId || !startDate || !endDate) {
+        await deps.uiAlert?.('Run the availability check with a valid program date range first.', 'Enroll students', { icon: 'info' });
+        return;
+      }
+      if (typeof deps.openScheduleClassPickerForEnroll !== 'function') {
+        await deps.uiAlert?.('Class picker is unavailable.', 'Enroll students', { icon: 'warning' });
+        return;
+      }
+      const pickerSrc = String(deps.openScheduleClassPickerForEnroll);
+      if (pickerSrc.length < 120 && !pickerSrc.includes('instructorPersonId')) {
+        await deps.uiAlert?.(
+          'Class picker is not initialized on this page. Reload the schedule page and try again.',
+          'Enroll students',
+          { icon: 'warning' }
+        );
+        return;
+      }
+      const teacherLabel = clean(ctx.teacherDisplayName) || teacherPersonId;
+      if (typeof deps.prepareScheduleTeacherForAvailabilityEnroll === 'function') {
+        try {
+          await deps.prepareScheduleTeacherForAvailabilityEnroll({
+            personId: teacherPersonId,
+            displayName: teacherLabel,
+            startDate,
+            endDate
+          });
+        } catch (error) {
+          await deps.uiAlert?.(error?.message || 'Unable to load the teacher schedule.', 'Enroll students', { icon: 'warning' });
+          return;
+        }
+      }
+      if (typeof global.hideTeacherProgramSlotAvailabilityPreservingResults === 'function') {
+        await global.hideTeacherProgramSlotAvailabilityPreservingResults();
+      }
+      const requiredProgramId = clean(ctx.programId);
+      deps.openScheduleClassPickerForEnroll({
+        title: 'Select class',
+        flowLabel: 'Enroll students',
+        subtitle: requiredProgramId
+          ? `Rolling classes for ${teacherLabel}. Select one that includes the program from your availability check.`
+          : `Rolling classes where ${teacherLabel} is an instructor.`,
+        instructorPersonId: teacherPersonId,
+        instructorDisplayName: teacherLabel,
+        requiredProgramId,
+        requireLoadedSchedule: false,
+        rollingOnly: true,
+        allowCreateClass: true,
+        onClassPicked: async (classMeta) => {
+          try {
+            const prepareRes = await postJson('/school/schedules/api/enroll-students/prepare', {
+              classId: classMeta.classId,
+              sessionMode: 'class_only',
+              startDate,
+              endDate
+            });
+            await continueEnrollAfterPrepare(prepareRes.data);
+          } catch (error) {
+            await deps.uiAlert?.(error.message || 'Unable to prepare enrollment for this class.', 'Enroll students', { icon: 'warning' });
+          }
+        }
+      });
+    }
+
     async function startEnrollStudentsFromClass() {
+      flowState.teacherAvailabilityContext = null;
       if (typeof deps.openScheduleClassPickerForEnroll !== 'function') {
         await deps.uiAlert?.('Class picker is unavailable.', 'Enroll students', { icon: 'warning' });
         return;
@@ -1868,6 +2028,7 @@
     }
 
     async function startEnrollStudentsFlow() {
+      flowState.teacherAvailabilityContext = null;
       flowState.scheduleEnrollActionStateId = '';
       flowState.programRegActionStateId = '';
       flowState.programRegOutcome = null;
@@ -1904,6 +2065,10 @@
 
     document.getElementById('btn_scheduleEnrollAll')?.addEventListener('click', () => {
       void runEnrollmentForAll();
+    });
+
+    document.getElementById('btn_scheduleEnrollQueueTpsaStage')?.addEventListener('click', () => {
+      openTpsaStagedSessionsFromQueue();
     });
 
     document.getElementById('btn_scheduleEnrollStartNoteSave')?.addEventListener('click', () => {
@@ -1956,7 +2121,9 @@
     deps.bindClaimNumbersRail?.(startClaimNumbersFlow);
 
     global.MasterScheduleEnrollStudents = {
-      openPendingEnrollmentManageModal
+      openPendingEnrollmentManageModal,
+      startFromTeacherAvailability,
+      buildStagedSessionsFromTpsaDates
     };
   }
 

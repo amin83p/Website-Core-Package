@@ -23,7 +23,9 @@
     checkRequest: null,
     progressTimer: null,
     results: null,
-    preserveResultsOnHide: false
+    lastResultsPayload: null,
+    preserveResultsOnHide: false,
+    lastCheckContext: null
   };
 
   function qs(id) {
@@ -110,6 +112,62 @@
     };
   }
 
+  function readMasterScheduleViewerConfig() {
+    const el = global.document.getElementById('masterScheduleViewerConfig');
+    if (!el) return {};
+    try {
+      return JSON.parse(el.textContent || '{}');
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function timelineHourToClockInput(hour) {
+    const h = Math.max(0, Math.min(23, Math.floor(Number(hour) || 0)));
+    return `${String(h).padStart(2, '0')}:00`;
+  }
+
+  function readMasterScheduleDisplayHourRange() {
+    if (typeof global.MasterScheduleViewerUi?.getDisplayHourClockRange === 'function') {
+      const range = global.MasterScheduleViewerUi.getDisplayHourClockRange();
+      const start = String(range?.start || '').trim();
+      const end = String(range?.end || '').trim();
+      if (start && end) return { start, end };
+    }
+    const start = String(global.document.getElementById('scheduleTimelineStartInput')?.value || '').trim();
+    const end = String(global.document.getElementById('scheduleTimelineEndInput')?.value || '').trim();
+    if (start && end) return { start, end };
+    const prefs = readMasterScheduleViewerConfig().initialScheduleViewerPrefs;
+    if (prefs && typeof prefs === 'object') {
+      const core = global.SessionCalendarCore;
+      if (core?.resolveTimelineBounds) {
+        const bounds = core.resolveTimelineBounds({
+          timelineStartHour: prefs.timelineStartHour,
+          timelineEndHour: prefs.timelineEndHour
+        });
+        return {
+          start: timelineHourToClockInput(bounds.startHour),
+          end: timelineHourToClockInput(bounds.endHour)
+        };
+      }
+    }
+    return null;
+  }
+
+  function syncDayWindowFromDisplayHours() {
+    const range = readMasterScheduleDisplayHourRange();
+    if (!range) return false;
+    const startMin = clockToMinutes(range.start);
+    const endMin = clockToMinutes(range.end);
+    if (!Number.isFinite(startMin) || !Number.isFinite(endMin) || endMin <= startMin) return false;
+    state.defaultDayWindowStart = range.start;
+    state.defaultDayWindowEnd = range.end;
+    if (qs('tpsaDayWindowStart')) qs('tpsaDayWindowStart').value = range.start;
+    if (qs('tpsaDayWindowEnd')) qs('tpsaDayWindowEnd').value = range.end;
+    updateDayWindowSummary();
+    return true;
+  }
+
   function updateDayWindowSummary() {
     const { start, end } = readDayWindowTimes();
     const summary = qs('tpsaDayWindowSummary');
@@ -140,15 +198,69 @@
     return `${labels[d.getUTCDay()]} ${token}`;
   }
 
+  function weekMondayKey(isoDate) {
+    const core = global.SessionCalendarCore;
+    if (core?.mondayOfWeek) {
+      return String(core.mondayOfWeek(isoDate) || '').trim();
+    }
+    const token = String(isoDate || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(token)) return token;
+    const anchor = new Date(`${token}T00:00:00`);
+    if (Number.isNaN(anchor.getTime())) return token;
+    const offset = (anchor.getDay() + 6) % 7;
+    anchor.setDate(anchor.getDate() - offset);
+    const y = anchor.getFullYear();
+    const m = String(anchor.getMonth() + 1).padStart(2, '0');
+    const d = String(anchor.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  function weekBoundaryFlagsForDates(dates) {
+    const list = (Array.isArray(dates) ? dates : [])
+      .map((date) => String(date || '').trim())
+      .filter(Boolean);
+    return list.map((date, index) => {
+      const weekKey = weekMondayKey(date);
+      const prevWeek = index > 0 ? weekMondayKey(list[index - 1]) : '';
+      const nextWeek = index < list.length - 1 ? weekMondayKey(list[index + 1]) : '';
+      return {
+        weekStart: !prevWeek || weekKey !== prevWeek,
+        weekEnd: !nextWeek || weekKey !== nextWeek
+      };
+    });
+  }
+
+  function isWindowChunkBusy(entry) {
+    if (typeof entry === 'boolean') return entry;
+    return Boolean(entry?.busy);
+  }
+
+  function windowChunkDepartments(entry) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return [];
+    return Array.isArray(entry.departments) ? entry.departments : [];
+  }
+
+  function formatScheduleGridCellTooltip({ dateTitle, timeRange, chunkEntry, isHoliday }) {
+    const timePart = String(timeRange || '').trim();
+    const line1 = timePart ? `${dateTitle} · ${escapeHtml(timePart)}` : dateTitle;
+    if (isHoliday) return `${line1}\nHoliday`;
+    if (!isWindowChunkBusy(chunkEntry)) return line1;
+    const departments = windowChunkDepartments(chunkEntry)
+      .map((name) => String(name || '').trim())
+      .filter(Boolean);
+    if (!departments.length) return line1;
+    return `${line1}\n${escapeHtml(departments.join(' · '))}`;
+  }
+
   function countDayWindowGridCells(teacher, dateColumns) {
     const busyByDate = teacher?.windowBusyByDate || {};
     let busy = 0;
     let total = 0;
     dateColumns.forEach(({ date }) => {
       const flags = Array.isArray(busyByDate[date]) ? busyByDate[date] : [];
-      flags.forEach((isBusy) => {
+      flags.forEach((entry) => {
         total += 1;
-        if (isBusy) busy += 1;
+        if (isWindowChunkBusy(entry)) busy += 1;
       });
     });
     return { busy, total, free: Math.max(0, total - busy) };
@@ -330,21 +442,63 @@
     raiseProgramPickerModal();
   }
 
-  function renderAvailabilityBar(daySegments) {
+  function buildBarSegmentsForDisplay(daySegments, displayDates, holidayDates) {
+    const dates = Array.isArray(displayDates) ? displayDates : [];
+    if (!dates.length) return Array.isArray(daySegments) ? daySegments : [];
+    const holidaySet = new Set(Array.isArray(holidayDates) ? holidayDates : []);
+    const byDate = new Map();
+    (Array.isArray(daySegments) ? daySegments : []).forEach((seg) => {
+      const date = String(seg?.date || '').trim();
+      if (date) byDate.set(date, seg);
+    });
+    return dates.map((date) => {
+      if (holidaySet.has(date)) {
+        return {
+          date,
+          isHoliday: true,
+          slotMinutes: 1,
+          conflictMinutes: 0,
+          freeMinutes: 0
+        };
+      }
+      const row = byDate.get(date);
+      if (row) return { ...row, isHoliday: false };
+      return {
+        date,
+        isHoliday: false,
+        slotMinutes: 1,
+        conflictMinutes: 0,
+        freeMinutes: 1
+      };
+    });
+  }
+
+  function renderAvailabilityBar(daySegments, { holidayDates } = {}) {
     const segments = Array.isArray(daySegments) ? daySegments : [];
     if (!segments.length) {
       return '<div class="tpsa-avail-bar" aria-hidden="true"></div>';
     }
-    const inner = segments.map((seg) => {
+    const holidaySet = new Set(Array.isArray(holidayDates) ? holidayDates : []);
+    const segmentDates = segments.map((seg) => String(seg?.date || '').trim());
+    const weekFlags = weekBoundaryFlagsForDates(segmentDates);
+    const inner = segments.map((seg, index) => {
+      const date = String(seg?.date || '').trim();
+      const isHoliday = Boolean(seg?.isHoliday) || holidaySet.has(date);
       const slotMin = Math.max(1, Number(seg.slotMinutes) || 1);
       const conflictMin = Math.max(0, Number(seg.conflictMinutes) || 0);
       const freeMin = Math.max(0, slotMin - conflictMin);
-      const freePct = (freeMin / slotMin) * 100;
-      const conflictPct = 100 - freePct;
+      const freePct = isHoliday ? 0 : (freeMin / slotMin) * 100;
+      const conflictPct = isHoliday ? 100 : 100 - freePct;
+      const flags = weekFlags[index] || {};
+      const weekCls = [
+        flags.weekStart ? 'tpsa-avail-segment-week-start' : '',
+        flags.weekEnd ? 'tpsa-avail-segment-week-end' : ''
+      ].filter(Boolean).join(' ');
+      const holidayCls = isHoliday ? ' tpsa-avail-segment-holiday' : '';
       return ''
-        + '<div class="tpsa-avail-segment">'
+        + `<div class="tpsa-avail-segment${weekCls ? ` ${weekCls}` : ''}${holidayCls}">`
         + (freePct > 0 ? `<div class="tpsa-avail-segment-free" style="width:${freePct}%"></div>` : '')
-        + (conflictPct > 0 ? `<div class="tpsa-avail-segment-conflict" style="width:${conflictPct}%"></div>` : '')
+        + (conflictPct > 0 ? `<div class="tpsa-avail-segment-conflict${isHoliday ? ' tpsa-avail-segment-conflict-holiday' : ''}" style="width:${conflictPct}%"></div>` : '')
         + '</div>';
     }).join('');
     return `<div class="tpsa-avail-bar" role="img" aria-label="Availability by class day">${inner}</div>`;
@@ -355,28 +509,50 @@
     if (!dateColumns.length || !timeChunks.length) {
       return '<div class="text-muted small">No class days or time chunks to display.</div>';
     }
-    let html = '<div class="tpsa-schedule-grid-wrap">'
-      + `<div class="tpsa-schedule-grid" style="--tpsa-date-count: ${dateColumns.length}" role="img" aria-label="Time by day grid in 30 minute blocks">`;
-    html += '<div class="tpsa-schedule-grid-corner" aria-hidden="true"></div>';
-    dateColumns.forEach(({ header, dateTitle }) => {
-      html += `<div class="tpsa-schedule-grid-date" title="${dateTitle}"><span class="tpsa-schedule-grid-date-label">${header}</span></div>`;
-    });
-    timeChunks.forEach((chunk, chunkIdx) => {
+  const timeRows = timeChunks.map((chunk, chunkIdx) => {
       const startTime = String(chunk?.startTime || '');
       const endTime = String(chunk?.endTime || '');
       const onHour = startTime.endsWith(':00');
-      const timeTitle = escapeHtml(`${startTime}–${endTime}`);
-      html += `<div class="tpsa-schedule-grid-time${onHour ? ' tpsa-schedule-grid-time-hour' : ''}">${onHour ? escapeHtml(startTime.slice(0, 5)) : ''}</div>`;
-      dateColumns.forEach(({ date, dateTitle }) => {
-        const flags = Array.isArray(busyByDate[date]) ? busyByDate[date] : [];
-        const isBusy = Boolean(flags[chunkIdx]);
-        const cls = isBusy ? 'tpsa-schedule-grid-cell-busy' : 'tpsa-schedule-grid-cell-free';
-        const title = `${dateTitle} · ${timeTitle}`;
-        html += `<div class="tpsa-schedule-grid-cell ${cls}" title="${title}" aria-label="${title}"></div>`;
-      });
+      const timeRange = `${startTime}–${endTime}`;
+      const timeTitle = escapeHtml(timeRange);
+      const label = onHour ? escapeHtml(startTime.slice(0, 5)) : '';
+      return { chunkIdx, timeRange, timeTitle, label, onHour };
     });
-    html += '</div></div>';
-    return html;
+    const columnHtml = dateColumns.map(({ header, date, dateTitle, weekStart, weekEnd, isHoliday }) => {
+      const weekCls = [
+        weekStart ? 'tpsa-schedule-grid-week-start' : '',
+        weekEnd ? 'tpsa-schedule-grid-week-end' : ''
+      ].filter(Boolean).join(' ');
+      const holidayCls = isHoliday ? ' tpsa-schedule-grid-col-holiday' : '';
+      let col = `<div class="tpsa-schedule-grid-col${weekCls ? ` ${weekCls}` : ''}${holidayCls}">`;
+      col += `<div class="tpsa-schedule-grid-date${isHoliday ? ' tpsa-schedule-grid-date-holiday' : ''}" title="${dateTitle}"><span class="tpsa-schedule-grid-date-label">${header}</span></div>`;
+      timeRows.forEach(({ chunkIdx, timeRange }) => {
+        const flags = Array.isArray(busyByDate[date]) ? busyByDate[date] : [];
+        const chunkEntry = flags[chunkIdx];
+        const isBusy = !isHoliday && isWindowChunkBusy(chunkEntry);
+        let cls = 'tpsa-schedule-grid-cell-free';
+        if (isHoliday) cls = 'tpsa-schedule-grid-cell-holiday';
+        else if (isBusy) cls = 'tpsa-schedule-grid-cell-busy';
+        const title = formatScheduleGridCellTooltip({
+          dateTitle,
+          timeRange,
+          chunkEntry,
+          isHoliday
+        });
+        col += `<div class="tpsa-schedule-grid-cell ${cls}" title="${title}" aria-label="${title}"></div>`;
+      });
+      col += '</div>';
+      return col;
+    }).join('');
+    const timeCol = timeRows.map(({ label, onHour, timeTitle }) => (
+      `<div class="tpsa-schedule-grid-time${onHour ? ' tpsa-schedule-grid-time-hour' : ''}" title="${timeTitle}">${label}</div>`
+    )).join('');
+    return ''
+      + '<div class="tpsa-schedule-grid-wrap">'
+      + `<div class="tpsa-schedule-grid-layout" role="img" aria-label="Time by day grid in 30 minute blocks">`
+      + `<div class="tpsa-schedule-grid-time-col"><div class="tpsa-schedule-grid-corner" aria-hidden="true"></div>${timeCol}</div>`
+      + `<div class="tpsa-schedule-grid-dates">${columnHtml}</div>`
+      + '</div></div>';
   }
 
   function formatResultsSummary(payload) {
@@ -434,20 +610,75 @@
       || isApprovedLeaveScheduleEvent(ev);
   }
 
-  function readMasterSchedulePageRange() {
-    return {
-      startDate: String(global.document.getElementById('sch_startDate')?.value || '').trim(),
-      endDate: String(global.document.getElementById('sch_endDate')?.value || '').trim()
-    };
+  function readProgramAvailabilityViewRange() {
+    const startFromResults = String(state.results?.startDate || '').trim();
+    const endFromResults = String(state.results?.endDate || '').trim();
+    if (startFromResults && endFromResults) {
+      return { startDate: startFromResults, endDate: endFromResults };
+    }
+    const startDate = String(qs('tpsaStartDate')?.value || '').trim();
+    if (readTpsaLimitMode() === 'endDate') {
+      const endDate = String(qs('tpsaEndDate')?.value || '').trim();
+      if (startDate && endDate) return { startDate, endDate };
+    }
+    return { startDate: '', endDate: '' };
   }
 
   function resolveTeacherScheduleViewRange() {
-    const page = readMasterSchedulePageRange();
-    if (page.startDate && page.endDate) return page;
-    const startDate = String(state.results?.startDate || '').trim();
-    const endDate = String(state.results?.endDate || '').trim();
-    if (startDate && endDate) return { startDate, endDate };
-    return { startDate: '', endDate: '' };
+    return readProgramAvailabilityViewRange();
+  }
+
+  function captureAvailabilityCheckContext() {
+    return {
+      programId: state.programId,
+      departmentId: state.departmentId,
+      programLabel: state.programLabel,
+      limitMode: readTpsaLimitMode(),
+      sessionCount: Number(qs('tpsaSessionCount')?.value || 4),
+      skipHolidays: Boolean(qs('tpsaSkipHolidays')?.checked),
+      weekdays: selectedWeekdays(),
+      evaluationMode: hasSlotStartTime() ? 'slot' : 'dayWindow',
+      startTime: String(qs('tpsaStartTime')?.value || '').trim(),
+      durationMinutes: readTpsaDurationMinutes(),
+      dayWindowStart: String(qs('tpsaDayWindowStart')?.value || '').trim(),
+      dayWindowEnd: String(qs('tpsaDayWindowEnd')?.value || '').trim()
+    };
+  }
+
+  function buildTeacherAvailabilityEnrollContext(teacher) {
+    const results = state.results || {};
+    const { startDate, endDate } = resolveTeacherScheduleViewRange();
+    const checkContext = results.checkContext || state.lastCheckContext || captureAvailabilityCheckContext();
+    return {
+      teacherPersonId: String(teacher?.personId || '').trim(),
+      teacherDisplayName: String(teacher?.displayName || teacher?.personId || '').trim(),
+      startDate,
+      endDate,
+      programId: checkContext.programId || state.programId,
+      departmentId: checkContext.departmentId || state.departmentId,
+      displayDates: Array.isArray(results.displayDates) ? results.displayDates : [],
+      occurrenceDates: Array.isArray(results.occurrenceDates) ? results.occurrenceDates : [],
+      holidayDates: Array.isArray(results.holidayDates) ? results.holidayDates : [],
+      ...checkContext
+    };
+  }
+
+  function canEnrollStudentsFromTeacherAvailability() {
+    const enroll = global.MasterScheduleEnrollStudents;
+    if (typeof enroll?.startFromTeacherAvailability !== 'function') return false;
+    const { startDate, endDate } = resolveTeacherScheduleViewRange();
+    return Boolean(startDate && endDate);
+  }
+
+  function startTeacherAvailabilityEnroll(teacher) {
+    const enroll = global.MasterScheduleEnrollStudents;
+    const ctx = buildTeacherAvailabilityEnrollContext(teacher);
+    if (typeof enroll?.startFromTeacherAvailability !== 'function') {
+      setError('Enroll students is unavailable on this page.');
+      return;
+    }
+    setError('');
+    void enroll.startFromTeacherAvailability(ctx);
   }
 
   function mergeScheduleEvents(existing, incoming) {
@@ -508,7 +739,7 @@
     const displayName = String(teacher?.displayName || personId || 'Teacher').trim();
     const { startDate, endDate } = resolveTeacherScheduleViewRange();
     if (!personId || !startDate || !endDate) {
-      setError('Set a date range on the master schedule, or run the availability check with a valid range.');
+      setError('Run the availability check with a valid program date range before opening the schedule view.');
       return;
     }
     const calendarModal = global.SessionEnrollmentCalendarModal;
@@ -534,10 +765,6 @@
     let loadedEvents = [];
     try {
       loadedEvents = await fetchPersonScheduleClassEvents(personId, startDate, endDate);
-      if (!loadedEvents.length) {
-        setError(`No class sessions, work sessions, or approved leave were found for ${displayName} in the master schedule date range.`);
-        return;
-      }
 
       const core = global.SessionCalendarCore;
       const openCalendar = () => {
@@ -556,11 +783,7 @@
             endDate
           },
           onTeacherAvailabilityEnrollStudents: () => {
-            const hintEl = global.document.getElementById('sessionEnrollmentCalendarHint');
-            if (hintEl) {
-              hintEl.textContent = 'Enrollment from teacher availability will be available soon.';
-              hintEl.classList.remove('d-none');
-            }
+            startTeacherAvailabilityEnroll({ personId, displayName });
           },
           startDate,
           endDate,
@@ -602,6 +825,14 @@
           tpsaModal?.show();
         }
         });
+        if (!loadedEvents.length) {
+          global.setTimeout(() => {
+            const hintEl = global.document.getElementById('sessionEnrollmentCalendarHint');
+            if (!hintEl) return;
+            hintEl.textContent = `No class sessions, work sessions, or approved leave for ${displayName} in this program date range.`;
+            hintEl.classList.remove('d-none');
+          }, 0);
+        }
       };
 
       state.preserveResultsOnHide = true;
@@ -622,27 +853,42 @@
     }
   }
 
-  function renderTeacherResult(teacher, windowGrid) {
+  function renderTeacherResult(teacher, windowGrid, gridMeta = {}) {
     let statsSuffix;
     let availability;
+    const holidayDates = Array.isArray(gridMeta.holidayDates) ? gridMeta.holidayDates : [];
     if (windowGrid) {
-      const { free, total } = countDayWindowGridCells(teacher, windowGrid.dateColumns);
+      const activeColumns = windowGrid.dateColumns.filter((col) => !col.isHoliday);
+      const { free, total } = countDayWindowGridCells(teacher, activeColumns);
       statsSuffix = total ? `${free}/${total} free 30-min chunks` : 'no schedule grid';
       availability = renderDayWindowScheduleGrid(teacher, windowGrid);
     } else {
       statsSuffix = `${escapeHtml(teacher.conflictPercent ?? 0)}% conflict`;
-      availability = renderAvailabilityBar(teacher.daySegments);
+      const barSegments = buildBarSegmentsForDisplay(
+        teacher.daySegments,
+        gridMeta.displayDates,
+        holidayDates
+      );
+      availability = renderAvailabilityBar(barSegments, { holidayDates });
     }
     const personId = String(teacher?.personId || '').trim();
     const displayName = escapeHtml(teacher.displayName || personId || 'Teacher');
     const viewDisabled = !personId || !canOpenTeacherScheduleSessionView();
+    const enrollDisabled = !personId || !canEnrollStudentsFromTeacherAvailability();
     const viewScheduleBtn = `<button type="button" class="btn btn-outline-primary btn-sm tpsa-view-teacher-schedule flex-shrink-0"`
       + `${viewDisabled ? ' disabled' : ''}`
       + ` data-person-id="${escapeHtml(personId)}"`
       + ` data-teacher-label="${displayName}"`
-      + ` title="Open session view for this teacher's schedule for the master schedule date range"`
+      + ` title="Open session view for this teacher across the program availability date range"`
       + ` aria-label="View schedule for ${displayName}">`
       + '<i class="bi bi-calendar-week me-1" aria-hidden="true"></i>View schedule</button>';
+    const enrollBtn = `<button type="button" class="btn btn-outline-success btn-sm tpsa-enroll-teacher-students flex-shrink-0"`
+      + `${enrollDisabled ? ' disabled' : ''}`
+      + ` data-person-id="${escapeHtml(personId)}"`
+      + ` data-teacher-label="${displayName}"`
+      + ` title="Enroll students using this program date range and class days"`
+      + ` aria-label="Enroll students for ${displayName}">`
+      + '<i class="bi bi-person-plus me-1" aria-hidden="true"></i>Enroll Student(s)</button>';
     return '<div class="tpsa-teacher-row">'
       + '<div class="tpsa-teacher-row-head">'
       + `<div class="tpsa-teacher-head-text min-w-0 flex-grow-1">`
@@ -650,7 +896,7 @@
       + `<div class="tpsa-teacher-stats">${escapeHtml(teacher.freePercent ?? 0)}% free · ${statsSuffix}`
       + (Number.isFinite(teacher.sessionCount) ? ` · ${teacher.sessionCount} session(s) in range` : '')
       + '</div></div>'
-      + viewScheduleBtn
+      + `<div class="d-flex flex-wrap gap-1 flex-shrink-0">${enrollBtn}${viewScheduleBtn}</div>`
       + '</div>'
       + availability
       + '</div>';
@@ -665,6 +911,7 @@
     qs('tpsaResultsSummary')?.replaceChildren();
     qs('tpsaResultsEmpty')?.classList.add('d-none');
     state.results = null;
+    state.lastResultsPayload = null;
   }
 
   function showTeacherResult(event) {
@@ -675,7 +922,10 @@
     if (!teacher || !panel) return;
 
     results.activePanel?.replaceChildren();
-    panel.innerHTML = renderTeacherResult(teacher, results.windowGrid);
+    panel.innerHTML = renderTeacherResult(teacher, results.windowGrid, {
+      displayDates: results.displayDates,
+      holidayDates: results.holidayDates
+    });
     results.activePanel = panel;
     tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
@@ -694,23 +944,37 @@
     }
 
     let windowGrid = null;
+    const occurrenceDates = Array.isArray(payload.occurrenceDates) ? payload.occurrenceDates : [];
+    const displayDates = (Array.isArray(payload.displayDates) && payload.displayDates.length)
+      ? payload.displayDates
+      : occurrenceDates;
+    const holidaySet = new Set(Array.isArray(payload.holidayDates) ? payload.holidayDates : []);
+    const weekFlags = weekBoundaryFlagsForDates(displayDates);
     if (payload.evaluationMode === 'dayWindow') {
-      const dates = Array.isArray(payload.occurrenceDates) ? payload.occurrenceDates : [];
       windowGrid = {
-        dateColumns: dates.map((date) => ({
+        dateColumns: displayDates.map((date, index) => ({
           date,
           header: escapeHtml(formatWeekdayColumnHeader(date)),
-          dateTitle: escapeHtml(formatClassDateTooltip(date))
+          dateTitle: escapeHtml(formatClassDateTooltip(date)),
+          weekStart: Boolean(weekFlags[index]?.weekStart),
+          weekEnd: Boolean(weekFlags[index]?.weekEnd),
+          isHoliday: holidaySet.has(date)
         })),
         timeChunks: Array.isArray(payload.windowTimeChunks) ? payload.windowTimeChunks : []
       };
     }
+    state.lastResultsPayload = payload;
     state.results = {
       teachers,
       windowGrid,
       activePanel: null,
       startDate: String(payload.startDate || '').trim(),
       endDate: String(payload.endDate || '').trim(),
+      occurrenceDates,
+      displayDates,
+      holidayDates: Array.from(holidaySet),
+      checkContext: state.lastCheckContext || captureAvailabilityCheckContext(),
+      evaluationMode: String(payload.evaluationMode || '').trim(),
       reviewClassId: SCHEDULE_REVIEW_ALL_CLASSES_ID
     };
 
@@ -746,6 +1010,20 @@
     return state.modal;
   }
 
+  function hideTeacherProgramSlotAvailabilityPreservingResults() {
+    const modalEl = qs('teacherProgramSlotAvailabilityModal');
+    if (!modalEl?.classList.contains('show')) return Promise.resolve();
+    if (!state.results) {
+      getModal()?.hide();
+      return Promise.resolve();
+    }
+    state.preserveResultsOnHide = true;
+    return new Promise((resolve) => {
+      modalEl.addEventListener('hidden.bs.modal', () => resolve(), { once: true });
+      getModal()?.hide();
+    });
+  }
+
   function applyBootstrapDefaults(body) {
     state.programChoices = Array.isArray(body.programChoices) ? body.programChoices : [];
     state.defaultDurationMinutes = Number(body.defaultDurationMinutes) || 180;
@@ -753,6 +1031,7 @@
     state.defaultDayWindowEnd = String(body.defaultDayWindowEnd || '18:30').trim() || '18:30';
     if (qs('tpsaDayWindowStart')) qs('tpsaDayWindowStart').value = state.defaultDayWindowStart;
     if (qs('tpsaDayWindowEnd')) qs('tpsaDayWindowEnd').value = state.defaultDayWindowEnd;
+    syncDayWindowFromDisplayHours();
     updateDayWindowSummary();
     syncTpsaDurationChipActive();
   }
@@ -773,6 +1052,7 @@
   async function runCheck() {
     if (state.checkRequest) return;
     setError('');
+    syncDayWindowFromDisplayHours();
     const startDate = String(qs('tpsaStartDate')?.value || '').trim();
     const limitMode = readTpsaLimitMode();
     const endDate = String(qs('tpsaEndDate')?.value || '').trim();
@@ -805,6 +1085,7 @@
     }
     setLoading(true, 'Checking schedules…');
     startLoadingProgress();
+    state.lastCheckContext = captureAvailabilityCheckContext();
     const payload = {
       programId: state.programId,
       departmentId: state.departmentId,
@@ -869,6 +1150,16 @@
     });
     qs('tpsaTeacherTabs')?.addEventListener('shown.bs.tab', showTeacherResult);
     qs('tpsaTeacherPanels')?.addEventListener('click', (event) => {
+      const enrollBtn = event.target.closest('.tpsa-enroll-teacher-students');
+      if (enrollBtn && !enrollBtn.disabled) {
+        const personId = String(enrollBtn.getAttribute('data-person-id') || '').trim();
+        const results = state.results;
+        const teacher = (Array.isArray(results?.teachers) ? results.teachers : [])
+          .find((row) => String(row?.personId || '').trim() === personId);
+        if (!teacher) return;
+        startTeacherAvailabilityEnroll(teacher);
+        return;
+      }
       const btn = event.target.closest('.tpsa-view-teacher-schedule');
       if (!btn || btn.disabled) return;
       const personId = String(btn.getAttribute('data-person-id') || '').trim();
@@ -914,6 +1205,14 @@
     setError('');
     try {
       await loadBootstrap();
+      syncDayWindowFromDisplayHours();
+      if (state.lastResultsPayload && state.results?.teachers?.length) {
+        showStep('results');
+        const resultFocus = renderResults(state.lastResultsPayload);
+        getModal()?.show();
+        resultFocus?.focus({ preventScroll: true });
+        return;
+      }
       showStep('form');
       getModal()?.show();
     } catch (error) {
@@ -925,4 +1224,5 @@
   }
 
   global.openTeacherProgramSlotAvailabilityModal = openModal;
+  global.hideTeacherProgramSlotAvailabilityPreservingResults = hideTeacherProgramSlotAvailabilityPreservingResults;
 })(typeof window !== 'undefined' ? window : globalThis);

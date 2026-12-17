@@ -66,7 +66,11 @@ test('listWindowTimeChunks uses 30-minute rows across the day window', () => {
 
 test('buildTeacherWindowBusyByDate marks chunks per class day only', () => {
   const teacherDayMap = new Map();
-  teacherDayMap.set('P1::2026-01-05', [{ startTime: '10:00', endTime: '10:45' }]);
+  teacherDayMap.set('P1::2026-01-05', [{
+    startTime: '10:00',
+    endTime: '10:45',
+    departmentName: 'ESL Reading'
+  }]);
   teacherDayMap.set('P1::2026-01-07', []);
   const winStart = schedulingTimePolicyService.timeToMinutes('09:00');
   const winEnd = schedulingTimePolicyService.timeToMinutes('11:00');
@@ -77,8 +81,18 @@ test('buildTeacherWindowBusyByDate marks chunks per class day only', () => {
     personId: 'P1',
     windowTimeChunks: chunks
   });
-  assert.deepEqual(busyByDate['2026-01-05'], [false, false, true, true]);
-  assert.deepEqual(busyByDate['2026-01-07'], [false, false, false, false]);
+  assert.deepEqual(busyByDate['2026-01-05'], [
+    { busy: false, departments: [] },
+    { busy: false, departments: [] },
+    { busy: true, departments: ['ESL Reading'] },
+    { busy: true, departments: ['ESL Reading'] }
+  ]);
+  assert.deepEqual(busyByDate['2026-01-07'], [
+    { busy: false, departments: [] },
+    { busy: false, departments: [] },
+    { busy: false, departments: [] },
+    { busy: false, departments: [] }
+  ]);
 });
 
 test('resolveEvaluationWindow rejects invalid day window', () => {
@@ -188,6 +202,10 @@ test('Master Schedule wires teacher program slot availability', () => {
     path.join(root, '../../public/scripts/teacherProgramSlotAvailabilityModal.js'),
     'utf8'
   );
+  const masterViewerScript = fs.readFileSync(
+    path.join(root, 'public/scripts/masterScheduleViewer.js'),
+    'utf8'
+  );
 
   assert.match(adminView, /btn_teacherProgramSlotAvailability/);
   assert.match(adminView, /Teacher availability/);
@@ -202,6 +220,7 @@ test('Master Schedule wires teacher program slot availability', () => {
   assert.match(modalView, /tpsaDayWindowStart/);
   assert.match(modalScript, /ProgramRegistrationProgramPicker/);
   assert.match(modalScript, /renderDayWindowScheduleGrid/);
+  assert.match(modalScript, /formatScheduleGridCellTooltip/);
   assert.match(modalScript, /formatWeekdayColumnHeader/);
   assert.match(modalScript, /WEEKDAY_COLUMN_HEADERS/);
   assert.match(modalScript, /windowBusyByDate/);
@@ -217,6 +236,13 @@ test('Master Schedule wires teacher program slot availability', () => {
   assert.match(modalScript, /openTeacherProgramSlotAvailabilityModal/);
   assert.match(modalScript, /tpsaSkipHolidays/);
   assert.match(modalScript, /data-tpsa-duration/);
+  assert.match(modalScript, /tpsa-enroll-teacher-students/);
+  assert.match(modalScript, /startTeacherAvailabilityEnroll/);
+  assert.match(modalScript, /hideTeacherProgramSlotAvailabilityPreservingResults/);
+  assert.match(modalScript, /lastResultsPayload/);
+  assert.match(modalScript, /buildTeacherAvailabilityEnrollContext/);
+  assert.match(modalScript, /checkContext/);
+  assert.match(modalScript, /MasterScheduleEnrollStudents/);
   assert.match(modalScript, /tpsa-view-teacher-schedule/);
   assert.match(modalScript, /openTeacherScheduleSessionView/);
   assert.match(modalScript, /SessionEnrollmentCalendarModal/);
@@ -224,8 +250,25 @@ test('Master Schedule wires teacher program slot availability', () => {
   assert.match(modalScript, /partialAllClassesReview:\s*true/);
   assert.match(modalScript, /__schedule_review_all_classes__/);
   assert.match(modalView, /tpsa-teacher-head-text/);
-  assert.match(modalScript, /readMasterSchedulePageRange/);
-  assert.match(modalScript, /sch_startDate/);
+  assert.match(modalScript, /readProgramAvailabilityViewRange/);
+  assert.match(modalScript, /syncDayWindowFromDisplayHours/);
+  assert.match(modalScript, /MasterScheduleViewerUi/);
+  assert.match(masterViewerScript, /getDisplayHourClockRange/);
+  assert.match(modalScript, /weekMondayKey/);
+  assert.match(modalScript, /tpsa-schedule-grid-week-start/);
+  assert.match(modalScript, /tpsa-schedule-grid-layout/);
+  assert.match(modalScript, /tpsa-schedule-grid-col/);
+  assert.match(modalScript, /tpsa-schedule-grid-cell-holiday/);
+  assert.match(modalScript, /buildBarSegmentsForDisplay/);
+  assert.match(modalScript, /displayDates/);
+  assert.match(modalScript, /holidayDates/);
+  assert.match(modalView, /tpsa-schedule-grid-cell-holiday/);
+  assert.match(modalScript, /tpsa-avail-segment-week-start/);
+  assert.doesNotMatch(modalScript, /readMasterSchedulePageRange/);
+  assert.doesNotMatch(
+    modalScript,
+    /No class sessions, work sessions, or approved leave were found[\s\S]*return;/
+  );
   assert.match(modalScript, /isTeacherAvailabilityScheduleEvent/);
   assert.match(modalScript, /work_session/);
   assert.match(modalScript, /showLoading/);

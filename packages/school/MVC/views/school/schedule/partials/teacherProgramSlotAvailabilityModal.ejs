@@ -266,6 +266,17 @@
     display: flex;
     flex-direction: row;
     height: 100%;
+    box-sizing: border-box;
+  }
+
+  .tpsa-avail-segment-week-start {
+    border-left: 2px solid #64748b;
+    padding-left: 1px;
+  }
+
+  .tpsa-avail-segment-week-end {
+    border-right: 2px solid #64748b;
+    padding-right: 1px;
   }
 
   .tpsa-avail-segment-free {
@@ -274,8 +285,13 @@
   }
 
   .tpsa-avail-segment-conflict {
-    background: #f8d7da;
+    background: #cbd5e1;
     height: 100%;
+  }
+
+  .tpsa-avail-segment-conflict-holiday,
+  .tpsa-avail-segment-holiday .tpsa-avail-segment-conflict {
+    background: #f87171;
   }
 
   .tpsa-schedule-grid-wrap {
@@ -288,13 +304,45 @@
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
   }
 
-  .tpsa-schedule-grid {
+  .tpsa-schedule-grid-layout {
     --tpsa-time-column-width: min(2.65rem, 30%);
-    display: grid;
-    grid-template-columns: var(--tpsa-time-column-width) repeat(var(--tpsa-date-count), minmax(0, 1fr));
-    column-gap: min(2px, calc((100% - var(--tpsa-time-column-width)) / var(--tpsa-date-count) / 6));
-    row-gap: 4px;
+    display: flex;
     align-items: stretch;
+    gap: min(2px, 0.35%);
+  }
+
+  .tpsa-schedule-grid-time-col {
+    flex: 0 0 var(--tpsa-time-column-width);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .tpsa-schedule-grid-dates {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    align-items: stretch;
+    gap: min(2px, calc(100% / 48));
+  }
+
+  .tpsa-schedule-grid-col {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    box-sizing: border-box;
+  }
+
+  .tpsa-schedule-grid-col.tpsa-schedule-grid-week-start {
+    border-left: 2px solid #64748b;
+    padding-left: 1px;
+  }
+
+  .tpsa-schedule-grid-col.tpsa-schedule-grid-week-end {
+    border-right: 2px solid #64748b;
+    padding-right: 1px;
   }
 
   .tpsa-schedule-grid-corner {
@@ -313,6 +361,12 @@
     white-space: nowrap;
     user-select: none;
     cursor: default;
+    box-sizing: border-box;
+  }
+
+  .tpsa-schedule-grid-date-holiday,
+  .tpsa-schedule-grid-date-holiday .tpsa-schedule-grid-date-label {
+    color: #dc2626;
   }
 
   @container tpsa-date-column (width < 0.875rem) {
@@ -343,6 +397,7 @@
     border-radius: 4px;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
     cursor: default;
+    box-sizing: border-box;
   }
 
   .tpsa-schedule-grid-cell:hover {
@@ -355,7 +410,11 @@
   }
 
   .tpsa-schedule-grid-cell-busy {
-    background: linear-gradient(180deg, #ffe4e8 0%, #e85d6f 100%);
+    background: linear-gradient(180deg, #e2e8f0 0%, #94a3b8 100%);
+  }
+
+  .tpsa-schedule-grid-cell-holiday {
+    background: linear-gradient(180deg, #fecaca 0%, #f87171 100%);
   }
 
   .tpsa-teacher-row:has(.tpsa-schedule-grid-wrap) {

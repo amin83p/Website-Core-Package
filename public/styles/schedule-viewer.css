@@ -3091,6 +3091,26 @@ body.modal-open #scheduleContainer .schedule-admin-week-rail-inner {
 .schedule-class-picker-item:focus .schedule-class-picker-item-chevron {
     color: #2563eb;
 }
+.schedule-class-picker-item--disabled,
+.schedule-class-picker-item--disabled:hover,
+.schedule-class-picker-item--disabled:focus {
+    opacity: 0.72;
+    cursor: not-allowed;
+    border-color: #e2e8f0;
+    box-shadow: none;
+    transform: none;
+    background: #f8fafc;
+}
+.schedule-class-picker-item--disabled .schedule-class-picker-item-icon {
+    background: #f1f5f9;
+    color: #94a3b8;
+    border-color: #e2e8f0;
+}
+.schedule-class-picker-chip--muted {
+    background: #fff7ed;
+    border-color: #fed7aa;
+    color: #9a3412;
+}
 .schedule-class-picker-empty,
 .schedule-class-picker-loading {
     border: 1px dashed #cbd5e1;

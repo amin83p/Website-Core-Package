@@ -15,6 +15,17 @@
         let scheduleStageClassPickerItems = [];
         let scheduleClassPickerModalInstance = null;
         let scheduleClassPickerPickHandler = null;
+        let scheduleClassPickerFlowOptions = null;
+        let stagingPersonOverride = null;
+
+        function resolveStagingActivePerson() {
+            if (stagingPersonOverride?.id) return stagingPersonOverride;
+            return deps.activeSchedulePerson();
+        }
+
+        function clearStagingPersonOverride() {
+            stagingPersonOverride = null;
+        }
     
         function nearestScheduleStageDurationChip(hours) {
             const value = Number(hours || 0);
@@ -40,6 +51,29 @@
             const calendarModal = document.getElementById('sessionEnrollmentCalendarModal');
             return calendarModal?.querySelector('#sessionEnrollmentStageModal')
                 || document.getElementById('sessionEnrollmentStageModal');
+        }
+
+        function hideScheduleBootstrapModalAsync(modalEl) {
+            if (!modalEl || !modalEl.classList.contains('show')) return Promise.resolve();
+            return new Promise((resolve) => {
+                modalEl.addEventListener('hidden.bs.modal', () => resolve(), { once: true });
+                deps.hideBootstrapModal?.(modalEl);
+            });
+        }
+
+        function bindSessionEnrollmentCalendarStackRaise() {
+            const el = document.getElementById('sessionEnrollmentCalendarModal');
+            const stack = global.SchoolModalStack;
+            if (!el) return;
+            if (stack?.mountModalToBody) stack.mountModalToBody(el);
+            if (el.dataset.scheduleCalendarStackBound === '1') return;
+            el.dataset.scheduleCalendarStackBound = '1';
+            el.addEventListener('hidden.bs.modal', () => {
+                stack?.clearRaise?.(el);
+            });
+            el.addEventListener('shown.bs.modal', () => {
+                stack?.raiseAboveOpenModals?.(el);
+            });
         }
     
         function hideScheduleStageModal() {
@@ -484,13 +518,42 @@
             </button>`;
         }
 
-        function renderScheduleClassPickerItem(item) {
+        function classPickerItemHasRequiredProgram(item, requiredProgramId) {
+            const required = String(requiredProgramId || '').trim();
+            if (!required) return true;
+            const ids = Array.isArray(item?.allowedProgramIds) ? item.allowedProgramIds : [];
+            return ids.some((id) => String(id || '').trim() === required);
+        }
+
+        function scheduleClassPickerRenderOptionsFromFlow(options = {}) {
+            const requiredProgramId = String(options.requiredProgramId || '').trim();
+            return requiredProgramId ? { requiredProgramId } : {};
+        }
+
+        function sortScheduleClassPickerItemsForDisplay(items, pickerRenderOptions = {}) {
+            const required = String(pickerRenderOptions.requiredProgramId || '').trim();
+            const list = Array.isArray(items) ? items.slice() : [];
+            if (!required) {
+                list.sort((a, b) => String(a?.title || a?.id || '').localeCompare(String(b?.title || b?.id || ''), undefined, { sensitivity: 'base' }));
+                return list;
+            }
+            return list.sort((a, b) => {
+                const aOk = classPickerItemHasRequiredProgram(a, required);
+                const bOk = classPickerItemHasRequiredProgram(b, required);
+                if (aOk !== bOk) return aOk ? -1 : 1;
+                return String(a?.title || a?.id || '').localeCompare(String(b?.title || b?.id || ''), undefined, { sensitivity: 'base' });
+            });
+        }
+
+        function renderScheduleClassPickerItem(item, pickerRenderOptions = {}) {
             const title = deps.escapeHtml(item.title || item.id);
             const code = String(item.code || '').trim();
             const program = String(item.programName || '').trim();
             const term = String(item.termLabel || '').trim();
             const dept = String(item.departmentName || '').trim();
             const mode = formatScheduleClassPickerMode(item.registrationMode);
+            const requiredProgramId = String(pickerRenderOptions.requiredProgramId || '').trim();
+            const selectable = classPickerItemHasRequiredProgram(item, requiredProgramId);
             const metaBits = [program, term, dept].filter(Boolean);
             const metaLine = metaBits.join(' · ');
             const searchBits = [item.title, item.code, item.id, program, term, dept, mode]
@@ -499,10 +562,16 @@
             const chips = [];
             if (code) chips.push(`<span class="schedule-class-picker-chip">${deps.escapeHtml(code)}</span>`);
             if (mode) chips.push(`<span class="schedule-class-picker-chip">${deps.escapeHtml(mode)}</span>`);
-            return `<button type="button" class="schedule-class-picker-item" role="option"
+            if (!selectable && requiredProgramId) {
+                chips.push('<span class="schedule-class-picker-chip schedule-class-picker-chip--muted">Program not on class</span>');
+            }
+            const disabledClass = selectable ? '' : ' schedule-class-picker-item--disabled';
+            const disabledAttrs = selectable ? '' : ' disabled aria-disabled="true" data-selectable="0"';
+            return `<button type="button" class="schedule-class-picker-item${disabledClass}" role="option"
               data-class-id="${deps.escapeHtml(item.id)}"
               data-class-title="${title}"
-              data-search="${deps.escapeHtml(searchBits.join(' ').toLowerCase())}">
+              data-selectable="${selectable ? '1' : '0'}"
+              data-search="${deps.escapeHtml(searchBits.join(' ').toLowerCase())}"${disabledAttrs}>
               <span class="schedule-class-picker-item-icon" aria-hidden="true"><i class="bi bi-easel-fill"></i></span>
               <span class="schedule-class-picker-item-main">
                 <span class="schedule-class-picker-item-title d-block">${title}</span>
@@ -561,6 +630,24 @@
             }
             return scheduleClassPickerModalInstance;
         }
+
+        function showScheduleClassPickerModal() {
+            const el = document.getElementById('scheduleClassPickerModal');
+            const instance = getScheduleClassPickerModal();
+            if (!el || !instance) return;
+            const stack = global.SchoolModalStack;
+            if (stack?.mountModalToBody) stack.mountModalToBody(el);
+            if (!el.dataset.schoolModalStackPickerBound) {
+                el.dataset.schoolModalStackPickerBound = '1';
+                el.addEventListener('hidden.bs.modal', () => {
+                    if (typeof stack?.clearRaise === 'function') stack.clearRaise(el);
+                });
+            }
+            el.addEventListener('shown.bs.modal', () => {
+                stack?.raiseAboveOpenModals?.(el);
+            }, { once: true });
+            instance.show();
+        }
     
         function bindScheduleClassPickerList() {
             const listEl = document.getElementById('scheduleClassPickerList');
@@ -570,6 +657,16 @@
             listEl.addEventListener('click', (event) => {
                 const item = event.target.closest('.schedule-class-picker-item');
                 if (!item) return;
+                if (item.getAttribute('data-selectable') === '0' || item.disabled) {
+                    if (typeof deps.uiAlert === 'function') {
+                        deps.uiAlert(
+                            'This class does not include the program from your availability check. Pick a highlighted class or create a new class with that program.',
+                            'Enroll students',
+                            { icon: 'info' }
+                        );
+                    }
+                    return;
+                }
                 const classId = String(item.getAttribute('data-class-id') || '').trim();
                 const picked = scheduleStageClassPickerItems.find((row) => String(row?.id || '').trim() === classId);
                 scheduleStageClassContext = {
@@ -597,6 +694,9 @@
                     item.classList.toggle('d-none', Boolean(q) && !hay.includes(q));
                 });
             });
+            document.getElementById('btn_scheduleClassPickerCreateClass')?.addEventListener('click', () => {
+                void handleScheduleClassPickerCreateClass();
+            });
         }
     
         function resolveScheduleStageClassFromActiveFilter() {
@@ -614,16 +714,31 @@
             };
         }
     
+        async function loadScheduleClassPickerItemsForPerson(personId, options = {}) {
+            const pid = String(personId || '').trim();
+            if (!pid) return [];
+            let items = await fetchInstructorClassesForPerson(pid);
+            if (options.rollingOnly === true) {
+                items = items.filter((item) => String(item?.registrationMode || '').trim().toLowerCase() === 'rolling');
+            }
+            return items;
+        }
+
         async function openScheduleClassPickerForCallback(options = {}) {
             const flowLabel = String(options.flowLabel || 'Enroll Students').trim() || 'Enroll Students';
-            const person = deps.activeSchedulePerson();
+            const overridePersonId = String(options.instructorPersonId || '').trim();
+            const overridePersonName = String(options.instructorDisplayName || '').trim();
+            const person = overridePersonId
+                ? { id: overridePersonId, name: overridePersonName || overridePersonId }
+                : deps.activeSchedulePerson();
             if (!person?.id) {
                 if (typeof deps.uiAlert === 'function') {
-                    deps.uiAlert(`Load a teacher schedule before continuing.`, flowLabel, { icon: 'info' });
+                    deps.uiAlert('Load a teacher schedule before continuing.', flowLabel, { icon: 'info' });
                 }
                 return;
             }
-            if (!deps.scheduleState.loadedPersonIds.has(person.id)) {
+            const requireLoaded = options.requireLoadedSchedule !== false && !overridePersonId;
+            if (requireLoaded && !deps.scheduleState.loadedPersonIds.has(person.id)) {
                 if (typeof deps.uiAlert === 'function') {
                     deps.uiAlert('Load the schedule first, then try again.', flowLabel, { icon: 'info' });
                 }
@@ -631,6 +746,7 @@
             }
             const onClassPicked = typeof options.onClassPicked === 'function' ? options.onClassPicked : null;
             if (!onClassPicked) return;
+            scheduleClassPickerFlowOptions = options;
             scheduleClassPickerPickHandler = () => {
                 const picked = scheduleStageClassContext
                     ? { ...scheduleStageClassContext }
@@ -638,6 +754,8 @@
                 if (picked) onClassPicked(picked);
             };
             bindScheduleClassPickerList();
+            const createBtn = document.getElementById('btn_scheduleClassPickerCreateClass');
+            if (createBtn) createBtn.classList.toggle('d-none', options.allowCreateClass !== true);
             const listEl = document.getElementById('scheduleClassPickerList');
             const emptyEl = document.getElementById('scheduleClassPickerEmpty');
             const searchEl = document.getElementById('scheduleClassPickerSearch');
@@ -651,27 +769,113 @@
             if (emptyEl) emptyEl.classList.add('d-none');
             if (searchEl) searchEl.value = '';
             const teacherName = String(person.name || person.id || '').trim();
+            const requiredProgramId = String(options.requiredProgramId || '').trim();
             if (subtitleEl) {
                 subtitleEl.textContent = String(options.subtitle || '').trim()
-                    || (teacherName
-                        ? `Active classes where ${teacherName} is an instructor.`
-                        : 'Choose a class to enroll students.');
+                    || (requiredProgramId
+                        ? `Classes where ${teacherName || 'this teacher'} is an instructor. Only classes that include the availability program can be selected.`
+                        : (teacherName
+                            ? `Active classes where ${teacherName} is an instructor.`
+                            : 'Choose a class to enroll students.'));
             }
             try {
-                const items = await fetchInstructorClassesForPerson(person.id);
+                const items = sortScheduleClassPickerItemsForDisplay(
+                    await loadScheduleClassPickerItemsForPerson(person.id, options),
+                    scheduleClassPickerRenderOptionsFromFlow(options)
+                );
+                const pickerRenderOptions = scheduleClassPickerRenderOptionsFromFlow(options);
                 scheduleStageClassPickerItems = items;
                 if (!items.length) {
                     listEl.innerHTML = '';
                     if (emptyEl) emptyEl.classList.remove('d-none');
                 } else {
                     if (emptyEl) emptyEl.classList.add('d-none');
-                    listEl.innerHTML = items.map((item) => renderScheduleClassPickerItem(item)).join('');
+                    listEl.innerHTML = items.map((item) => renderScheduleClassPickerItem(item, pickerRenderOptions)).join('');
                 }
-                getScheduleClassPickerModal()?.show();
+                showScheduleClassPickerModal();
             } catch (err) {
                 scheduleClassPickerPickHandler = null;
+                scheduleClassPickerFlowOptions = null;
                 if (typeof deps.uiAlert === 'function') {
                     deps.uiAlert(err.message || 'Unable to load classes.', flowLabel, { icon: 'error' });
+                }
+            }
+        }
+
+        async function handleScheduleClassPickerCreateClass() {
+            const opts = scheduleClassPickerFlowOptions || {};
+            const flowLabel = String(opts.flowLabel || 'Enroll Students').trim() || 'Enroll Students';
+            const overridePersonId = String(opts.instructorPersonId || '').trim();
+            const person = overridePersonId
+                ? { id: overridePersonId, name: String(opts.instructorDisplayName || '').trim() || overridePersonId }
+                : deps.activeSchedulePerson();
+            const teacherPersonId = String(person?.id || '').trim();
+            if (!teacherPersonId) {
+                if (typeof deps.uiAlert === 'function') {
+                    deps.uiAlert('A teacher is required to create a class.', flowLabel, { icon: 'info' });
+                }
+                return;
+            }
+            const modalApi = global.ClassCreateFromTemplateModal;
+            if (!modalApi || typeof modalApi.open !== 'function') {
+                if (typeof deps.uiAlert === 'function') {
+                    deps.uiAlert('Create class from template is not available.', flowLabel, { icon: 'warning' });
+                }
+                return;
+            }
+            getScheduleClassPickerModal()?.hide();
+            const createdId = await new Promise((resolve) => {
+                void modalApi.open({
+                    teacherPersonId,
+                    redirectOnSuccess: false,
+                    onSuccess: async (result) => {
+                        resolve(String(result?.classId || result?.id || '').trim() || null);
+                    }
+                });
+            });
+            if (!createdId) return;
+            const picked = {
+                classId: createdId,
+                classLabel: createdId,
+                title: createdId,
+                lifecycle: {},
+                cycleEndDate: '',
+                cycleStartDate: '',
+                registrationMode: 'rolling'
+            };
+            scheduleStageClassContext = {
+                classId: createdId,
+                classLabel: createdId,
+                lifecycle: {},
+                cycleEndDate: '',
+                cycleStartDate: '',
+                registrationMode: 'rolling'
+            };
+            const onClassPicked = typeof opts.onClassPicked === 'function' ? opts.onClassPicked : null;
+            if (onClassPicked) {
+                scheduleClassPickerFlowOptions = null;
+                scheduleClassPickerPickHandler = null;
+                onClassPicked(picked);
+                return;
+            }
+            const listEl = document.getElementById('scheduleClassPickerList');
+            const emptyEl = document.getElementById('scheduleClassPickerEmpty');
+            try {
+                const items = await loadScheduleClassPickerItemsForPerson(teacherPersonId, opts);
+                scheduleStageClassPickerItems = items;
+                if (listEl) {
+                    if (!items.length) {
+                        listEl.innerHTML = '';
+                        emptyEl?.classList.remove('d-none');
+                    } else {
+                        emptyEl?.classList.add('d-none');
+                        listEl.innerHTML = items.map((item) => renderScheduleClassPickerItem(item)).join('');
+                    }
+                }
+                showScheduleClassPickerModal();
+            } catch (err) {
+                if (typeof deps.uiAlert === 'function') {
+                    deps.uiAlert(err.message || 'Unable to refresh classes.', flowLabel, { icon: 'error' });
                 }
             }
         }
@@ -746,7 +950,7 @@
                     if (emptyEl) emptyEl.classList.add('d-none');
                     listEl.innerHTML = items.map((item) => renderScheduleClassPickerItem(item)).join('');
                 }
-                getScheduleClassPickerModal()?.show();
+                showScheduleClassPickerModal();
             } catch (err) {
                 if (typeof deps.uiAlert === 'function') deps.uiAlert(err.message || 'Unable to load classes.', 'Stage Sessions', { icon: 'error' });
             }
@@ -768,7 +972,7 @@
         function mapStagedSessionsToScheduleEvents(sessions, classMeta = {}, attemptId = '') {
             const classId = String(classMeta.classId || '').trim();
             const className = String(classMeta.classLabel || classMeta.className || classId || 'Class').trim();
-            const person = deps.activeSchedulePerson();
+            const person = resolveStagingActivePerson();
             const role = deps.selectedScheduleRole() || 'teacher';
             const roleLabel = role === 'staff' ? 'Staff' : (role === 'student' ? 'Student' : 'Teacher');
             const resolvedAttemptId = String(attemptId || '').trim();
@@ -1311,7 +1515,7 @@
 
         let reviewClassScheduleOpenOptions = { filterNoEnrollmentOnly: false };
 
-        function openPartialStagedSessionsReviewModal({
+        async function openPartialStagedSessionsReviewModal({
             sessionsToCreate,
             stagingAttempts,
             startDate,
@@ -1319,7 +1523,8 @@
             viewRange,
             applyToTimelineFirst,
             partialClassScheduleReview,
-            filterNoEnrollmentOnly
+            filterNoEnrollmentOnly,
+            onReviewClose
         } = {}) {
             const classId = scheduleStageClassContext?.classId;
             if (!classId) return false;
@@ -1327,7 +1532,9 @@
                 if (typeof deps.uiAlert === 'function') deps.uiAlert('Calendar modal is not available on this page.', 'Review staged sessions', { icon: 'warning' });
                 return false;
             }
-            const person = deps.activeSchedulePerson();
+            await hideScheduleBootstrapModalAsync(document.getElementById('scheduleEnrollQueueModal'));
+            bindSessionEnrollmentCalendarStackRaise();
+            const person = resolveStagingActivePerson();
             const sessions = Array.isArray(sessionsToCreate) ? sessionsToCreate : [];
             const attempts = Array.isArray(stagingAttempts) ? stagingAttempts : [];
             const stagedPaddingOptions = typeof deps.getStagedViewPaddingRangeOptions === 'function'
@@ -1345,14 +1552,23 @@
                 classId, allClassesReview, filterNoEnrollmentOnly
             });
             const conflictScheduleEvents = collectScheduleConflictSessionsForPerson(person?.id || '');
-            const onClose = typeof deps.promptNavigateToPartialModalWeek === 'function'
+            const defaultOnClose = typeof deps.promptNavigateToPartialModalWeek === 'function'
                 ? deps.promptNavigateToPartialModalWeek
                 : (closeInfo) => {
                     const date = (closeInfo && typeof closeInfo === 'object')
                         ? (closeInfo.anchorDate || closeInfo.firstStagedDate)
                         : closeInfo;
-                    deps.focusScheduleTimelineOnFirstStagedSession(date);
+                    if (typeof deps.focusScheduleTimelineOnFirstStagedSession === 'function') {
+                        deps.focusScheduleTimelineOnFirstStagedSession(date);
+                    }
                 };
+            const onClose = (closeInfo) => {
+                try {
+                    defaultOnClose(closeInfo);
+                } finally {
+                    if (typeof onReviewClose === 'function') onReviewClose();
+                }
+            };
             window.SessionEnrollmentCalendarModal.open({
                 mode: 'scheduleReview',
                 reviewKind: partialClassScheduleReview ? 'class' : 'staged',
@@ -1375,7 +1591,8 @@
                 onExtendLoadedWeek: partialClassScheduleReview ? async ({ direction, startDate: modalStart, endDate: modalEnd }) => {
                     const core = deps.scheduleCalendarCore;
                     const fetchFn = deps.fetchPersonScheduleEventsForRange;
-                    if (!person?.id || !core?.mondayOfWeek || !core?.addDaysIso || typeof fetchFn !== 'function') {
+                    const reviewPerson = resolveStagingActivePerson();
+                    if (!reviewPerson?.id || !core?.mondayOfWeek || !core?.addDaysIso || typeof fetchFn !== 'function') {
                         throw new Error('Unable to load more weeks for this review.');
                     }
                     const start = core.normalizeDateOnly(modalStart);
@@ -1396,7 +1613,7 @@
                         sliceEnd = core.addDaysIso(sliceStart, 6);
                         nextEnd = sliceEnd;
                     }
-                    await fetchFn(person, {
+                    await fetchFn(reviewPerson, {
                         startDate: sliceStart,
                         endDate: sliceEnd,
                         updatePageDateRange: false,
@@ -1406,6 +1623,129 @@
                 } : null
             });
             return true;
+        }
+
+        function openTeacherAvailabilityTpsaStageFlow({
+            teacherPersonId = '',
+            teacherDisplayName = '',
+            classMeta = {},
+            availabilityContext = {}
+        } = {}) {
+            const classId = String(classMeta?.classId || classMeta?.id || '').trim();
+            const personId = String(teacherPersonId || '').trim();
+            if (!classId || !personId) return false;
+            const ctx = availabilityContext && typeof availabilityContext === 'object' ? availabilityContext : {};
+            const dates = (Array.isArray(ctx.displayDates) && ctx.displayDates.length)
+                ? ctx.displayDates.map((d) => String(d || '').trim()).filter(Boolean)
+                : (Array.isArray(ctx.occurrenceDates) ? ctx.occurrenceDates : [])
+                    .map((d) => String(d || '').trim()).filter(Boolean);
+            if (!dates.length) {
+                if (typeof deps.uiAlert === 'function') {
+                    deps.uiAlert('No class days are available to stage from the availability check.', 'Enroll students', { icon: 'info' });
+                }
+                return false;
+            }
+            void (async () => {
+                await hideScheduleBootstrapModalAsync(document.getElementById('scheduleEnrollQueueModal'));
+                scheduleStageClassContext = {
+                    classId,
+                    classLabel: String(classMeta?.classLabel || classMeta?.title || classId).trim(),
+                    lifecycle: classMeta?.lifecycle || {},
+                    cycleEndDate: String(classMeta?.cycleEndDate || classMeta?.lifecycle?.cycleEndDate || '').trim(),
+                    cycleStartDate: String(classMeta?.cycleStartDate || classMeta?.lifecycle?.cycleStartDate || '').trim(),
+                    registrationMode: String(classMeta?.registrationMode || classMeta?.lifecycle?.registrationMode || '').trim()
+                };
+                stagingPersonOverride = {
+                    id: personId,
+                    name: String(teacherDisplayName || '').trim() || personId
+                };
+                const firstDate = dates[0];
+                const lastDate = dates[dates.length - 1];
+                const startTime = String(ctx.startTime || '').trim();
+                const durationMinutes = Math.max(0, Math.round(Number(ctx.durationMinutes) || 0));
+                const durationHours = durationMinutes >= 15
+                    ? durationMinutes / 60
+                    : nearestScheduleStageDurationChip(1);
+                const weekdaySet = new Set();
+                const core = deps.scheduleCalendarCore;
+                dates.forEach((date) => {
+                    if (!core?.parseAnchorDate) return;
+                    const parsed = core.parseAnchorDate(date);
+                    if (parsed?.getDay != null) weekdaySet.add(parsed.getDay());
+                });
+                const weekdays = weekdaySet.size
+                    ? Array.from(weekdaySet).sort((a, b) => a - b)
+                    : SCHEDULE_STAGE_DEFAULT_WEEKDAYS.slice();
+                openScheduleStageModal({
+                    date: firstDate,
+                    startTime24: startTime || '09:00',
+                    durationHours,
+                    weekdays,
+                    count: dates.length,
+                    limitMode: 'count',
+                    throughDate: lastDate,
+                    skipHolidays: ctx.skipHolidays !== false,
+                    tpsaAvailabilityDates: dates,
+                    tpsaSkipHolidays: ctx.skipHolidays === true,
+                    tpsaHolidayDates: Array.isArray(ctx.holidayDates) ? ctx.holidayDates : [],
+                    prefill: {
+                        enrollmentCapMode: 'session_cap',
+                        startDate: firstDate,
+                        endDate: lastDate,
+                        targetSessionCount: dates.length,
+                        durationHours
+                    }
+                });
+                const stageEl = getScheduleStageModalEl();
+                if (stageEl) {
+                    stageEl.style.setProperty('z-index', '1200', 'important');
+                }
+            })();
+            return true;
+        }
+
+        function openTeacherAvailabilityStagedReview({
+            teacherPersonId = '',
+            teacherDisplayName = '',
+            classMeta = {},
+            sessionsToCreate = [],
+            startDate = '',
+            endDate = ''
+        } = {}) {
+            const classId = String(classMeta?.classId || classMeta?.id || '').trim();
+            if (!classId) return false;
+            const personId = String(teacherPersonId || '').trim();
+            if (!personId) return false;
+            scheduleStageClassContext = {
+                classId,
+                classLabel: String(classMeta?.classLabel || classMeta?.title || classId).trim(),
+                lifecycle: classMeta?.lifecycle || {},
+                cycleEndDate: String(classMeta?.cycleEndDate || classMeta?.lifecycle?.cycleEndDate || '').trim(),
+                cycleStartDate: String(classMeta?.cycleStartDate || classMeta?.lifecycle?.cycleStartDate || '').trim(),
+                registrationMode: String(classMeta?.registrationMode || classMeta?.lifecycle?.registrationMode || '').trim()
+            };
+            stagingPersonOverride = {
+                id: personId,
+                name: String(teacherDisplayName || '').trim() || personId
+            };
+            const sessions = Array.isArray(sessionsToCreate) ? sessionsToCreate : [];
+            const stagedPaddingOptions = typeof deps.getStagedViewPaddingRangeOptions === 'function'
+                ? deps.getStagedViewPaddingRangeOptions()
+                : {};
+            const paddedRange = deps.scheduleCalendarCore?.computeStagedSessionsViewRange
+                ? deps.scheduleCalendarCore.computeStagedSessionsViewRange(sessions, { ...stagedPaddingOptions })
+                : { startDate, endDate };
+            const rangeStart = String(paddedRange?.startDate || startDate || '').trim();
+            const rangeEnd = String(paddedRange?.endDate || endDate || '').trim();
+            return openPartialStagedSessionsReviewModal({
+                sessionsToCreate: sessions,
+                stagingAttempts: [],
+                startDate: rangeStart,
+                endDate: rangeEnd,
+                viewRange: paddedRange,
+                applyToTimelineFirst: false,
+                onReviewClose: () => clearStagingPersonOverride()
+            });
         }
 
         function openReviewStagedSessionsForCurrentClass() {
@@ -1477,7 +1817,7 @@
                     if (emptyEl) emptyEl.classList.add('d-none');
                     listEl.innerHTML = items.map((item) => renderScheduleClassPickerItem(item)).join('');
                 }
-                getScheduleClassPickerModal()?.show();
+                showScheduleClassPickerModal();
             } catch (err) {
                 scheduleClassPickerPickHandler = null;
                 if (typeof deps.uiAlert === 'function') deps.uiAlert(err.message || 'Unable to load classes.', 'Review staged sessions', { icon: 'error' });
@@ -1726,7 +2066,7 @@
                     const allItem = classIds.length > 1 ? renderScheduleClassPickerAllClassesItem() : '';
                     listEl.innerHTML = `${allItem}${items.map((item) => renderScheduleClassPickerItem(item)).join('')}`;
                 }
-                getScheduleClassPickerModal()?.show();
+                showScheduleClassPickerModal();
             } catch (err) {
                 scheduleClassPickerPickHandler = null;
                 if (typeof deps.uiAlert === 'function') deps.uiAlert(err.message || 'Unable to load classes.', 'Review class schedule', { icon: 'error' });
@@ -1812,6 +2152,72 @@
     
         async function commitScheduleStageCreate() {
             if (!scheduleStageContext || !scheduleStageClassContext?.classId) return;
+            const tpsaDates = (Array.isArray(scheduleStageContext.tpsaAvailabilityDates)
+                ? scheduleStageContext.tpsaAvailabilityDates
+                : []).map((d) => String(d || '').trim()).filter(Boolean);
+            if (tpsaDates.length) {
+                const stageStartTime = readScheduleStageStartTime();
+                if (!stageStartTime) {
+                    if (typeof deps.uiAlert === 'function') deps.uiAlert('Choose a session start time.', 'Stage Sessions', { icon: 'info' });
+                    return;
+                }
+                const form = readScheduleStageFormValues();
+                if (!form.durationHours || form.durationHours <= 0) {
+                    if (typeof deps.uiAlert === 'function') deps.uiAlert('Choose a session length.', 'Stage Sessions', { icon: 'info' });
+                    return;
+                }
+                const buildFn = global.MasterScheduleEnrollStudents?.buildStagedSessionsFromTpsaDates;
+                if (typeof buildFn !== 'function') {
+                    if (typeof deps.uiAlert === 'function') deps.uiAlert('Unable to build staged sessions.', 'Stage Sessions', { icon: 'warning' });
+                    return;
+                }
+                const sessions = buildFn({
+                    displayDates: tpsaDates,
+                    holidayDates: scheduleStageContext.tpsaHolidayDates,
+                    skipHolidays: scheduleStageContext.tpsaSkipHolidays === true,
+                    startTime: stageStartTime,
+                    durationMinutes: Math.round(form.durationHours * 60)
+                }, {
+                    classId: scheduleStageClassContext.classId,
+                    classLabel: scheduleStageClassContext.classLabel
+                });
+                if (!sessions.length) {
+                    if (typeof deps.uiAlert === 'function') {
+                        deps.uiAlert('No sessions could be staged for the availability dates.', 'Stage Sessions', { icon: 'warning' });
+                    }
+                    return;
+                }
+                const stagedPaddingOptions = typeof deps.getStagedViewPaddingRangeOptions === 'function'
+                    ? deps.getStagedViewPaddingRangeOptions()
+                    : {};
+                const paddedRange = deps.scheduleCalendarCore?.computeStagedSessionsViewRange
+                    ? deps.scheduleCalendarCore.computeStagedSessionsViewRange(sessions, { ...stagedPaddingOptions })
+                    : { startDate: tpsaDates[0], endDate: tpsaDates[tpsaDates.length - 1] };
+                const attemptId = createStagingAttemptId();
+                const sessionsWithAttempt = sessions.map((row) => ({ ...row, stagingAttemptId: attemptId }));
+                const stagingAttempts = [createDraftBatch({
+                    attemptId,
+                    classId: scheduleStageClassContext.classId,
+                    classLabel: scheduleStageClassContext.classLabel,
+                    stageParams: {
+                        durationHours: form.durationHours,
+                        startTime: stageStartTime,
+                        tpsaAvailabilityDates: tpsaDates
+                    },
+                    sessionIds: sessions.map((row) => row.sessionId)
+                })];
+                hideScheduleStageModal();
+                await openPartialStagedSessionsReviewModal({
+                    sessionsToCreate: sessionsWithAttempt,
+                    stagingAttempts,
+                    startDate: paddedRange.startDate,
+                    endDate: paddedRange.endDate,
+                    viewRange: paddedRange,
+                    applyToTimelineFirst: true,
+                    onReviewClose: () => clearStagingPersonOverride()
+                });
+                return;
+            }
             const form = readScheduleStageFormValues();
             if (!form.weekdays.length) {
                 if (typeof deps.uiAlert === 'function') deps.uiAlert('Select at least one weekday.', 'Stage Sessions', { icon: 'info' });
@@ -3197,7 +3603,9 @@
       openReviewStagedSessionsModal,
       openReviewClassScheduleModal,
       openScheduleClassPickerForCallback,
-      openScheduleStageModalForClass
+      openScheduleStageModalForClass,
+      openTeacherAvailabilityStagedReview,
+      openTeacherAvailabilityTpsaStageFlow
     };
   }
 

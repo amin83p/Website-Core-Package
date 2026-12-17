@@ -60,6 +60,7 @@ test('personSchedule loads enroll students modals and client scripts for admin v
 test('master schedule viewer wires enroll students rail handler', () => {
   const viewer = read('public/scripts/masterScheduleViewer.js');
   const enroll = read('public/scripts/masterScheduleEnrollStudents.js');
+  const staging = read('public/scripts/masterScheduleViewerStaging.js');
   const draftWork = read('public/scripts/masterScheduleDraftSaveWork.js');
   assert.match(viewer, /installMasterScheduleEnrollStudents/);
   assert.match(viewer, /bindEnrollStudentsRail/);
@@ -85,6 +86,15 @@ test('master schedule viewer wires enroll students rail handler', () => {
   assert.match(enroll, /draftPendingOnly/);
   assert.match(draftWork, /resolvePendingEnrollmentStudentLabel/);
   assert.match(enroll, /openScheduleClassPickerForEnroll/);
+  assert.match(enroll, /startFromTeacherAvailability/);
+  assert.match(enroll, /prepareScheduleTeacherForAvailabilityEnroll/);
+  assert.match(viewer, /prepareScheduleTeacherForAvailabilityEnroll/);
+  assert.match(enroll, /hideTeacherProgramSlotAvailabilityPreservingResults/);
+  assert.match(enroll, /buildStagedSessionsFromTpsaDates/);
+  assert.match(enroll, /openTeacherAvailabilityTpsaStageFlow/);
+  assert.match(enroll, /btn_scheduleEnrollQueueTpsaStage/);
+  assert.match(viewer, /openTeacherAvailabilityTpsaStageFlow/);
+  assert.match(staging, /tpsaAvailabilityDates/);
   assert.match(viewer, /linkClassOnlyPendingEnrollmentsToStagedSessions/);
   assert.doesNotMatch(enroll, /Select at least two class sessions/);
   assert.match(viewer, /applyScheduleSessionChangesInView[\s\S]*installMasterScheduleEnrollStudents/);
@@ -94,6 +104,21 @@ test('staging save opens draft work selection modal instead of inline commit', (
   const staging = read('public/scripts/masterScheduleViewerStaging.js');
   assert.match(staging, /MasterScheduleDraftSaveWork\.openSaveDraftWorkModal/);
   assert.doesNotMatch(staging, /pendingEnrollments:\s*pendingEnrollments/);
+});
+
+test('class picker supports teacher availability enroll overrides', () => {
+  const staging = read('public/scripts/masterScheduleViewerStaging.js');
+  const pickerView = read('MVC/views/school/schedule/partials/scheduleClassPickerModal.ejs');
+  const enrollModals = read('MVC/views/school/schedule/partials/scheduleEnrollStudentsModals.ejs');
+  assert.match(staging, /instructorPersonId/);
+  assert.match(staging, /requiredProgramId/);
+  assert.match(read('packages/school/MVC/controllers/school/scheduleController.js'), /allowedProgramIds/);
+  assert.match(staging, /schedule-class-picker-item--disabled/);
+  assert.match(staging, /requireLoadedSchedule/);
+  assert.match(staging, /allowCreateClass/);
+  assert.match(staging, /openTeacherAvailabilityStagedReview/);
+  assert.match(pickerView, /btn_scheduleClassPickerCreateClass/);
+  assert.match(enrollModals, /btn_scheduleEnrollQueueTpsaStage/);
 });
 
 test('staged save orchestration is wired for admin master schedule', () => {

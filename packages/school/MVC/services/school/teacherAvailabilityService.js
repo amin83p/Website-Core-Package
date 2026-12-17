@@ -138,6 +138,25 @@ function resolveOccurrenceDates({
   return out;
 }
 
+function resolveGridDisplayDates({
+  startDate = '',
+  endDate = '',
+  limitMode = 'endDate',
+  occurrenceDates = [],
+  weekdays = []
+} = {}) {
+  const dates = Array.isArray(occurrenceDates) ? occurrenceDates.filter(Boolean) : [];
+  const mode = String(limitMode || 'endDate').trim() === 'count' ? 'count' : 'endDate';
+  if (mode === 'count') {
+    if (!dates.length) return [];
+    return listDatesForWeekdays(dates[0], dates[dates.length - 1], weekdays);
+  }
+  const rangeStart = normalizeDateOnly(startDate);
+  const rangeEnd = normalizeDateOnly(endDate);
+  if (!rangeStart || !rangeEnd || rangeStart > rangeEnd) return [];
+  return listDatesForWeekdays(rangeStart, rangeEnd, weekdays);
+}
+
 async function fetchHolidayDateSetInRange({ startDate = '', endDate = '', reqUser = null } = {}) {
   const start = normalizeDateOnly(startDate);
   const end = normalizeDateOnly(endDate) || start;
@@ -233,7 +252,23 @@ function buildTeacherWindowBusyByDate({
     const busyIntervals = teacherDayMap.get(`${personId}::${date}`) || [];
     out[date] = chunks.map((chunk) => {
       const conflict = computeBusyMinutesInWindow(chunk.startMin, chunk.endMin, busyIntervals);
-      return conflict > 0;
+      if (conflict <= 0) return { busy: false, departments: [] };
+      const departments = new Set();
+      busyIntervals.forEach((row) => {
+        const s = schedulingTimePolicyService.timeToMinutes(row?.startTime || row?.start);
+        const e = schedulingTimePolicyService.timeToMinutes(row?.endTime || row?.end);
+        if (!Number.isFinite(s) || !Number.isFinite(e) || s >= e) return;
+        const overlap = schedulingTimePolicyService.intersectIntervalMinutes(
+          chunk.startMin,
+          chunk.endMin,
+          s,
+          e
+        );
+        if (overlap <= 0) return;
+        const dept = String(row?.departmentName || '').trim();
+        if (dept) departments.add(dept);
+      });
+      return { busy: true, departments: Array.from(departments).sort((a, b) => a.localeCompare(b)) };
     });
   });
   return out;
@@ -370,7 +405,10 @@ async function buildTeacherDayBusyMap({ orgId, startDate, endDate, reqUser, pers
         if (personFilterSet && !personFilterSet.has(personId)) return;
         const key = `${personId}::${date}`;
         if (!teacherDayMap.has(key)) teacherDayMap.set(key, []);
-        teacherDayMap.get(key).push({ startTime, endTime });
+        const departmentName = String(
+          sourceClassRow?.deliveryDepartmentName || sourceClassRow?.departmentName || ''
+        ).trim();
+        teacherDayMap.get(key).push({ startTime, endTime, departmentName });
       });
     });
   });
@@ -545,16 +583,17 @@ async function evaluateTeachersProgramSlotAvailability({
 
   let blockedList = Array.isArray(blockedDates) ? blockedDates : [];
   const shouldSkipHolidays = skipHolidays !== false && skipHolidays !== 0 && skipHolidays !== 'false';
+  let holidayDateSet = new Set();
   if (shouldSkipHolidays) {
     const holidayRangeEnd = resolvedLimitMode === 'endDate'
       ? rangeEndInput
       : addDaysIso(rangeStart, SLOT_OCCURRENCE_COUNT_SCAN_DAYS);
-    const holidaySet = await fetchHolidayDateSetInRange({
+    holidayDateSet = await fetchHolidayDateSetInRange({
       startDate: rangeStart,
       endDate: holidayRangeEnd,
       reqUser
     });
-    blockedList = Array.from(new Set([...blockedList, ...holidaySet]));
+    blockedList = Array.from(new Set([...blockedList, ...holidayDateSet]));
   }
 
   const occurrenceDates = resolveOccurrenceDates({
@@ -571,6 +610,14 @@ async function evaluateTeachersProgramSlotAvailability({
     throw error;
   }
   const rangeEnd = occurrenceDates[occurrenceDates.length - 1];
+  const displayDates = resolveGridDisplayDates({
+    startDate: rangeStart,
+    endDate: resolvedLimitMode === 'endDate' ? rangeEndInput : rangeEnd,
+    limitMode: resolvedLimitMode,
+    occurrenceDates,
+    weekdays
+  });
+  const holidayDates = displayDates.filter((date) => holidayDateSet.has(date));
   if (occurrenceDates.length > SLOT_AVAILABILITY_MAX_RANGE_DAYS) {
     const error = new Error(`Date range is too long (max ${SLOT_AVAILABILITY_MAX_RANGE_DAYS} class days).`);
     error.statusCode = 400;
@@ -666,7 +713,7 @@ async function evaluateTeachersProgramSlotAvailability({
     };
     if (slot.evaluationMode === 'dayWindow') {
       rowPayload.windowBusyByDate = buildTeacherWindowBusyByDate({
-        occurrenceDates,
+        occurrenceDates: displayDates,
         teacherDayMap,
         personId,
         windowTimeChunks
@@ -698,6 +745,8 @@ async function evaluateTeachersProgramSlotAvailability({
     endTime: slot.endTime,
     durationMinutes: slot.durationMinutes,
     occurrenceDates,
+    displayDates,
+    holidayDates,
     windowChunkMinutes: slot.evaluationMode === 'dayWindow' ? SLOT_DAY_WINDOW_CHUNK_MINUTES : null,
     windowTimeChunks: slot.evaluationMode === 'dayWindow'
       ? windowTimeChunks.map((row) => ({ startTime: row.startTime, endTime: row.endTime }))
@@ -713,6 +762,7 @@ module.exports = {
   listDatesInclusive,
   listDatesForWeekdays,
   resolveOccurrenceDates,
+  resolveGridDisplayDates,
   normalizeWeekdaySet,
   computeBusyMinutesInWindow,
   resolveProposedSlotWindow,

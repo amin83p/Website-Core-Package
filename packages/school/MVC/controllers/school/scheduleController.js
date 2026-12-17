@@ -3867,7 +3867,13 @@ function isActiveClassForSchedulePicker(classRow = {}) {
 }
 
 function buildScheduleClassPickerItem(classRow = {}, departmentCodeById = new Map()) {
-    const programTerm = Array.isArray(classRow?.allowedProgramTerms) ? classRow.allowedProgramTerms[0] : null;
+    const programTerms = Array.isArray(classRow?.allowedProgramTerms) ? classRow.allowedProgramTerms : [];
+    const programTerm = programTerms[0] || null;
+    const allowedProgramIds = [];
+    programTerms.forEach((row) => {
+        const programId = normalizeId(row?.programId);
+        if (programId && !allowedProgramIds.includes(programId)) allowedProgramIds.push(programId);
+    });
     const subject = Array.isArray(classRow?.curriculum?.subjects) ? classRow.curriculum.subjects[0] : null;
     const termLabel = [programTerm?.termCode, programTerm?.termName].filter(Boolean).join(' - ');
     const lifecycle = buildClassLifecycleSnapshot(classRow);
@@ -3877,6 +3883,7 @@ function buildScheduleClassPickerItem(classRow = {}, departmentCodeById = new Ma
         code: String(classRow?.code || subject?.code || '').trim(),
         status: String(classRow?.status || '').trim(),
         programName: String(programTerm?.programName || '').trim(),
+        allowedProgramIds,
         termLabel: String(termLabel || '').trim(),
         departmentCode: timesheetSessionStudentLabelService.resolveDepartmentCode(classRow, departmentCodeById),
         departmentName: String(classRow?.deliveryDepartmentName || '').trim(),

@@ -2095,10 +2095,15 @@
     let openReviewClassScheduleModal = function openReviewClassScheduleModal() {};
     let openScheduleClassPickerForEnroll = function openScheduleClassPickerForEnroll() {};
     let openScheduleStageModalForClass = function openScheduleStageModalForClass() {};
+    let openTeacherAvailabilityStagedReview = function openTeacherAvailabilityStagedReview() { return false; };
+    let openTeacherAvailabilityTpsaStageFlow = function openTeacherAvailabilityTpsaStageFlow() { return false; };
     let commitStagedSessionsForClass = null;
     let scheduleAdminUi = null;
 
-    if (canDragCreateSessions && global.MasterScheduleViewerStaging && typeof global.MasterScheduleViewerStaging.install === 'function') {
+    const shouldInstallScheduleStaging = (canDragCreateSessions || canSelectAnyPerson)
+      && global.MasterScheduleViewerStaging
+      && typeof global.MasterScheduleViewerStaging.install === 'function';
+    if (shouldInstallScheduleStaging) {
       const stagingDeps = {
         escapeHtml, scheduleState, uiAlert, uiConfirm, scheduleCalendarCore,
         setDateRangeFromIso, setActiveRangeChip, schedulePersistDraftBackup,
@@ -2181,6 +2186,12 @@
         }
         if (typeof stagingExports.openScheduleStageModalForClass === 'function') {
             openScheduleStageModalForClass = stagingExports.openScheduleStageModalForClass;
+        }
+        if (typeof stagingExports.openTeacherAvailabilityStagedReview === 'function') {
+            openTeacherAvailabilityStagedReview = stagingExports.openTeacherAvailabilityStagedReview;
+        }
+        if (typeof stagingExports.openTeacherAvailabilityTpsaStageFlow === 'function') {
+            openTeacherAvailabilityTpsaStageFlow = stagingExports.openTeacherAvailabilityTpsaStageFlow;
         }
       }
     }
@@ -5715,13 +5726,26 @@
         if (backdropEl) backdropEl.style.zIndex = String(backdropZ);
     }
 
+    function bindScheduleBootstrapModalStackClear(modalEl) {
+        if (!modalEl || modalEl.dataset.scheduleBootstrapModalStackBound === '1') return;
+        modalEl.dataset.scheduleBootstrapModalStackBound = '1';
+        modalEl.addEventListener('hidden.bs.modal', () => {
+            global.SchoolModalStack?.clearRaise?.(modalEl);
+        });
+    }
+
     function showScheduleBootstrapModal(modalEl) {
         if (!modalEl || !window.bootstrap?.Modal) return;
-        if (isSessionEnrollmentCalendarModalOpen()) {
-            modalEl.addEventListener('shown.bs.modal', () => {
+        const stack = global.SchoolModalStack;
+        if (stack?.mountModalToBody) stack.mountModalToBody(modalEl);
+        bindScheduleBootstrapModalStackClear(modalEl);
+        modalEl.addEventListener('shown.bs.modal', () => {
+            if (isSessionEnrollmentCalendarModalOpen()) {
                 elevateScheduleChildModalAboveEnrollmentCalendar(modalEl);
-            }, { once: true });
-        }
+            } else if (typeof stack?.raiseAboveOpenModals === 'function') {
+                stack.raiseAboveOpenModals(modalEl);
+            }
+        }, { once: true });
         window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
     }
 
@@ -6592,6 +6616,71 @@
             startDate: document.getElementById('sch_startDate')?.value || '',
             endDate: document.getElementById('sch_endDate')?.value || ''
         };
+    }
+
+    function applyScheduleDateRange(startDate, endDate) {
+        const startEl = document.getElementById('sch_startDate');
+        const endEl = document.getElementById('sch_endDate');
+        const start = String(startDate || '').trim();
+        const end = String(endDate || '').trim();
+        if (!start || !end || !startEl || !endEl) return false;
+        const changed = startEl.value !== start || endEl.value !== end;
+        startEl.value = start;
+        endEl.value = end;
+        if (changed) {
+            resetScheduleActiveClassFilter();
+            clearLoadedSchedules();
+            queueScheduleWorkspaceAutoPersist();
+        }
+        updateScheduleDateRangeSaveButtonState();
+        return true;
+    }
+
+    function focusSchedulePersonTab(personId) {
+        const id = String(personId || '').trim();
+        if (!id) return;
+        renderSchedulePersonTabs();
+        const tab = document.querySelector(`[data-schedule-person-tab="${CSS.escape(id)}"]`);
+        if (!tab) return;
+        tab.focus({ preventScroll: false });
+        tab.closest('.schedule-person-tab-wrap')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+
+    async function prepareScheduleTeacherForAvailabilityEnroll(options = {}) {
+        const personId = String(options.personId || '').trim();
+        const displayName = String(options.displayName || personId || '').trim();
+        const startDate = String(options.startDate || '').trim();
+        const endDate = String(options.endDate || '').trim();
+        if (!personId || !startDate || !endDate) return false;
+        if (!applyScheduleDateRange(startDate, endDate)) return false;
+        const roleEl = document.getElementById('sch_role');
+        if (roleEl) roleEl.value = 'teacher';
+        const previousActiveId = scheduleState.activePersonId;
+        const person = addSchedulePerson({
+            id: personId,
+            displayName,
+            name: displayName,
+            selectedRole: 'teacher'
+        }, { selectedRole: 'teacher', activate: true });
+        if (!person) return false;
+        person.selectedRole = 'teacher';
+        if (previousActiveId !== personId) {
+            notifyActiveSchedulePersonChanged();
+        }
+        resetScheduleActiveClassFilter();
+        syncScheduleActiveClassesForActivePerson();
+        const range = getScheduleRange();
+        const rangeMatches = range.startDate === startDate && range.endDate === endDate;
+        const scheduleLoaded = scheduleState.loadedPersonIds.has(personId)
+            && Array.isArray(scheduleState.eventsByPersonId[personId])
+            && rangeMatches;
+        if (!scheduleLoaded) {
+            await loadSchedulePerson(person, { showProgressModal: false });
+        } else {
+            refreshScheduleActiveView();
+        }
+        focusSchedulePersonTab(personId);
+        return true;
     }
 
     function readScheduleHideEmptyDays() {
@@ -10329,7 +10418,10 @@ if (canLoadAllSchedules) {
             activeSchedulePerson,
             getScheduleRange,
             openScheduleClassPickerForEnroll,
+            prepareScheduleTeacherForAvailabilityEnroll,
             openScheduleStageModalForClass,
+            openTeacherAvailabilityStagedReview,
+            openTeacherAvailabilityTpsaStageFlow,
             commitStagedSessionsForClass: (...args) => (
                 typeof commitStagedSessionsForClass === 'function' ? commitStagedSessionsForClass(...args) : Promise.resolve({ createdCount: 0 })
             ),
@@ -10531,6 +10623,15 @@ if (canLoadAllSchedules) {
             buildReviewSessionCardHtml: buildScheduleReviewSessionCardHtml
         };
     }
+    global.MasterScheduleViewerUi = {
+      getDisplayHourClockRange() {
+        const bounds = getScheduleTimelinePresetBounds();
+        return {
+          start: timelineHourToTimeInputValue(bounds.startHour),
+          end: timelineHourToTimeInputValue(bounds.endHour)
+        };
+      }
+    };
     void initializeScheduleViewer();
 
 
