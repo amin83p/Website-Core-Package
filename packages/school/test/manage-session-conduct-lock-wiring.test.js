@@ -54,12 +54,12 @@ test('sessionManager syncs conduct lock from report refresh and assignment', () 
   assert.match(sessionManagerSource, /function applySubmittedConductLockPersonIds/);
   assert.match(sessionManagerSource, /sessionReportConductLockBanner/);
   assert.match(sessionManagerSource, /result\.submittedConductLockPersonIds/);
-  assert.match(sessionManagerSource, /persistSessionGradebooks/);
-  assert.match(sessionManagerSource, /gradebooks\/save/);
-  assert.match(sessionManagerSource, /void persistSessionGradebooks\(\)/);
+  assert.match(sessionManagerSource, /markSessionGradebookPendingSave/);
+  assert.match(sessionManagerSource, /function isSessionAutosaveDirty/);
+  assert.match(sessionManagerSource, /Save session/);
 });
 
-test('sessionManager section auto-save wires conduct and gradebook persist', () => {
+test('sessionManager section auto-save wires conduct and tiered gradebook persist', () => {
   assert.match(sessionManagerSource, /async function persistSessionConduct/);
   assert.match(sessionManagerSource, /function mergeConductRosterPayloads/);
   assert.match(sessionManagerSource, /function onConductRatingChanged/);
@@ -67,4 +67,13 @@ test('sessionManager section auto-save wires conduct and gradebook persist', () 
   assert.match(sessionManagerSource, /function scheduleGradebookPersist/);
   assert.match(sessionManagerSource, /scheduleGradebookPersist\(\)/);
   assert.match(sessionManagerSource, /Ratings save automatically/);
+  assert.match(sessionManagerSource, /async function persistSessionGradebooks/);
+  assert.match(sessionManagerSource, /async function flushPendingGradebookEdits/);
+  assert.match(sessionManagerSource, /gradebooks\/save/);
+  assert.match(sessionManagerSource, /persistSessionGradebooks\(\{ refreshReports: true/);
+  assert.match(sessionManagerSource, /await flushPendingGradebookEdits\(\)/);
+  assert.match(sessionManagerSource, /function isSessionAutosaveDirty/);
+  assert.doesNotMatch(sessionManagerSource, /gbPersistDebounceTimer/);
+  const autosavePayloadBlock = sliceBetween(sessionManagerSource, 'function buildSessionAutosavePayload()', 'function isSessionFormDirty()');
+  assert.doesNotMatch(autosavePayloadBlock, /payload\.gradebooks/);
 });

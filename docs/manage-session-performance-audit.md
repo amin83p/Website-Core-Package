@@ -47,10 +47,13 @@ When `deferSessionReportsPanelLoad` (and related flags) are set from `manageSess
 - **Save conduct** — `POST .../conduct` uses `assertCanEditRosterConduct` with the effective lock set.
 - **Client** — Initial lock IDs come from the page render. `GET .../report-instances` and assign-report responses include `submittedConductLockPersonIds` / `hasReportLinkedConductLocked`; the client updates `#sessionReportConductLockBanner` and re-renders conduct rows without a full reload.
 
-## Gradebook activity auto-save
+## Gradebook activity save (tiered)
 
-- Adding, editing, or removing an activity (modal **Add activity**, **Edit activity**, make-up picker, or delete) calls `POST .../gradebooks/save` via `persistSessionGradebooks()` in `sessionManager.ejs`.
-- Score and comment grid edits debounce (~1.5s) into the same endpoint through `scheduleGradebookPersist()`.
+- **New activity** (modal **Add activity**, not edit) calls `POST .../gradebooks/save` immediately via `persistSessionGradebooks()` in `sessionManager.ejs`.
+- **Make-up pick** persists through `POST .../gradebooks/makeup-from` (already on server; no extra gradebook dirty flag).
+- **Scores, comments, edit activity, delete, period-log roster tweaks** set `gradebookDirty` via `scheduleGradebookPersist()` / `markSessionGradebookPendingSave()` — no debounced API (avoids action-state churn).
+- Deferred gradebook edits persist on **Save session** (full payload) or `flushPendingGradebookEdits()` before `refreshSessionReportInstances` (opening or refreshing **Session reports**).
+- Section autosave still omits gradebooks (`isSessionAutosaveDirty()`).
 
 ## Class conduct section auto-save
 

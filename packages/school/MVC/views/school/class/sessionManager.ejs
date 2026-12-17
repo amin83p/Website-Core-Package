@@ -3974,6 +3974,9 @@
                     </div>
                     <% } %>
                     <div class="card-body">
+                        <% if (!gradebookSectionReadOnly) { %>
+                        <p class="small text-muted mb-3">New activities save right away. Scores and other edits are stored when you choose <strong>Save session</strong>, or automatically when you open <strong>Session reports</strong> (before the list refreshes).</p>
+                        <% } %>
                         <div id="sessionGradebooksList"></div>
                     </div>
                 </div>
@@ -8289,6 +8292,10 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         }
         try {
+            const flushOutcome = await flushPendingGradebookEdits();
+            if (flushOutcome && flushOutcome.ok === false && !flushOutcome.skipped) {
+                throw new Error(flushOutcome.message || 'Could not save gradebook changes before refreshing reports.');
+            }
             const sessionDateToken = String(document.getElementById('sessionDate')?.value || sessionDefaultDate || '').trim();
             const params = new URLSearchParams();
             if (sessionDateToken) params.set('sessionDate', sessionDateToken);
@@ -12231,7 +12238,8 @@ document.addEventListener('DOMContentLoaded', () => {
     gradebooksState = gbNormalizeIncoming(<%- jsonForScript(typeof sessionGradebooksInline !== 'undefined' ? sessionGradebooksInline : (session.gradebooks || [])) %>);
     let gbPersistInFlight = null;
 
-    async function persistSessionGradebooks() {
+    async function persistSessionGradebooks(options = {}) {
+        const { refreshReports = false, showErrors = true } = options;
         if (gbReadOnly || sessionGradebookSectionReadOnly) return { ok: false, skipped: true };
         if (gbPersistInFlight) return gbPersistInFlight;
         gbPersistInFlight = (async () => {
@@ -12266,16 +12274,18 @@ document.addEventListener('DOMContentLoaded', () => {
                     syncSessionGradebookNavBadge(gradebooksState.length);
                 }
                 sessionAutosaveDirty.gradebookDirty = false;
-                if (hasSessionReportsAssigned && typeof refreshSessionReportInstances === 'function') {
+                if (refreshReports && hasSessionReportsAssigned && typeof refreshSessionReportInstances === 'function') {
                     void refreshSessionReportInstances({ showGlobalLoading: false, includeSkillCoverage: 0 });
                 }
                 return { ok: true };
             } catch (err) {
-                void sessionMessageBox({
-                    title: 'Gradebook save',
-                    icon: 'error',
-                    message: err.message || 'Failed to save gradebook activities.'
-                });
+                if (showErrors) {
+                    void sessionMessageBox({
+                        title: 'Gradebook save',
+                        icon: 'error',
+                        message: err.message || 'Failed to save gradebook activities.'
+                    });
+                }
                 markSessionAutosaveGradebookDirty();
                 return { ok: false, message: err.message };
             } finally {
@@ -12285,16 +12295,23 @@ document.addEventListener('DOMContentLoaded', () => {
         return gbPersistInFlight;
     }
 
-    let gbPersistDebounceTimer = null;
+    async function flushPendingGradebookEdits() {
+        if (!sessionAutosaveDirty.gradebookDirty || gbReadOnly || sessionGradebookSectionReadOnly) {
+            return { ok: true, skipped: true };
+        }
+        return persistSessionGradebooks({ refreshReports: false, showErrors: true });
+    }
 
-    function scheduleGradebookPersist() {
+    function markSessionGradebookPendingSave() {
         if (gbReadOnly || sessionGradebookSectionReadOnly) return;
         markSessionAutosaveGradebookDirty();
-        if (gbPersistDebounceTimer) clearTimeout(gbPersistDebounceTimer);
-        gbPersistDebounceTimer = setTimeout(() => {
-            gbPersistDebounceTimer = null;
-            void persistSessionGradebooks();
-        }, 1500);
+        if (typeof syncSessionGradebookNavBadge === 'function') {
+            syncSessionGradebookNavBadge(gradebooksState.length);
+        }
+    }
+
+    function scheduleGradebookPersist() {
+        markSessionGradebookPendingSave();
     }
 
     let gbMakeupActivitiesHydrated = false;
@@ -12458,10 +12475,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 const wtCell = inp.closest('tr')?.querySelector('.gb-wt-pct');
                 if (pctCell) pctCell.textContent = gbFormatPct(n, total);
                 if (wtCell) wtCell.textContent = gbFormatWeightContribution(n, total, gbExplicitWeight(gb));
-                scheduleGradebookPersist();
             });
             if (gb.periodPerformanceLog) gbPrunePeriodLogScores(gb);
         });
+        markSessionGradebookPendingSave();
     }
 
     function gbRenderCommentButton(gb, personId, studentName) {
@@ -12759,7 +12776,7 @@ document.addEventListener('DOMContentLoaded', () => {
             gradebooksState = gradebooksState.filter((g) => String(g.id) !== String(id));
             gbCollapsedIds.delete(id);
             gbRenderList();
-            void persistSessionGradebooks();
+            markSessionGradebookPendingSave();
         });
     }
 
@@ -12878,7 +12895,7 @@ document.addEventListener('DOMContentLoaded', () => {
         else delete gb.scoreComments[personId];
         if (gradebookCommentModalInstance) gradebookCommentModalInstance.hide();
         gbRenderList();
-        void persistSessionGradebooks();
+        markSessionGradebookPendingSave();
     }
 
     document.getElementById('gbCommentModalSaveBtn')?.addEventListener('click', gbApplyCommentModalSave);
@@ -13046,7 +13063,11 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (gradebookModalInstance) gradebookModalInstance.hide();
         gbRenderList();
-        void persistSessionGradebooks();
+        if (editId) {
+            markSessionGradebookPendingSave();
+        } else {
+            void persistSessionGradebooks({ refreshReports: true, showErrors: true });
+        }
     }
 
     const btnOpenGradebookModal = document.getElementById('btnOpenGradebookModal');
@@ -13169,7 +13190,9 @@ document.addEventListener('DOMContentLoaded', () => {
             gradebooksState.push(gbNormalizeIncoming([payload.gradebook])[0]);
             if (gbMakeupPickerModalInstance) gbMakeupPickerModalInstance.hide();
             gbRenderList();
-            void persistSessionGradebooks();
+            if (typeof syncSessionGradebookNavBadge === 'function') {
+                syncSessionGradebookNavBadge(gradebooksState.length);
+            }
         } catch (err) {
             void sessionMessageBox({ title: 'Make-up activity', icon: 'error', message: err.message || 'Unable to add make-up activity.' });
         }
@@ -13565,10 +13588,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 payload.skillsCovered = JSON.stringify(Array.isArray(skillsCoveredState) ? skillsCoveredState : []);
             }
         }
-        if (shouldSendInstructionalPayload && !sessionGradebookSectionReadOnly && sessionAutosaveDirty.gradebookDirty) {
-            gbSyncScoresFromInputs();
-            payload.gradebooks = JSON.stringify(gradebooksState);
-        }
         return payload;
     }
 
@@ -13578,6 +13597,28 @@ document.addEventListener('DOMContentLoaded', () => {
             || sessionAutosaveDirty.instructionalDirty
             || sessionAutosaveDirty.gradebookDirty
             || sessionAutosaveDirty.metadataDirty;
+    }
+
+    function isSessionAutosaveDirty() {
+        return sessionAutosaveDirty.sessionCoreDirty
+            || sessionAutosaveDirty.rosterDirty
+            || sessionAutosaveDirty.instructionalDirty
+            || sessionAutosaveDirty.metadataDirty;
+    }
+
+    function resetSessionAutosaveBaselineAfterPartialSave(payload) {
+        const sent = payload && typeof payload === 'object' ? payload : {};
+        if (sent.notes !== undefined || sent.status !== undefined || sent.room !== undefined) {
+            sessionAutosaveDirty.sessionCoreDirty = false;
+        }
+        if (sent.roster !== undefined) sessionAutosaveDirty.rosterDirty = false;
+        if (sent.contentItems !== undefined || sent.contentOrder !== undefined || sent.skillsCovered !== undefined) {
+            sessionAutosaveDirty.instructionalDirty = false;
+        }
+        if (sent.date !== undefined || sent.startTime !== undefined || sent.endTime !== undefined
+            || sent.teacherId !== undefined || sent.coTeachers !== undefined) {
+            sessionAutosaveDirty.metadataDirty = false;
+        }
     }
 
     function resetSessionAutosaveBaseline() {
@@ -13901,7 +13942,11 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             if (result.status === 'success') {
-                resetSessionAutosaveBaseline();
+                if (isAutosave && usePartialPayload) {
+                    resetSessionAutosaveBaselineAfterPartialSave(payload);
+                } else {
+                    resetSessionAutosaveBaseline();
+                }
                 if (hadGradebookInPayload && hasSessionReportsAssigned) {
                     void refreshSessionReportInstances();
                 }
@@ -13969,7 +14014,7 @@ document.addEventListener('DOMContentLoaded', () => {
             orgId: sessionManagerOrgId,
             policy: sessionAutosavePolicy,
             readOnly: contentReadOnly,
-            isDirty: () => isSessionFormDirty(),
+            isDirty: () => isSessionAutosaveDirty(),
             canAutosave: () => {
                 if (contentReadOnly) return false;
                 if (isDetailsModalDirty()) return false;
