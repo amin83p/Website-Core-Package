@@ -3,6 +3,7 @@
 
   const BOOTSTRAP_URL = '/school/schedules/api/teacher-program-slot-availability/bootstrap';
   const EVALUATE_URL = '/school/schedules/api/teacher-program-slot-availability';
+  const QUALIFIED_TEACHERS_URL = '/school/schedules/api/teacher-program-slot-availability/program-qualified-teachers';
   const PERSON_SCHEDULE_URL = '/school/schedules/api/person-schedule';
   const SCHEDULE_REVIEW_ALL_CLASSES_ID = '__schedule_review_all_classes__';
 
@@ -25,7 +26,11 @@
     results: null,
     lastResultsPayload: null,
     preserveResultsOnHide: false,
-    lastCheckContext: null
+    lastCheckContext: null,
+    canManageProgramQualifiedTeachers: false,
+    qualifiedTeachersDraft: [],
+    qualifiedTeachersManageCanEdit: false,
+    qualifiedTeachersModal: null
   };
 
   function qs(id) {
@@ -41,17 +46,60 @@
       .replace(/'/g, '&#39;');
   }
 
-  function setError(message) {
-    const el = qs('tpsaError');
+  function inferTpsaMessageIcon(message, title, options = {}) {
+    if (options.icon) return String(options.icon).trim() || 'info';
+    const combined = `${String(title || '').toLowerCase()} ${String(message || '').toLowerCase()}`;
+    if (/fail|error|unable to|not found|invalid|permission/.test(combined)) return 'error';
+    if (/saved|success/.test(combined)) return 'success';
+    if (/conflict|warning|overlap|cannot/.test(combined)) return 'warning';
+    return 'info';
+  }
+
+  function clearTpsaInlineAlert(elementId) {
+    const el = qs(elementId);
     if (!el) return;
-    const text = String(message || '').trim();
-    if (!text) {
-      el.classList.add('d-none');
-      el.textContent = '';
+    el.classList.add('d-none');
+    el.textContent = '';
+  }
+
+  function formatTpsaMessageList(messages) {
+    const list = (Array.isArray(messages) ? messages : [messages])
+      .map((row) => String(row || '').trim())
+      .filter(Boolean);
+    if (list.length <= 1) return list[0] || '';
+    return `<ul class="mb-0 ps-3">${list.map((row) => `<li>${escapeHtml(row)}</li>`).join('')}</ul>`;
+  }
+
+  async function showTpsaMessage(message, title = 'Teacher availability', options = {}) {
+    const messages = Array.isArray(message) ? message : [message];
+    const text = formatTpsaMessageList(messages);
+    if (!text) return;
+    const icon = inferTpsaMessageIcon(text, title, options);
+    const useHtml = options.html === true || (Array.isArray(message) && message.length > 1);
+    if (typeof global.showMessageModal === 'function' && global.document.getElementById('messageModal')) {
+      await global.showMessageModal({
+        title,
+        icon,
+        message: text,
+        html: useHtml,
+        size: options.size || 'md',
+        buttons: [{ text: options.okText || 'OK', class: options.okClass || 'btn-primary' }]
+      });
       return;
     }
-    el.textContent = text;
+    const el = qs(options.fallbackElementId || 'tpsaError');
+    if (!el) return;
+    el.textContent = Array.isArray(message)
+      ? messages.join('\n')
+      : String(message || '').trim();
     el.classList.remove('d-none');
+  }
+
+  function setError(message) {
+    clearTpsaInlineAlert('tpsaError');
+    const text = String(message || '').trim();
+    if (!text) return;
+    void showTpsaMessage(text, 'Teacher availability', { icon: 'error' });
   }
 
   function setLoading(visible, label) {
@@ -267,16 +315,10 @@
   }
 
   function setDayWindowModalError(message) {
-    const el = qs('tpsaDayWindowModalError');
-    if (!el) return;
+    clearTpsaInlineAlert('tpsaDayWindowModalError');
     const text = String(message || '').trim();
-    if (!text) {
-      el.classList.add('d-none');
-      el.textContent = '';
-      return;
-    }
-    el.textContent = text;
-    el.classList.remove('d-none');
+    if (!text) return;
+    void showTpsaMessage(text, 'Day window', { icon: 'error' });
   }
 
   function getDayWindowModal() {
@@ -292,8 +334,334 @@
   }
 
   function raiseNestedModal(modalEl) {
+    if (modalEl && global.SchoolModalStack?.mountModalToBody) {
+      global.SchoolModalStack.mountModalToBody(modalEl);
+    }
     if (modalEl && global.SchoolModalStack?.raiseAboveOpenModals) {
       global.SchoolModalStack.raiseAboveOpenModals(modalEl);
+    }
+  }
+
+  function subtractOneIsoDate(isoDate) {
+    const token = String(isoDate || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(token)) return '';
+    const cursor = new Date(`${token}T12:00:00Z`);
+    cursor.setUTCDate(cursor.getUTCDate() - 1);
+    return cursor.toISOString().slice(0, 10);
+  }
+
+  function resolveInactiveEffectiveToDate() {
+    const today = new Date().toISOString().slice(0, 10);
+    const checkStart = String(state.results?.startDate || state.lastCheckContext?.startDate || '').trim();
+    if (checkStart && checkStart < today) return subtractOneIsoDate(checkStart);
+    return subtractOneIsoDate(today);
+  }
+
+  function getQualifiedTeachersModal() {
+    if (state.qualifiedTeachersModal) return state.qualifiedTeachersModal;
+    const el = qs('tpsaProgramQualifiedTeachersModal');
+    if (el && global.bootstrap?.Modal) {
+      if (el.parentElement !== global.document.body) global.document.body.appendChild(el);
+      state.qualifiedTeachersModal = global.bootstrap.Modal.getOrCreateInstance(el);
+    }
+    return state.qualifiedTeachersModal;
+  }
+
+  function setQualifiedTeachersManageError(message, options = {}) {
+    clearTpsaInlineAlert('tpsaProgramQualifiedTeachersError');
+    const messages = Array.isArray(options.errors)
+      ? options.errors
+      : [message];
+    const text = messages.map((row) => String(row || '').trim()).filter(Boolean).join('\n');
+    if (!text) return;
+    void showTpsaMessage(messages.length > 1 ? messages : text, 'Qualified teachers', {
+      icon: 'error',
+      title: options.title || 'Qualified teachers'
+    });
+  }
+
+  function cloneQualifiedTeacherRows(rows) {
+    return (Array.isArray(rows) ? rows : []).map((row) => ({
+      qualificationId: String(row?.qualificationId || row?.id || '').trim(),
+      teacherId: String(row?.teacherId || '').trim(),
+      teacherName: String(row?.teacherName || row?.teacherId || '').trim(),
+      effectiveFrom: String(row?.effectiveFrom || '').trim(),
+      effectiveTo: String(row?.effectiveTo || '').trim(),
+      notes: String(row?.notes || '').trim(),
+      teacherStatus: String(row?.teacherStatus || '').trim(),
+      activeForCheckRange: row?.activeForCheckRange === true
+    }));
+  }
+
+  function bindQualifiedTeacherRow(wrap, index, canEdit) {
+    if (!canEdit) return;
+    const setValue = (key, value) => {
+      if (!state.qualifiedTeachersDraft[index]) return;
+      state.qualifiedTeachersDraft[index][key] = value;
+      state.qualifiedTeachersDraft[index]._draftDirty = true;
+    };
+    wrap.querySelector('.tpsa-qualified-from')?.addEventListener('change', (e) => {
+      setValue('effectiveFrom', e.target.value);
+    });
+    wrap.querySelector('.tpsa-qualified-to')?.addEventListener('change', (e) => {
+      setValue('effectiveTo', e.target.value);
+    });
+    wrap.querySelector('.tpsa-qualified-notes')?.addEventListener('input', (e) => {
+      setValue('notes', e.target.value);
+    });
+    wrap.querySelector('.tpsa-qualified-inactive')?.addEventListener('click', () => {
+      setValue('effectiveTo', resolveInactiveEffectiveToDate());
+      renderQualifiedTeachersManageList();
+    });
+    wrap.querySelector('.tpsa-qualified-remove')?.addEventListener('click', () => {
+      state.qualifiedTeachersDraft.splice(index, 1);
+      renderQualifiedTeachersManageList();
+    });
+    wrap.querySelector('.tpsa-qualified-save-row')?.addEventListener('click', () => {
+      void saveQualifiedTeachersManage({ rowIndex: index, partialSave: true });
+    });
+    wrap.querySelector('.tpsa-qualified-pick')?.addEventListener('click', () => {
+      openQualifiedTeacherPicker(index);
+    });
+  }
+
+  function renderQualifiedTeachersManageList() {
+    const listEl = qs('tpsaProgramQualifiedTeachersList');
+    const emptyEl = qs('tpsaProgramQualifiedTeachersEmpty');
+    if (!listEl) return;
+    const rows = Array.isArray(state.qualifiedTeachersDraft) ? state.qualifiedTeachersDraft : [];
+    const canEdit = state.qualifiedTeachersManageCanEdit === true;
+    listEl.innerHTML = '';
+    emptyEl?.classList.toggle('d-none', rows.length > 0);
+    rows.forEach((row, index) => {
+      const wrap = global.document.createElement('div');
+      wrap.className = 'border rounded p-3 bg-white';
+      const teacherLabel = escapeHtml(row.teacherName || row.teacherId || '—');
+      const teacherEditHref = row.teacherId
+        ? `/school/teachers/edit/${encodeURIComponent(row.teacherId)}`
+        : '';
+      const statusBits = [];
+      if (row.teacherStatus && row.teacherStatus !== 'Active') statusBits.push('Teacher inactive');
+      if (row.activeForCheckRange === false) statusBits.push('Not active for check dates');
+      const showRowSave = canEdit && (!row.qualificationId || row._draftDirty === true);
+      const actionsHtml = canEdit
+        ? `<div class="d-flex flex-wrap gap-1">`
+          + (showRowSave
+            ? `<button type="button" class="btn btn-sm btn-primary tpsa-qualified-save-row" title="Save this teacher">Save</button>`
+            : '')
+          + `<button type="button" class="btn btn-sm btn-outline-warning tpsa-qualified-inactive" title="Mark inactive">Mark inactive</button>`
+          + `<button type="button" class="btn btn-sm btn-outline-danger tpsa-qualified-remove" title="Remove"><i class="bi bi-trash"></i></button>`
+          + `</div>`
+        : '';
+      const pickBtn = canEdit
+        ? '<button type="button" class="btn btn-outline-primary tpsa-qualified-pick" title="Select teacher"><i class="bi bi-search"></i></button>'
+        : '';
+      const ro = canEdit ? '' : ' readonly';
+      wrap.innerHTML = `<div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">`
+        + `<div class="fw-bold small text-muted">Qualification #${index + 1}</div>${actionsHtml}</div>`
+        + (statusBits.length ? `<div class="small text-warning mb-2">${escapeHtml(statusBits.join(' · '))}</div>` : '')
+        + `<div class="row g-2"><div class="col-md-4"><label class="form-label fw-bold small">Teacher</label>`
+        + `<div class="input-group"><input type="text" class="form-control form-control-sm tpsa-qualified-teacher-name" value="${teacherLabel}" readonly>`
+        + `${pickBtn}</div>`
+        + (teacherEditHref ? `<a href="${teacherEditHref}" class="small" target="_blank" rel="noopener noreferrer">Open teacher profile</a>` : '')
+        + `</div><div class="col-md-2"><label class="form-label fw-bold small">Effective From</label>`
+        + `<input type="date" class="form-control form-control-sm tpsa-qualified-from" value="${escapeHtml(row.effectiveFrom || '')}"${ro}></div>`
+        + `<div class="col-md-2"><label class="form-label fw-bold small">Effective To</label>`
+        + `<input type="date" class="form-control form-control-sm tpsa-qualified-to" value="${escapeHtml(row.effectiveTo || '')}"${ro}></div>`
+        + `<div class="col-md-4"><label class="form-label fw-bold small">Notes</label>`
+        + `<input type="text" class="form-control form-control-sm tpsa-qualified-notes" value="${escapeHtml(row.notes || '')}"${ro}></div></div>`;
+      bindQualifiedTeacherRow(wrap, index, canEdit);
+      listEl.appendChild(wrap);
+    });
+  }
+
+  function qualifiedTeachersCheckQuery() {
+    const params = new URLSearchParams({
+      programId: state.programId,
+      departmentId: state.departmentId
+    });
+    const start = String(state.results?.startDate || '').trim();
+    const end = String(state.results?.endDate || '').trim();
+    if (start) params.set('checkStartDate', start);
+    if (end) params.set('checkEndDate', end);
+    return params.toString();
+  }
+
+  async function loadQualifiedTeachersForManage(options = {}) {
+    const silent = options.silent === true;
+    if (!silent) qs('tpsaProgramQualifiedTeachersLoading')?.classList.remove('d-none');
+    setQualifiedTeachersManageError('');
+    try {
+      const res = await fetch(`${QUALIFIED_TEACHERS_URL}?${qualifiedTeachersCheckQuery()}`, {
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' }
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || body.status === 'error') {
+        throw new Error(body.message || 'Unable to load qualified teachers.');
+      }
+      state.qualifiedTeachersManageCanEdit = body.canManageProgramQualifiedTeachers === true;
+      state.qualifiedTeachersDraft = cloneQualifiedTeacherRows(body.items);
+      renderQualifiedTeachersManageList();
+    } finally {
+      if (!silent) qs('tpsaProgramQualifiedTeachersLoading')?.classList.add('d-none');
+    }
+  }
+
+  function beginTpsaQualifiedTeachersSaveLoading(partialSave) {
+    if (typeof global.showLoading !== 'function') return null;
+    return global.showLoading({
+      title: 'Qualified teachers',
+      note: partialSave ? 'Saving qualification…' : 'Saving qualified teachers…',
+      operation: 'Saving'
+    });
+  }
+
+  function endTpsaQualifiedTeachersSaveLoading(loadingToken) {
+    if (typeof global.hideLoading !== 'function') return;
+    global.hideLoading(loadingToken != null ? loadingToken : { force: true });
+  }
+
+  function syncQualifiedTeachersManageChrome() {
+    const canEdit = state.qualifiedTeachersManageCanEdit === true;
+    qs('tpsaProgramQualifiedTeachersReadOnlyHint')?.classList.toggle('d-none', canEdit);
+    qs('tpsaProgramQualifiedTeachersAddBtn')?.classList.toggle('d-none', !canEdit);
+    qs('tpsaProgramQualifiedTeachersSaveBtn')?.classList.toggle('d-none', !canEdit);
+    const subtitle = qs('tpsaProgramQualifiedTeachersSubtitle');
+    if (subtitle) {
+      const dept = String(state.departmentName || '').trim();
+      const prog = String(state.programLabel || state.programId || '').trim();
+      subtitle.textContent = dept ? `${dept} · ${prog}` : prog;
+    }
+  }
+
+  function openQualifiedTeacherPicker(targetIndex) {
+    if (!global.GenericPicker || !global.GenericPickerPresets?.teacher) return;
+    global.GenericPicker.open(global.GenericPickerPresets.teacher({
+      title: 'Select qualified teacher',
+      context: global.GenericPickerContexts
+        ? global.GenericPickerContexts.activeOrganizationScope({ label: 'Active Organization' })
+        : undefined,
+      onSelect: (selected) => {
+        const item = Array.isArray(selected) ? selected[0] : selected;
+        if (!item) return;
+        const teacherId = String(item.id || '').trim();
+        if (!teacherId) return;
+        const teacherName = String(
+          item.displayName || item.name
+          || `${String(item.firstName || '').trim()} ${String(item.lastName || '').trim()}`.trim()
+          || teacherId
+        ).trim();
+        const row = state.qualifiedTeachersDraft[targetIndex];
+        if (!row) return;
+        row.teacherId = teacherId;
+        row.teacherName = teacherName;
+        row._draftDirty = true;
+        renderQualifiedTeachersManageList();
+      }
+    }));
+  }
+
+  function addQualifiedTeacherRow() {
+    state.qualifiedTeachersDraft.push({
+      qualificationId: '',
+      teacherId: '',
+      teacherName: '',
+      effectiveFrom: '',
+      effectiveTo: '',
+      notes: '',
+      teacherStatus: 'Active',
+      activeForCheckRange: true
+    });
+    renderQualifiedTeachersManageList();
+    openQualifiedTeacherPicker(state.qualifiedTeachersDraft.length - 1);
+  }
+
+  async function openQualifiedTeachersManageModal() {
+    if (!state.programId) return;
+    setQualifiedTeachersManageError('');
+    syncQualifiedTeachersManageChrome();
+    const el = qs('tpsaProgramQualifiedTeachersModal');
+    getQualifiedTeachersModal()?.show();
+    raiseNestedModal(el);
+    await loadQualifiedTeachersForManage();
+    syncQualifiedTeachersManageChrome();
+  }
+
+  function qualifiedTeacherRowPayload(row) {
+    return {
+      teacherId: row.teacherId,
+      qualificationId: row.qualificationId,
+      effectiveFrom: row.effectiveFrom,
+      effectiveTo: row.effectiveTo,
+      notes: row.notes
+    };
+  }
+
+  async function saveQualifiedTeachersManage(options = {}) {
+    if (!state.qualifiedTeachersManageCanEdit) return;
+    setQualifiedTeachersManageError('');
+    const partialSave = options.partialSave === true
+      || (typeof options.rowIndex === 'number' && Number.isFinite(options.rowIndex));
+    const rowIndex = typeof options.rowIndex === 'number' ? options.rowIndex : -1;
+    const draftRows = partialSave && rowIndex >= 0
+      ? [state.qualifiedTeachersDraft[rowIndex]].filter((row) => row && row.teacherId)
+      : state.qualifiedTeachersDraft.filter((row) => row.teacherId);
+    const payload = {
+      programId: state.programId,
+      departmentId: state.departmentId,
+      partialSave,
+      qualifiedTeachers: draftRows.map(qualifiedTeacherRowPayload)
+    };
+    const saveBtn = qs('tpsaProgramQualifiedTeachersSaveBtn');
+    const rowSaveBtn = rowIndex >= 0
+      ? qs('tpsaProgramQualifiedTeachersList')?.querySelectorAll('.tpsa-qualified-save-row')?.[rowIndex]
+      : null;
+    if (saveBtn) saveBtn.disabled = true;
+    if (rowSaveBtn) rowSaveBtn.disabled = true;
+    const loadingToken = beginTpsaQualifiedTeachersSaveLoading(partialSave);
+    try {
+      const res = await fetch(QUALIFIED_TEACHERS_URL, {
+        method: 'PUT',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || body.status === 'error') {
+        const err = new Error(body.message || 'Unable to save qualified teachers.');
+        if (Array.isArray(body.errors) && body.errors.length) err.details = body.errors;
+        throw err;
+      }
+      await loadQualifiedTeachersForManage({ silent: true });
+      if (partialSave) {
+        void showTpsaMessage('Qualification saved for this teacher.', 'Qualified teachers', { icon: 'success' });
+        return;
+      }
+      getQualifiedTeachersModal()?.hide();
+      if (typeof global.showMessageModal === 'function' && global.document.getElementById('messageModal')) {
+        const rerun = await global.showMessageModal({
+          title: 'Qualified teachers',
+          icon: 'success',
+          message: 'Qualified teachers were saved.',
+          buttons: [
+            { text: 'Not now', class: 'btn-secondary btn-md' },
+            { text: 'Re-run check', class: 'btn-primary btn-md' }
+          ]
+        });
+        if (rerun === 'Re-run check') await runCheck();
+      } else if (global.confirm('Qualified teachers were saved. Re-run the availability check now?')) {
+        await runCheck();
+      }
+    } catch (error) {
+      const errors = Array.isArray(error?.details) && error.details.length
+        ? error.details
+        : [error?.message || 'Unable to save qualified teachers.'];
+      setQualifiedTeachersManageError(errors[0], { errors, title: 'Could not save qualified teachers' });
+    } finally {
+      endTpsaQualifiedTeachersSaveLoading(loadingToken);
+      if (saveBtn) saveBtn.disabled = false;
+      if (rowSaveBtn) rowSaveBtn.disabled = false;
     }
   }
 
@@ -338,8 +706,10 @@
     const checkBtn = qs('tpsaCheckBtn');
     const backBtn = qs('tpsaBackToFormBtn');
     const pickBtn = qs('tpsaPickProgramBtn');
+    const gearBtn = qs('tpsaManageQualifiedTeachersBtn');
     checkBtn?.classList.toggle('d-none', state.step !== 'form');
     backBtn?.classList.toggle('d-none', state.step !== 'results');
+    gearBtn?.classList.toggle('d-none', state.step !== 'results' || !state.programId);
     if (pickBtn) {
       pickBtn.innerHTML = state.programId
         ? '<i class="bi bi-journal-bookmark me-1" aria-hidden="true"></i>Change program'
@@ -908,7 +1278,8 @@
     tabs?.replaceChildren();
     tabs?.classList.add('d-none');
     qs('tpsaTeacherPanels')?.replaceChildren();
-    qs('tpsaResultsSummary')?.replaceChildren();
+    const summaryEl = qs('tpsaResultsSummary');
+    if (summaryEl) summaryEl.textContent = '';
     qs('tpsaResultsEmpty')?.classList.add('d-none');
     state.results = null;
     state.lastResultsPayload = null;
@@ -1026,6 +1397,7 @@
 
   function applyBootstrapDefaults(body) {
     state.programChoices = Array.isArray(body.programChoices) ? body.programChoices : [];
+    state.canManageProgramQualifiedTeachers = body.canManageProgramQualifiedTeachers === true;
     state.defaultDurationMinutes = Number(body.defaultDurationMinutes) || 180;
     state.defaultDayWindowStart = String(body.defaultDayWindowStart || '09:00').trim() || '09:00';
     state.defaultDayWindowEnd = String(body.defaultDayWindowEnd || '18:30').trim() || '18:30';
@@ -1147,6 +1519,15 @@
     qs('tpsaBackToFormBtn')?.addEventListener('click', () => {
       showStep('form');
       qs('tpsaCheckBtn')?.focus();
+    });
+    qs('tpsaManageQualifiedTeachersBtn')?.addEventListener('click', () => {
+      void openQualifiedTeachersManageModal();
+    });
+    qs('tpsaProgramQualifiedTeachersAddBtn')?.addEventListener('click', () => {
+      addQualifiedTeacherRow();
+    });
+    qs('tpsaProgramQualifiedTeachersSaveBtn')?.addEventListener('click', () => {
+      void saveQualifiedTeachersManage();
     });
     qs('tpsaTeacherTabs')?.addEventListener('shown.bs.tab', showTeacherResult);
     qs('tpsaTeacherPanels')?.addEventListener('click', (event) => {

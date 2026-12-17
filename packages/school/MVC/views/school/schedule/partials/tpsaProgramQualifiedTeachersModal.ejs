@@ -1,0 +1,34 @@
+<div class="modal fade" id="tpsaProgramQualifiedTeachersModal" tabindex="-1" aria-hidden="true" aria-labelledby="tpsaProgramQualifiedTeachersModalTitle" data-bs-focus="false">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content border-0 shadow-lg">
+      <div class="modal-header border-bottom bg-light py-3 px-4">
+        <div class="flex-grow-1 min-w-0">
+          <h5 class="modal-title fw-bold text-dark mb-1" id="tpsaProgramQualifiedTeachersModalTitle">Qualified teachers</h5>
+          <p class="small text-muted mb-0" id="tpsaProgramQualifiedTeachersSubtitle">Program instructors eligible for availability checks</p>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body p-3">
+        <div id="tpsaProgramQualifiedTeachersReadOnlyHint" class="alert alert-light border small py-2 px-3 mb-3 d-none">
+          You can view this list. Contact an administrator with <strong>School Teachers</strong> update access to add or edit qualifications.
+        </div>
+        <div id="tpsaProgramQualifiedTeachersLoading" class="text-center text-muted py-4 d-none">
+          <div class="spinner-border spinner-border-sm text-primary mb-2" role="status" aria-hidden="true"></div>
+          <div class="small">Loading qualified teachers…</div>
+        </div>
+        <div id="tpsaProgramQualifiedTeachersList" class="d-flex flex-column gap-2"></div>
+        <div id="tpsaProgramQualifiedTeachersEmpty" class="text-center text-muted small py-3 d-none">No qualified teachers for this program yet.</div>
+        <div id="tpsaProgramQualifiedTeachersError" class="alert alert-danger small py-2 d-none mt-2 mb-0" role="alert"></div>
+      </div>
+      <div class="modal-footer bg-white border-top py-2 px-4 flex-wrap gap-2 justify-content-between">
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+        <div class="d-flex flex-wrap gap-2">
+          <button type="button" class="btn btn-outline-primary btn-sm d-none" id="tpsaProgramQualifiedTeachersAddBtn">
+            <i class="bi bi-person-plus me-1" aria-hidden="true"></i>Add teacher
+          </button>
+          <button type="button" class="btn btn-outline-primary btn-sm d-none" id="tpsaProgramQualifiedTeachersSaveBtn" title="Save edits to teachers you changed in this list">Save all changes</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

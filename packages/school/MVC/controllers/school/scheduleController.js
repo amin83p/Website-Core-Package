@@ -47,6 +47,7 @@ const schedulePersonIndexCacheService = require('../../services/school/scheduleP
 const schedulePersonPrefetchService = require('../../services/school/schedulePersonPrefetchService');
 const timesheetSessionStudentLabelService = require('../../services/school/timesheetSessionStudentLabelService');
 const teacherAvailabilityService = require('../../services/school/teacherAvailabilityService');
+const programQualifiedTeachersPersistenceService = require('../../services/school/programQualifiedTeachersPersistenceService');
 const { buildHubProgramChoicesFromPrograms } = require('../../services/school/programRegistrationChoiceUtils');
 const reportAssignmentSessionUtils = requireCoreModule('MVC/utils/reportAssignmentSessionUtils');
 const PERIOD_KEYS = Object.freeze(['day', 'week', 'month', 'season', 'year']);
@@ -4988,18 +4989,110 @@ async function getTeacherProgramSlotAvailabilityBootstrap(req, res) {
         const programs = await schoolDataService.fetchAllData('programs', {}, req.user);
         const programChoices = buildHubProgramChoicesFromPrograms(programs, activeOrgId);
         const defaultDurationMinutes = teacherAvailabilityService.SLOT_DURATION_DEFAULT_MINUTES;
+        const canManageProgramQualifiedTeachers = await programQualifiedTeachersPersistenceService
+            .canManageProgramQualifiedTeachers(req.user);
         return res.json({
             status: 'success',
             orgId: activeOrgId,
             programChoices,
             defaultDurationMinutes,
             defaultDayWindowStart: teacherAvailabilityService.SLOT_DAY_WINDOW_DEFAULT_START,
-            defaultDayWindowEnd: teacherAvailabilityService.SLOT_DAY_WINDOW_DEFAULT_END
+            defaultDayWindowEnd: teacherAvailabilityService.SLOT_DAY_WINDOW_DEFAULT_END,
+            canManageProgramQualifiedTeachers
         });
     } catch (error) {
         return res.status(Number(error?.statusCode) || 400).json({
             status: 'error',
             message: error?.message || 'Unable to load program choices.'
+        });
+    }
+}
+
+async function getTeacherProgramQualifiedTeachers(req, res) {
+    try {
+        const activeOrgId = getActiveScheduleOrgId(req.user);
+        if (!activeOrgId) {
+            return res.status(400).json({ status: 'error', message: 'Active organization is required.' });
+        }
+        const programId = String(req.query?.programId || '').trim();
+        if (!programId) {
+            return res.status(400).json({ status: 'error', message: 'programId is required.' });
+        }
+        let departmentId = String(req.query?.departmentId || '').trim();
+        if (!departmentId) {
+            const program = await schoolDataService.getDataById('programs', programId, req.user);
+            departmentId = String(program?.departmentId || '').trim();
+        }
+        const items = await programQualifiedTeachersPersistenceService.listQualifiedTeachersForProgram({
+            reqUser: req.user,
+            orgId: activeOrgId,
+            programId,
+            departmentId,
+            checkStartDate: String(req.query?.checkStartDate || '').trim(),
+            checkEndDate: String(req.query?.checkEndDate || '').trim()
+        });
+        const canManage = await programQualifiedTeachersPersistenceService
+            .canManageProgramQualifiedTeachers(req.user);
+        return res.json({
+            status: 'success',
+            programId,
+            departmentId,
+            canManageProgramQualifiedTeachers: canManage,
+            items
+        });
+    } catch (error) {
+        return res.status(Number(error?.statusCode) || 400).json({
+            status: 'error',
+            message: error?.message || 'Unable to load qualified teachers.'
+        });
+    }
+}
+
+async function putTeacherProgramQualifiedTeachers(req, res) {
+    try {
+        const canManage = await programQualifiedTeachersPersistenceService
+            .canManageProgramQualifiedTeachers(req.user);
+        if (!canManage) {
+            return res.status(403).json({
+                status: 'error',
+                message: 'You do not have permission to manage program qualified teachers.'
+            });
+        }
+        const activeOrgId = getActiveScheduleOrgId(req.user);
+        if (!activeOrgId) {
+            return res.status(400).json({ status: 'error', message: 'Active organization is required.' });
+        }
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const programId = String(body.programId || '').trim();
+        let departmentId = String(body.departmentId || '').trim();
+        if (!programId) {
+            return res.status(400).json({ status: 'error', message: 'programId is required.' });
+        }
+        if (!departmentId) {
+            const program = await schoolDataService.getDataById('programs', programId, req.user);
+            departmentId = String(program?.departmentId || '').trim();
+        }
+        const result = await programQualifiedTeachersPersistenceService.saveQualifiedTeachersForProgram({
+            reqUser: req.user,
+            orgId: activeOrgId,
+            programId,
+            departmentId,
+            qualifiedTeachers: body.qualifiedTeachers,
+            partialSave: body.partialSave === true
+        });
+        return res.json({
+            status: 'success',
+            message: 'Qualified teachers saved.',
+            ...result
+        });
+    } catch (error) {
+        const details = Array.isArray(error?.details)
+            ? error.details.map((row) => String(row || '').trim()).filter(Boolean)
+            : [];
+        return res.status(Number(error?.statusCode) || 400).json({
+            status: 'error',
+            message: error?.message || 'Unable to save qualified teachers.',
+            errors: details.length ? details : undefined
         });
     }
 }
@@ -5062,6 +5155,8 @@ module.exports = {
     pickerSchoolSchedulePersons,
     listActiveTeacherSchedulePersons,
     getTeacherProgramSlotAvailabilityBootstrap,
+    getTeacherProgramQualifiedTeachers,
+    putTeacherProgramQualifiedTeachers,
     postTeacherProgramSlotAvailability,
     listInstructorClassesForSchedule,
     getSessionAttendanceList,

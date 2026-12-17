@@ -96,7 +96,12 @@
           </div>
         </div>
         <div id="tpsaStepResults" class="d-none">
-          <p class="small text-muted mb-3" id="tpsaResultsSummary"></p>
+          <div class="d-flex align-items-start justify-content-between gap-2 mb-3">
+            <p class="small text-muted mb-0 flex-grow-1" id="tpsaResultsSummary"></p>
+            <button type="button" class="btn btn-outline-secondary btn-sm flex-shrink-0 d-none" id="tpsaManageQualifiedTeachersBtn" title="Manage qualified teachers for this program" aria-label="Manage qualified teachers for this program">
+              <i class="bi bi-gear" aria-hidden="true"></i>
+            </button>
+          </div>
           <div id="tpsaTeacherTabs" class="tpsa-teacher-tabs nav nav-pills flex-wrap gap-1 p-1 pb-2 mb-2 d-none" role="tablist" aria-label="Teacher results"></div>
           <div id="tpsaTeacherPanels" class="tab-content"></div>
           <div id="tpsaResultsEmpty" class="text-center text-muted py-4 d-none" tabindex="-1">No qualified teachers found for this program.</div>
@@ -144,6 +149,8 @@
     </div>
   </div>
 </div>
+
+<%- include('school/schedule/partials/tpsaProgramQualifiedTeachersModal') %>
 
 <style>
   #teacherProgramSlotAvailabilityModal:has(#tpsaStepResults:not(.d-none)) .modal-dialog {

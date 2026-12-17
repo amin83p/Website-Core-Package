@@ -58,7 +58,9 @@ function validateTeachingQualificationsAgainstCatalog(qualifications, { orgId = 
     }
     const program = programById.get(programId);
     if (!program) {
-      const error = new Error(`${label}: program not found for this organization.`);
+      const error = new Error(
+        `${label}: program not found for this organization (programId: ${programId || '—'}).`
+      );
       error.statusCode = 400;
       throw error;
     }
@@ -98,6 +100,46 @@ function teacherMatchesQualificationFilter(teacher, { departmentId = '', program
 function isActiveTeacherRecord(teacher) {
   const status = String(teacher?.status || 'Active').trim();
   return status === 'Active';
+}
+
+function scopedProgramQualificationSnapshots(rows, programId, departmentId) {
+  const progId = String(programId || '').trim();
+  const deptId = String(departmentId || '').trim();
+  return (Array.isArray(rows) ? rows : [])
+    .filter((row) => matchesProgramDepartmentScope(row, progId, deptId))
+    .map((row) => ({
+      id: String(row?.id || row?.qualificationId || '').trim(),
+      effectiveFrom: normalizeDateOnly(row?.effectiveFrom),
+      effectiveTo: normalizeDateOnly(row?.effectiveTo),
+      notes: String(row?.notes || '').trim()
+    }))
+    .sort((a, b) => {
+      const byId = a.id.localeCompare(b.id);
+      if (byId !== 0) return byId;
+      return a.effectiveFrom.localeCompare(b.effectiveFrom);
+    });
+}
+
+function desiredProgramQualificationSnapshots(programDesired) {
+  return (Array.isArray(programDesired) ? programDesired : [])
+    .map((row) => ({
+      id: String(row?.id || row?.qualificationId || '').trim(),
+      effectiveFrom: normalizeDateOnly(row?.effectiveFrom),
+      effectiveTo: normalizeDateOnly(row?.effectiveTo),
+      notes: String(row?.notes || '').trim()
+    }))
+    .sort((a, b) => {
+      const byId = a.id.localeCompare(b.id);
+      if (byId !== 0) return byId;
+      return a.effectiveFrom.localeCompare(b.effectiveFrom);
+    });
+}
+
+function programQualificationsUnchangedForTeacher(existing, programDesired, programId, departmentId) {
+  if (!Array.isArray(programDesired) || !programDesired.length) return false;
+  const left = scopedProgramQualificationSnapshots(existing, programId, departmentId);
+  const right = desiredProgramQualificationSnapshots(programDesired);
+  return JSON.stringify(left) === JSON.stringify(right);
 }
 
 function matchesProgramDepartmentScope(row, programId, departmentId) {
@@ -148,12 +190,55 @@ function migrateProgramQualificationDepartment(teachers, programId, newDepartmen
   });
 }
 
+function teacherDisplayName(teacherId, teacherNameById = {}) {
+  const map = teacherNameById && typeof teacherNameById === 'object' ? teacherNameById : {};
+  const name = String(map[teacherId] || '').trim();
+  return name || String(teacherId || '').trim() || 'Teacher';
+}
+
+function explainProgramQualificationValidationFailure({
+  validationError,
+  merged = [],
+  teacherId = '',
+  teacherNameById = {},
+  savingProgramId = '',
+  savingDepartmentId = ''
+} = {}) {
+  const displayName = teacherDisplayName(teacherId, teacherNameById);
+  const base = String(validationError?.message || 'Validation failed.').trim();
+  const indexMatch = base.match(/Teaching qualification #(\d+)/i);
+  const qualNumber = indexMatch ? Number(indexMatch[1]) : 0;
+  const qualIndex = qualNumber > 0 ? qualNumber - 1 : -1;
+  const row = qualIndex >= 0 && merged[qualIndex] ? merged[qualIndex] : null;
+  const rowProgramId = row ? String(row.programId || '').trim() : '';
+  const rowDeptId = row ? String(row.departmentId || '').trim() : '';
+  const touchesSavingProgram = rowProgramId && idsEqual(rowProgramId, savingProgramId);
+  const touchesSavingDepartment = rowDeptId && idsEqual(rowDeptId, savingDepartmentId);
+
+  if (/program not found/i.test(base) && row && !touchesSavingProgram) {
+    return (
+      `${displayName}: Adding or updating this program's qualification is blocked because qualification #${qualNumber} `
+      + `on their teacher profile still references program "${rowProgramId}", which is not in this organization's program `
+      + `catalog (removed program, wrong organization, or invalid ID). Edit the teacher profile and fix or remove that `
+      + `older qualification, then save here again.`
+    );
+  }
+  if (/department not found/i.test(base) && row && !touchesSavingDepartment) {
+    return (
+      `${displayName}: Saving is blocked because qualification #${qualNumber} on their profile references department `
+      + `"${rowDeptId}", which is not valid for this organization. Fix it on the teacher profile first.`
+    );
+  }
+  return `${displayName}: ${base}`;
+}
+
 function buildProgramQualificationTeacherUpdates({
   teachers = [],
   programId = '',
   departmentId = '',
   desiredRows = [],
-  catalogContext = {}
+  catalogContext = {},
+  teacherNameById = {}
 }) {
   const progId = String(programId || '').trim();
   const deptId = String(departmentId || '').trim();
@@ -191,32 +276,56 @@ function buildProgramQualificationTeacherUpdates({
   });
 
   const updates = [];
+  const validationErrors = [];
   affectedTeacherIds.forEach((teacherId) => {
     const teacher = teacherById.get(teacherId);
     if (!teacher) {
-      const error = new Error(`Qualified teacher not found: ${teacherId}`);
-      error.statusCode = 400;
-      throw error;
+      validationErrors.push(`${teacherDisplayName(teacherId, teacherNameById)}: qualified teacher record not found (${teacherId}).`);
+      return;
     }
     if (orgId && !idsEqual(teacher?.orgId, orgId)) return;
 
     const programDesired = desiredByTeacher.get(teacherId) || [];
     if (programDesired.length && !isActiveTeacherRecord(teacher)) {
-      const error = new Error(`Only active teachers can be qualified for a program (${teacherId}).`);
-      error.statusCode = 400;
-      throw error;
+      validationErrors.push(
+        `${teacherDisplayName(teacherId, teacherNameById)}: only active teachers can be qualified for a program.`
+      );
+      return;
     }
 
     const existing = Array.isArray(teacher?.teachingQualifications) ? teacher.teachingQualifications : [];
+    if (programQualificationsUnchangedForTeacher(existing, programDesired, progId, deptId)) {
+      return;
+    }
     const retained = existing.filter((row) => !matchesProgramDepartmentScope(row, progId, deptId));
     const merged = [...retained, ...programDesired];
-    const teachingQualifications = validateAndSanitize(merged, catalogContext);
+    let teachingQualifications;
+    try {
+      teachingQualifications = validateAndSanitize(merged, catalogContext);
+    } catch (validationError) {
+      validationErrors.push(explainProgramQualificationValidationFailure({
+        validationError,
+        merged,
+        teacherId,
+        teacherNameById,
+        savingProgramId: progId,
+        savingDepartmentId: deptId
+      }));
+      return;
+    }
     const unchanged = existing.length === teachingQualifications.length
       && existing.every((row, index) => JSON.stringify(row) === JSON.stringify(teachingQualifications[index]));
     if (!unchanged) {
       updates.push({ teacherId, teachingQualifications });
     }
   });
+
+  if (validationErrors.length) {
+    const error = new Error(validationErrors[0]);
+    error.statusCode = 400;
+    error.details = validationErrors;
+    throw error;
+  }
 
   return updates;
 }
@@ -233,7 +342,12 @@ module.exports = {
   isActiveTeacherRecord,
   rangesOverlap,
   listQualificationRowsForProgram,
+  scopedProgramQualificationSnapshots,
+  desiredProgramQualificationSnapshots,
+  programQualificationsUnchangedForTeacher,
   migrateProgramQualificationDepartment,
+  teacherDisplayName,
+  explainProgramQualificationValidationFailure,
   buildProgramQualificationTeacherUpdates,
   reconcileProgramQualifications
 };
