@@ -4754,32 +4754,8 @@ async function manageSession(req, res) {
             sessionContext
         );
         const deferSessionConductPrefill = true;
-        let reportConductPersonIds = sessionConductService.resolveSessionReportConductPersonIds({
-            assignments: sessionMatchedAssignments,
-            sessionContext,
-            sessionRoster: session.roster
-        });
-        if (!sessionHasConductRequiredByAssignment && conductReportStepEnabled && !deferSessionConductPrefill) {
-            reportConductPersonIds = await sessionConductService.resolveVoluntaryConductPersonIds({
-                reqUser: req.user,
-                classData,
-                classId,
-                session
-            });
-        }
-        const reportConductRoster = sessionHasConductRequiredByAssignment || !deferSessionConductPrefill
-            ? sessionConductService.buildReportConductRoster({
-                personIds: reportConductPersonIds,
-                sessionRoster: session.roster,
-                prefetchedStudents: rosterIdentityData.students,
-                prefetchedPersons: rosterIdentityData.persons,
-                attendanceRosterPersonOrder: classAttendanceRosterOrderService.normalizeAttendanceRosterPersonOrder(
-                    classData?.attendanceRosterPersonOrder
-                ),
-                attendanceRosterNicknames: attendanceRosterNicknamesForClass
-            })
-            : [];
         const conductPrefillByPersonId = {};
+        let reportConductRoster = [];
 
         logManageSessionStep(req, 'conduct_book', conductBookStart, {
             bookCoveringDeferred: Boolean(canViewBookCoveringReport && deferSessionBookCoveringSummary),
@@ -4916,6 +4892,25 @@ async function manageSession(req, res) {
             reqUser: req.user,
             effectiveLockSet: submittedConductLockPersonIdSet
         });
+        if (sessionHasConductRequiredReports) {
+            const conductSourceRoster = persistedSessionRoster.length
+                ? persistedSessionRoster
+                : (Array.isArray(session?.roster) ? session.roster : []);
+            const conductUi = await sessionConductService.buildSessionReportConductUiPayload({
+                session,
+                sessions,
+                sessionRoster: conductSourceRoster,
+                assignmentMap: sessionReportViewerContext.assignmentMap,
+                instanceRows: Array.isArray(sessionReportInstanceRows) ? sessionReportInstanceRows : [],
+                sessionId,
+                classId,
+                prefetchedStudents: rosterIdentityData.students,
+                prefetchedPersons: rosterIdentityData.persons,
+                reqUser: req.user,
+                classData
+            });
+            reportConductRoster = conductUi.reportConductRoster;
+        }
         const submittedConductLockPersonIds = [...submittedConductLockPersonIdSet];
         const hasReportLinkedConductLocked = submittedConductLockPersonIdSet.size > 0;
         logManageSessionStep(req, 'render_prep', renderPrepStart, {
@@ -5787,6 +5782,8 @@ async function getSessionConductPrefill(req, res) {
             session,
             prefetchedPeriodRows: enrollmentPeriodRows
         });
+        const persistedSessionRoster = (Array.isArray(session?.roster) ? session.roster : [])
+            .map((row) => ({ ...row }));
         const sessionAccessPolicyForRoster = await sessionAccessPolicyModel.getPolicyForOrg(orgIdForPolicies);
         const prefetchedNaVisibilityForRoster = sessionAccessPolicyForRoster?.naAttendanceVisibility || {};
         const enrichedRoster = await buildEnrichedSessionRosterForMutation({
@@ -5817,62 +5814,10 @@ async function getSessionConductPrefill(req, res) {
             sessionId,
             sessionDate: session?.date
         };
-        const sessionMatchedAssignments = [...(viewerContext?.assignmentMap || new Map()).values()]
-            .filter((assignment) => reportAssignmentSessionUtils.reportAssignmentMatchesSession(assignment, sessionContext));
-        const sessionHasConductRequiredByAssignment = (Array.isArray(reportBundle.sessionReportInstanceRows)
-            ? reportBundle.sessionReportInstanceRows
-            : [])
-            .some((row) => row?.conductRequiredBeforeFill)
-            || sessionMatchedAssignments.some((assignment) => {
-                const activeRows = reportAssignmentSessionUtils.getEffectiveTargetRows(assignment)
-                    .filter((row) => String(row?.status || 'active').trim().toLowerCase() === 'active');
-                if (!activeRows.length) {
-                    return sessionConductService.assignmentRequiresConductBeforeFill(assignment);
-                }
-                return activeRows.some((targetRow) => {
-                    const rowAssignment = reportAssignmentSessionUtils.applyTargetRow(assignment, targetRow);
-                    if (!reportAssignmentSessionUtils.reportAssignmentMatchesSession(rowAssignment, sessionContext)) {
-                        return false;
-                    }
-                    return sessionConductService.assignmentRequiresConductBeforeFill(
-                        assignment,
-                        { assignmentRowId: targetRow?.rowId }
-                    );
-                });
-            });
-        const conductReportStepEnabled = sessionConductService.parseConductReportStepEnabled(session);
         const sessionConductReportPeriod = sessionConductService.resolveReportPeriodForSession(
             viewerContext?.assignmentMap,
             sessionContext
         );
-        let reportConductPersonIds = sessionConductService.resolveSessionReportConductPersonIds({
-            assignments: sessionMatchedAssignments,
-            sessionContext,
-            sessionRoster: enrichedRoster
-        });
-        if (!sessionHasConductRequiredByAssignment && conductReportStepEnabled) {
-            reportConductPersonIds = await sessionConductService.resolveVoluntaryConductPersonIds({
-                reqUser: req.user,
-                classData,
-                classId,
-                session
-            });
-        }
-        const attendanceRosterNicknamesForClass = classAttendanceRosterOrderService.normalizeAttendanceRosterNicknames(
-            classData?.attendanceRosterNicknames
-        );
-        const reportConductRoster = sessionConductService.buildReportConductRoster({
-            personIds: reportConductPersonIds,
-            sessionRoster: enrichedRoster,
-            prefetchedStudents: rosterIdentityData.students,
-            prefetchedPersons: rosterIdentityData.persons,
-            attendanceRosterPersonOrder: classAttendanceRosterOrderService.normalizeAttendanceRosterPersonOrder(
-                classData?.attendanceRosterPersonOrder
-            ),
-            attendanceRosterNicknames: attendanceRosterNicknamesForClass
-        });
-        const persistedSessionRoster = (Array.isArray(session?.roster) ? session.roster : [])
-            .map((row) => ({ ...row }));
         const conductPrefillByPersonId = Object.fromEntries(
             sessionConductService.buildConductPrefillMap({
                 roster: Array.isArray(enrichedRoster) ? enrichedRoster : [],
@@ -5885,14 +5830,27 @@ async function getSessionConductPrefill(req, res) {
                 periodDue: sessionConductReportPeriod.dueDate
             })
         );
+        const conductUi = await sessionConductService.buildSessionReportConductUiPayload({
+            session,
+            sessions,
+            sessionRoster: persistedSessionRoster.length ? persistedSessionRoster : enrichedRoster,
+            assignmentMap: viewerContext?.assignmentMap,
+            instanceRows: Array.isArray(reportBundle.sessionReportInstanceRows)
+                ? reportBundle.sessionReportInstanceRows
+                : [],
+            sessionId,
+            classId,
+            prefetchedStudents: rosterIdentityData.students,
+            prefetchedPersons: rosterIdentityData.persons,
+            reqUser: req.user,
+            classData
+        });
         return res.json({
             status: 'success',
             conductPrefillByPersonId,
-            reportConductRoster,
-            sessionHasConductRequiredReports: sessionConductService.sessionShowsReportConductStep(
-                session,
-                sessionHasConductRequiredByAssignment
-            )
+            reportConductRoster: conductUi.reportConductRoster,
+            sessionHasConductRequiredReports: conductUi.sessionHasConductRequiredReports,
+            conductReadyForReports: conductUi.conductReadyForReports
         });
     } catch (error) {
         return res.status(400).json({ status: 'error', message: error.message });
@@ -7967,6 +7925,7 @@ async function saveSessionConduct(req, res) {
         if (!Array.isArray(incomingRoster)) {
             throw new Error('Conduct roster is required.');
         }
+        incomingRoster = sessionConductService.normalizeConductIncomingRoster(session.roster, incomingRoster);
 
         const canOverrideReportConduct = await sessionConductReportLockService.canOverrideReportLinkedConductLock(
             req.user,
@@ -7978,16 +7937,12 @@ async function saveSessionConduct(req, res) {
             session,
             reqUser: req.user
         });
-        const existingByPerson = new Map(
-            (Array.isArray(session?.roster) ? session.roster : [])
-                .map((row) => [String(row?.personId || '').trim(), row])
-                .filter(([personId]) => Boolean(personId))
-        );
         for (const inc of incomingRoster) {
             const personId = String(inc?.personId || '').trim();
             if (!personId) continue;
+            const existingRow = sessionConductService.findSessionRosterRowForConduct(session.roster, inc);
             await sessionConductReportLockService.assertCanEditRosterConduct({
-                existingRow: existingByPerson.get(personId) || null,
+                existingRow,
                 incomingRow: inc,
                 reqUser: req.user,
                 ipAddress: req.ip,
@@ -8016,7 +7971,6 @@ async function saveSessionConduct(req, res) {
         await schoolDataService.saveClassSessions(classId, sessions, req.user, persistAccessContext);
 
         const ready = sessionConductService.isSessionConductReady(session);
-        const savedConductCount = (session?.roster || []).filter((row) => sessionConductService.rosterRowHasRatedConduct(row)).length;
         return res.json({
             status: 'success',
             message: ready

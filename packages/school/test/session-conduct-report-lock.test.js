@@ -137,6 +137,34 @@ test('saveSession uses originalSession for conduct lock lookup (not undefined se
   );
 });
 
+test('canOverrideReportLinkedConductLock checks SCHOOL_CLASSES and conduct matrix sections', () => {
+  const servicePath = path.join(__dirname, '../MVC/services/school/sessionConductReportLockService.js');
+  const src = fs.readFileSync(servicePath, 'utf8');
+  const block = src.slice(src.indexOf('async function canOverrideConductLockForSection'));
+  assert.match(block, /SECTIONS\.SCHOOL_CLASS_CONDUCT_MATRIX/);
+  assert.match(src, /SECTIONS\.SCHOOL_CLASSES/);
+  assert.match(block, /adminFamily === 'A'/);
+});
+
+test('normalizeConductIncomingRoster maps student record tokens to session personId', () => {
+  const roster = [{
+    personId: 'PERSON-1',
+    studentRecordId: 'REG-99',
+    classEffortPercent: 80
+  }];
+  const incoming = [{
+    personId: 'REG-99',
+    classEffortPercent: 95,
+    classParticipationPercent: 90,
+    respectsTeachersPercent: 88,
+    respectsStudentsPercent: 92
+  }];
+  const normalized = sessionConductService.normalizeConductIncomingRoster(roster, incoming);
+  assert.equal(normalized.length, 1);
+  assert.equal(normalized[0].personId, 'PERSON-1');
+  assert.equal(normalized[0].classEffortPercent, 95);
+});
+
 test('conductPayloadDiffers detects percent changes only when incoming includes key', () => {
   assert.equal(
     sessionConductReportLockService.conductPayloadDiffers(

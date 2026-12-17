@@ -2516,6 +2516,14 @@
             : {};
         const resolveConductPrefillValue = (student, valueKey) => {
             const pid = String(student?.personId || '').trim();
+            const studentHasSessionConduct = Boolean(student?.conductSavedAt)
+                || ['classEffortPercent', 'classParticipationPercent', 'respectsTeachersPercent', 'respectsStudentsPercent'].some((key) => {
+                    const value = student?.[key];
+                    return value !== null && value !== undefined && String(value).trim() !== '';
+                });
+            if (studentHasSessionConduct) {
+                return sessionRatingValue(student?.[valueKey]);
+            }
             const prefill = pid && conductPrefillMap[pid] ? conductPrefillMap[pid] : null;
             if (prefill && Object.prototype.hasOwnProperty.call(prefill, valueKey)) {
                 return sessionRatingValue(prefill[valueKey]);
@@ -6865,6 +6873,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function mergeConductRosterPayloads(optionalRows = [], reportRows = []) {
         const byPersonId = new Map();
+        const mergeConductDimension = (baseRow = {}, patchRow = {}) => {
+            const next = { ...baseRow, ...patchRow };
+            (conductDimensionMeta || []).forEach((dim) => {
+                const patchValue = normalizeConductPercent(patchRow?.[dim.valueKey], null);
+                const baseValue = normalizeConductPercent(baseRow?.[dim.valueKey], null);
+                if (patchValue !== null) next[dim.valueKey] = patchValue;
+                else if (baseValue !== null) next[dim.valueKey] = baseValue;
+            });
+            return next;
+        };
         (Array.isArray(optionalRows) ? optionalRows : []).forEach((row) => {
             const personId = String(row?.personId || '').trim();
             if (!personId) return;
@@ -6873,7 +6891,8 @@ document.addEventListener('DOMContentLoaded', () => {
         (Array.isArray(reportRows) ? reportRows : []).forEach((row) => {
             const personId = String(row?.personId || '').trim();
             if (!personId) return;
-            byPersonId.set(personId, { ...byPersonId.get(personId), ...row, personId });
+            const existing = byPersonId.get(personId) || { personId };
+            byPersonId.set(personId, mergeConductDimension(existing, { ...row, personId }));
         });
         return [...byPersonId.values()];
     }
@@ -6972,6 +6991,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     ready,
                     loadingMessage: 'Failed to save class conduct.'
                 });
+                mergeSavedConductRosterIntoClientState(roster);
                 if (ready || result.conductReadyForReports === true) {
                     setConductReadyUi(true);
                 } else if (Object.prototype.hasOwnProperty.call(result, 'conductReadyForReports')) {
@@ -7115,7 +7135,7 @@ document.addEventListener('DOMContentLoaded', () => {
         };
         const rowLocked = isPersonConductLockedByReport(personId, mergedStudent);
         const cells = (conductDimensionMeta || []).map((dim) => {
-            const percent = normalizeConductPercent(student?.[dim.valueKey], null);
+            const percent = normalizeConductPercent(mergedStudent?.[dim.valueKey], null);
             const valueAttr = percent === null ? '' : String(percent);
             return `<td class="text-center ${conductEscapeHtml(dim.peClass || '')}">
                 <div class="conduct-rating-cell" data-dimension="${conductEscapeHtml(dim.key)}">
@@ -7140,9 +7160,6 @@ document.addEventListener('DOMContentLoaded', () => {
     function syncSessionReportConductAfterAssignment(conductPayload) {
         const payload = conductPayload && typeof conductPayload === 'object' ? conductPayload : {};
         sessionHasConductRequiredReports = Boolean(payload.sessionHasConductRequiredReports);
-        if (Object.prototype.hasOwnProperty.call(payload, 'conductReadyForReports')) {
-            sessionConductReadyForReports = Boolean(payload.conductReadyForReports);
-        }
         const ctaZone = document.getElementById('sessionReportConductCtaZone');
         const conductHost = document.getElementById('sessionReportConductDataHost');
         const tbody = document.querySelector(`${REPORT_CONDUCT_TABLE_SELECTOR} tbody`);
@@ -7164,6 +7181,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 tbody.innerHTML = roster.map((student) => buildReportConductRowHtml(student)).join('');
                 initAllConductRatingCells(conductHost || tbody);
             }
+        }
+        if (Object.prototype.hasOwnProperty.call(payload, 'conductReadyForReports')) {
+            sessionConductReadyForReports = Boolean(payload.conductReadyForReports);
         }
         updateSessionConductStepStatusUi();
         syncReportWorkflowStepUi();
@@ -7389,9 +7409,31 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!data) return;
             (conductDimensionMeta || []).forEach((dim) => {
                 const cell = row.querySelector(`.conduct-rating-cell[data-dimension="${dim.key}"]`);
-                applyConductPercent(cell, data[dim.valueKey]);
+                applyConductPercent(cell, data[dim.valueKey], { silent: true });
             });
         });
+    }
+
+    function mergeSavedConductRosterIntoClientState(roster) {
+        (Array.isArray(roster) ? roster : []).forEach((row) => {
+            const personId = String(row?.personId || '').trim();
+            if (!personId) return;
+            const seedIndex = optionalConductRosterSeed.findIndex((entry) => String(entry.personId) === personId);
+            const seedBase = seedIndex >= 0 ? optionalConductRosterSeed[seedIndex] : {};
+            const nextSeed = { ...seedBase, ...row, personId };
+            if (seedIndex >= 0) optionalConductRosterSeed[seedIndex] = nextSeed;
+            else optionalConductRosterSeed.push(nextSeed);
+
+            const cacheIndex = sessionReportConductRosterCache.findIndex((entry) => String(entry.personId) === personId);
+            const cacheBase = cacheIndex >= 0 ? sessionReportConductRosterCache[cacheIndex] : nextSeed;
+            const nextCache = { ...cacheBase, ...row, personId };
+            if (cacheIndex >= 0) sessionReportConductRosterCache[cacheIndex] = nextCache;
+            else sessionReportConductRosterCache.push(nextCache);
+        });
+        applyConductRosterToTable(REPORT_CONDUCT_TABLE_SELECTOR, roster);
+        if (document.querySelector(OPTIONAL_CONDUCT_TABLE_SELECTOR)) {
+            applyConductRosterToTable(OPTIONAL_CONDUCT_TABLE_SELECTOR, roster);
+        }
     }
 
     function snapshotConductTableRoster(rootSelector) {
@@ -7912,7 +7954,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (result.sessionHasConductRequiredReports && Array.isArray(result.reportConductRoster)) {
             syncSessionReportConductAfterAssignment({
                 sessionHasConductRequiredReports: result.sessionHasConductRequiredReports,
-                reportConductRoster: result.reportConductRoster
+                reportConductRoster: result.reportConductRoster,
+                conductReadyForReports: result.conductReadyForReports
             });
         }
         return result;
@@ -13648,8 +13691,10 @@ document.addEventListener('DOMContentLoaded', () => {
             const input = conductRow.querySelector(selector);
             if (!input) return undefined;
             const cell = input.closest('.conduct-rating-cell');
-            if (cell) return readConductPercentFromCell(cell, null);
-            return normalizeConductPercent(input.value, null);
+            const value = cell
+                ? readConductPercentFromCell(cell, null)
+                : normalizeConductPercent(input.value, null);
+            return value === null ? undefined : value;
         };
         document.querySelectorAll('.roster-row').forEach((row) => {
             const personId = row.getAttribute('data-personid');
@@ -13664,10 +13709,11 @@ document.addEventListener('DOMContentLoaded', () => {
             const excuseAttachment = getAttendanceDetails(personId).excuseAttachment || null;
             const conductRow = conductRowsByPersonId.get(personId);
             const conductLocked = isPersonConductLockedByReport(personId);
-            const classEffortPercent = conductLocked ? undefined : readConductRating(conductRow, '.conduct-class-effort');
-            const classParticipationPercent = conductLocked ? undefined : readConductRating(conductRow, '.conduct-class-participation');
-            const respectsTeachersPercent = conductLocked ? undefined : readConductRating(conductRow, '.conduct-respects-teachers');
-            const respectsStudentsPercent = conductLocked ? undefined : readConductRating(conductRow, '.conduct-respects-students');
+            const includeConductOnSessionSave = !sessionHasConductRequiredReports;
+            const classEffortPercent = (!includeConductOnSessionSave || conductLocked) ? undefined : readConductRating(conductRow, '.conduct-class-effort');
+            const classParticipationPercent = (!includeConductOnSessionSave || conductLocked) ? undefined : readConductRating(conductRow, '.conduct-class-participation');
+            const respectsTeachersPercent = (!includeConductOnSessionSave || conductLocked) ? undefined : readConductRating(conductRow, '.conduct-respects-teachers');
+            const respectsStudentsPercent = (!includeConductOnSessionSave || conductLocked) ? undefined : readConductRating(conductRow, '.conduct-respects-students');
             const timingDetail = readRowTimingDetail(row);
             const rosterRow = {
                 personId,
@@ -13684,10 +13730,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 excuseRef,
                 excuseAttachment
             };
-            if (classEffortPercent !== undefined) rosterRow.classEffortPercent = classEffortPercent;
-            if (classParticipationPercent !== undefined) rosterRow.classParticipationPercent = classParticipationPercent;
-            if (respectsTeachersPercent !== undefined) rosterRow.respectsTeachersPercent = respectsTeachersPercent;
-            if (respectsStudentsPercent !== undefined) rosterRow.respectsStudentsPercent = respectsStudentsPercent;
+            if (classEffortPercent !== undefined && classEffortPercent !== null) rosterRow.classEffortPercent = classEffortPercent;
+            if (classParticipationPercent !== undefined && classParticipationPercent !== null) rosterRow.classParticipationPercent = classParticipationPercent;
+            if (respectsTeachersPercent !== undefined && respectsTeachersPercent !== null) rosterRow.respectsTeachersPercent = respectsTeachersPercent;
+            if (respectsStudentsPercent !== undefined && respectsStudentsPercent !== null) rosterRow.respectsStudentsPercent = respectsStudentsPercent;
             roster.push(rosterRow);
         });
         return roster;

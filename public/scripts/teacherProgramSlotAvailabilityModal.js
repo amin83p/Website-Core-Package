@@ -3,6 +3,8 @@
 
   const BOOTSTRAP_URL = '/school/schedules/api/teacher-program-slot-availability/bootstrap';
   const EVALUATE_URL = '/school/schedules/api/teacher-program-slot-availability';
+  const PERSON_SCHEDULE_URL = '/school/schedules/api/person-schedule';
+  const SCHEDULE_REVIEW_ALL_CLASSES_ID = '__schedule_review_all_classes__';
 
   const state = {
     step: 'form',
@@ -20,7 +22,8 @@
     bootstrapLoaded: false,
     checkRequest: null,
     progressTimer: null,
-    results: null
+    results: null,
+    preserveResultsOnHide: false
   };
 
   function qs(id) {
@@ -393,6 +396,232 @@
     return parts.filter(Boolean).join(' · ');
   }
 
+  function isSavedClassSessionEvent(ev) {
+    if (!ev || ev.isDraft === true) return false;
+    const eventType = String(ev?.eventType || ev?.targetType || '').trim().toLowerCase();
+    if (eventType && eventType !== 'class_session' && eventType !== 'session') return false;
+    return Boolean(String(ev?.classId || '').trim());
+  }
+
+  function isApprovedLeaveScheduleEvent(ev) {
+    const candidates = [
+      ev?.eventType,
+      ev?.targetType,
+      ev?.status,
+      ev?.role,
+      ev?.roleLabel
+    ].map((value) => String(value || '').trim().toLowerCase());
+    return candidates.some((value) => value === 'leave_request'
+      || value === 'approved_leave'
+      || value === 'approved_leave_snapshot'
+      || value === 'leave');
+  }
+
+  function isWorkSessionScheduleEvent(ev) {
+    const eventType = String(ev?.eventType || ev?.targetType || '').trim().toLowerCase();
+    return eventType === 'work_session';
+  }
+
+  function isTeacherAvailabilityScheduleEvent(ev) {
+    if (!ev || ev.isDraft === true) return false;
+    const core = global.SessionCalendarCore;
+    const date = core?.normalizeDateOnly
+      ? core.normalizeDateOnly(ev?.date)
+      : String(ev?.date || '').trim();
+    if (!date) return false;
+    return isSavedClassSessionEvent(ev)
+      || isWorkSessionScheduleEvent(ev)
+      || isApprovedLeaveScheduleEvent(ev);
+  }
+
+  function readMasterSchedulePageRange() {
+    return {
+      startDate: String(global.document.getElementById('sch_startDate')?.value || '').trim(),
+      endDate: String(global.document.getElementById('sch_endDate')?.value || '').trim()
+    };
+  }
+
+  function resolveTeacherScheduleViewRange() {
+    const page = readMasterSchedulePageRange();
+    if (page.startDate && page.endDate) return page;
+    const startDate = String(state.results?.startDate || '').trim();
+    const endDate = String(state.results?.endDate || '').trim();
+    if (startDate && endDate) return { startDate, endDate };
+    return { startDate: '', endDate: '' };
+  }
+
+  function mergeScheduleEvents(existing, incoming) {
+    const byId = new Map();
+    (Array.isArray(existing) ? existing : []).forEach((row) => {
+      const id = String(row?.sessionId || row?.id || '').trim();
+      if (id) byId.set(id, row);
+    });
+    (Array.isArray(incoming) ? incoming : []).forEach((row) => {
+      const id = String(row?.sessionId || row?.id || '').trim();
+      if (id) byId.set(id, row);
+    });
+    return Array.from(byId.values());
+  }
+
+  async function fetchPersonScheduleClassEvents(personId, startDate, endDate) {
+    const pid = String(personId || '').trim();
+    const start = String(startDate || '').trim();
+    const end = String(endDate || '').trim();
+    if (!pid || !start || !end) return [];
+    const params = new URLSearchParams({
+      personId: pid,
+      startDate: start,
+      endDate: end,
+      role: 'teacher'
+    });
+    const res = await fetch(`${PERSON_SCHEDULE_URL}?${params.toString()}`, {
+      cache: 'no-store',
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json', 'x-ajax-request': 'true' }
+    });
+    const result = await res.json().catch(() => ({}));
+    if (typeof global.applyGuardedApiResult === 'function') {
+      const guarded = await global.applyGuardedApiResult(result, {
+        busyTitle: 'Schedule Load In Progress',
+        replayTitle: 'Schedule Already Loaded'
+      });
+      if (guarded.stop) return [];
+    }
+    if (!res.ok || result.status !== 'success') {
+      throw new Error(result.message || 'Unable to load teacher schedule.');
+    }
+    return (Array.isArray(result.events) ? result.events : []).filter(isTeacherAvailabilityScheduleEvent);
+  }
+
+  function canOpenTeacherScheduleSessionView() {
+    const { startDate, endDate } = resolveTeacherScheduleViewRange();
+    return Boolean(
+      startDate
+      && endDate
+      && typeof global.SessionEnrollmentCalendarModal?.open === 'function'
+      && qs('sessionEnrollmentCalendarModal')
+    );
+  }
+
+  async function openTeacherScheduleSessionView(teacher, focusButton = null) {
+    const personId = String(teacher?.personId || '').trim();
+    const displayName = String(teacher?.displayName || personId || 'Teacher').trim();
+    const { startDate, endDate } = resolveTeacherScheduleViewRange();
+    if (!personId || !startDate || !endDate) {
+      setError('Set a date range on the master schedule, or run the availability check with a valid range.');
+      return;
+    }
+    const calendarModal = global.SessionEnrollmentCalendarModal;
+    const tpsaModalEl = qs('teacherProgramSlotAvailabilityModal');
+    if (typeof calendarModal?.open !== 'function' || !qs('sessionEnrollmentCalendarModal')) {
+      setError('The session calendar is unavailable on this page.');
+      return;
+    }
+    if (!tpsaModalEl?.classList.contains('show')) return;
+
+    const triggerBtn = focusButton && focusButton instanceof global.Element ? focusButton : null;
+    if (triggerBtn) triggerBtn.disabled = true;
+
+    let loadingToken = null;
+    if (typeof global.showLoading === 'function') {
+      loadingToken = global.showLoading({
+        title: 'Teacher schedule',
+        note: 'Preparing session view...',
+        operation: 'Loading'
+      });
+    }
+
+    let loadedEvents = [];
+    try {
+      loadedEvents = await fetchPersonScheduleClassEvents(personId, startDate, endDate);
+      if (!loadedEvents.length) {
+        setError(`No class sessions, work sessions, or approved leave were found for ${displayName} in the master schedule date range.`);
+        return;
+      }
+
+      const core = global.SessionCalendarCore;
+      const openCalendar = () => {
+        calendarModal.open({
+          mode: 'scheduleReview',
+          reviewKind: 'class',
+          classId: SCHEDULE_REVIEW_ALL_CLASSES_ID,
+          partialAllClassesReview: true,
+          teacherAvailabilityScheduleReview: true,
+          teacherAvailabilityContext: {
+            personId,
+            displayName,
+            programId: state.programId,
+            departmentId: state.departmentId,
+            startDate,
+            endDate
+          },
+          onTeacherAvailabilityEnrollStudents: () => {
+            const hintEl = global.document.getElementById('sessionEnrollmentCalendarHint');
+            if (hintEl) {
+              hintEl.textContent = 'Enrollment from teacher availability will be available soon.';
+              hintEl.classList.remove('d-none');
+            }
+          },
+          startDate,
+          endDate,
+          studentLabel: displayName,
+          existingEvents: loadedEvents,
+          resolveExistingEventsForReview: () => loadedEvents,
+          sessionsToCreate: [],
+          onExtendLoadedWeek: core?.mondayOfWeek && core?.addDaysIso
+          ? async ({ direction, startDate: modalStart, endDate: modalEnd }) => {
+            const start = core.normalizeDateOnly(modalStart);
+            const end = core.normalizeDateOnly(modalEnd);
+            if (!start || !end) return null;
+            let sliceStart = '';
+            let sliceEnd = '';
+            let nextStart = start;
+            let nextEnd = end;
+            if (direction === 'before') {
+              const weekStart = core.mondayOfWeek(start);
+              sliceStart = core.addDaysIso(weekStart, -7);
+              sliceEnd = core.addDaysIso(sliceStart, 6);
+              nextStart = sliceStart;
+            } else {
+              const weekStart = core.mondayOfWeek(end);
+              sliceStart = core.addDaysIso(weekStart, 7);
+              sliceEnd = core.addDaysIso(sliceStart, 6);
+              nextEnd = sliceEnd;
+            }
+            const more = await fetchPersonScheduleClassEvents(personId, sliceStart, sliceEnd);
+            loadedEvents = mergeScheduleEvents(loadedEvents, more);
+            return { startDate: nextStart, endDate: nextEnd };
+          }
+          : null,
+        onClose: () => {
+          showStep('results');
+          const tpsaModal = getModal();
+          tpsaModalEl?.addEventListener('shown.bs.modal', () => {
+            triggerBtn?.focus({ preventScroll: true });
+          }, { once: true });
+          tpsaModal?.show();
+        }
+        });
+      };
+
+      state.preserveResultsOnHide = true;
+      const onTpsaHidden = () => {
+        tpsaModalEl.removeEventListener('hidden.bs.modal', onTpsaHidden);
+        openCalendar();
+      };
+      tpsaModalEl.addEventListener('hidden.bs.modal', onTpsaHidden, { once: true });
+      getModal()?.hide();
+      if (tpsaModalEl.classList.contains('show')) tpsaModalEl.removeEventListener('hidden.bs.modal', onTpsaHidden);
+    } catch (err) {
+      setError(err?.message || 'Unable to load teacher schedule.');
+    } finally {
+      if (triggerBtn) triggerBtn.disabled = false;
+      if (typeof global.hideLoading === 'function') {
+        global.hideLoading(loadingToken || { force: true });
+      }
+    }
+  }
+
   function renderTeacherResult(teacher, windowGrid) {
     let statsSuffix;
     let availability;
@@ -404,12 +633,25 @@
       statsSuffix = `${escapeHtml(teacher.conflictPercent ?? 0)}% conflict`;
       availability = renderAvailabilityBar(teacher.daySegments);
     }
+    const personId = String(teacher?.personId || '').trim();
+    const displayName = escapeHtml(teacher.displayName || personId || 'Teacher');
+    const viewDisabled = !personId || !canOpenTeacherScheduleSessionView();
+    const viewScheduleBtn = `<button type="button" class="btn btn-outline-primary btn-sm tpsa-view-teacher-schedule flex-shrink-0"`
+      + `${viewDisabled ? ' disabled' : ''}`
+      + ` data-person-id="${escapeHtml(personId)}"`
+      + ` data-teacher-label="${displayName}"`
+      + ` title="Open session view for this teacher's schedule for the master schedule date range"`
+      + ` aria-label="View schedule for ${displayName}">`
+      + '<i class="bi bi-calendar-week me-1" aria-hidden="true"></i>View schedule</button>';
     return '<div class="tpsa-teacher-row">'
       + '<div class="tpsa-teacher-row-head">'
-      + `<div class="tpsa-teacher-name">${escapeHtml(teacher.displayName || teacher.personId || 'Teacher')}</div>`
+      + `<div class="tpsa-teacher-head-text min-w-0 flex-grow-1">`
+      + `<div class="tpsa-teacher-name">${displayName}</div>`
       + `<div class="tpsa-teacher-stats">${escapeHtml(teacher.freePercent ?? 0)}% free · ${statsSuffix}`
       + (Number.isFinite(teacher.sessionCount) ? ` · ${teacher.sessionCount} session(s) in range` : '')
       + '</div></div>'
+      + viewScheduleBtn
+      + '</div>'
       + availability
       + '</div>';
   }
@@ -463,7 +705,14 @@
         timeChunks: Array.isArray(payload.windowTimeChunks) ? payload.windowTimeChunks : []
       };
     }
-    state.results = { teachers, windowGrid, activePanel: null };
+    state.results = {
+      teachers,
+      windowGrid,
+      activePanel: null,
+      startDate: String(payload.startDate || '').trim(),
+      endDate: String(payload.endDate || '').trim(),
+      reviewClassId: SCHEDULE_REVIEW_ALL_CLASSES_ID
+    };
 
     tabs.innerHTML = teachers.map((teacher, index) => {
       const name = escapeHtml(teacher.displayName || teacher.personId || 'Teacher');
@@ -619,6 +868,17 @@
       qs('tpsaCheckBtn')?.focus();
     });
     qs('tpsaTeacherTabs')?.addEventListener('shown.bs.tab', showTeacherResult);
+    qs('tpsaTeacherPanels')?.addEventListener('click', (event) => {
+      const btn = event.target.closest('.tpsa-view-teacher-schedule');
+      if (!btn || btn.disabled) return;
+      const personId = String(btn.getAttribute('data-person-id') || '').trim();
+      const results = state.results;
+      const teacher = (Array.isArray(results?.teachers) ? results.teachers : [])
+        .find((row) => String(row?.personId || '').trim() === personId);
+      if (!teacher) return;
+      setError('');
+      void openTeacherScheduleSessionView(teacher, btn);
+    });
     qs('tpsaCheckBtn')?.addEventListener('click', () => {
       void runCheck();
     });
@@ -640,6 +900,10 @@
       state.checkRequest = null;
     });
     modalEl?.addEventListener('hidden.bs.modal', () => {
+      if (state.preserveResultsOnHide) {
+        state.preserveResultsOnHide = false;
+        return;
+      }
       setError('');
       showStep('form');
     });

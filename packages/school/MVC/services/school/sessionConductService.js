@@ -22,6 +22,37 @@ function personKey(value) {
   return String(toPublicId(value) || value || '').trim();
 }
 
+function findSessionRosterRowForConduct(roster, conductRow = {}) {
+  const rosterList = Array.isArray(roster) ? roster : [];
+  const pid = personKey(conductRow?.personId);
+  const sid = personKey(conductRow?.studentRecordId);
+  if (!pid && !sid) return null;
+  return rosterList.find((entry) => {
+    const ePid = personKey(entry?.personId);
+    const eSid = personKey(entry?.studentRecordId);
+    if (pid && (ePid === pid || idsEqual(entry?.personId, pid))) return true;
+    if (sid && (eSid === sid || idsEqual(entry?.studentRecordId, sid))) return true;
+    if (pid && (eSid === pid || idsEqual(entry?.studentRecordId, pid))) return true;
+    if (sid && (ePid === sid || idsEqual(entry?.personId, sid))) return true;
+    return false;
+  }) || null;
+}
+
+function normalizeConductIncomingRoster(sessionRoster, incomingRoster) {
+  const roster = Array.isArray(sessionRoster) ? sessionRoster : [];
+  return (Array.isArray(incomingRoster) ? incomingRoster : [])
+    .map((inc) => {
+      const match = findSessionRosterRowForConduct(roster, inc);
+      const personId = match ? personKey(match.personId) : personKey(inc?.personId);
+      if (!personId) return null;
+      if (match && personKey(inc?.personId) !== personId) {
+        return { ...inc, personId, studentRecordId: match.studentRecordId || inc.studentRecordId };
+      }
+      return { ...inc, personId };
+    })
+    .filter(Boolean);
+}
+
 /**
  * Parse ready flag from request body. Defaults to true (Step 1 / legacy clients).
  * @param {unknown} value
@@ -195,6 +226,7 @@ function resolveReportPeriodForSession(assignments, sessionContextOrSessionId) {
  */
 function resolveConductPrefillForStudent({
   personId,
+  studentRecordId = '',
   currentSession = null,
   allSessions = [],
   periodStart = '',
@@ -208,10 +240,10 @@ function resolveConductPrefillForStudent({
     respectsStudentsPercent: null,
     source: 'default_na'
   };
-  if (!pid) return empty;
+  if (!pid && !personKey(studentRecordId)) return empty;
 
   const currentRoster = Array.isArray(currentSession?.roster) ? currentSession.roster : [];
-  const currentRow = currentRoster.find((row) => personKey(row?.personId) === pid);
+  const currentRow = findSessionRosterRowForConduct(currentRoster, { personId: pid, studentRecordId });
   if (currentRow && rosterRowHasSavedConduct(currentRow)) {
     return { ...extractConductPercents(currentRow), source: 'session' };
   }
@@ -236,8 +268,7 @@ function resolveConductPrefillForStudent({
     });
 
   for (const session of candidates) {
-    const row = (Array.isArray(session?.roster) ? session.roster : [])
-      .find((entry) => personKey(entry?.personId) === pid);
+    const row = findSessionRosterRowForConduct(session?.roster, { personId: pid, studentRecordId });
     if (row && rosterRowHasRatedConduct(row)) {
       return { ...extractConductPercents(row), source: 'period' };
     }
@@ -445,11 +476,14 @@ function buildConductPrefillMap({
   periodDue = ''
 } = {}) {
   const map = new Map();
+  const sessionRosterForMatch = Array.isArray(currentSession?.roster) ? currentSession.roster : [];
   (Array.isArray(roster) ? roster : []).forEach((row) => {
-    const pid = personKey(row?.personId);
+    const matched = findSessionRosterRowForConduct(sessionRosterForMatch, row);
+    const pid = personKey(matched?.personId || row?.personId);
     if (!pid || map.has(pid)) return;
     map.set(pid, resolveConductPrefillForStudent({
       personId: pid,
+      studentRecordId: matched?.studentRecordId || row?.studentRecordId,
       currentSession,
       allSessions,
       periodStart,
@@ -751,11 +785,14 @@ async function buildSessionReportConductUiPayload({
   const persistedSession = (Array.isArray(sessions) ? sessions : []).find((row) => (
     idsEqual(row?.sessionId, sessionId) || String(row?.sessionId || '').trim() === String(sessionId || '').trim()
   )) || session;
+  const persistedRosterForPrefill = Array.isArray(persistedSession?.roster) && persistedSession.roster.length
+    ? persistedSession.roster
+    : sessionRoster;
   const prefillMap = buildConductPrefillMap({
     roster: reportConductRoster,
     currentSession: {
       ...(persistedSession || {}),
-      roster: sessionRoster
+      roster: persistedRosterForPrefill
     },
     allSessions: sessions,
     periodStart: sessionConductReportPeriod.startDate,
@@ -766,7 +803,23 @@ async function buildSessionReportConductUiPayload({
     const pid = personKey(row?.personId);
     const prefill = pid ? (prefillMap.get(pid) || {}) : {};
     const merged = { ...row };
+    const persistedRow = findSessionRosterRowForConduct(persistedRosterForPrefill, row);
+    const savedSourceRow = persistedRow && rosterRowHasSavedConduct(persistedRow)
+      ? persistedRow
+      : (rosterRowHasSavedConduct(row) ? row : null);
     CONDUCT_PERCENT_KEYS.forEach((key) => {
+      if (savedSourceRow) {
+        const savedValue = normalizeConductPercent(savedSourceRow?.[key], { allowEmpty: true, fallback: null });
+        if (savedValue !== null) {
+          merged[key] = savedValue;
+          return;
+        }
+      }
+      const rowValue = normalizeConductPercent(row?.[key], { allowEmpty: true, fallback: null });
+      if (rowValue !== null) {
+        merged[key] = rowValue;
+        return;
+      }
       if (Object.prototype.hasOwnProperty.call(prefill, key)) {
         merged[key] = prefill[key];
       }
@@ -812,6 +865,8 @@ module.exports = {
   sessionShowsReportConductStep,
   assertSessionConductReadyForReportsOrThrow,
   applyConductRosterToSession,
+  findSessionRosterRowForConduct,
+  normalizeConductIncomingRoster,
   resolveSessionIdFromAssignmentContext,
   parseSessionIdFromAssignmentRowId,
   assignmentTargetsSession,

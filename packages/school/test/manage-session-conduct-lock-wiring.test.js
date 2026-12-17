@@ -17,6 +17,11 @@ function sliceBetween(source, startMarker, endMarker) {
   return source.slice(start, end);
 }
 
+test('manageSession builds report conduct roster via buildSessionReportConductUiPayload', () => {
+  const block = sliceBetween(controllerSource, 'async function manageSession(req, res)', 'async function prepareSessionReportAssignment');
+  assert.match(block, /buildSessionReportConductUiPayload/);
+});
+
 test('manageSession passes session into buildEffectiveConductLockPersonIdSet', () => {
   const block = sliceBetween(controllerSource, 'async function manageSession(req, res)', 'async function prepareSessionReportAssignment');
   assert.match(

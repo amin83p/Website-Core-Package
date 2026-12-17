@@ -217,4 +217,31 @@ test('Master Schedule wires teacher program slot availability', () => {
   assert.match(modalScript, /openTeacherProgramSlotAvailabilityModal/);
   assert.match(modalScript, /tpsaSkipHolidays/);
   assert.match(modalScript, /data-tpsa-duration/);
+  assert.match(modalScript, /tpsa-view-teacher-schedule/);
+  assert.match(modalScript, /openTeacherScheduleSessionView/);
+  assert.match(modalScript, /SessionEnrollmentCalendarModal/);
+  assert.match(modalScript, /person-schedule/);
+  assert.match(modalScript, /partialAllClassesReview:\s*true/);
+  assert.match(modalScript, /__schedule_review_all_classes__/);
+  assert.match(modalView, /tpsa-teacher-head-text/);
+  assert.match(modalScript, /readMasterSchedulePageRange/);
+  assert.match(modalScript, /sch_startDate/);
+  assert.match(modalScript, /isTeacherAvailabilityScheduleEvent/);
+  assert.match(modalScript, /work_session/);
+  assert.match(modalScript, /showLoading/);
+  assert.match(modalScript, /teacherAvailabilityScheduleReview:\s*true/);
+  assert.match(modalScript, /onTeacherAvailabilityEnrollStudents/);
+
+  const calendarView = fs.readFileSync(
+    path.join(root, 'MVC/views/school/partials/sessionEnrollmentCalendarModal.ejs'),
+    'utf8'
+  );
+  const calendarScript = fs.readFileSync(
+    path.join(root, 'public/scripts/sessionEnrollmentCalendarModal.js'),
+    'utf8'
+  );
+
+  assert.match(calendarView, /btn_sessionEnrollmentTeacherAvailabilityEnroll/);
+  assert.match(calendarScript, /isTeacherAvailabilityScheduleReview/);
+  assert.match(calendarScript, /teacherAvailabilityScheduleReview/);
 });

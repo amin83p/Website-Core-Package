@@ -67,6 +67,10 @@
     return isScheduleReviewMode() && state.reviewKind === 'class';
   }
 
+  function isTeacherAvailabilityScheduleReview() {
+    return isClassScheduleReview() && state?.teacherAvailabilityScheduleReview === true;
+  }
+
   function isManageLikeMode() {
     return isManageMode() || isOnHoldPreviewMode();
   }
@@ -443,6 +447,7 @@
     const saveBtn = qs('btn_sessionEnrollmentCalendarSave');
     const doneBtn = qs('btn_sessionEnrollmentCalendarDone');
     const bulkNaBtn = qs('btn_sessionEnrollmentBulkNa');
+    const teacherAvailabilityEnrollBtn = qs('btn_sessionEnrollmentTeacherAvailabilityEnroll');
     const dismissBtn = qs('btn_sessionEnrollmentCalendarDismiss');
     const presetGroup = qs('sessionEnrollmentCalendarPresetGroup');
     const classReviewWeekExtend = qs('sessionEnrollmentClassReviewWeekExtendGroup');
@@ -455,8 +460,12 @@
     const classScheduleReview = isClassScheduleReview();
     const allClassesReview = partial && state?.partialAllClassesReview === true;
     const filterNoEnrollment = classScheduleReview && state?.filterNoEnrollmentOnly === true;
+    const teacherAvailabilityReview = isTeacherAvailabilityScheduleReview();
+    const teacherLabel = String(state?.teacherAvailabilityContext?.displayName || state?.studentLabel || '').trim();
     if (titleEl && enrollmentReview) {
       titleEl.textContent = 'Enrollment sessions';
+    } else if (titleEl && teacherAvailabilityReview) {
+      titleEl.textContent = teacherLabel ? `Schedule: ${teacherLabel}` : 'Teacher schedule';
     } else if (titleEl) {
       const classReviewTitle = allClassesReview ? 'Review schedule (all classes)' : 'Review class schedule';
       const classReviewFilteredTitle = `${classReviewTitle} (no enrollment)`;
@@ -473,6 +482,8 @@
       hintEl.classList.toggle('d-none', enrollmentReview && !shiftEnrollmentPreview);
       if (shiftEnrollmentPreview) {
         hintEl.textContent = 'Saved enrollment sessions stay as-is; highlighted sessions are new or moved to a new date or time.';
+      } else if (teacherAvailabilityReview) {
+        hintEl.textContent = 'Class sessions, work sessions, and approved leave for the master schedule date range. Read-only.';
       } else hintEl.textContent = onHoldPreview
         ? 'Highlighted sessions will be marked N/A on attendance. Warning sessions have attendance conflicts.'
         : (manage
@@ -489,7 +500,8 @@
     }
     if (saveBtn) saveBtn.textContent = partial ? 'Apply to schedule' : 'Save selection';
     if (dismissBtn) dismissBtn.textContent = enrollmentReview ? 'Back to enrollment' : 'Cancel';
-    clearBtn?.classList.toggle('d-none', manage || onHoldPreview || enrollmentReview);
+    clearBtn?.classList.toggle('d-none', manage || onHoldPreview || enrollmentReview || teacherAvailabilityReview);
+    teacherAvailabilityEnrollBtn?.classList.toggle('d-none', !teacherAvailabilityReview);
     const hidePartialSave = partial && (
       (classScheduleReview && (!(Array.isArray(state?.sessionsToCreate) && state.sessionsToCreate.length) || allClassesReview))
     );
@@ -4294,6 +4306,18 @@
       openBulkNaModal();
     });
 
+    qs('btn_sessionEnrollmentTeacherAvailabilityEnroll')?.addEventListener('click', () => {
+      if (typeof state?.onTeacherAvailabilityEnrollStudents === 'function') {
+        state.onTeacherAvailabilityEnrollStudents();
+        return;
+      }
+      const hintEl = qs('sessionEnrollmentCalendarHint');
+      if (hintEl) {
+        hintEl.textContent = 'Enrollment from teacher availability will be available soon.';
+        hintEl.classList.remove('d-none');
+      }
+    });
+
     qs('btn_sessionEnrollmentClassReviewWeekBefore')?.addEventListener('click', () => {
       void extendClassReviewLoadedWeek('before');
     });
@@ -4569,6 +4593,7 @@
     const classId = String(options.classId || '').trim();
     const classLabel = String(options.classLabel || '').trim();
     const allClassesReview = options.allClassesReview === true;
+    const teacherAvailabilityScheduleReview = options.teacherAvailabilityScheduleReview === true;
     const enrollmentReview = options.reviewKind === 'enrollment';
     const enrollmentShiftPreview = enrollmentReview && options.enrollmentShiftPreview === true;
     const sessionsToCreate = (!enrollmentReview || enrollmentShiftPreview) && Array.isArray(options.sessionsToCreate)
@@ -4592,12 +4617,17 @@
             ...partialModePaddingOptions(options)
           }
         )
-        : core.computeStagedSessionsViewRange(sessionsToCreate, {
-        startDate: options.startDate,
-        endDate: options.endDate,
-        anchorDate: options.anchorDate || options.startDate,
-        ...partialModePaddingOptions(options)
-      });
+        : core.computeStagedSessionsViewRange(
+          teacherAvailabilityScheduleReview && !sessionsToCreate.length
+            ? existingEvents.map((row) => ({ date: row?.date }))
+            : sessionsToCreate,
+          {
+            startDate: options.startDate,
+            endDate: options.endDate,
+            anchorDate: options.anchorDate || options.startDate,
+            ...partialModePaddingOptions(options)
+          }
+        );
     const startDate = viewRange.startDate;
     const endDate = viewRange.endDate;
     const selectedSet = new Set(
@@ -4610,7 +4640,9 @@
       return mapStagedRowToPartialEvent(row, rowClassId, rowLabel, selectedSet);
     });
     const persistedEvents = existingEvents
-      .filter((ev) => allClassesReview || String(ev?.classId || '').trim() === classId)
+      .filter((ev) => teacherAvailabilityScheduleReview
+        || allClassesReview
+        || String(ev?.classId || '').trim() === classId)
       .filter((ev) => ev?.isDraft !== true)
       .filter((ev) => !stagedSessionIds.has(String(ev?.sessionId || ev?.id || '').trim()))
       .filter((ev) => {
@@ -4630,7 +4662,7 @@
           start,
           end,
           durationHours,
-          title: String(ev?.className || ev?.title || classLabel || '').trim(),
+          title: String(ev?.className || ev?.title || ev?.name || classLabel || 'Schedule').trim(),
           manageable: false,
           selectable: false,
           isStaged: false,
@@ -4764,7 +4796,14 @@
       resolveExistingEventsForReview: typeof options.resolveExistingEventsForReview === 'function'
         ? options.resolveExistingEventsForReview
         : null,
-      onExtendLoadedWeek: typeof options.onExtendLoadedWeek === 'function' ? options.onExtendLoadedWeek : null
+      onExtendLoadedWeek: typeof options.onExtendLoadedWeek === 'function' ? options.onExtendLoadedWeek : null,
+      teacherAvailabilityScheduleReview: options.teacherAvailabilityScheduleReview === true,
+      teacherAvailabilityContext: options.teacherAvailabilityContext && typeof options.teacherAvailabilityContext === 'object'
+        ? options.teacherAvailabilityContext
+        : null,
+      onTeacherAvailabilityEnrollStudents: typeof options.onTeacherAvailabilityEnrollStudents === 'function'
+        ? options.onTeacherAvailabilityEnrollStudents
+        : null
     };
 
     syncModalChromeForMode();

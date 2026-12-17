@@ -369,12 +369,9 @@ async function unlockConductForReopenedReport({
   return { applied: true, classId, sessionId, personId };
 }
 
-async function canOverrideReportLinkedConductLock(reqUser = null, ipAddress = '') {
-  if (!reqUser) return false;
+async function canOverrideConductLockForSection(reqUser, sectionId, ipAddress = '') {
   const orgId = reqUser?.activeOrgId;
-  const sectionId = SECTIONS.SCHOOL_CLASS_CONDUCT_MATRIX;
   const operationId = OPERATIONS.UPDATE;
-
   const authority = await adminAuthorityService.resolveAdminAuthorityAsync({
     user: reqUser,
     sectionId,
@@ -396,11 +393,30 @@ async function canOverrideReportLinkedConductLock(reqUser = null, ipAddress = ''
   if (schoolAdminAccessService.isFamilyABypassAdminAuthority(evaluation.adminContext || {})) {
     return true;
   }
+  const { adminFamily, scopeMode } = await schoolAdminAccessService.resolveOperationAdminAccess(evaluation);
+  if (adminFamily === 'A') return true;
+  if (schoolAdminAccessService.isFamilyBReadAllOrgOrAdminScope(scopeMode)) return true;
   const scopeId = String(
     evaluation.scopeId || evaluation.effectiveAccess?.operation?.scopeId || ''
   ).trim();
-  const scopeMode = scopeId ? await effectiveAccessResolverService.getScopeMode(scopeId) : '';
-  return scopeMode === 'organization' || scopeMode === 'admin';
+  const resolvedScopeMode = scopeId ? await effectiveAccessResolverService.getScopeMode(scopeId) : '';
+  return schoolAdminAccessService.isFamilyBReadAllOrgOrAdminScope(resolvedScopeMode);
+}
+
+async function canOverrideReportLinkedConductLock(reqUser = null, ipAddress = '') {
+  if (!reqUser) return false;
+  const ip = String(ipAddress || '').trim();
+  const sectionIds = [
+    SECTIONS.SCHOOL_CLASS_CONDUCT_MATRIX,
+    SECTIONS.SCHOOL_CLASSES
+  ];
+  for (const sectionId of sectionIds) {
+    // eslint-disable-next-line no-await-in-loop
+    if (await canOverrideConductLockForSection(reqUser, sectionId, ip)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function conductPayloadDiffers(existing = {}, incoming = {}) {
