@@ -36,7 +36,6 @@
     const SCHEDULE_COMMIT_TIMEOUT_MS = Number(cfg.constants?.commitTimeoutMs) || 120000;
     const SCHEDULE_DRAFT_BACKUP_KEY = String(cfg.constants?.draftBackupKey || 'schoolMasterViewer.scheduleDraftBackup');
     const SCHEDULE_UPDATE_CLASS_SESSION_SCHEDULE_API = String(cfg.api?.updateClassSessionSchedule || '/school/schedules/api/update-class-session-schedule');
-    const SCHEDULE_SESSION_MANAGEMENT_POLICY_API = String(cfg.api?.sessionManagementPolicy || '/school/schedules/api/session-management-policy');
     const SCHEDULE_PERSON_SESSION_MANAGEMENT_API = String(cfg.api?.personScheduleSessionManagement || '/school/schedules/api/person-schedule-session-management');
     const SCHEDULE_UPDATE_CLASS_SESSION_STATUS_API = String(cfg.api?.updateClassSessionStatus || '/school/schedules/api/update-class-session-status');
     const SCHEDULE_UPDATE_WORK_SESSION_SCHEDULE_API = String(cfg.api?.updateWorkSessionSchedule || '/school/schedules/api/update-work-session-schedule');

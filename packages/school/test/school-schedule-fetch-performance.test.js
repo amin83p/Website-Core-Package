@@ -74,6 +74,7 @@ test('person schedule build scopes session management to in-range sessions', () 
   assert.match(controller, /sessionIds: inRangeSessionIds/);
   assert.match(controller, /sessionManagementOnly/);
   assert.match(controller, /getPersonScheduleSessionManagement/);
+  assert.match(controller, /sessionManagementFastPath/);
 });
 
 test('session management org book covering uses org-scoped fetch when orgId is known', () => {

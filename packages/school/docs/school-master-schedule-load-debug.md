@@ -49,6 +49,7 @@ Important fields:
 | `eventCount` | Events returned for the range |
 | `skipEnrichment` | `true` when client sent `enrichment=minimal` |
 | `includeSessionManagement` | `true` when edit governance ran (expensive) |
+| `sessionManagementOnly` / `sessionManagementFastPath` | Second-step manage API; fast path skips departments and label enrichment |
 | `segments[]` | Cumulative ms at each phase (see below) |
 
 **Segment names** (cumulative from start of build):
@@ -119,7 +120,8 @@ In DevTools **Console**, you can inspect last load duration:
 - [ ] `DATA_BACKEND` — mongo vs json; compare `dataBackend` in logs.
 - [ ] Teacher has **many** candidate classes (index + delivery discovery).
 - [ ] User has **assignment scope** (`scopeId !== SCP_ORG`) → full class table scans more likely.
-- [ ] **Edit capabilities** → `includeSessionManagement=1` on API.
+- [ ] **On-screen manage** → second request `person-schedule-session-management` (not `includeSessionManagement=1` on initial load).
+- [ ] **Legacy** `includeSessionManagement=1` on `person-schedule` still forces full build + governance on one request (avoid on Master Schedule).
 - [ ] **Not** minimal enrichment → missing `enrichment=minimal` on request.
 - [ ] **Huge** `person-schedule` response (MB JSON) → slow parse + render.
 - [ ] Antivirus / OneDrive scanning `data/school` JSON (Windows local json backend).
@@ -127,6 +129,10 @@ In DevTools **Console**, you can inspect last load duration:
 ## 6. Turn timing off
 
 Set `SCHEDULE_PERSON_BUILD_TIMING` to `0` or remove the integration row and restart.
+
+## Audit report
+
+December 2026 audit (API matrix, scoped reads, remediation): [school-master-schedule-audit-2026-12.md](./school-master-schedule-audit-2026-12.md).
 
 ## Related code
 

@@ -2537,7 +2537,14 @@ async function buildEventsForPersonAndRange({
         ? [...candidateClassIds]
         : [...classMap.keys()];
 
-    const scheduleEnrollmentPeriods = [...allEnrollmentPeriods];
+  const sessionManagementFastPath = Boolean(sessionManagementOnly && includeSessionManagement);
+  let scheduleEnrollmentPeriods = [...allEnrollmentPeriods];
+  let scheduleStudentsForLabels = Array.isArray(allStudents) ? [...allStudents] : [];
+  let schedulePersonNameById = new Map();
+  let resolveSoloStudentForSession = () => null;
+  let departmentCodeById = new Map();
+
+  if (!sessionManagementFastPath) {
     const scheduleEnrollmentPeriodKeys = new Set(
         scheduleEnrollmentPeriods.map((row) => normalizeId(row?.id)).filter(Boolean)
     );
@@ -2572,7 +2579,6 @@ async function buildEventsForPersonAndRange({
         });
     });
 
-    const scheduleStudentsForLabels = Array.isArray(allStudents) ? [...allStudents] : [];
     const knownScheduleStudentIds = new Set(
         scheduleStudentsForLabels.map((row) => normalizeId(row?.id || row?._id)).filter(Boolean)
     );
@@ -2668,7 +2674,7 @@ async function buildEventsForPersonAndRange({
         });
     }
 
-    const schedulePersonNameById = await buildSchedulePersonNameById({
+    schedulePersonNameById = await buildSchedulePersonNameById({
         reqUser,
         students: scheduleStudentsForLabels,
         persons: [person].filter(Boolean),
@@ -2676,7 +2682,7 @@ async function buildEventsForPersonAndRange({
         classes: [...classMap.values()],
         extraPersonIds: [...scheduleLabelPersonIds]
     });
-    const resolveSoloStudentForSession = buildSoloStudentResolver({
+    resolveSoloStudentForSession = buildSoloStudentResolver({
         students: scheduleStudentsForLabels,
         persons: [person].filter(Boolean),
         enrollmentPeriods: scheduleEnrollmentPeriods,
@@ -2686,7 +2692,8 @@ async function buildEventsForPersonAndRange({
     });
 
     const departmentRows = await schoolDataService.fetchAllData('departments', {}, reqUser, accessContext);
-    const departmentCodeById = timesheetSessionStudentLabelService.buildDepartmentCodeMap(departmentRows);
+    departmentCodeById = timesheetSessionStudentLabelService.buildDepartmentCodeMap(departmentRows);
+  }
 
     const events = [];
 
@@ -2700,7 +2707,10 @@ async function buildEventsForPersonAndRange({
         const normalizedSessions = Array.isArray(sessions) ? sessions : [];
         const classEvents = [];
         let rollingApplicability = null;
-        if (classSessionCapacityService.getClassRegistrationModeKey(classDef) === 'rolling') {
+        if (
+            !sessionManagementFastPath
+            && classSessionCapacityService.getClassRegistrationModeKey(classDef) === 'rolling'
+        ) {
             const applicabilityByClass = await classSessionCapacityService.buildRollingApplicabilityByClassId([classDef], {
                 sessionsByClassId: new Map([[String(classDef?.id || classId).trim(), normalizedSessions]]),
                 students: scheduleStudentsForLabels,
@@ -2785,6 +2795,20 @@ async function buildEventsForPersonAndRange({
 
             const sessionId = normalizeId(session?.sessionId || session?.id);
             const eventId = sessionId || `${classId}-${sessionDate}-${normalizeTime(session?.startTime) || '00:00'}`;
+            if (sessionManagementFastPath) {
+                classEvents.push({
+                    id: eventId,
+                    sessionId,
+                    classId,
+                    date: sessionDate,
+                    eventType: 'class_session',
+                    roles,
+                    roleLabel: roles.join(' / '),
+                    sessionManagement: managementFlagsBySessionId?.get(sessionId)
+                        || { ...DEFAULT_SCHEDULE_SESSION_MANAGEMENT }
+                });
+                continue;
+            }
             const className = classDef?.title || classDef?.name || `Class ${classId}`;
             const classLifecycle = buildClassLifecycleSnapshot(classDef);
             const scheduledDuration = computeDurationHours(session);
@@ -2997,6 +3021,7 @@ async function buildEventsForPersonAndRange({
             skipEnrichment: true,
             includeSessionManagement: true,
             sessionManagementOnly: true,
+            sessionManagementFastPath: true,
             ...(buildContext.scheduleFetchMetrics && typeof buildContext.scheduleFetchMetrics === 'object'
                 ? buildContext.scheduleFetchMetrics
                 : {})
