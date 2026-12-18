@@ -372,7 +372,7 @@
                     </div>
                   <% } %>
                   <div id="programQualifiedTeachersList"></div>
-                  <div class="form-text small mt-2">Same data as <em>Teaching Qualifications</em> on each teacher profile. Overlapping date ranges for the same teacher and program are blocked.</div>
+                  <div class="form-text small mt-2">Same data as <em>Teaching Qualifications</em> on each teacher profile. To use a different teacher, remove the row and add a new one. Overlapping date ranges for the same teacher and program are blocked.</div>
                 </div>
               </div>
             <% } %>
@@ -1390,7 +1390,7 @@
             '<label class="form-label fw-bold small">Teacher *</label>' +
             '<div class="input-group">' +
               '<input type="text" class="form-control size-md pqt-teacher-name" value="' + escapeProgramQualifiedHtml(teacherLabel) + '" readonly>' +
-              (readOnly ? '' : '<button type="button" class="btn btn-outline-primary pqt-pick-teacher" title="Select teacher"><i class="bi bi-search"></i></button>') +
+              (readOnly || row.teacherId ? '' : '<button type="button" class="btn btn-outline-primary pqt-pick-teacher" title="Select teacher" aria-label="Select teacher"><i class="bi bi-search"></i></button>') +
             '</div>' +
             (teacherEditHref ? '<a href="' + teacherEditHref + '" class="small" target="_blank" rel="noopener noreferrer">Open teacher profile</a>' : '') +
           '</div>' +

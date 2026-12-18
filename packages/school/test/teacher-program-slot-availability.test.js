@@ -238,10 +238,14 @@ test('Master Schedule wires teacher program slot availability', () => {
   assert.match(controller, /postTeacherProgramSlotAvailability/);
   assert.match(controller, /dayWindowStart/);
   assert.match(modalView, /tpsaManageQualifiedTeachersBtn/);
+  assert.match(modalView, /tpsaManageQualifiedTeachersFormBtn/);
+  assert.match(modalScript, /handleManageQualifiedTeachersClick/);
+  assert.match(modalScript, /tpsaManageQualifiedTeachersFormBtn/);
   assert.match(modalView, /tpsaProgramQualifiedTeachersModal/);
   assert.match(modalScript, /openTeacherProgramSlotAvailabilityModal/);
   assert.match(modalScript, /program-qualified-teachers/);
   assert.match(modalScript, /openQualifiedTeachersManageModal/);
+  assert.match(modalScript, /canEdit && !row\.teacherId/);
   assert.match(modalScript, /canManageProgramQualifiedTeachers/);
   assert.match(modalScript, /tpsaSkipHolidays/);
   assert.match(modalScript, /data-tpsa-duration/);

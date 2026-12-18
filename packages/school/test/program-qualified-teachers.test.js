@@ -47,6 +47,70 @@ test('listQualificationRowsForProgram flattens matching teacher rows', () => {
   assert.equal(rows[1].teacherId, 'TCH_2');
 });
 
+test('mergePartialQualifiedTeacherRows reassigns an existing qualification to another teacher', () => {
+  const existing = [{
+    qualificationId: 'Q1',
+    teacherId: 'TCH_1',
+    effectiveFrom: '2026-01-01',
+    effectiveTo: '',
+    notes: 'a'
+  }];
+  const partial = [{
+    qualificationId: 'Q1',
+    teacherId: 'TCH_2',
+    previousTeacherId: 'TCH_1',
+    effectiveFrom: '2026-01-01',
+    effectiveTo: '',
+    notes: 'a'
+  }];
+  const merged = persistenceService.mergePartialQualifiedTeacherRows(existing, partial);
+  assert.equal(merged.length, 1);
+  assert.deepEqual(merged[0], {
+    teacherId: 'TCH_2',
+    qualificationId: 'Q1',
+    effectiveFrom: '2026-01-01',
+    effectiveTo: '',
+    notes: 'a'
+  });
+});
+
+test('reconcileProgramQualifications moves a program qualification to another teacher', () => {
+  const teachers = [
+    {
+      id: 'TCH_1',
+      orgId: 'ORG1',
+      status: 'Active',
+      teachingQualifications: [
+        { id: 'Q1', departmentId: 'DEPT_A', programId: 'PROG_1', effectiveFrom: '2026-01-01', effectiveTo: '' }
+      ]
+    },
+    {
+      id: 'TCH_2',
+      orgId: 'ORG1',
+      status: 'Active',
+      teachingQualifications: []
+    }
+  ];
+  const updates = qualificationsService.reconcileProgramQualifications({
+    teachers,
+    programId: 'PROG_1',
+    departmentId: 'DEPT_A',
+    desiredRows: [{
+      qualificationId: 'Q1',
+      teacherId: 'TCH_2',
+      effectiveFrom: '2026-01-01',
+      effectiveTo: '',
+      notes: ''
+    }],
+    catalogContext: catalog
+  });
+  assert.equal(updates.length, 2);
+  const byId = new Map(updates.map((row) => [row.teacherId, row.teachingQualifications]));
+  assert.equal(byId.get('TCH_1').length, 0);
+  assert.equal(byId.get('TCH_2').length, 1);
+  assert.equal(byId.get('TCH_2')[0].id, 'Q1');
+});
+
 test('reconcileProgramQualifications replaces program rows only and removes dropped teachers', () => {
   const teachers = [
     {

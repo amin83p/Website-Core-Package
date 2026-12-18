@@ -53,8 +53,14 @@ async function buildTeacherNameById(reqUser, scopedTeachers) {
 function mergePartialQualifiedTeacherRows(existingItems, partialRows) {
   const existing = Array.isArray(existingItems) ? existingItems : [];
   const partial = Array.isArray(partialRows) ? partialRows : [];
+  const partialQualificationIds = new Set(
+    partial.map((row) => String(row?.qualificationId || row?.id || '').trim()).filter(Boolean)
+  );
   const partialTeacherIds = new Set(
     partial.map((row) => String(row?.teacherId || '').trim()).filter(Boolean)
+  );
+  const partialPreviousTeacherIds = new Set(
+    partial.map((row) => String(row?.previousTeacherId || '').trim()).filter(Boolean)
   );
   const toDesired = (row) => ({
     teacherId: String(row?.teacherId || '').trim(),
@@ -64,7 +70,14 @@ function mergePartialQualifiedTeacherRows(existingItems, partialRows) {
     notes: String(row?.notes || '').trim()
   });
   const kept = existing
-    .filter((row) => !partialTeacherIds.has(String(row?.teacherId || '').trim()))
+    .filter((row) => {
+      const qualificationId = String(row?.qualificationId || row?.id || '').trim();
+      const teacherId = String(row?.teacherId || '').trim();
+      if (qualificationId && partialQualificationIds.has(qualificationId)) return false;
+      if (partialPreviousTeacherIds.has(teacherId)) return false;
+      if (partialTeacherIds.has(teacherId)) return false;
+      return true;
+    })
     .map(toDesired);
   return [...kept, ...partial.map(toDesired).filter((row) => row.teacherId)];
 }

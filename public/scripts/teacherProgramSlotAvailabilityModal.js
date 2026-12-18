@@ -453,8 +453,8 @@
           + `<button type="button" class="btn btn-sm btn-outline-danger tpsa-qualified-remove" title="Remove"><i class="bi bi-trash"></i></button>`
           + `</div>`
         : '';
-      const pickBtn = canEdit
-        ? '<button type="button" class="btn btn-outline-primary tpsa-qualified-pick" title="Select teacher"><i class="bi bi-search"></i></button>'
+      const pickBtn = canEdit && !row.teacherId
+        ? '<button type="button" class="btn btn-outline-primary btn-sm tpsa-qualified-pick" title="Select teacher" aria-label="Select teacher"><i class="bi bi-search" aria-hidden="true"></i></button>'
         : '';
       const ro = canEdit ? '' : ' readonly';
       wrap.innerHTML = `<div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">`
@@ -480,8 +480,18 @@
       programId: state.programId,
       departmentId: state.departmentId
     });
-    const start = String(state.results?.startDate || '').trim();
-    const end = String(state.results?.endDate || '').trim();
+    const start = String(
+      state.results?.startDate
+      || state.lastCheckContext?.startDate
+      || qs('tpsaStartDate')?.value
+      || ''
+    ).trim();
+    const end = String(
+      state.results?.endDate
+      || state.lastCheckContext?.endDate
+      || qs('tpsaEndDate')?.value
+      || ''
+    ).trim();
     if (start) params.set('checkStartDate', start);
     if (end) params.set('checkEndDate', end);
     return params.toString();
@@ -525,6 +535,7 @@
   function syncQualifiedTeachersManageChrome() {
     const canEdit = state.qualifiedTeachersManageCanEdit === true;
     qs('tpsaProgramQualifiedTeachersReadOnlyHint')?.classList.toggle('d-none', canEdit);
+    qs('tpsaProgramQualifiedTeachersManageHint')?.classList.toggle('d-none', !canEdit);
     qs('tpsaProgramQualifiedTeachersAddBtn')?.classList.toggle('d-none', !canEdit);
     qs('tpsaProgramQualifiedTeachersSaveBtn')?.classList.toggle('d-none', !canEdit);
     const subtitle = qs('tpsaProgramQualifiedTeachersSubtitle');
@@ -575,6 +586,18 @@
     });
     renderQualifiedTeachersManageList();
     openQualifiedTeacherPicker(state.qualifiedTeachersDraft.length - 1);
+  }
+
+  async function handleManageQualifiedTeachersClick() {
+    if (!state.programId) {
+      void showTpsaMessage(
+        'Pick a program first, then you can manage which teachers are qualified for it.',
+        'Teacher availability',
+        { icon: 'info' }
+      );
+      return;
+    }
+    await openQualifiedTeachersManageModal();
   }
 
   async function openQualifiedTeachersManageModal() {
@@ -707,9 +730,12 @@
     const backBtn = qs('tpsaBackToFormBtn');
     const pickBtn = qs('tpsaPickProgramBtn');
     const gearBtn = qs('tpsaManageQualifiedTeachersBtn');
+    const formGearBtn = qs('tpsaManageQualifiedTeachersFormBtn');
+    const canManage = state.canManageProgramQualifiedTeachers === true;
     checkBtn?.classList.toggle('d-none', state.step !== 'form');
     backBtn?.classList.toggle('d-none', state.step !== 'results');
-    gearBtn?.classList.toggle('d-none', state.step !== 'results' || !state.programId);
+    formGearBtn?.classList.toggle('d-none', state.step !== 'form' || !canManage);
+    gearBtn?.classList.toggle('d-none', state.step !== 'results' || !canManage || !state.programId);
     if (pickBtn) {
       pickBtn.innerHTML = state.programId
         ? '<i class="bi bi-journal-bookmark me-1" aria-hidden="true"></i>Change program'
@@ -806,6 +832,7 @@
           }
         }
         updateProgramSummary();
+        updateChrome();
         setError('');
       }
     });
@@ -1419,6 +1446,7 @@
     }
     applyBootstrapDefaults(body);
     state.bootstrapLoaded = true;
+    updateChrome();
   }
 
   async function runCheck() {
@@ -1521,7 +1549,10 @@
       qs('tpsaCheckBtn')?.focus();
     });
     qs('tpsaManageQualifiedTeachersBtn')?.addEventListener('click', () => {
-      void openQualifiedTeachersManageModal();
+      void handleManageQualifiedTeachersClick();
+    });
+    qs('tpsaManageQualifiedTeachersFormBtn')?.addEventListener('click', () => {
+      void handleManageQualifiedTeachersClick();
     });
     qs('tpsaProgramQualifiedTeachersAddBtn')?.addEventListener('click', () => {
       addQualifiedTeacherRow();

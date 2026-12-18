@@ -25,9 +25,14 @@
                 <div class="form-label small text-muted mb-1">Program *</div>
                 <div class="fw-semibold text-dark text-truncate" id="tpsaSelectedProgramSummary">No program selected</div>
               </div>
-              <button type="button" class="btn btn-outline-primary btn-sm flex-shrink-0" id="tpsaPickProgramBtn">
-                <i class="bi bi-journal-bookmark me-1" aria-hidden="true"></i>Pick program
-              </button>
+              <div class="d-flex flex-wrap gap-1 flex-shrink-0">
+                <button type="button" class="btn btn-outline-secondary btn-sm d-none" id="tpsaManageQualifiedTeachersFormBtn" title="Manage qualified teachers for this program" aria-label="Manage qualified teachers for this program">
+                  <i class="bi bi-gear" aria-hidden="true"></i>
+                </button>
+                <button type="button" class="btn btn-outline-primary btn-sm" id="tpsaPickProgramBtn">
+                  <i class="bi bi-journal-bookmark me-1" aria-hidden="true"></i>Pick program
+                </button>
+              </div>
             </div>
           </div>
           <div class="row g-3 mb-3">
