@@ -21,7 +21,9 @@
       teacherPersonId: '',
       teacherLabel: '',
       targetClassId: '',
-      targetClassTitle: ''
+      targetClassTitle: '',
+      deletePreview: null,
+      deleteApplyBusy: false
     };
 
     function clean(value) {
@@ -238,6 +240,12 @@
       }
       const viewSessionsBtn = qs('btn_scheduleOneOnOneAdjustViewSessions');
       if (viewSessionsBtn) viewSessionsBtn.disabled = rows.length === 0;
+      const canDeleteSessions = deps.canDeleteClassSessions === true;
+      qs('scheduleOneOnOneAdjustDeleteCol')?.classList.toggle('d-none', !canDeleteSessions);
+      const deleteBtn = qs('btn_scheduleOneOnOneAdjustDeleteEnrollment');
+      if (deleteBtn) {
+        deleteBtn.disabled = !canDeleteSessions || !clean(scope.periodId) || state.deleteApplyBusy;
+      }
       const note = qs('scheduleOneOnOneAdjustScopeNote');
       if (note) {
         let text = capParts.length
@@ -250,6 +258,176 @@
           text += ' More sessions may need to be staged on the class to satisfy the cap.';
         }
         note.textContent = text;
+      }
+    }
+
+    function deletePreviewRequestBody(scope) {
+      return {
+        classId: scope.classId,
+        sessionId: scope.sessionId,
+        periodId: scope.periodId
+      };
+    }
+
+    function enrollmentDeleteDateBounds(scope, sessions = []) {
+      let startDate = clean(scope.enrollmentStartDate);
+      let endDate = clean(scope.enrollmentEndDate);
+      for (const row of sessions) {
+        const date = clean(row.date);
+        if (!date) continue;
+        if (!startDate || date < startDate) startDate = date;
+        if (!endDate || date > endDate) endDate = date;
+      }
+      return { startDate, endDate };
+    }
+
+    function buildEnrollmentDeleteReviewPanelHtml(preview) {
+      const parts = [
+        '<p class="small mb-2">This removes every enrollment-linked session in the review set and voids the enrollment period.</p>'
+      ];
+      if (typeof deps.renderBulkSessionDeletePreviewHtml === 'function') {
+        parts.push(deps.renderBulkSessionDeletePreviewHtml(preview?.sessionDeletePlan));
+      }
+      const messages = []
+        .concat(preview?.ambiguousBlockers || [])
+        .concat(preview?.enrollmentBlockers || [])
+        .concat(preview?.permissionBlockers || [])
+        .map((row) => (typeof row === 'string' ? row : (row.message || row.label || '')))
+        .filter(Boolean);
+      if (messages.length) {
+        parts.push('<div class="alert alert-danger small mb-0">'
+          + messages.map((msg) => `<div>${escapeHtml(msg)}</div>`).join('')
+          + '</div>');
+      } else if (preview?.enrollmentEligibility?.canDelete === false) {
+        const msg = clean(preview.enrollmentEligibility.blockReason || 'This enrollment cannot be deleted.');
+        parts.push(`<div class="alert alert-danger small mb-0">${escapeHtml(msg)}</div>`);
+      }
+      return parts.join('');
+    }
+
+    function deleteReviewEventsFromPreview(scope, preview) {
+      const sessions = Array.isArray(preview?.sessions) ? preview.sessions : [];
+      return sessions.map((row) => ({
+        ...row,
+        classId: scope.classId,
+        title: scope.classTitle,
+        teacherName: scope.teacherName,
+        soloStudentName: scope.studentLabel,
+        isOneOnOneClass: true,
+        role: 'teacher',
+        status: row.status,
+        statusLabel: row.statusLabel
+      }));
+    }
+
+    function showEnrollmentDeleteReview(scope, preview) {
+      const adjustModal = qs('scheduleOneOnOneEnrollmentAdjustModal');
+      if (!adjustModal?.classList.contains('show')) return;
+      const calendarModal = global.SessionEnrollmentCalendarModal;
+      if (typeof calendarModal?.open !== 'function' || !qs('sessionEnrollmentCalendarModal')) {
+        void deps.uiAlert?.('The session calendar is unavailable.', 'Adjust Enrollment', { icon: 'warning' });
+        return;
+      }
+      const bounds = enrollmentDeleteDateBounds(scope, preview.sessions);
+      const openReview = () => calendarModal.open({
+        mode: 'scheduleReview',
+        reviewKind: 'enrollment',
+        enrollmentDeleteReview: true,
+        classId: scope.classId,
+        classLabel: scope.classTitle,
+        studentLabel: scope.studentLabel,
+        startDate: bounds.startDate,
+        endDate: bounds.endDate,
+        existingEvents: deleteReviewEventsFromPreview(scope, preview),
+        deleteReviewPanelHtml: buildEnrollmentDeleteReviewPanelHtml(preview),
+        deleteCanConfirm: preview.canDelete === true,
+        onEnrollmentDeleteConfirm: () => { void applyEnrollmentDelete(); },
+        onClose: () => {
+          if (state.scope !== scope || state.deletePreview !== preview) return;
+          adjustModal.addEventListener('shown.bs.modal', () => {
+            qs('btn_scheduleOneOnOneAdjustDeleteEnrollment')?.focus();
+          }, { once: true });
+          deps.showBootstrapModal?.(adjustModal);
+        }
+      });
+      adjustModal.addEventListener('hidden.bs.modal', openReview, { once: true });
+      deps.hideBootstrapModal?.(adjustModal);
+      if (adjustModal.classList.contains('show')) adjustModal.removeEventListener('hidden.bs.modal', openReview);
+    }
+
+    async function runEnrollmentDeletePreview() {
+      const scope = state.scope;
+      if (!scope?.periodId) {
+        await deps.uiAlert?.('Enrollment details are not loaded.', 'Delete enrollment', { icon: 'info' });
+        return;
+      }
+      if (deps.canDeleteClassSessions !== true) {
+        await deps.uiAlert?.('You do not have permission to delete class sessions.', 'Delete enrollment', { icon: 'warning' });
+        return;
+      }
+      const adjustModal = qs('scheduleOneOnOneEnrollmentAdjustModal');
+      const api = loadingApi();
+      const token = api.show?.('Checking enrollment delete…');
+      try {
+        const res = await postJson('/school/schedules/api/one-on-one-enrollment/delete/preview', deletePreviewRequestBody(scope));
+        const preview = res.data || null;
+        state.deletePreview = preview;
+        if (!preview) throw new Error('No delete preview was returned.');
+        showEnrollmentDeleteReview(scope, preview);
+      } catch (error) {
+        if (adjustModal) deps.showBootstrapModal?.(adjustModal);
+        await deps.uiAlert?.(error.message || 'Unable to preview enrollment delete.', 'Delete enrollment', { icon: 'warning' });
+      } finally {
+        if (token && api.hide) api.hide(token);
+        if (state.scope) renderScope(state.scope);
+      }
+    }
+
+    async function applyEnrollmentDelete() {
+      const scope = state.scope;
+      const preview = state.deletePreview;
+      if (!scope || !preview?.previewHash || preview.canDelete !== true) return;
+      if (state.deleteApplyBusy) return;
+      state.deleteApplyBusy = true;
+      const confirmBtn = qs('btn_sessionEnrollmentDeleteReviewConfirm');
+      if (confirmBtn) confirmBtn.disabled = true;
+      const api = loadingApi();
+      const token = api.show?.('Deleting enrollment and sessions…');
+      try {
+        const result = await postJson('/school/schedules/api/one-on-one-enrollment/delete/apply', {
+          ...deletePreviewRequestBody(scope),
+          previewHash: preview.previewHash,
+          confirmed: true
+        });
+        state.deletePreview = null;
+        deps.hideBootstrapModal?.(qs('sessionEnrollmentCalendarModal'));
+        deps.hideBootstrapModal?.(qs('scheduleOneOnOneEnrollmentAdjustModal'));
+        const data = result.data || {};
+        const classId = clean(scope.classId);
+        const removed = (Array.isArray(data.deletedSessions) ? data.deletedSessions : []).map((row) => ({
+          classId,
+          sessionId: clean(row.sessionId),
+          date: clean(row.date || row.sessionDate)
+        })).filter((row) => row.sessionId);
+        if (typeof deps.applyScheduleSessionChangesInView === 'function') {
+          await deps.applyScheduleSessionChangesInView({
+            removed,
+            showProgress: true
+          }).catch(() => deps.refreshScheduleViewWithHolidays?.());
+        } else {
+          deps.refreshScheduleViewWithHolidays?.();
+        }
+        await deps.uiAlert?.('Enrollment and linked sessions were deleted.', 'Delete enrollment', { icon: 'success' });
+      } catch (error) {
+        await deps.uiAlert?.(error.message || 'Unable to delete enrollment.', 'Delete enrollment', { icon: 'warning' });
+        if (preview?.canDelete === true) {
+          const confirm = qs('btn_sessionEnrollmentDeleteReviewConfirm');
+          if (confirm) confirm.disabled = false;
+        }
+      } finally {
+        state.deleteApplyBusy = false;
+        if (token && api.hide) api.hide(token);
+        if (state.scope) renderScope(state.scope);
       }
     }
 
@@ -775,6 +953,8 @@
       const requestId = ++state.scopeRequestId;
       state.scope = null;
       state.shiftForm = null;
+      state.deletePreview = null;
+      state.deleteApplyBusy = false;
       resetShiftPreview();
       resetTransferState();
       showMode('scope');
@@ -1104,6 +1284,7 @@
     }
 
     qs('btn_scheduleOneOnOneAdjustViewSessions')?.addEventListener('click', showEnrollmentSessions);
+    qs('btn_scheduleOneOnOneAdjustDeleteEnrollment')?.addEventListener('click', () => { void runEnrollmentDeletePreview(); });
     qs('btn_scheduleOneOnOneAdjustChooseShift')?.addEventListener('click', () => {
       showMode('shift');
       refreshShiftPanelUi();

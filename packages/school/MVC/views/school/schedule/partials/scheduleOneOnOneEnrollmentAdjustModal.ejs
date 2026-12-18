@@ -16,7 +16,7 @@
             <div class="card-body py-3 small" id="scheduleOneOnOneAdjustScopeSummary"></div>
           </div>
           <p class="small text-muted mb-3" id="scheduleOneOnOneAdjustScopeNote"></p>
-          <div class="row row-cols-1 row-cols-md-3 g-2" id="scheduleOneOnOneAdjustActionChooser">
+          <div class="row row-cols-1 row-cols-md-2 row-cols-lg-4 g-2" id="scheduleOneOnOneAdjustActionChooser">
             <div class="col">
               <button type="button" class="btn btn-primary w-100 h-100 py-2" id="btn_scheduleOneOnOneAdjustViewSessions" aria-controls="sessionEnrollmentCalendarModal" aria-haspopup="dialog" disabled>
                 <i class="bi bi-calendar-week me-1" aria-hidden="true"></i>View sessions
@@ -30,6 +30,11 @@
             <div class="col">
               <button type="button" class="btn btn-outline-primary w-100 h-100 py-2" id="btn_scheduleOneOnOneAdjustChooseTransfer" aria-controls="scheduleOneOnOneAdjustTransferPanel">
                 <i class="bi bi-arrow-left-right me-1" aria-hidden="true"></i>Move / transfer
+              </button>
+            </div>
+            <div class="col" id="scheduleOneOnOneAdjustDeleteCol">
+              <button type="button" class="btn btn-outline-danger w-100 h-100 py-2" id="btn_scheduleOneOnOneAdjustDeleteEnrollment" disabled>
+                <i class="bi bi-trash me-1" aria-hidden="true"></i>Delete
               </button>
             </div>
           </div>

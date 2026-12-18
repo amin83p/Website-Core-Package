@@ -9693,6 +9693,9 @@ if (canLoadAllSchedules) {
             || (canSelectSaved ? buildScheduleSelectionControlHtml(ev, { corner: 'top-right' }) : '');
         const resize = draftMenu && !list ? buildScheduleDraftResizeHandlesHtml() : '';
         const draftLabel = isDraft ? `<span class="session-block-status${list ? ' session-block-status-inline' : ''}">Staged</span>` : '';
+        const enrollmentStatusLabel = !isDraft && layout.enrollmentDeleteReview && (ev.statusLabel || ev.status)
+            ? `<span class="session-block-status${list ? ' session-block-status-inline' : ''}">${escapeHtml(ev.statusLabel || ev.status)}</span>`
+            : '';
         const draftEnrollment = draftMenu?.buildScheduleDraftEnrollmentBadge?.(ev) || '';
         const studentLabel = scheduleEventShowsOneOnOneStudentName(ev) ? resolveScheduleSoloStudentDisplayName(ev) : '';
         const tipLabel = buildScheduleEventTooltip(ev, sessionStatusMetaMap, scan);
@@ -9714,7 +9717,7 @@ if (canLoadAllSchedules) {
                  aria-label="${escapeHtml(tipLabel)}"
                  ${layout.readOnly ? `title="${escapeHtml(tipLabel)}"` : ''}
                  ${layout.readOnly ? '' : 'tabindex="0"'}>
-                 ${selection}${resize}${draftLabel}${draftEnrollment}
+                 ${selection}${resize}${draftLabel}${enrollmentStatusLabel}${draftEnrollment}
                  ${buildSchedulePartialClassReviewTimeHtml(ev.start, ev.end)}
                  ${studentLabel ? `<div class="schedule-event-title session-cal-class-review-student">${escapeHtml(studentLabel)}</div>` : ''}
             </div>
@@ -10476,7 +10479,9 @@ if (canLoadAllSchedules) {
             refreshScheduleViewWithHolidays,
             reloadLoadedSchedulePersons,
             applyScheduleSessionChangesInView,
-            sessionEnrollmentStageModal: global.SessionEnrollmentStageModal
+            sessionEnrollmentStageModal: global.SessionEnrollmentStageModal,
+            canDeleteClassSessions,
+            renderBulkSessionDeletePreviewHtml
         });
     }
     if (canSelectAnyPerson && typeof global.installMasterScheduleMoveSessions === 'function') {

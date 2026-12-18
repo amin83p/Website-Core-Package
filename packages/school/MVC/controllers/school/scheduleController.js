@@ -4379,6 +4379,60 @@ async function postOneOnOneEnrollmentShiftStartApply(req, res) {
     return runOneOnOneEnrollmentShift(req, res, scheduleOneOnOneEnrollmentAdjustService.applyShiftStart);
 }
 
+async function runOneOnOneEnrollmentDelete(req, res, operation) {
+    try {
+        const accessContext = schoolDataService.buildRouteAccessContext(req);
+        const capabilities = await scheduleAccessService.buildScheduleCapabilities(req.user, { accessContext, ipAddress: req.ip });
+        if (!capabilities.canDeleteClassSessions) {
+            return res.status(403).json({ status: 'error', message: 'You do not have permission to delete class sessions.' });
+        }
+        const data = await operation({
+            ...req.body,
+            anchorSessionId: req.body?.anchorSessionId || req.body?.sessionId,
+            canDeleteSessions: capabilities.canDeleteClassSessions,
+            reqUser: req.user,
+            accessContext
+        });
+        return res.json({ status: 'success', data });
+    } catch (error) {
+        return res.status(Number(error.statusCode) || 400).json({
+            status: 'error',
+            message: error.message || 'Unable to delete the enrollment.',
+            data: error.preview
+        });
+    }
+}
+
+async function postOneOnOneEnrollmentDeletePreview(req, res) {
+    return runOneOnOneEnrollmentDelete(req, res, scheduleOneOnOneEnrollmentAdjustService.buildEnrollmentDeletePreview);
+}
+
+async function postOneOnOneEnrollmentDeleteApply(req, res) {
+    try {
+        const accessContext = schoolDataService.buildRouteAccessContext(req);
+        const capabilities = await scheduleAccessService.buildScheduleCapabilities(req.user, { accessContext, ipAddress: req.ip });
+        if (!capabilities.canDeleteClassSessions) {
+            return res.status(403).json({ status: 'error', message: 'You do not have permission to delete class sessions.' });
+        }
+        const data = await scheduleOneOnOneEnrollmentAdjustService.applyEnrollmentDelete({
+            ...req.body,
+            anchorSessionId: req.body?.anchorSessionId || req.body?.sessionId,
+            confirmed: req.body?.confirmed === true || String(req.body?.confirmed || '').trim() === '1',
+            previewHash: req.body?.previewHash,
+            canDeleteSessions: capabilities.canDeleteClassSessions,
+            reqUser: req.user,
+            accessContext
+        });
+        return res.json({ status: 'success', data });
+    } catch (error) {
+        return res.status(Number(error.statusCode) || 400).json({
+            status: 'error',
+            message: error.message || 'Unable to delete the enrollment.',
+            data: error.preview
+        });
+    }
+}
+
 async function postManageEnrollmentsList(req, res) {
     try {
         const accessContext = schoolDataService.buildRouteAccessContext(req);
@@ -5258,6 +5312,8 @@ module.exports = {
     postOneOnOneEnrollmentScope,
     postOneOnOneEnrollmentShiftStartPreview,
     postOneOnOneEnrollmentShiftStartApply,
+    postOneOnOneEnrollmentDeletePreview,
+    postOneOnOneEnrollmentDeleteApply,
     postManageEnrollmentsList,
     getManageEnrollmentFunderOptions,
     postMergeSessionsPreview,

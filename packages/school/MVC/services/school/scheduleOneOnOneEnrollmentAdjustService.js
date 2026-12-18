@@ -17,6 +17,10 @@ const schoolPersonAccessService = require('./schoolPersonAccessService');
 const schoolIndexService = require('./schoolIndexService');
 const makeupSessionAllocationService = require('./makeupSessionAllocationService');
 const bookCoveringReportService = require('./bookCoveringReportService');
+const classEnrollmentDeleteService = require('./classEnrollmentDeleteService');
+const registrationIntegrityService = require('./registrationIntegrityService');
+const registrationFinanceLifecycleService = require('./registrationFinanceLifecycleService');
+const { buildVoidPatch } = require('../../models/school/voidRecordMetadata');
 const { requireCoreModule } = require('./schoolCoreContracts');
 const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 const { getEffectiveTargetRows } = requireCoreModule('MVC/utils/reportAssignmentSessionUtils');
@@ -35,7 +39,10 @@ const defaultDependencies = {
   sessionManagementService,
   sessionConflictDetectionService,
   schoolPersonAccessService,
-  schoolIndexService
+  schoolIndexService,
+  classEnrollmentDeleteService,
+  registrationIntegrityService,
+  registrationFinanceLifecycleService
 };
 let dependencies = { ...defaultDependencies };
 const applyingClasses = new Set();
@@ -793,11 +800,335 @@ function __resetDependenciesForTest() {
   dependencies = { ...defaultDependencies };
 }
 
+function resolveSessionStatusLabel(status, statusMap) {
+  const key = String(status || 'scheduled').trim().toLowerCase();
+  if (statusMap instanceof Map) {
+    const meta = statusMap.get(key);
+    if (meta?.label) return String(meta.label).trim();
+    if (meta?.name) return String(meta.name).trim();
+  }
+  return key || 'scheduled';
+}
+
+function mergeSessionDeleteBlockers(existing = [], incoming = []) {
+  const byCode = new Map();
+  (Array.isArray(existing) ? existing : []).forEach((row) => {
+    const code = String(row?.code || '').trim();
+    if (code) byCode.set(code, row);
+  });
+  (Array.isArray(incoming) ? incoming : []).forEach((row) => {
+    const code = String(row?.code || '').trim() || String(row?.label || '').trim();
+    if (!code) return;
+    if (!byCode.has(code)) byCode.set(code, row);
+  });
+  return [...byCode.values()];
+}
+
+async function prepareEnrollmentDelete(input = {}) {
+  const {
+    classId,
+    sessionId,
+    anchorSessionId,
+    periodId,
+    reqUser,
+    accessContext,
+    canDeleteSessions
+  } = input;
+  const anchorId = toPublicId(anchorSessionId || sessionId);
+  const expectedPeriodId = toPublicId(periodId);
+  const ctx = await loadSessionBundle({
+    classId,
+    sessionId: anchorId,
+    reqUser,
+    accessContext
+  });
+  const enrollment = await resolveStudentAndPeriod({
+    ctx,
+    session: ctx.session,
+    reqUser,
+    accessContext
+  });
+  const { period } = enrollment;
+  if (!idsEqual(period.id, expectedPeriodId)) {
+    throw new Error('The student and enrollment must match the selected session.');
+  }
+  const statusMap = await dependencies.sessionStatusPolicyService.getStatusMap(ctx.activeOrgId, { includeInactive: true });
+  const scope = await buildEnrollmentScope({
+    ctx,
+    period: enrollment.period,
+    studentPersonId: enrollment.studentPersonId,
+    sessions: ctx.sessions,
+    statusMap
+  });
+  const current = findEnrollmentSessions(ctx, enrollment, scope, statusMap);
+  const enrollmentEligibility = await dependencies.classEnrollmentDeleteService.assessEnrollmentDeleteEligibility(
+    period,
+    ctx.classData,
+    reqUser
+  );
+
+  const sessionRows = [];
+  const ambiguousBlockers = [];
+  current.ambiguous.forEach((session) => {
+    ambiguousBlockers.push({
+      ...describeSession(session),
+      code: 'OWNERSHIP_CONFLICT',
+      message: 'This session is shared with another enrollment. Resolve its enrollment before continuing.'
+    });
+  });
+
+  const inspectResult = await inspectEnrollmentBlockers({
+    ctx,
+    sessions: current.review,
+    statusMap,
+    reqUser,
+    accessContext
+  });
+  const inspectBySessionId = new Map();
+  (inspectResult.blockers || []).forEach((row) => {
+    const sid = toPublicId(row.sessionId);
+    if (!sid) return;
+    const list = inspectBySessionId.get(sid) || [];
+    list.push({
+      code: row.code,
+      label: row.message || row.code,
+      count: 1,
+      detail: row.message || ''
+    });
+    inspectBySessionId.set(sid, list);
+  });
+
+  const deleteTargets = current.review.map((session) => ({
+    sessionId: sessionIdentity(session),
+    sessionDate: sessionDate(session)
+  })).filter((row) => row.sessionId);
+
+  const sessionDeletePlan = deleteTargets.length
+    ? await dependencies.sessionManagementService.buildBulkSessionDeletePlan({
+      classId: ctx.classData.id,
+      targets: deleteTargets,
+      reqUser,
+      source: 'master_schedule',
+      accessContext
+    })
+    : { classId: toPublicId(ctx.classData.id), deletable: [], blocked: [], summary: { selected: 0, deletable: 0, blocked: 0 } };
+
+  const blockedBySessionId = new Map(
+    (Array.isArray(sessionDeletePlan.blocked) ? sessionDeletePlan.blocked : []).map((row) => [
+      toPublicId(row.sessionId),
+      row.blockers || []
+    ])
+  );
+
+  for (const session of current.review) {
+    const row = describeSession(session);
+    const statusKey = String(session?.status || 'scheduled').trim().toLowerCase();
+    row.status = statusKey;
+    row.statusLabel = resolveSessionStatusLabel(statusKey, statusMap);
+    const blockers = [];
+    if (statusKey !== 'scheduled') {
+      blockers.push({
+        code: 'SESSION_STATUS',
+        label: 'Session status must be Scheduled',
+        count: 1,
+        detail: `Current status: ${row.statusLabel}`
+      });
+    }
+    const deleteBlockers = blockedBySessionId.get(row.sessionId) || [];
+    deleteBlockers.forEach((blocker) => blockers.push(blocker));
+    const inspectBlockers = inspectBySessionId.get(row.sessionId) || [];
+    blockers.push(...inspectBlockers);
+    row.blockers = mergeSessionDeleteBlockers([], blockers);
+    sessionRows.push(row);
+  }
+
+  const permissionBlockers = [];
+  if (canDeleteSessions !== true) {
+    permissionBlockers.push({
+      code: 'DELETE_PERMISSION',
+      message: 'You do not have permission to delete class sessions.'
+    });
+  }
+
+  const enrollmentBlockers = [];
+  if (!enrollmentEligibility.canDelete) {
+    enrollmentBlockers.push({
+      code: enrollmentEligibility.blockCode || 'ENROLLMENT_DELETE_BLOCKED',
+      message: enrollmentEligibility.blockReason || 'This enrollment cannot be deleted.'
+    });
+  }
+
+  const sessionBlocked = sessionRows.some((row) => (row.blockers || []).length > 0);
+  const selectedCount = Number(sessionDeletePlan.summary?.selected || 0);
+  const deletableCount = Number(sessionDeletePlan.summary?.deletable || 0);
+  const blockedCount = Number(sessionDeletePlan.summary?.blocked || 0);
+  const sessionsReadyForDelete = selectedCount === 0 || (blockedCount === 0 && deletableCount === selectedCount);
+  const canDelete = !sessionBlocked
+    && !ambiguousBlockers.length
+    && !permissionBlockers.length
+    && !enrollmentBlockers.length
+    && enrollmentEligibility.canDelete === true
+    && sessionsReadyForDelete;
+
+  const preview = {
+    canDelete,
+    sessions: sessionRows,
+    sessionDeletePlan,
+    enrollmentEligibility,
+    ambiguousBlockers,
+    permissionBlockers,
+    enrollmentBlockers,
+    periodId: toPublicId(period.id),
+    classId: toPublicId(ctx.classData.id),
+    studentId: toPublicId(enrollment.studentId),
+    previewHash: ''
+  };
+  if (canDelete) {
+    preview.previewHash = buildPreviewHash({
+      kind: 'enrollmentDelete',
+      classId: preview.classId,
+      periodId: preview.periodId,
+      sessionIds: sessionRows.map((row) => row.sessionId).sort()
+    });
+  }
+  return { preview, ctx, enrollment, current, deleteTargets };
+}
+
+async function buildEnrollmentDeletePreview(input = {}) {
+  const { preview } = await prepareEnrollmentDelete(input);
+  return preview;
+}
+
+async function voidEnrollmentPeriodForMasterScheduleDelete({ period, classData, reqUser }) {
+  const periodId = toPublicId(period?.id);
+  const currentStatus = String(period?.status || '').trim().toLowerCase();
+  const postedTransactionIds = Array.isArray(period?.transactionSummary?.postedTransactionIds)
+    ? period.transactionSummary.postedTransactionIds.map((id) => toPublicId(id)).filter(Boolean)
+    : [];
+  if (postedTransactionIds.length && currentStatus !== 'draft') {
+    throw new Error('Posted enrollment transactions must be rolled back before deleting from Master Schedule.');
+  }
+
+  const academicEntryIds = await dependencies.registrationIntegrityService.discoverRollingClassEnrollmentLedgerEntryIds({
+    periodId,
+    classId: period?.classId,
+    studentId: period?.studentId,
+    reqUser
+  });
+
+  const financeSettlement = await dependencies.registrationFinanceLifecycleService.settleSummaryForVoid(
+    period.transactionSummary,
+    {
+      registrationType: 'class',
+      registrationId: periodId,
+      orgId: classData.orgId,
+      reason: `Class enrollment deleted from master schedule for period ${periodId}.`,
+      options: { requestingUser: reqUser }
+    }
+  );
+  if (financeSettlement.issues.length) {
+    throw new Error(`Cannot delete this enrollment because financial reconciliation failed: ${financeSettlement.issues.join(' | ')}`);
+  }
+  if (academicEntryIds.length) {
+    const academicRollback = await dependencies.registrationIntegrityService.rollbackRegistrationSideEffects({
+      registrationId: periodId,
+      transactionIds: [],
+      academicEntryIds,
+      reqUser,
+      reason: `Class enrollment deleted from master schedule for period ${periodId}.`,
+      reverseEventPrefix: 'CLSENRREV'
+    });
+    if (academicRollback.issues.length) {
+      throw new Error(`Cannot delete this enrollment because academic reconciliation failed: ${academicRollback.issues.join(' | ')}`);
+    }
+  }
+
+  const voidPatch = buildVoidPatch(period, reqUser, 'Enrollment deleted from Master Schedule adjust enrollment.');
+  voidPatch.transactionSummary = financeSettlement.summary;
+  await dependencies.schoolDataService.updateClassEnrollmentPeriod(periodId, voidPatch, reqUser);
+  await dependencies.rollingEnrollmentSessionAlignmentService.purgePersonFromEnrollmentWindowRosters({
+    classId: period?.classId || classData?.id,
+    personId: period?.personId,
+    startDate: period?.startDate,
+    endDate: period?.endDate,
+    reqUser
+  });
+  return { periodId, newStatus: 'void' };
+}
+
+async function applyEnrollmentDelete(input = {}) {
+  const { reqUser, accessContext, previewHash, confirmed, canDeleteSessions } = input;
+  const key = toPublicId(input.classId);
+  if (applyingClasses.has(key)) {
+    throw adjustmentError('An enrollment adjustment is already being saved for this class.');
+  }
+  applyingClasses.add(key);
+  try {
+    const { preview, ctx, enrollment, deleteTargets } = await prepareEnrollmentDelete(input);
+    if (!preview.canDelete) {
+      throw adjustmentError('Resolve the listed blockers before deleting this enrollment.', 409, preview);
+    }
+    if (confirmed !== true || !previewHash || previewHash !== preview.previewHash) {
+      throw adjustmentError('Review the latest preview and confirm deletion before applying.', 409, preview);
+    }
+    if (canDeleteSessions !== true) {
+      throw adjustmentError('You do not have permission to delete class sessions.', 403, preview);
+    }
+
+    const deleteResult = await dependencies.sessionManagementService.executeBulkSessionDelete({
+      classId: key,
+      targets: deleteTargets,
+      reqUser,
+      source: 'master_schedule',
+      accessContext
+    });
+    const blocked = [
+      ...(Array.isArray(deleteResult.blocked) ? deleteResult.blocked : []),
+      ...(Array.isArray(deleteResult.skipped) ? deleteResult.skipped : [])
+    ];
+    if (blocked.length) {
+      throw adjustmentError('One or more sessions could not be deleted. Reload and review blockers.', 409, preview);
+    }
+    const expectedCount = deleteTargets.length;
+    const deletedCount = Number(deleteResult.deletedCount || (deleteResult.deleted || []).length || 0);
+    if (expectedCount && deletedCount < expectedCount) {
+      throw adjustmentError('Not all enrollment sessions were deleted. Reload the schedule and try again.', 409, preview);
+    }
+
+    const voidResult = await voidEnrollmentPeriodForMasterScheduleDelete({
+      period: enrollment.period,
+      classData: ctx.classData,
+      reqUser
+    });
+
+    const warnings = [];
+    try {
+      await dependencies.schoolIndexService.rebuildIndexesForClass(key);
+    } catch (error) {
+      console.error('Enrollment delete index refresh failed', { classId: key, error });
+      warnings.push('Sessions and enrollment were removed. The schedule index could not be refreshed.');
+    }
+
+    return {
+      periodId: voidResult.periodId,
+      removedEnrollment: true,
+      enrollmentStatus: voidResult.newStatus,
+      deletedSessions: deleteResult.deleted || [],
+      deletedCount,
+      warnings
+    };
+  } finally {
+    applyingClasses.delete(key);
+  }
+}
+
 
 module.exports = {
   buildEnrollmentScopePayload,
   buildShiftStartPreview,
   applyShiftStart,
+  buildEnrollmentDeletePreview,
+  applyEnrollmentDelete,
   buildEnrollmentScope,
   __setDependenciesForTest,
   __resetDependenciesForTest

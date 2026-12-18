@@ -222,6 +222,99 @@ test('adjustment pairs sessions in chronological order and applies both records 
   ]);
 });
 
+test('buildEnrollmentDeletePreview blocks non-scheduled enrollment sessions', async (t) => {
+  const fixture = shiftFixture(t);
+  adjustService.__setDependenciesForTest({
+    sessionManagementService: {
+      ...managementService,
+      buildBulkSessionDeletePlan: async ({ targets = [] }) => ({
+        deletable: targets.map((row) => ({ sessionId: row.sessionId, date: row.sessionDate, label: row.sessionId })),
+        blocked: [],
+        summary: { selected: targets.length, deletable: targets.length, blocked: 0 }
+      }),
+      assertSessionScheduleUpdateAllowed: async () => {},
+      assertSessionCanDeleteOrThrow: async () => {}
+    }
+  });
+  const preview = await adjustService.buildEnrollmentDeletePreview({
+    ...fixture.input,
+    canDeleteSessions: true,
+    reqUser: {}
+  });
+  assert.equal(preview.canDelete, false);
+  const statusBlocked = preview.sessions.some((row) => (row.blockers || []).some((blocker) => blocker.code === 'SESSION_STATUS'));
+  assert.equal(statusBlocked, true);
+});
+
+test('buildEnrollmentDeletePreview allows delete when sessions are scheduled and eligible', async (t) => {
+  const classData = {
+    id: 'CLS_DEL', orgId: 'ORG_1', registrationMode: 'rolling', cycleStartDate: '2026-05-01',
+    cycleEndDate: '2026-08-31', enrollment: { maxCapacity: 1 }
+  };
+  const oldPeriod = period({ orgId: classData.orgId, classId: classData.id, targetSessionCount: 2 });
+  const sessions = [
+    {
+      sessionId: 'SES_A', date: '2026-06-01', startTime: '09:00', endTime: '10:00', status: 'scheduled',
+      roster: [{ personId: 'PERSON_1', attendance: 'present' }]
+    },
+    {
+      sessionId: 'SES_B', date: '2026-06-08', startTime: '09:00', endTime: '10:00', status: 'scheduled',
+      roster: [{ personId: 'PERSON_1', attendance: 'present' }]
+    }
+  ];
+  adjustService.__setDependenciesForTest({
+    scheduleSessionContextService: {
+      loadSessionContext: async (_classId, sessionId) => ({
+        classData,
+        activeOrgId: classData.orgId,
+        sessions: structuredClone(sessions),
+        session: structuredClone(sessions.find((row) => row.sessionId === sessionId) || sessions[0]),
+        studentToPersonMap: new Map([['STU_1', 'PERSON_1']]),
+        personById: new Map([['PERSON_1', { displayName: 'Student Full Name' }]]),
+        studentRows: [{ id: 'STU_1', personId: 'PERSON_1' }]
+      })
+    },
+    classSessionCapacityService: {
+      ...capacityService,
+      resolveSessionOneOnOneContext: async () => ({ singleStudentId: 'STU_1', singleStudentPersonId: 'PERSON_1' })
+    },
+    sessionStatusPolicyService: { ...statusPolicy, getStatusMap: async () => new Map() },
+    schoolDataService: {
+      fetchAllData: async () => [],
+      getClassEnrollmentPeriodsByClassId: async () => [structuredClone(oldPeriod)],
+      getClassSessions: async () => structuredClone(sessions)
+    },
+    classEnrollmentDeleteService: {
+      assessEnrollmentDeleteEligibility: async () => ({ canDelete: true, blockReason: '' })
+    },
+    sessionManagementService: {
+      ...managementService,
+      buildBulkSessionDeletePlan: async () => ({
+        classId: classData.id,
+        deletable: sessions.map((row) => ({ sessionId: row.sessionId, date: row.date, label: row.sessionId })),
+        blocked: [],
+        summary: { selected: 2, deletable: 2, blocked: 0 }
+      })
+    },
+    schoolDependencyService: {
+      getSessionActivitySummary: async () => ({ reports: [], caseFiles: [], conductEntries: [], bookCovering: [] })
+    },
+    bookCoveringReportService: { listSessionBookCoveringReports: async () => [] }
+  });
+  t.after(() => adjustService.__resetDependenciesForTest());
+
+  const preview = await adjustService.buildEnrollmentDeletePreview({
+    classId: classData.id,
+    periodId: oldPeriod.id,
+    sessionId: 'SES_A',
+    canDeleteSessions: true,
+    reqUser: {}
+  });
+  assert.equal(preview.canDelete, true);
+  assert.ok(preview.previewHash);
+  assert.equal(preview.sessions.length, 2);
+});
+
 test('shift preview honors skipHolidays toggle and alternate holiday date fields', async (t) => {
   const fixture = shiftFixture(t, { related: { holidays: [{ holidayDate: '2026-07-01' }] } });
   const skipped = await adjustService.buildShiftStartPreview({ ...fixture.input, skipHolidays: true });
@@ -331,6 +424,14 @@ test('classifyMoveEnrollments honors targetEnrollmentStartDate override', () => 
   assert.equal(rows[0].closeDate, '2026-06-14');
 });
 
+test('adjust enrollment scope panel includes delete action', () => {
+  const view = read('MVC/views/school/schedule/partials/scheduleOneOnOneEnrollmentAdjustModal.ejs');
+  const calendar = read('MVC/views/school/partials/sessionEnrollmentCalendarModal.ejs');
+  assert.match(view, /btn_scheduleOneOnOneAdjustDeleteEnrollment/);
+  assert.match(calendar, /sessionEnrollmentDeleteReviewPanel/);
+  assert.match(calendar, /btn_sessionEnrollmentDeleteReviewConfirm/);
+});
+
 test('adjust enrollment shift panel uses shared stage modal entry points', () => {
   const view = read('MVC/views/school/schedule/partials/scheduleOneOnOneEnrollmentAdjustModal.ejs');
   const scripts = read('MVC/views/school/schedule/partials/personScheduleScriptsAdmin.ejs');
@@ -372,6 +473,8 @@ test('admin schedule bundle includes one-on-one adjust assets', () => {
   const routes = read('MVC/routes/scheduleRoutes.js');
   assert.match(routes, /\/api\/one-on-one-enrollment\/scope/);
   assert.match(routes, /\/api\/one-on-one-enrollment\/shift-start\/preview/);
+  assert.match(routes, /\/api\/one-on-one-enrollment\/delete\/preview/);
+  assert.match(routes, /\/api\/one-on-one-enrollment\/delete\/apply/);
   const view = read('MVC/views/school/schedule/partials/personScheduleSessionContextMenuAdmin.ejs');
   const adminView = read('MVC/views/school/schedule/personScheduleAdmin.ejs');
   const scripts = read('MVC/views/school/schedule/partials/personScheduleScriptsAdmin.ejs');
@@ -467,9 +570,23 @@ test('schedule reviews share Week and List cards and preserve each entry pointâ€
       if (url.startsWith('/school/holidays/api/range')) return { ok: true, json: async () => ({ holidays: [] }) };
       const body = JSON.parse(options.body);
       requests.push({ url, body });
+      if (String(url).includes('/one-on-one-enrollment/delete/preview')) {
+        return { ok: true, json: async () => ({ status: 'success', data: {
+          canDelete: true,
+          previewHash: 'preview-hash',
+          sessions: rows.map((row) => ({ ...row, status: 'scheduled', statusLabel: 'Scheduled' })),
+          sessionDeletePlan: {
+            deletable: rows.map((row) => ({ sessionId: row.sessionId, date: row.date, label: row.sessionId })),
+            blocked: [],
+            summary: { selected: rows.length, deletable: rows.length, blocked: 0 }
+          },
+          enrollmentEligibility: { canDelete: true }
+        } }) };
+      }
       const sessions = body.sessionId === 'EMPTY' ? [] : rows;
       return { ok: true, json: async () => ({ status: 'success', data: {
         studentLabel: 'Sample Student', classTitle: 'One-on-one English', classId: body.classId,
+        sessionId: body.sessionId, periodId: 'PER_PREVIEW',
         enrollmentStartDate: '2026-06-01', enrollmentEndDate: '2026-06-03', sessionsInScope: sessions,
         firstSessionInScope: sessions[0], lastSessionInScope: sessions.at(-1)
       } }) };
@@ -509,7 +626,9 @@ test('schedule reviews share Week and List cards and preserve each entry pointâ€
     uiAlert: (message) => alerts.push(message),
     showBootstrapModal: (el) => modalFor(el).show(),
     hideBootstrapModal: (el) => modalFor(el).hide(),
-    sessionEnrollmentStageModal: { open() {}, hide() {} }
+    sessionEnrollmentStageModal: { open() {}, hide() {} },
+    canDeleteClassSessions: true,
+    renderBulkSessionDeletePreviewHtml: (plan) => `plan:${(plan?.deletable || []).length}`
   });
   window.openOneOnOneEnrollmentAdjustForSession({ classId: 'CLASS1', sessionId: 'SES_1' });
   await flushEvents();
@@ -553,9 +672,26 @@ test('schedule reviews share Week and List cards and preserve each entry pointâ€
   modalFor(sharedModal).hide();
   assert.equal(scheduleModal.classList.contains('show'), true);
   assert.equal(activeElement, 'btn_scheduleOneOnOneAdjustViewSessions');
-  assert.deepEqual(requests, [{
+  assert.deepEqual(requests.slice(0, 1), [{
     url: '/school/schedules/api/one-on-one-enrollment/scope', body: { classId: 'CLASS1', sessionId: 'SES_1' }
   }]);
+
+  const deleteBtn = elements.btn_scheduleOneOnOneAdjustDeleteEnrollment;
+  assert.equal(deleteBtn.disabled, false);
+  deleteBtn.click();
+  await flushEvents();
+  assert.equal(scheduleModal.classList.contains('show'), false);
+  assert.equal(sharedModal.classList.contains('show'), true);
+  assert.equal(elements.sessionEnrollmentCalendarModalTitle.textContent, 'Delete enrollment â€” review sessions');
+  assert.match(elements.sessionEnrollmentDeleteReviewPanel.innerHTML, /plan:3/);
+  assert.equal(elements.btn_sessionEnrollmentDeleteReviewConfirm.disabled, false);
+  assert.equal(elements.sessionEnrollmentCalendarDefaultFooter.classList.contains('d-none'), true);
+  assert.equal(elements.sessionEnrollmentDeleteReviewFooter.classList.contains('d-none'), false);
+  assert.match(calendar.innerHTML, /Scheduled/);
+  assert.deepEqual(requests[1], {
+    url: '/school/schedules/api/one-on-one-enrollment/delete/preview',
+    body: { classId: 'CLASS1', sessionId: 'SES_1', periodId: 'PER_PREVIEW' }
+  });
 
   window.openOneOnOneEnrollmentAdjustForSession({ classId: 'CLASS2', sessionId: 'EMPTY' });
   await flushEvents();

@@ -206,6 +206,22 @@ router.post('/api/one-on-one-enrollment/shift-start/apply',
     allowInactiveTokenFallback: true
   }),
   ctrl.postOneOnOneEnrollmentShiftStartApply);
+router.post('/api/one-on-one-enrollment/delete/preview',
+  ...enrollStudentsRollingAccess,
+  requireAccess(SECTIONS.SCHOOL_SESSIONS, OPERATIONS.DELETE),
+  trackActionState(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL, { requireToken: false, keepActive: true }),
+  ctrl.postOneOnOneEnrollmentDeletePreview);
+router.post('/api/one-on-one-enrollment/delete/apply',
+  ...enrollStudentsRollingAccess,
+  requireAccess(SECTIONS.SCHOOL_SESSIONS, OPERATIONS.DELETE),
+  requireAccess(SECTIONS.SCHOOL_ROLLING_ENROLLMENT, OPERATIONS.DELETE),
+  trackActionState(SECTIONS.SCHOOL_ROLLING_ENROLLMENT, OPERATIONS.DELETE, {
+    requireToken: false,
+    keepActive: true,
+    allowOperationTokenFallback: true,
+    allowInactiveTokenFallback: true
+  }),
+  ctrl.postOneOnOneEnrollmentDeleteApply);
 router.post('/api/move-sessions/preview',
   ...enrollStudentsRollingAccess,
   requireAccess(SECTIONS.SCHOOL_CLASSES, OPERATIONS.UPDATE),

@@ -63,6 +63,10 @@
     return isEnrollmentReview() && state?.enrollmentShiftPreview === true;
   }
 
+  function isEnrollmentDeleteReview() {
+    return isEnrollmentReview() && state?.enrollmentDeleteReview === true;
+  }
+
   function isClassScheduleReview() {
     return isScheduleReviewMode() && state.reviewKind === 'class';
   }
@@ -462,7 +466,9 @@
     const filterNoEnrollment = classScheduleReview && state?.filterNoEnrollmentOnly === true;
     const teacherAvailabilityReview = isTeacherAvailabilityScheduleReview();
     const teacherLabel = String(state?.teacherAvailabilityContext?.displayName || state?.studentLabel || '').trim();
-    if (titleEl && enrollmentReview) {
+    if (titleEl && isEnrollmentDeleteReview()) {
+      titleEl.textContent = 'Delete enrollment — review sessions';
+    } else if (titleEl && enrollmentReview) {
       titleEl.textContent = 'Enrollment sessions';
     } else if (titleEl && teacherAvailabilityReview) {
       titleEl.textContent = teacherLabel ? `Schedule: ${teacherLabel}` : 'Teacher schedule';
@@ -479,7 +485,7 @@
     }
     if (hintEl) {
       const shiftEnrollmentPreview = isEnrollmentShiftPreview();
-      hintEl.classList.toggle('d-none', enrollmentReview && !shiftEnrollmentPreview);
+      hintEl.classList.toggle('d-none', enrollmentReview && !shiftEnrollmentPreview && !isEnrollmentDeleteReview());
       if (shiftEnrollmentPreview) {
         hintEl.textContent = 'Saved enrollment sessions stay as-is; highlighted sessions are new or moved to a new date or time.';
       } else if (teacherAvailabilityReview) {
@@ -524,6 +530,36 @@
     syncDoneButtonLabel();
     syncPresetButtons();
     renderSessionsLegendForMode();
+    syncEnrollmentDeleteReviewChrome();
+  }
+
+  function syncEnrollmentDeleteReviewChrome() {
+    const deleteReview = isEnrollmentDeleteReview();
+    const panel = qs('sessionEnrollmentDeleteReviewPanel');
+    const deleteFooter = qs('sessionEnrollmentDeleteReviewFooter');
+    const defaultFooter = qs('sessionEnrollmentCalendarDefaultFooter');
+    defaultFooter?.classList.toggle('d-none', deleteReview);
+    deleteFooter?.classList.toggle('d-none', !deleteReview);
+    if (panel) {
+      if (deleteReview && state?.deleteReviewPanelHtml) {
+        panel.innerHTML = state.deleteReviewPanelHtml;
+        panel.classList.remove('d-none');
+      } else {
+        panel.innerHTML = '';
+        panel.classList.add('d-none');
+      }
+    }
+    const confirmBtn = qs('btn_sessionEnrollmentDeleteReviewConfirm');
+    if (confirmBtn) {
+      confirmBtn.disabled = deleteReview ? state?.deleteCanConfirm !== true : true;
+    }
+    const hintElDelete = qs('sessionEnrollmentCalendarHint');
+    if (deleteReview && hintElDelete) {
+      hintElDelete.classList.remove('d-none');
+      hintElDelete.textContent = state?.deleteCanConfirm
+        ? 'All sessions are scheduled with no blocking records. Confirm to delete sessions and the enrollment.'
+        : 'Resolve each blocker below (one session at a time), then run Delete again from Adjust Enrollment.';
+    }
   }
 
   function renderSessionsLegendForMode() {
@@ -3987,7 +4023,8 @@
     return context.buildReviewSessionCardHtml(resolved || event, {
       ...layout,
       readOnly,
-      savedSelection: isClassScheduleReview()
+      savedSelection: isClassScheduleReview(),
+      enrollmentDeleteReview: isEnrollmentDeleteReview()
     });
   }
 
@@ -4304,6 +4341,12 @@
 
     qs('btn_sessionEnrollmentBulkNa')?.addEventListener('click', () => {
       openBulkNaModal();
+    });
+
+    qs('btn_sessionEnrollmentDeleteReviewConfirm')?.addEventListener('click', () => {
+      if (!isEnrollmentDeleteReview() || state?.deleteCanConfirm !== true) return;
+      const handler = state?.onEnrollmentDeleteConfirm;
+      if (typeof handler === 'function') void handler();
     });
 
     qs('btn_sessionEnrollmentTeacherAvailabilityEnroll')?.addEventListener('click', () => {
@@ -4791,6 +4834,12 @@
       })(),
       holdPreviewKind: String(options.previewKind || 'projected').trim(),
       enrollmentShiftPreview: options.enrollmentShiftPreview === true,
+      enrollmentDeleteReview: options.enrollmentDeleteReview === true,
+      deleteReviewPanelHtml: String(options.deleteReviewPanelHtml || ''),
+      deleteCanConfirm: options.deleteCanConfirm === true,
+      onEnrollmentDeleteConfirm: typeof options.onEnrollmentDeleteConfirm === 'function'
+        ? options.onEnrollmentDeleteConfirm
+        : null,
       partialAllClassesReview: options.partialAllClassesReview === true,
       filterNoEnrollmentOnly: options.filterNoEnrollmentOnly === true,
       resolveExistingEventsForReview: typeof options.resolveExistingEventsForReview === 'function'

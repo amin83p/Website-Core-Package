@@ -2652,3 +2652,14 @@ button.schedule-session-context-status-chip-toggle.is-picker-open.is-drop-up .sc
     min-width: 0;
   }
 }
+
+.session-enrollment-delete-review-panel {
+  border: 1px solid rgba(var(--bs-danger-rgb), 0.35);
+  border-radius: 0.375rem;
+  padding: 0.75rem 1rem;
+  background: rgba(var(--bs-danger-rgb), 0.04);
+}
+
+.session-enrollment-delete-review-footer {
+  border-top-color: rgba(var(--bs-danger-rgb), 0.25);
+}
