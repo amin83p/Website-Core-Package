@@ -50,6 +50,7 @@ Important fields:
 | `skipEnrichment` | `true` when client sent `enrichment=minimal` |
 | `includeSessionManagement` | `true` when edit governance ran (expensive) |
 | `sessionManagementOnly` / `sessionManagementFastPath` | Second-step manage API; fast path skips departments and label enrichment |
+| `targetedSessionRefresh` | `targetSessionRefs` partial refresh (schedule-viewer/refresh-sessions) |
 | `segments[]` | Cumulative ms at each phase (see below) |
 
 **Segment names** (cumulative from start of build):
