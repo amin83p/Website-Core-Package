@@ -7,6 +7,7 @@ const wisdomOfDayDisplayScheduleService = require('./wisdomOfDayDisplayScheduleS
 const wisdomOfDayDisplayScheduleModel = require('../../models/school/wisdomOfDayDisplayScheduleModel');
 const wisdomOfDayPolicyModel = require('../../models/school/wisdomOfDayPolicyModel');
 const personDisplayNameService = require('./personDisplayNameService');
+const dailyFeatureContributorUserService = require('./dailyFeatureContributorUserService');
 const { enrichEntryMedia } = require('./wisdomOfDayService');
 const { SCOPE_MODES } = require('./schoolDataScopeBuilder');
 const { requireCoreModule } = require('./schoolCoreModuleResolver');
@@ -259,6 +260,7 @@ async function resolveDailyDisplay({ orgId, dateKey, recordAnalytics = true, pol
   if (recordAnalytics) {
     picked = await recordDisplayForDate(picked, targetOrgId, resolved.effectiveDateKey);
   }
+  const pickedWithAuthor = await dailyFeatureContributorUserService.enrichEntryAuthorFields(picked);
   return {
     orgId: targetOrgId,
     dateKey: targetDate,
@@ -266,7 +268,7 @@ async function resolveDailyDisplay({ orgId, dateKey, recordAnalytics = true, pol
     effectiveDateKey: resolved.effectiveDateKey,
     carriedForward: false,
     scheduleExcluded: false,
-    entry: redactForDisplay(picked, displayPolicy)
+    entry: redactForDisplay(pickedWithAuthor, displayPolicy)
   };
 }
 
@@ -300,6 +302,7 @@ async function resolveDailyPublicDetail({ orgId, dateKey, recordAnalytics = true
   if (recordAnalytics) {
     picked = await recordDisplayForDate(picked, targetOrgId, resolved.effectiveDateKey);
   }
+  const pickedWithAuthor = await dailyFeatureContributorUserService.enrichEntryAuthorFields(picked);
   return {
     orgId: targetOrgId,
     dateKey: targetDate,
@@ -307,7 +310,7 @@ async function resolveDailyPublicDetail({ orgId, dateKey, recordAnalytics = true
     effectiveDateKey: resolved.effectiveDateKey,
     carriedForward: false,
     scheduleExcluded: false,
-    entry: redactForPublicDetail(picked, displayPolicy)
+    entry: redactForPublicDetail(pickedWithAuthor, displayPolicy)
   };
 }
 
@@ -320,7 +323,8 @@ async function getApprovedEntryRowById(id) {
 async function getEntryById(id) {
   const row = await getApprovedEntryRowById(id);
   if (!row) return null;
-  return redactForDisplay(row);
+  const withAuthor = await dailyFeatureContributorUserService.enrichEntryAuthorFields(row);
+  return redactForDisplay(withAuthor);
 }
 
 module.exports = {

@@ -20,7 +20,7 @@ const canPickAuthor = (!isEdit && wodFormAccess.canCreateAsOtherUser) || (isEdit
 const authorUserIdValue = isEdit ? (entry.authorUserId || entry.audit?.createdBy || '') : '';
 const authorNameValue = isEdit ? (entry.authorName || '') : '';
 const activeUserId = String(user?.id || user?.userId || '').trim();
-const activeUserLabel = String(user?.name || user?.username || user?.email || activeUserId).trim();
+const activeUserLabel = String(typeof activeAuthorDisplayName !== 'undefined' ? activeAuthorDisplayName : (user?.name || user?.username || '')).trim() || activeUserId;
 const wodReviewerNote = isEdit ? String(entry?.workflow?.reviewerNote || '').trim() : '';
 const wodEntryStatusLabel = isEdit ? String(entry?.status || '').replace(/_/g, ' ') : '';
 const canClearWodWorkflowNote = Boolean(isEdit && wodFormAccess.canClearWorkflowNote);
@@ -358,14 +358,14 @@ const wodStatusStatTone = Object.freeze({
               <button type="button" class="btn btn-outline-secondary btn-sm<%= authorUserIdValue ? '' : ' d-none' %>" id="wodClearAuthorBtn" <%= canEdit ? '' : 'disabled' %>>Clear</button>
               <span class="small">
                 <span id="wodAuthorChipLabel"><%= authorNameValue || authorUserIdValue || (isEdit ? (entry.authorName || entry.authorUserId || '—') : 'You (default)') %></span>
-                <span id="wodAuthorChipId" class="text-muted font-monospace<%= authorUserIdValue ? '' : ' d-none' %>"><%= authorUserIdValue ? '(' + authorUserIdValue + ')' : '' %></span>
+                <span id="wodAuthorChipId" class="d-none" aria-hidden="true"></span>
               </span>
             </div>
           </div>
         <% } else if (isEdit) { %>
           <div class="mb-3">
             <label class="form-label fw-bold">Author</label>
-            <div class="text-muted"><%= entry.authorName || entry.authorUserId || '—' %></div>
+            <div class="text-muted"><%= entry.authorName || '—' %></div>
           </div>
         <% } %>
         <div class="mb-3">
@@ -541,6 +541,7 @@ const wodStatusStatTone = Object.freeze({
 <script src="/scripts/schoolMessageUi.js"></script>
 <script src="/scripts/schoolAiFormAutofill.js"></script>
 <script src="/scripts/holidayYearCalendarPicker.js"></script>
+<script src="/scripts/dailyFeatureContributorPicker.js"></script>
 <script src="/scripts/wordOfDayForm.js"></script>
 <script>
   if (window.WordOfDayForm) {

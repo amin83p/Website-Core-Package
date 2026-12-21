@@ -1167,8 +1167,21 @@
       global.GenericPicker.open({
         title,
         apiEndpoint: '/school/wisdom-of-day/api/display-schedule/picker',
-        searchFields: 'word,authorName,entryId',
+        searchFields: 'word,quoteText,authorName,attributionName,sourceTitle,contextNote',
         limit: 25,
+        getTitle(item) {
+          return String(item?.title || item?.word || item?.quoteText || item?.displayName || '').trim();
+        },
+        getSummary(item) {
+          const explicit = String(item?.description || '').trim();
+          if (explicit) return explicit;
+          const bits = [
+            item?.attributionName,
+            item?.sourceTitle,
+            item?.authorName ? `Added by ${item.authorName}` : ''
+          ].map((v) => String(v || '').trim()).filter(Boolean);
+          return bits.join(' · ');
+        },
         onSelect: async (item) => {
           const entryId = String(item?.entryId || item?.id || '').trim();
           if (!entryId) {

@@ -28,6 +28,8 @@ const wordOfDayOccasionSuggestionService = require('../../services/school/wordOf
 const holidayCopyYearService = require('../../services/school/holidayCopyYearService');
 const schoolAiUsageLimitService = require('../../services/school/schoolAiUsageLimitService');
 const { getFormBindingProfile } = require('../../config/schoolAiFormBindingProfiles');
+const dailyFeatureContributorUserService = require('../../services/school/dailyFeatureContributorUserService');
+const personDisplayNameService = require('../../services/school/personDisplayNameService');
 
 function wantsJson(req) {
   return isAjax(req) || String(req.headers.accept || '').includes('application/json');
@@ -144,8 +146,21 @@ async function assertConfigureDisplay(req) {
   return access;
 }
 
+function canUseContributorUserPicker(access = {}) {
+  return Boolean(
+    access?.canCreateAsOtherUser
+    || access?.canChangeAuthorOnEdit
+    || access?.canResolveWords
+    || access?.adminFlags?.resolve
+    || access?.canViewEntries
+  );
+}
+
 async function baseViewModel(req, res, extra = {}) {
   const access = await getAccess(req);
+  const activeAuthorDisplayName = await personDisplayNameService.resolveUserDisplayName(req.user, {
+    fallback: wordOfDayService.getActorId(req.user) || 'You'
+  });
   const stats = await wordOfDayService.summarizeAuthorStats(req.user, access);
   const orgId = wordOfDayService.getActiveOrgId(req.user);
   const wordOfDayPolicy = orgId ? await wordOfDayPolicyModel.getPolicyForOrg(orgId) : null;
@@ -171,6 +186,7 @@ async function baseViewModel(req, res, extra = {}) {
   }
   return {
     user: req.user,
+    activeAuthorDisplayName,
     schoolSectionDashboardHref: res.locals.schoolSectionDashboardHref || '/dashboard/section-nav/SCHOOL',
     actionStateId: req.actionStateId || res.locals.actionStateId || '',
     includeModal: true,
@@ -519,11 +535,30 @@ async function checkDuplicateWord(req, res) {
     const actorId = wordOfDayService.getActorId(req.user);
     return res.json({
       status: 'success',
-      duplicate: wordOfDayService.formatDuplicateSummary(duplicate, {
-        access,
-        actorId,
-        currentYear: wordOfDayService.currentCalendarYear()
-      })
+      duplicate: duplicate
+        ? await wordOfDayService.formatDuplicateSummary(duplicate, {
+          access,
+          actorId,
+          currentYear: wordOfDayService.currentCalendarYear()
+        })
+        : null
+    });
+  } catch (error) {
+    return sendError(req, res, error, statusCode(error, 400));
+  }
+}
+
+async function listContributorUsers(req, res) {
+  try {
+    const access = await getAccess(req);
+    if (!canUseContributorUserPicker(access)) {
+      return res.status(403).json({ status: 'error', message: 'You do not have permission to browse contributor users.' });
+    }
+    const payload = await dailyFeatureContributorUserService.listContributorPickerUsers(req.user, req.query || {});
+    return res.json({
+      status: 'success',
+      results: payload.results,
+      pagination: payload.pagination
     });
   } catch (error) {
     return sendError(req, res, error, statusCode(error, 400));
@@ -890,6 +925,7 @@ module.exports = {
   showNewForm,
   showEditForm,
   checkDuplicateWord,
+  listContributorUsers,
   postAiAutofill,
   createEntry,
   updateEntry,

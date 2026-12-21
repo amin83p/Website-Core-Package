@@ -28,6 +28,9 @@ const wisdomOfDayOccasionSuggestionService = require('../../services/school/wisd
 const holidayCopyYearService = require('../../services/school/holidayCopyYearService');
 const schoolAiUsageLimitService = require('../../services/school/schoolAiUsageLimitService');
 const { getFormBindingProfile } = require('../../config/schoolAiFormBindingProfiles');
+const dailyFeatureContributorUserService = require('../../services/school/dailyFeatureContributorUserService');
+const personDisplayNameService = require('../../services/school/personDisplayNameService');
+
 function wantsJson(req) {
   return isAjax(req) || String(req.headers.accept || '').includes('application/json');
 }
@@ -117,8 +120,21 @@ async function assertConfigureDisplay(req) {
   return access;
 }
 
+function canUseContributorUserPicker(access = {}) {
+  return Boolean(
+    access?.canCreateAsOtherUser
+    || access?.canChangeAuthorOnEdit
+    || access?.canResolveWords
+    || access?.adminFlags?.resolve
+    || access?.canViewEntries
+  );
+}
+
 async function baseViewModel(req, res, extra = {}) {
   const access = await getAccess(req);
+  const activeAuthorDisplayName = await personDisplayNameService.resolveUserDisplayName(req.user, {
+    fallback: wisdomOfDayService.getActorId(req.user) || 'You'
+  });
   const stats = await wisdomOfDayService.summarizeAuthorStats(req.user, access);
   const orgId = wisdomOfDayService.getActiveOrgId(req.user);
   const wisdomOfDayPolicy = orgId ? await wisdomOfDayPolicyModel.getPolicyForOrg(orgId) : null;
@@ -144,6 +160,7 @@ async function baseViewModel(req, res, extra = {}) {
   }
   return {
     user: req.user,
+    activeAuthorDisplayName,
     schoolSectionDashboardHref: res.locals.schoolSectionDashboardHref || '/dashboard/section-nav/SCHOOL',
     actionStateId: req.actionStateId || res.locals.actionStateId || '',
     includeModal: true,
@@ -488,11 +505,30 @@ async function checkDuplicateQuote(req, res) {
     const actorId = wisdomOfDayService.getActorId(req.user);
     return res.json({
       status: 'success',
-      duplicate: wisdomOfDayService.formatDuplicateSummary(duplicate, {
-        access,
-        actorId,
-        currentYear: wisdomOfDayService.currentCalendarYear()
-      })
+      duplicate: duplicate
+        ? await wisdomOfDayService.formatDuplicateSummary(duplicate, {
+          access,
+          actorId,
+          currentYear: wisdomOfDayService.currentCalendarYear()
+        })
+        : null
+    });
+  } catch (error) {
+    return sendError(req, res, error, statusCode(error, 400));
+  }
+}
+
+async function listContributorUsers(req, res) {
+  try {
+    const access = await getAccess(req);
+    if (!canUseContributorUserPicker(access)) {
+      return res.status(403).json({ status: 'error', message: 'You do not have permission to browse contributor users.' });
+    }
+    const payload = await dailyFeatureContributorUserService.listContributorPickerUsers(req.user, req.query || {});
+    return res.json({
+      status: 'success',
+      results: payload.results,
+      pagination: payload.pagination
     });
   } catch (error) {
     return sendError(req, res, error, statusCode(error, 400));
@@ -823,15 +859,28 @@ async function getDisplaySchedulePicker(req, res) {
     const q = String(req.query?.q || '').trim();
     const limit = Number(req.query?.limit) || 20;
     const items = await wisdomOfDayDisplayScheduleService.searchApprovedForPicker({ orgId, q, limit });
-    const data = items.map((row) => ({
-      id: row.entryId,
-      entryId: row.entryId,
-      word: row.quoteText,
-      title: row.quoteText,
-      displayName: row.quoteText,
-      authorName: row.authorName,
-      description: row.authorName ? `By ${row.authorName}` : ''
-    }));
+    const data = items.map((row) => {
+      const quote = String(row.word || row.quoteText || '').trim();
+      const attributionName = String(row.attributionName || '').trim();
+      const sourceTitle = String(row.sourceTitle || '').trim();
+      const authorName = String(row.authorName || '').trim();
+      const descParts = [];
+      if (attributionName) descParts.push(attributionName);
+      if (sourceTitle) descParts.push(sourceTitle);
+      if (authorName) descParts.push(`Added by ${authorName}`);
+      return {
+        id: row.entryId,
+        entryId: row.entryId,
+        word: quote,
+        quoteText: quote,
+        title: quote,
+        displayName: quote,
+        attributionName,
+        sourceTitle,
+        authorName,
+        description: descParts.join(' · ')
+      };
+    });
     const totalItems = data.length;
     return res.json({
       status: 'success',
@@ -859,6 +908,7 @@ module.exports = {
   showNewForm,
   showEditForm,
   checkDuplicateQuote,
+  listContributorUsers,
   postAiAutofill,
   createEntry,
   updateEntry,

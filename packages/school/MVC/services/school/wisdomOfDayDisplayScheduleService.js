@@ -90,9 +90,14 @@ async function assertAssignableEntry(orgId, entryId) {
 
 function summarizeRow(row) {
   if (!row) return null;
+  const quoteText = String(row.quoteText || '').trim();
   return {
     entryId: row.id,
-    word: row.quoteText,
+    word: quoteText,
+    quoteText,
+    attributionName: String(row.attributionName || '').trim(),
+    sourceTitle: String(row.sourceTitle || '').trim(),
+    contextNote: String(row.contextNote || '').trim(),
     authorName: normalizeStoredAuthorName(row.authorName) || '',
     authorUserId: String(row.authorUserId || row.audit?.createdBy || '').trim(),
     status: String(row.status || '').toLowerCase()
@@ -268,7 +273,10 @@ async function searchApprovedForPicker({ orgId, q = '', limit = 20 }) {
       const word = String(row?.quoteText || '').toLowerCase();
       const meaning = String(row?.contextNote || '').toLowerCase();
       const author = String(row?.authorName || '').toLowerCase();
-      return word.includes(text) || meaning.includes(text) || author.includes(text);
+      const attribution = String(row?.attributionName || '').toLowerCase();
+      const sourceTitle = String(row?.sourceTitle || '').toLowerCase();
+      return word.includes(text) || meaning.includes(text) || author.includes(text)
+        || attribution.includes(text) || sourceTitle.includes(text);
     });
   }
   filtered.sort((a, b) => String(a?.quoteText || a?.word || '').localeCompare(String(b?.quoteText || b?.word || '')));

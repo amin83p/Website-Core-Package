@@ -180,6 +180,11 @@ router.post('/api/:id/clear-display-suggestion',
   trackActionState(SECTION, OPERATIONS.RESOLVE, { requireToken: false, keepActive: true }),
   ctrl.clearDisplaySuggestionAction);
 
+router.get('/api/contributor-users',
+  requireAccess(SECTION, OPERATIONS.READ),
+  trackActionState(SECTION, OPERATIONS.READ, { requireToken: false, keepActive: true }),
+  ctrl.listContributorUsers);
+
 router.post('/api/check-duplicate',
   requireAccess(SECTION, OPERATIONS.CREATE),
   trackActionState(SECTION, OPERATIONS.CREATE, { requireToken: false, keepActive: true }),

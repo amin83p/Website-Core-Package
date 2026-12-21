@@ -7,6 +7,7 @@ const wisdomOfDayAccessService = require('./wisdomOfDayAccessService');
 const wisdomOfDayRejectionChatService = require('./wisdomOfDayRejectionChatService');
 const wisdomOfDayReviewFilter = require('./wisdomOfDayReviewFilter');
 const personDisplayNameService = require('./personDisplayNameService');
+const dailyFeatureContributorUserService = require('./dailyFeatureContributorUserService');
 const schoolFileService = require('./schoolFileService');
 const schoolDailyFeatureMediaRefService = require('./schoolDailyFeatureMediaRefService');
 const schoolDailyFeatureMediaLibraryService = require('./schoolDailyFeatureMediaLibraryService');
@@ -146,12 +147,14 @@ async function getActorName(user) {
   });
 }
 
-function withNormalizedAuthor(row) {
+async function enrichAuthorFields(row, nameCache = null) {
   const next = enrichEntryMedia(row);
   if (!next || typeof next !== 'object') return next;
-  const authorRaw = String(next.authorName || next.authorUserId || '').trim();
-  next.authorName = personDisplayNameService.normalizeActorDisplayLabel(authorRaw) || authorRaw;
-  return next;
+  return dailyFeatureContributorUserService.enrichEntryAuthorFields(next, nameCache);
+}
+
+async function enrichAuthorFieldsList(rows) {
+  return dailyFeatureContributorUserService.enrichEntryAuthorFieldsList(rows);
 }
 
 function currentCalendarYear() {
@@ -191,12 +194,13 @@ async function listEntries(reqUser, query = {}, access = null) {
   const actorId = getActorId(reqUser);
   const year = currentCalendarYear();
   const visibilityView = view === 'archived' ? 'archived' : 'active';
-  return list.filter((row) => {
+  const filtered = list.filter((row) => {
     if (!wisdomOfDayAccessService.rowVisibleInList(row, access, actorId, year, visibilityView)) return false;
     if (view === 'review') return String(row?.status || '').toLowerCase() === 'submitted';
     if (statusFilter && String(row?.status || '').toLowerCase() !== statusFilter) return false;
     return true;
-  }).map((row) => withNormalizedAuthor(row));
+  });
+  return enrichAuthorFieldsList(filtered);
 }
 
 async function getEntry(reqUser, id, access = null) {
@@ -206,23 +210,24 @@ async function getEntry(reqUser, id, access = null) {
   if (access) {
     wisdomOfDayAccessService.assertRowVisible(row, access, getActorId(reqUser), currentCalendarYear());
   }
-  return withNormalizedAuthor(row);
+  return enrichAuthorFields(row);
 }
 
-function buildAuthorPayload(reqUser, authorName, body = {}, access = {}) {
+async function buildAuthorPayload(reqUser, body = {}, access = {}) {
   let authorUserId = getActorId(reqUser);
-  let authorDisplay = authorName || authorUserId;
   const requestedAuthor = toPublicId(body?.authorUserId || body?.createdBy);
   const canAssignOtherAuthor = Boolean(
     access?.canCreateAsOtherUser || access?.canChangeAuthorOnEdit
   );
-  if (requestedAuthor && canAssignOtherAuthor && !idsEqual(requestedAuthor, authorUserId)) {
+  if (requestedAuthor && canAssignOtherAuthor) {
     authorUserId = requestedAuthor;
-    authorDisplay = cleanString(body?.authorName, 160) || requestedAuthor;
   }
+  const authorName = await personDisplayNameService.resolveUserIdDisplayName(authorUserId, {
+    fallback: authorUserId || 'System'
+  });
   return {
     authorUserId,
-    authorName: authorDisplay
+    authorName: personDisplayNameService.normalizeActorDisplayLabel(authorName) || authorName
   };
 }
 
@@ -244,7 +249,7 @@ function duplicateAccessFlags(row, context = {}) {
   return { canViewDetails: visible, canOpen: visible && Boolean(row.id) };
 }
 
-function formatDuplicateSummary(row, context = {}) {
+async function formatDuplicateSummary(row, context = {}) {
   if (!row) return null;
   const status = String(row.status || '').toLowerCase();
   const { canViewDetails, canOpen } = duplicateAccessFlags(row, context);
@@ -261,23 +266,22 @@ function formatDuplicateSummary(row, context = {}) {
     };
   }
 
+  const enriched = await enrichAuthorFields(row);
   return {
-    id: row.id,
-    word: row.quoteText,
-    quoteText: row.quoteText,
+    id: enriched.id,
+    word: enriched.quoteText,
+    quoteText: enriched.quoteText,
     limited: false,
     canOpen,
-    attributionName: row.attributionName || '',
-    sourceTitle: row.sourceTitle || '',
-    contextNote: row.contextNote || '',
-    status: row.status,
-    authorName: personDisplayNameService.normalizeActorDisplayLabel(
-      row.authorName || row.authorUserId || ''
-    ) || row.authorUserId || '',
-    createdBy: row.audit?.createdBy || row.authorUserId || '',
-    createDateTime: row.audit?.createDateTime || '',
-    detailUrl: canOpen && row.id
-      ? `/school/wisdom-of-day?openEntry=${encodeURIComponent(row.id)}`
+    attributionName: enriched.attributionName || '',
+    sourceTitle: enriched.sourceTitle || '',
+    contextNote: enriched.contextNote || '',
+    status: enriched.status,
+    authorName: enriched.authorName || '—',
+    createdBy: enriched.audit?.createdBy || enriched.authorUserId || '',
+    createDateTime: enriched.audit?.createDateTime || '',
+    detailUrl: canOpen && enriched.id
+      ? `/school/wisdom-of-day?openEntry=${encodeURIComponent(enriched.id)}`
       : ''
   };
 }
@@ -293,21 +297,20 @@ async function findDuplicateQuote(orgId, word, excludeId = '') {
   }) || null;
 }
 
-function assertNoDuplicateWord(orgId, word, excludeId = '', context = {}) {
-  return findDuplicateQuote(orgId, word, excludeId).then((duplicate) => {
-    if (!duplicate) return null;
-    const limited = duplicateAccessFlags(duplicate, context);
-    const message = limited.canViewDetails
-      ? 'This word is already saved in your organization.'
-      : (String(duplicate.status || '').toLowerCase() === 'approved' || String(duplicate.status || '').toLowerCase() === 'on_hold'
-        ? 'This word is already available in your organization.'
-        : 'This word is already saved in your organization.');
-    const error = new Error(message);
-    error.code = 'WISDOM_OF_DAY_DUPLICATE';
-    error.statusCode = 409;
-    error.duplicate = formatDuplicateSummary(duplicate, context);
-    throw error;
-  });
+async function assertNoDuplicateWord(orgId, word, excludeId = '', context = {}) {
+  const duplicate = await findDuplicateQuote(orgId, word, excludeId);
+  if (!duplicate) return null;
+  const limited = duplicateAccessFlags(duplicate, context);
+  const message = limited.canViewDetails
+    ? 'This word is already saved in your organization.'
+    : (String(duplicate.status || '').toLowerCase() === 'approved' || String(duplicate.status || '').toLowerCase() === 'on_hold'
+      ? 'This word is already available in your organization.'
+      : 'This word is already saved in your organization.');
+  const error = new Error(message);
+  error.code = 'WISDOM_OF_DAY_DUPLICATE';
+  error.statusCode = 409;
+  error.duplicate = await formatDuplicateSummary(duplicate, context);
+  throw error;
 }
 
 function isContributionQuotaExempt(access) {
@@ -332,8 +335,7 @@ async function assertContributionQuota(reqUser, body, access) {
   const policy = await wisdomOfDayPolicyModel.getPolicyForOrg(orgId);
   const limit = Number(policy?.yearlyContributionLimitPerUser || 0);
   if (!limit) return;
-  const authorName = await getActorName(reqUser);
-  const authorPayload = buildAuthorPayload(reqUser, authorName, body, access);
+  await buildAuthorPayload(reqUser, body, access);
   const year = currentCalendarYear();
   const count = await countAuthorContributionsForYear(orgId, reqUser, year);
   if (count >= limit) {
@@ -371,7 +373,7 @@ async function createEntry(reqUser, body, { saveAs = 'saved', access = null } = 
       submittedByName: authorName
     }
     : {};
-  const authorPayload = buildAuthorPayload(reqUser, authorName, body, access);
+  const authorPayload = await buildAuthorPayload(reqUser, body, access);
   const payload = wisdomOfDayModel.sanitizeWisdomOfDayInput({
     ...body,
     orgId,
@@ -385,7 +387,7 @@ async function createEntry(reqUser, body, { saveAs = 'saved', access = null } = 
   }, { isUpdate: false });
   validateEntryMediaRefs(payload, orgId);
   const created = await schoolRepositories.wisdomOfDay.create(payload, { orgId });
-  return enrichEntryMedia(created);
+  return enrichAuthorFields(created);
 }
 
 async function updateEntry(reqUser, id, body, { saveAs, access = null } = {}) {
@@ -413,8 +415,7 @@ async function updateEntry(reqUser, id, body, { saveAs, access = null } = {}) {
   const patch = wisdomOfDayModel.sanitizeWisdomOfDayInput({ ...existing, ...body }, { isUpdate: true });
   validateEntryMediaRefs(patch, getActiveOrgId(reqUser), existing);
   if (access?.canChangeAuthorOnEdit && (body?.authorUserId !== undefined || body?.authorName !== undefined)) {
-    const authorName = await getActorName(reqUser);
-    const authorPayload = buildAuthorPayload(reqUser, authorName, body, access);
+    const authorPayload = await buildAuthorPayload(reqUser, body, access);
     Object.assign(patch, authorPayload);
     const existingAudit = existing.audit && typeof existing.audit === 'object' ? existing.audit : {};
     const nextAuthorId = toPublicId(authorPayload.authorUserId);
@@ -470,7 +471,7 @@ async function updateEntry(reqUser, id, body, { saveAs, access = null } = {}) {
     }
   }, { orgId: getActiveOrgId(reqUser) });
   await deleteSupersededMediaKinds(existing, body, patch);
-  return enrichEntryMedia(updated);
+  return enrichAuthorFields(updated);
 }
 
 async function transitionEntry(reqUser, id, targetStatus, access, options = {}) {
@@ -658,13 +659,11 @@ async function searchForReview(reqUser, filters = {}, access = null) {
     return bMs - aMs;
   });
 
-  return sorted.map((row) => {
-    const enriched = enrichEntryMedia(row);
-    return {
-      ...enriched,
-      capabilities: buildEntryCapabilities(enriched, access, reqUser)
-    };
-  });
+  const enrichedRows = await enrichAuthorFieldsList(sorted);
+  return enrichedRows.map((row) => ({
+    ...row,
+    capabilities: buildEntryCapabilities(row, access, reqUser)
+  }));
 }
 
 function hasActiveDisplaySuggestion(entry) {
@@ -739,7 +738,7 @@ async function clearDisplaySuggestion(reqUser, id, access) {
       updatedBy: getActorId(reqUser)
     }
   }, { orgId });
-  return enrichEntryMedia(updated);
+  return enrichAuthorFields(updated);
 }
 
 function validateUploadedFile(file, kind, maxBytes) {
@@ -777,6 +776,8 @@ module.exports = {
   MEDIA_KINDS,
   enrichMediaRef,
   enrichEntryMedia,
+  enrichAuthorFields,
+  enrichAuthorFieldsList,
   mediaRefStorageKey,
   shouldDeleteSupersededMedia,
   canManageAll,

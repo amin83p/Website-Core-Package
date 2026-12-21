@@ -18,16 +18,17 @@ const READ_ALL_ACCESS = {
   adminFlags: { readAll: true }
 };
 
-test('formatDuplicateSummary limits details when contributor cannot view other entries', () => {
+test('formatDuplicateSummary limits details when contributor cannot view other entries', async () => {
   const row = {
     id: 'WOD-100',
     word: 'Ephemeral',
     status: 'approved',
     meaning: 'Secret meaning',
     authorName: 'Someone else',
+    authorUserId: 'USER-B',
     examples: ['Hidden example']
   };
-  const summary = wordOfDayService.formatDuplicateSummary(row, {
+  const summary = await wordOfDayService.formatDuplicateSummary(row, {
     access: OWNER_ACCESS,
     actorId: 'USER-A',
     currentYear: '2026'
@@ -54,16 +55,17 @@ test('word form uses shared message modal, not duplicate bootstrap modal', () =>
   assert.match(formJs, /SchoolMessageUi/);
 });
 
-test('formatDuplicateSummary includes open link for reviewers with read-all', () => {
+test('formatDuplicateSummary includes open link for reviewers with read-all', async () => {
   const row = {
     id: 'WOD-200',
     word: 'Ephemeral',
     status: 'approved',
     meaning: 'Visible',
     authorName: 'Someone else',
+    authorUserId: 'USER-C',
     examples: []
   };
-  const summary = wordOfDayService.formatDuplicateSummary(row, {
+  const summary = await wordOfDayService.formatDuplicateSummary(row, {
     access: READ_ALL_ACCESS,
     actorId: 'REVIEWER-1',
     currentYear: '2026'

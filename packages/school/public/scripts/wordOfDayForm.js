@@ -806,13 +806,8 @@
     if (nameInput) nameInput.value = name || uid;
     if (labelEl) labelEl.textContent = name || uid || 'You (default)';
     if (idEl) {
-      if (uid) {
-        idEl.textContent = `(${uid})`;
-        idEl.classList.remove('d-none');
-      } else {
-        idEl.textContent = '';
-        idEl.classList.add('d-none');
-      }
+      idEl.textContent = '';
+      idEl.classList.add('d-none');
     }
     clearBtn?.classList.toggle('d-none', !uid);
   }
@@ -842,33 +837,60 @@
     if (!pickBtn) return;
 
     pickBtn.addEventListener('click', () => {
-      if (!global.GenericPicker || !global.GenericPickerPresets?.user) {
+      const picker = global.DailyFeatureContributorPicker;
+      if (!picker?.openContributorUserPicker) {
         void showAlert('Unavailable', 'User picker is not available on this page.', 'warning');
         return;
       }
-      const context = global.GenericPickerContexts?.activeOrganizationScope
-        ? global.GenericPickerContexts.activeOrganizationScope({ label: 'Active organization' })
-        : null;
-      global.GenericPicker.open(global.GenericPickerPresets.user({
+      const opened = picker.openContributorUserPicker({
+        feature: 'word',
         title: 'Select author',
-        icon: 'bi-person-check',
-        multiselect: false,
-        apiEndpoint: '/users',
-        searchFields: 'id,username,email,name',
-        placeholder: 'Search users…',
-        context,
         onSelect: (item) => {
           const user = Array.isArray(item) ? item[0] : item;
           if (!user) return;
-          const uid = String(user.id || user.userId || '').trim();
-          const label = String(user.name || user.username || user.email || uid).trim();
-          setAuthorChip(uid, label);
+          const uid = picker.contributorUserId(user);
+          const label = picker.contributorLabelFromUser(user);
+          setAuthorChip(uid, label || uid);
         }
-      }));
+      });
+      if (!opened) {
+        void showAlert('Unavailable', 'User picker is not available on this page.', 'warning');
+      }
     });
 
     qs('wodClearAuthorBtn')?.addEventListener('click', () => {
       setAuthorChip('', '');
+    });
+  }
+
+  function bindWordBlurDuplicateCheck(form) {
+    const wordInput = qs('wodWord');
+    if (!wordInput) return;
+    let lastBlurCheckedWord = String(wordInput.value || '').trim().toLowerCase();
+    wordInput.addEventListener('blur', async () => {
+      if (wordInput.readOnly || wordInput.disabled) return;
+      const word = String(wordInput.value || '').trim();
+      if (!word) return;
+      const key = word.toLowerCase();
+      if (key === lastBlurCheckedWord) return;
+      try {
+        const data = await checkDuplicateWord(word);
+        lastBlurCheckedWord = key;
+        if (data?.duplicate) {
+          await showDuplicateModal(data.duplicate);
+          wordInput.focus();
+        }
+      } catch (_) {
+        /* blur check is advisory */
+      }
+    });
+    form.addEventListener('input', (ev) => {
+      if (ev.target === wordInput) {
+        const key = String(wordInput.value || '').trim().toLowerCase();
+        if (key !== lastBlurCheckedWord) {
+          lastBlurCheckedWord = '';
+        }
+      }
     });
   }
 
@@ -934,6 +956,7 @@
 
     bindSaveButtons(form);
     bindAuthorPicker();
+    bindWordBlurDuplicateCheck(form);
     bindAiAutofill();
     bindDisplaySuggestionUi(form);
     syncDisplaySuggestionInput();

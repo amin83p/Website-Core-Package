@@ -75,7 +75,7 @@ if (wodAccess.canConfigureDisplay) {
         <tr data-entry-id="<%= row.id %>">
           <td class="ps-4">
             <button type="button" class="btn btn-link p-0 fw-bold text-decoration-none text-start" data-wod-list-open data-entry-id="<%= row.id %>"><%= row.word %></button>
-            <div class="small text-muted"><%= row.authorName || row.authorUserId || '—' %></div>
+            <div class="small text-muted"><%= row.authorName || '—' %></div>
           </td>
           <td data-sort-value="<%= wodTypeText %>"><%= wodTypeText %></td>
           <td data-sort-value="<%= row.difficulty || '' %>"><%= (difficultyLabels || {})[row.difficulty] || row.difficulty %></td>
@@ -130,6 +130,7 @@ if (wodAccess.canConfigureDisplay) {
 <script src="/scripts/wordOfDayEntryDetailUi.js"></script>
 <script src="/scripts/wordOfDayListClient.js"></script>
 <script src="/scripts/schoolDateRangeShortcuts.js"></script>
+<script src="/scripts/dailyFeatureContributorPicker.js"></script>
 <script src="/scripts/wordOfDayReviewModal.js"></script>
 <% if (wodAccess.canConfigureDisplay) { %>
 <script src="/scripts/wordOfDayDisplayScheduleModal.js"></script>

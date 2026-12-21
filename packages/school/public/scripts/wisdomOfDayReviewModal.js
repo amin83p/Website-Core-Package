@@ -148,7 +148,7 @@
       <td class="ps-3"><button type="button" class="btn btn-link p-0 fw-bold text-decoration-none wotd-review-open" data-entry-id="${escapeHtml(id)}">${escapeHtml(entry.quoteText || '—')}</button>
         ${entry?.capabilities?.hasDisplaySuggestion ? '<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-1">Dates suggested</span>' : ''}
         <div class="small text-muted">${escapeHtml(entry.contextNote || '').slice(0, 80)}</div></td>
-      <td class="small">${escapeHtml(entry.authorName || entry.authorUserId || '—')}</td>
+      <td class="small">${escapeHtml(entry.authorName || '—')}</td>
       <td>${global.WisdomOfDayEntryDetailUi?.renderStatusBadgeHtml
         ? global.WisdomOfDayEntryDetailUi.renderStatusBadgeHtml(entry)
         : `<span class="badge ${statusBadgeClass(status)}">${escapeHtml(status.replace(/_/g, ' '))}</span>`}</td>
@@ -318,34 +318,31 @@
 
   function bindUserPicker() {
     qs('wodReviewPickUsersBtn')?.addEventListener('click', () => {
-      const contexts = global.GenericPickerContexts || {};
-      const activeOrgContext = typeof contexts.activeOrganizationScope === 'function'
-        ? contexts.activeOrganizationScope({ label: 'Active Organization Scope' })
-        : null;
-      if (!global.GenericPicker || !global.GenericPickerPresets?.user) {
+      const picker = global.DailyFeatureContributorPicker;
+      if (!picker?.openContributorUserPicker) {
         void global.WisdomOfDayWorkflow?.showAlert?.('Unavailable', 'User picker is not available.', 'warning');
         return;
       }
-      global.GenericPicker.open(global.GenericPickerPresets.user({
+      const opened = picker.openContributorUserPicker({
+        feature: 'wisdom',
         title: 'Select authors',
         icon: 'bi-people',
         multiselect: true,
-        apiEndpoint: '/users',
-        searchFields: 'id,username,email,name',
-        placeholder: 'Search users…',
-        context: activeOrgContext,
         onSelect: (items) => {
           const list = Array.isArray(items) ? items : (items ? [items] : []);
           list.forEach((item) => {
-            const id = String(item?.id || item?.userId || '').trim();
+            const id = picker.contributorUserId(item);
             if (!id || state.authorUserIds.includes(id)) return;
             state.authorUserIds.push(id);
-            const label = String(item?.name || item?.username || item?.email || id).trim();
-            state.authorLabels.push(label);
+            const label = picker.contributorLabelFromUser(item);
+            state.authorLabels.push(label || id);
           });
           renderUserChips();
         }
-      }));
+      });
+      if (!opened) {
+        void global.WisdomOfDayWorkflow?.showAlert?.('Unavailable', 'User picker is not available.', 'warning');
+      }
     });
     qs('wodReviewClearUsersBtn')?.addEventListener('click', () => {
       state.authorUserIds = [];
