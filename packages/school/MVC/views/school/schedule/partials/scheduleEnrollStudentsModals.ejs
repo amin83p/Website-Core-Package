@@ -105,12 +105,12 @@
                 <th>Enrollment cap</th>
                 <th class="text-center">Note</th>
                 <th>Status</th>
-                <th class="text-end">Enroll</th>
+                <th class="text-end" id="scheduleEnrollQueueEnrollColumnHeader">Enroll</th>
               </tr>
             </thead>
             <tbody id="scheduleEnrollQueueTbody"></tbody>
             <tfoot>
-              <tr>
+              <tr id="scheduleEnrollQueueEnrollAllRow">
                 <td colspan="7" class="border-0"></td>
                 <td class="text-end border-0">
                   <button type="button" class="btn btn-sm btn-success text-nowrap" id="btn_scheduleEnrollAll">
@@ -124,8 +124,18 @@
         <p class="small text-muted mb-0 mt-2 d-none" id="scheduleEnrollQueueTargetHoursNote"></p>
         <p class="small text-muted mb-0 mt-1 d-none" id="scheduleEnrollQueueTargetSessionsNote"></p>
       </div>
-      <div class="modal-footer">
+      <div class="modal-footer d-flex flex-wrap justify-content-end gap-2" id="scheduleEnrollQueueDefaultFooter">
         <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+      </div>
+      <div class="modal-footer d-none flex-wrap justify-content-between gap-2" id="scheduleEnrollQueueTpsaFooter">
+        <button type="button" class="btn btn-secondary btn-sm" id="btn_scheduleEnrollQueueTpsaCancel">Cancel</button>
+        <div class="d-flex flex-wrap gap-2" id="scheduleEnrollQueueTpsaGroupActions">
+          <button type="button" class="btn btn-outline-primary btn-sm" id="btn_scheduleEnrollQueueTpsaSaveDraft">Save draft</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn_scheduleEnrollQueueTpsaSave">Save</button>
+        </div>
+        <div class="d-none" id="scheduleEnrollQueueTpsaOneOnOneActions">
+          <button type="button" class="btn btn-primary btn-sm" id="btn_scheduleEnrollQueueTpsaCreateSessions">Create Sessions for the Enrollment(s)</button>
+        </div>
       </div>
     </div>
   </div>

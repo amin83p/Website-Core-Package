@@ -50,12 +50,16 @@
         : (Array.isArray(ctx.occurrenceDates) ? ctx.occurrenceDates : []);
       const holidaySet = new Set(Array.isArray(ctx.holidayDates) ? ctx.holidayDates : []);
       const skipHolidays = ctx.skipHolidays === true;
-      const startTime = clean(ctx.startTime) || '09:00';
-      const durationMinutes = Math.max(15, Math.round(Number(ctx.durationMinutes) || 60));
+      const startTime = clean(ctx.startTime);
+      const durationMinutes = Math.max(0, Math.round(Number(ctx.durationMinutes) || 0));
+      if (!startTime || durationMinutes < 15) {
+        return [];
+      }
       const startMin = clockToMinutes(startTime);
       const endTime = Number.isFinite(startMin)
         ? minutesToClock(startMin + durationMinutes)
-        : minutesToClock(60);
+        : '';
+      if (!endTime) return [];
       const durationHours = durationMinutes / 60;
       const classId = clean(classMeta?.classId || classMeta?.id);
       const classLabel = clean(classMeta?.classLabel || classMeta?.title || classMeta?.className || classId);
@@ -1108,6 +1112,10 @@
         || clean(row.enrollmentStatus) === 'draft'
         || row._enrollmentInFlight === true
         || flowState.enrollAllInFlight === true;
+      const hideEnrollAction = options.hideEnrollActions === true;
+      const enrollCell = hideEnrollAction
+        ? ''
+        : `<td class="text-end"><button type="button" class="btn btn-sm btn-success js-schedule-enroll-play" data-index="${index}" ${enrollLocked ? 'disabled' : ''}><i class="bi bi-play-fill"></i></button></td>`;
       return `<tr data-queue-row="${index}" data-queue-tbody="${escapeHtml(tbodyId)}">
           <td>${formatStudentDisplay(row.label, row.studentId)}</td>
           <td><select class="form-select form-select-sm js-schedule-enroll-funder">${funderSelect}</select></td>
@@ -1116,7 +1124,7 @@
           <td>${capCell}</td>
           <td class="text-center">${noteCell}</td>
           <td>${statusLabel}</td>
-          <td class="text-end"><button type="button" class="btn btn-sm btn-success js-schedule-enroll-play" data-index="${index}" ${enrollLocked ? 'disabled' : ''}><i class="bi bi-play-fill"></i></button></td>
+          ${enrollCell}
         </tr>`;
     }
 
@@ -1240,7 +1248,8 @@
         funderOptions,
         tbodyId,
         meta,
-        suggestedStartDate: clean(row?.startDate) ? '' : suggestedStartDate
+        suggestedStartDate: clean(row?.startDate) ? '' : suggestedStartDate,
+        hideEnrollActions: mode === 'flow' && isTpsaEnrollFlow()
       })).join('');
       ensureQueueTableDelegation();
       if (mode === 'flow') {
@@ -1270,6 +1279,276 @@
         });
     }
 
+    function isTpsaEnrollFlow() {
+      return Boolean(flowState.teacherAvailabilityContext);
+    }
+
+    function isTpsaOneOnOneEnroll() {
+      return isTpsaEnrollFlow() && clean(flowState.prepare?.sessionCapacityType) === 'one_on_one';
+    }
+
+    function resolveQueueEnrollmentDateRange(queue) {
+      const list = Array.isArray(queue) ? queue : [];
+      let minStart = '';
+      let maxEnd = '';
+      list.forEach((row) => {
+        const start = clean(row?.startDate);
+        const end = clean(row?.endDate) || start;
+        if (start && (!minStart || start < minStart)) minStart = start;
+        if (end && (!maxEnd || end > maxEnd)) maxEnd = end;
+      });
+      if (!minStart) minStart = resolveFirstSelectedSessionDate(flowState.prepare);
+      if (!maxEnd) maxEnd = resolveLastSelectedSessionDate(flowState.prepare);
+      return { minStart, maxEnd };
+    }
+
+    function validateAllQueueRows() {
+      syncQueueRowsFromDom(flowState.queue, 'scheduleEnrollQueueTbody');
+      for (let i = 0; i < flowState.queue.length; i += 1) {
+        const startValidation = validateQueueRowEnrollmentStart(flowState.queue[i]);
+        if (!startValidation.ok) return startValidation;
+        const capValidation = validateQueueRowCap(flowState.queue[i]);
+        if (!capValidation.ok) return capValidation;
+      }
+      return { ok: true };
+    }
+
+    function buildTpsaStageAvailabilityContext(ctx) {
+      const base = ctx && typeof ctx === 'object' ? { ...ctx } : {};
+      const range = resolveQueueEnrollmentDateRange(flowState.queue);
+      base.enrollmentStartDate = range.minStart;
+      base.enrollmentEndDate = range.maxEnd;
+      if (flowState.queue.length) {
+        base.enrollmentCapPrefill = buildStagingCapPrefillFromRow(flowState.queue[0]);
+      }
+      return base;
+    }
+
+    function draftSessionsForPrecheck(classId, sessionIds, person) {
+      const cid = clean(classId);
+      const idSet = new Set((sessionIds || []).map((id) => clean(id)).filter(Boolean));
+      const pid = clean(person?.id);
+      const drafts = Array.isArray(deps.scheduleState?.draftEventsByPersonId?.[pid])
+        ? deps.scheduleState.draftEventsByPersonId[pid]
+        : [];
+      return drafts
+        .filter((ev) => ev?.isDraft === true && clean(ev.classId) === cid && idSet.has(clean(ev.sessionId || ev.id)))
+        .map((ev) => ({
+          sessionId: clean(ev.sessionId || ev.id),
+          date: clean(ev.date),
+          startTime: clean(ev.start),
+          endTime: clean(ev.end),
+          delivery: {
+            deliveredBy: pid,
+            deliveredByName: person?.name || pid
+          }
+        }))
+        .filter((row) => row.sessionId && row.date && row.startTime && row.endTime);
+    }
+
+    async function precheckStagedSessionsBeforeTpsaGroupSave(classId) {
+      const cid = clean(classId);
+      const precheckUrl = clean(deps.SCHEDULE_COMMIT_STAGED_PRECHECK_API);
+      if (!cid || !precheckUrl) return true;
+      const draftCount = typeof deps.countActivePersonDraftSessions === 'function'
+        ? Number(deps.countActivePersonDraftSessions() || 0)
+        : 0;
+      if (draftCount < 1) return true;
+      const person = typeof deps.activeSchedulePerson === 'function' ? deps.activeSchedulePerson() : null;
+      if (!person?.id) return true;
+      const drafts = Array.isArray(deps.scheduleState?.draftEventsByPersonId?.[person.id])
+        ? deps.scheduleState.draftEventsByPersonId[person.id]
+        : [];
+      const sessionIds = drafts
+        .filter((ev) => ev?.isDraft === true && clean(ev.classId) === cid)
+        .map((ev) => clean(ev.sessionId || ev.id))
+        .filter(Boolean);
+      if (!sessionIds.length) return true;
+      const pendingStagedSessions = draftSessionsForPrecheck(cid, sessionIds, person);
+      if (!pendingStagedSessions.length) return true;
+      await postJson(precheckUrl, {
+        classId: cid,
+        personId: person.id,
+        pendingStagedSessions
+      });
+      return true;
+    }
+
+    async function discardTpsaEnrollQueue() {
+      const classId = clean(flowState.prepare?.classId);
+      if (classId && typeof deps.clearPendingEnrollStudentsForClass === 'function') {
+        deps.clearPendingEnrollStudentsForClass(classId);
+      }
+      flowState.queue = [];
+      flowState.students = [];
+      flowState.teacherAvailabilityContext = null;
+      deps.refreshScheduleViewWithHolidays?.();
+      deps.syncPartialModalFromTimelineDrafts?.();
+      const modalEl = document.getElementById('scheduleEnrollQueueModal');
+      if (modalEl) modalEl.dataset.tpsaDismissConfirmed = '1';
+      deps.hideBootstrapModal?.(modalEl);
+    }
+
+    async function confirmDiscardTpsaEnrollQueue() {
+      let ok = false;
+      const message = 'Discard these enrollments? Unsaved changes in this dialog will be ignored.';
+      if (typeof deps.uiConfirm === 'function') {
+        ok = await deps.uiConfirm(message, 'Discard enrollments', {
+          icon: 'warning',
+          cancelText: 'Keep editing',
+          confirmText: 'Discard',
+          confirmClass: 'btn-danger btn-md'
+        });
+      } else {
+        ok = window.confirm(message);
+      }
+      if (ok) await discardTpsaEnrollQueue();
+      return ok;
+    }
+
+    function closeTpsaEnrollQueueAfterSuccess() {
+      flowState.teacherAvailabilityContext = null;
+      deps.hideBootstrapModal?.(document.getElementById('scheduleEnrollQueueModal'));
+    }
+
+    function syncTpsaQueueFooter() {
+      const tpsa = isTpsaEnrollFlow();
+      const oneOnOne = isTpsaOneOnOneEnroll();
+      document.getElementById('scheduleEnrollQueueDefaultFooter')?.classList.toggle('d-none', tpsa);
+      const tpsaFooter = document.getElementById('scheduleEnrollQueueTpsaFooter');
+      tpsaFooter?.classList.toggle('d-none', !tpsa);
+      if (tpsaFooter) {
+        tpsaFooter.classList.toggle('d-flex', tpsa);
+      }
+      document.getElementById('scheduleEnrollQueueTpsaGroupActions')?.classList.toggle('d-none', !tpsa || oneOnOne);
+      const oooActions = document.getElementById('scheduleEnrollQueueTpsaOneOnOneActions');
+      oooActions?.classList.toggle('d-none', !tpsa || !oneOnOne);
+      if (oooActions && tpsa && oneOnOne) {
+        oooActions.classList.add('d-flex');
+      }
+      document.getElementById('scheduleEnrollQueueEnrollColumnHeader')?.classList.toggle('d-none', tpsa);
+      document.getElementById('scheduleEnrollQueueEnrollAllRow')?.classList.toggle('d-none', tpsa);
+      document.getElementById('scheduleEnrollQueueTpsaStageBlock')?.classList.add('d-none');
+    }
+
+    let queueModalTpsaDismissBound = false;
+    function bindQueueModalTpsaDismissGuard() {
+      if (queueModalTpsaDismissBound) return;
+      const modalEl = document.getElementById('scheduleEnrollQueueModal');
+      if (!modalEl) return;
+      queueModalTpsaDismissBound = true;
+      modalEl.addEventListener('hide.bs.modal', (event) => {
+        if (!isTpsaEnrollFlow()) return;
+        if (modalEl.dataset.tpsaDismissConfirmed === '1') {
+          modalEl.dataset.tpsaDismissConfirmed = '';
+          return;
+        }
+        event.preventDefault();
+        void confirmDiscardTpsaEnrollQueue();
+      });
+      modalEl.querySelector('.btn-close')?.addEventListener('click', (event) => {
+        if (!isTpsaEnrollFlow()) return;
+        event.preventDefault();
+        event.stopPropagation();
+        void confirmDiscardTpsaEnrollQueue();
+      });
+    }
+
+    async function tpsaSaveEnrollmentsAsDraft() {
+      const validation = validateAllQueueRows();
+      if (!validation.ok) {
+        await deps.uiAlert?.(validation.message, 'Enroll students', { icon: 'warning' });
+        return;
+      }
+      const pending = pendingEnrollmentIndexes(flowState.queue);
+      if (!pending.length) {
+        await deps.uiAlert?.('All students are already queued or enrolled.', 'Enroll students', { icon: 'info' });
+        return;
+      }
+      const loadingToken = beginEnrollLoading('Saving enrollment drafts…');
+      try {
+        for (const { index } of pending) {
+          await runEnrollmentForRow(index, {
+            silent: true,
+            skipRender: true,
+            skipClassOnlyStagingPrompt: true
+          });
+        }
+      } finally {
+        endEnrollLoading(loadingToken);
+      }
+      const noun = pending.length === 1 ? 'enrollment' : 'enrollments';
+      closeTpsaEnrollQueueAfterSuccess();
+      await showFinalEnrollmentOutcomeAlert(
+        `${pending.length} ${noun} queued as draft. Use Save changes on the schedule when you are ready to commit enrollments and staged sessions.`,
+        'info'
+      );
+    }
+
+    async function tpsaSaveEnrollmentsImmediate() {
+      const validation = validateAllQueueRows();
+      if (!validation.ok) {
+        await deps.uiAlert?.(validation.message, 'Enroll students', { icon: 'warning' });
+        return;
+      }
+      const pending = pendingEnrollmentIndexes(flowState.queue);
+      if (!pending.length) {
+        await deps.uiAlert?.('All students are already enrolled or queued.', 'Enroll students', { icon: 'info' });
+        return;
+      }
+      try {
+        await precheckStagedSessionsBeforeTpsaGroupSave(flowState.prepare?.classId);
+      } catch (error) {
+        await deps.uiAlert?.(error.message || 'Staged session conflict check failed.', 'Enroll students', { icon: 'warning' });
+        return;
+      }
+      await runEnrollmentForAll({ forceExecute: true, tpsaImmediate: true });
+    }
+
+    async function tpsaCreateSessionsForEnrollments() {
+      if (!isTpsaOneOnOneEnroll()) return;
+      const validation = validateAllQueueRows();
+      if (!validation.ok) {
+        await deps.uiAlert?.(validation.message, 'Enroll students', { icon: 'warning' });
+        return;
+      }
+      const pending = pendingEnrollmentIndexes(flowState.queue);
+      const loadingToken = beginEnrollLoading('Preparing enrollments…');
+      try {
+        for (const { index } of pending) {
+          await runEnrollmentForRow(index, {
+            silent: true,
+            skipRender: true,
+            skipClassOnlyStagingPrompt: true,
+            skipOneOnOneStagingPrompt: true
+          });
+        }
+      } finally {
+        endEnrollLoading(loadingToken);
+      }
+      const ctx = flowState.teacherAvailabilityContext;
+      const prep = flowState.prepare || {};
+      const classMeta = {
+        classId: prep.classId,
+        classLabel: prep.className || prep.classId,
+        lifecycle: prep.lifecycle,
+        cycleStartDate: prep.cycleStartDate,
+        cycleEndDate: prep.cycleEndDate,
+        registrationMode: prep.registrationMode
+      };
+      if (typeof deps.openTeacherAvailabilityTpsaStageFlow !== 'function') {
+        await deps.uiAlert?.('Session staging is unavailable on this page.', 'Enroll students', { icon: 'warning' });
+        return;
+      }
+      deps.openTeacherAvailabilityTpsaStageFlow({
+        teacherPersonId: clean(ctx?.teacherPersonId),
+        teacherDisplayName: clean(ctx?.teacherDisplayName),
+        classMeta,
+        availabilityContext: buildTpsaStageAvailabilityContext(ctx),
+        tpsaFromEnrollQueue: true
+      });
+    }
+
     function syncEnrollAllButton() {
       const button = document.getElementById('btn_scheduleEnrollAll');
       if (!button) return;
@@ -1296,35 +1575,11 @@
     }
 
     function syncTpsaOneOnOneQueueExtras() {
-      const block = document.getElementById('scheduleEnrollQueueTpsaStageBlock');
-      const ctx = flowState.teacherAvailabilityContext;
-      const prep = flowState.prepare || {};
-      const show = Boolean(ctx && clean(prep.sessionCapacityType) === 'one_on_one');
-      block?.classList.toggle('d-none', !show);
+      document.getElementById('scheduleEnrollQueueTpsaStageBlock')?.classList.add('d-none');
     }
 
     function openTpsaStagedSessionsFromQueue() {
-      const ctx = flowState.teacherAvailabilityContext;
-      const prep = flowState.prepare || {};
-      if (!ctx || clean(prep.sessionCapacityType) !== 'one_on_one') return;
-      const classMeta = {
-        classId: prep.classId,
-        classLabel: prep.className || prep.classId,
-        lifecycle: prep.lifecycle,
-        cycleStartDate: prep.cycleStartDate,
-        cycleEndDate: prep.cycleEndDate,
-        registrationMode: prep.registrationMode
-      };
-      if (typeof deps.openTeacherAvailabilityTpsaStageFlow !== 'function') {
-        void deps.uiAlert?.('Staged session staging is unavailable on this page.', 'Enroll students', { icon: 'warning' });
-        return;
-      }
-      deps.openTeacherAvailabilityTpsaStageFlow({
-        teacherPersonId: clean(ctx.teacherPersonId),
-        teacherDisplayName: clean(ctx.teacherDisplayName),
-        classMeta,
-        availabilityContext: ctx
-      });
+      void tpsaCreateSessionsForEnrollments();
     }
 
     function renderQueueModal() {
@@ -1338,6 +1593,8 @@
       });
       syncEnrollAllButton();
       syncTpsaOneOnOneQueueExtras();
+      syncTpsaQueueFooter();
+      bindQueueModalTpsaDismissGuard();
       deps.showBootstrapModal?.(document.getElementById('scheduleEnrollQueueModal'));
     }
 
@@ -1551,13 +1808,13 @@
       }
       const settings = rowSettingsForPayload(row);
       const payload = groupClient.buildGroupEnginePayload?.(flowState.prepare?.classId, row.studentId, settings) || {};
-      if (shouldQueueEnrollmentDraft()) {
+      if (shouldQueueEnrollmentDraft() && options.forceExecute !== true) {
         row.enrollmentStatus = 'draft';
         storePendingEnrollmentDraft(payload, row);
         row._enrollmentInFlight = false;
         syncEnrollAllButton();
         let openedStaging = false;
-        if (!silent && isClassOnlyPrepare() && flowState.prepare?.multiselectStudents !== true) {
+        if (!silent && !options.skipClassOnlyStagingPrompt && isClassOnlyPrepare() && flowState.prepare?.multiselectStudents !== true) {
           const stagingResult = await promptStageSessionsForClassOnlyEnrollment(row, { draftPendingOnly: true });
           openedStaging = stagingResult?.openedStaging === true;
         }
@@ -1662,7 +1919,7 @@
       }
     }
 
-    async function runEnrollmentForAll() {
+    async function runEnrollmentForAll(options = {}) {
       if (flowState.enrollAllInFlight === true) return;
       syncQueueRowsFromDom(flowState.queue, 'scheduleEnrollQueueTbody');
       const pending = pendingEnrollmentIndexes(flowState.queue);
@@ -1687,7 +1944,14 @@
       let openedStagingAny = false;
       try {
         for (const { row, index } of pending) {
-          const result = await runEnrollmentForRow(index, { silent: true, skipRender: true, deferSessionRefresh: true });
+          const result = await runEnrollmentForRow(index, {
+            silent: true,
+            skipRender: true,
+            deferSessionRefresh: true,
+            forceExecute: options.forceExecute === true,
+            skipClassOnlyStagingPrompt: true,
+            skipOneOnOneStagingPrompt: true
+          });
           if (result?.ok) {
             completed += 1;
             if (result.staged) staged = true;
@@ -1707,6 +1971,7 @@
       }
       const refreshPromise = (!staged && completed > 0) ? refreshEnrolledSessionsInView() : Promise.resolve();
       if (!failures.length && !openedStagingAny) {
+        if (options.tpsaImmediate) closeTpsaEnrollQueueAfterSuccess();
         const noun = completed === 1 ? 'enrollment' : 'enrollments';
         await showFinalEnrollmentOutcomeAlert(
           staged
@@ -2069,6 +2334,19 @@
 
     document.getElementById('btn_scheduleEnrollQueueTpsaStage')?.addEventListener('click', () => {
       openTpsaStagedSessionsFromQueue();
+    });
+
+    document.getElementById('btn_scheduleEnrollQueueTpsaCancel')?.addEventListener('click', () => {
+      void confirmDiscardTpsaEnrollQueue();
+    });
+    document.getElementById('btn_scheduleEnrollQueueTpsaSaveDraft')?.addEventListener('click', () => {
+      void tpsaSaveEnrollmentsAsDraft();
+    });
+    document.getElementById('btn_scheduleEnrollQueueTpsaSave')?.addEventListener('click', () => {
+      void tpsaSaveEnrollmentsImmediate();
+    });
+    document.getElementById('btn_scheduleEnrollQueueTpsaCreateSessions')?.addEventListener('click', () => {
+      void tpsaCreateSessionsForEnrollments();
     });
 
     document.getElementById('btn_scheduleEnrollStartNoteSave')?.addEventListener('click', () => {

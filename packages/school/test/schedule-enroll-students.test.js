@@ -96,6 +96,7 @@ test('master schedule viewer wires enroll students rail handler', () => {
   assert.match(viewer, /openTeacherAvailabilityTpsaStageFlow/);
   assert.match(staging, /tpsaAvailabilityDates/);
   assert.match(viewer, /linkClassOnlyPendingEnrollmentsToStagedSessions/);
+  assert.match(viewer, /countActivePersonDraftSessions[\s\S]*installMasterScheduleEnrollStudents/);
   assert.doesNotMatch(enroll, /Select at least two class sessions/);
   assert.match(viewer, /applyScheduleSessionChangesInView[\s\S]*installMasterScheduleEnrollStudents/);
 });
@@ -119,6 +120,18 @@ test('class picker supports teacher availability enroll overrides', () => {
   assert.match(staging, /openTeacherAvailabilityStagedReview/);
   assert.match(pickerView, /btn_scheduleClassPickerCreateClass/);
   assert.match(enrollModals, /btn_scheduleEnrollQueueTpsaStage/);
+  assert.match(enrollModals, /btn_scheduleEnrollQueueTpsaSaveDraft/);
+  assert.match(enrollModals, /btn_scheduleEnrollQueueTpsaCreateSessions/);
+  assert.match(enroll, /tpsaCreateSessionsForEnrollments/);
+  assert.match(enroll, /confirmDiscardTpsaEnrollQueue/);
+  assert.match(enroll, /forceExecute/);
+  assert.match(enroll, /precheckStagedSessionsBeforeTpsaGroupSave/);
+  assert.match(staging, /enrollmentStartDate/);
+  assert.match(staging, /allowEmptyStartTime/);
+  assert.match(staging, /confirmTpsaStageDismissFromEnrollQueue/);
+  const stageModal = read('public/scripts/sessionEnrollmentStageModal.js');
+  assert.match(stageModal, /onDismissConfirm/);
+  assert.doesNotMatch(enroll, /buildStagedSessionsFromTpsaDates[\s\S]*'09:00'/);
 });
 
 test('staged save orchestration is wired for admin master schedule', () => {

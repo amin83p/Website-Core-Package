@@ -118,11 +118,20 @@
     syncThroughDateStartMin(el);
   }
 
-  function syncStartTimeInput(value, modalEl) {
+  function syncStartTimeInput(value, modalEl, allowEmpty) {
     const el = modalEl || getEl();
     const timeInput = el?.querySelector('#sessionEnrollmentStageStartTime');
     if (!timeInput) return;
-    const normalized = normalizeTime24(value || contextFallback?.startTime24 || '09:00') || '09:00';
+    const raw = value !== undefined ? value : (contextFallback?.startTime24 ?? '');
+    if (allowEmpty && !String(raw || '').trim()) {
+      timeInput.value = '';
+      if (contextFallback) {
+        contextFallback.startTime24 = '';
+        contextFallback.startTimeLabel = '';
+      }
+      return;
+    }
+    const normalized = normalizeTime24(raw || '09:00') || '09:00';
     timeInput.value = normalized;
     if (contextFallback) {
       contextFallback.startTime24 = normalized;
@@ -257,11 +266,15 @@
     const el = modalEl || getEl();
     if (!el) return;
     const weekdays = Array.isArray(options.weekdays) ? options.weekdays : DEFAULT_WEEKDAYS.slice();
-    const durationHours = nearestDurationChip(options.durationHours || 1);
-    el.querySelectorAll('[data-stage-duration]').forEach((btn) => {
-      const hours = Number(btn.getAttribute('data-stage-duration'));
-      btn.classList.toggle('active', hours === durationHours);
-    });
+    if (options.clearDurationWhenEmpty === true) {
+      el.querySelectorAll('[data-stage-duration]').forEach((btn) => btn.classList.remove('active'));
+    } else {
+      const durationHours = nearestDurationChip(options.durationHours || 1);
+      el.querySelectorAll('[data-stage-duration]').forEach((btn) => {
+        const hours = Number(btn.getAttribute('data-stage-duration'));
+        btn.classList.toggle('active', hours === durationHours);
+      });
+    }
     const weekdaySet = new Set(weekdays);
     el.querySelectorAll('[data-stage-weekday]').forEach((btn) => {
       const dow = Number(btn.getAttribute('data-stage-weekday'));
@@ -345,17 +358,19 @@
     const modalEl = getEl();
     if (!modalEl) return;
 
+    const allowEmptyStartTime = options.allowEmptyStartTime === true;
     contextFallback = {
       date: options.date || options.startDate || '',
-      startTime24: options.startTime24 || '09:00',
+      startTime24: allowEmptyStartTime ? String(options.startTime24 || '').trim() : (options.startTime24 || '09:00'),
       startTimeLabel: options.startTimeLabel || '',
-      durationHours: options.durationHours || 1
+      durationHours: Number(options.durationHours) > 0 ? options.durationHours : null
     };
 
     activeSession = {
       purpose: options.purpose || 'custom',
       onPrimary: typeof options.onPrimary === 'function' ? options.onPrimary : null,
       onDismiss: typeof options.onDismiss === 'function' ? options.onDismiss : null,
+      onDismissConfirm: typeof options.onDismissConfirm === 'function' ? options.onDismissConfirm : null,
       contextHtml: options.contextHtml || ''
     };
 
@@ -369,10 +384,11 @@
     }
 
     syncStartDateInput(options.date || options.startDate, modalEl);
-    syncStartTimeInput(options.startTime24, modalEl);
+    syncStartTimeInput(options.startTime24, modalEl, allowEmptyStartTime);
     applyOpenDefaults({
       weekdays: options.weekdays,
       durationHours: options.durationHours,
+      clearDurationWhenEmpty: options.clearDurationWhenEmpty === true,
       count: options.count,
       limitMode: options.limitMode,
       throughDate: options.throughDate,
@@ -427,7 +443,15 @@
         return;
       }
       if (event.target.closest('[data-stage-dismiss]')) {
-        hide();
+        event.preventDefault();
+        const runHide = async () => {
+          if (typeof activeSession?.onDismissConfirm === 'function') {
+            const ok = await activeSession.onDismissConfirm();
+            if (!ok) return;
+          }
+          hide();
+        };
+        void runHide();
       }
     });
 

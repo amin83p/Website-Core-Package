@@ -2133,6 +2133,8 @@
         hideLoading: (token) => {
             if (typeof global.hideLoading === 'function') global.hideLoading(token ?? { force: true });
         },
+        showBootstrapModal: showScheduleBootstrapModal,
+        hideBootstrapModal: hideScheduleBootstrapModal,
         openScheduleSessionBulkSelectModal,
         clearAllScheduleSelections,
         getPendingEnrollStudentsForClass,
@@ -10427,7 +10429,10 @@ if (canLoadAllSchedules) {
             commitStagedSessionsForClass: (...args) => (
                 typeof commitStagedSessionsForClass === 'function' ? commitStagedSessionsForClass(...args) : Promise.resolve({ createdCount: 0 })
             ),
-            linkClassOnlyPendingEnrollmentsToStagedSessions
+            linkClassOnlyPendingEnrollmentsToStagedSessions,
+            countActivePersonDraftSessions,
+            scheduleState,
+            SCHEDULE_COMMIT_STAGED_PRECHECK_API
         });
     }
     if (canAssignSessionReports && typeof global.installMasterScheduleAssignReport === 'function') {

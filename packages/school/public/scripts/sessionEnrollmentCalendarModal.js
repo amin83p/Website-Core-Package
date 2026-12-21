@@ -71,6 +71,10 @@
     return isScheduleReviewMode() && state.reviewKind === 'class';
   }
 
+  function isStagedSessionsReview() {
+    return isScheduleReviewMode() && state.reviewKind === 'staged';
+  }
+
   function isTeacherAvailabilityScheduleReview() {
     return isClassScheduleReview() && state?.teacherAvailabilityScheduleReview === true;
   }
@@ -501,10 +505,16 @@
                 ? 'Saved sessions from all classes for this teacher. Pick a single class to stage new sessions from the grid.'
                 : 'Saved class sessions across the class cycle. Staged drafts and empty grid staging still work when enabled.'))
             : (partial
-              ? 'Click empty grid space to stage sessions; adjust staged sessions, then click Apply to schedule.'
+              ? (isStagedSessionsReview()
+                ? 'Preview staged sessions only. Approve to return to the schedule and manage drafts on the main timeline.'
+                : 'Click empty grid space to stage sessions; adjust staged sessions, then click Apply to schedule.')
               : 'Click empty grid space to stage sessions; click sessions to include or exclude.')));
     }
-    if (saveBtn) saveBtn.textContent = partial ? 'Apply to schedule' : 'Save selection';
+    if (saveBtn) {
+      saveBtn.textContent = isStagedSessionsReview()
+        ? 'Approve'
+        : (partial ? 'Apply to schedule' : 'Save selection');
+    }
     if (dismissBtn) dismissBtn.textContent = enrollmentReview ? 'Back to enrollment' : 'Cancel';
     clearBtn?.classList.toggle('d-none', manage || onHoldPreview || enrollmentReview || teacherAvailabilityReview);
     teacherAvailabilityEnrollBtn?.classList.toggle('d-none', !teacherAvailabilityReview);
@@ -1889,6 +1899,7 @@
   }
 
   function supportsWeekdayBulkContextMenu() {
+    if (isStagedSessionsReview()) return false;
     return isManageMode() || isPickerMode() || isPartialMode();
   }
 
@@ -2219,6 +2230,7 @@
 
   function handleHostContextMenu(event) {
     if (isEnrollmentReview()) return;
+    if (isStagedSessionsReview()) return;
     const block = event.target.closest('[data-session-id]');
     const sessionId = block ? String(block.getAttribute('data-session-id') || '').trim() : '';
     const eventRow = sessionId
@@ -2274,7 +2286,7 @@
   }
 
   function handleHostDblClick(event) {
-    if (!isPartialMode()) return;
+    if (!isPartialMode() || isStagedSessionsReview()) return;
     if (event.target.closest('.schedule-draft-select, [data-schedule-draft-select], .session-cal-draft-resize-handle')) return;
     const block = event.target.closest('[data-session-id][data-session-kind="staged"]');
     if (!block) return;
@@ -2647,7 +2659,8 @@
     core.bindCalendarDragMove(hostEl, {
       enabled: true,
       blockSelector: '.session-enrollment-block.is-staged[data-session-id]',
-      canStartMove: (sessionId, block) => !block?.closest?.('.session-cal-draft-resize-handle'),
+      canStartMove: (sessionId, block) => !isStagedSessionsReview()
+        && !block?.closest?.('.session-cal-draft-resize-handle'),
       getConflictSessions: () => getPartialConflictSessions(),
       onMoveComplete: (update) => { applyPartialStagedSessionMove(update); }
     });
@@ -2655,6 +2668,7 @@
       core.bindCalendarDragResize(hostEl, {
         enabled: true,
         blockSelector: '.session-enrollment-block.is-staged[data-session-id]',
+        canStartResize: () => !isStagedSessionsReview(),
         getConflictSessions: () => getPartialConflictSessions(),
         onResizeComplete: (update) => { applyPartialStagedSessionResize(update); }
       });
@@ -3529,7 +3543,7 @@
   }
 
   function openStageQuickModal(context) {
-    if (!context || !state) return;
+    if (!context || !state || isStagedSessionsReview()) return;
     stageContext = context;
     showStageQuickModalLayer();
     bindStageThroughDatePreviewDelegation();
@@ -4018,7 +4032,9 @@
 
   function buildScheduleReviewCardHtml(event, layout) {
     const context = global.MasterScheduleViewerSessionContext;
-    const readOnly = isEnrollmentReview() && !(isEnrollmentShiftPreview() && event.isStaged);
+    const stagedPreviewOnly = isStagedSessionsReview() && event.isStaged === true;
+    const readOnly = stagedPreviewOnly
+      || (isEnrollmentReview() && !(isEnrollmentShiftPreview() && event.isStaged));
     const resolved = readOnly || event.isStaged ? null : context.resolveSavedSession?.(event);
     return context.buildReviewSessionCardHtml(resolved || event, {
       ...layout,
@@ -4165,7 +4181,7 @@
       enrollmentStartDate: state.startDate || '',
       hourHeight: quadView ? 20 : undefined,
       hideTimeGutter: quadView || isStagingCalendarMode(),
-      enableTimeHover: isStagingCalendarMode() && !isClassScheduleReview()
+      enableTimeHover: isStagingCalendarMode() && !isClassScheduleReview() && !isStagedSessionsReview()
     };
     if (review) {
       if (core.sessionsOutsideTimelineBounds(allEvents)) {
@@ -4256,7 +4272,7 @@
       event.stopPropagation();
       return;
     }
-    if (isPartialMode()) {
+    if (isPartialMode() && !isStagedSessionsReview()) {
       const draftInput = event.target.closest('[data-schedule-draft-select]');
       const draftLabel = event.target.closest('.schedule-draft-select');
       if (draftInput || draftLabel) {
@@ -4473,6 +4489,10 @@
 
     qs('btn_sessionEnrollmentCalendarSave')?.addEventListener('click', () => {
       if (!state || isEnrollmentReview()) return;
+      if (isStagedSessionsReview()) {
+        getModal()?.hide();
+        return;
+      }
       const summary = core.summarizeSelectionFromEvents(allEvents, state.selectedSet);
       let sessionsToCreate = Array.isArray(state.sessionsToCreate) ? state.sessionsToCreate.slice() : [];
       if (isPartialMode()) {

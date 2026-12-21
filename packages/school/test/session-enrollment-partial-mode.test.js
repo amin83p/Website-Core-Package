@@ -71,6 +71,9 @@ test('calendar modal supports partial mode and shared helpers', () => {
   assert.match(modalSource, /collectHolidayDatesForRange/);
   assert.match(modalSource, /Review staged sessions/);
   assert.match(modalSource, /Apply to schedule/);
+  assert.match(modalSource, /isStagedSessionsReview/);
+  assert.match(modalSource, /Preview staged sessions only/);
+  assert.match(modalSource, /Approve/);
   assert.match(modalSource, /blockedDates/);
 });
 

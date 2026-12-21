@@ -55,9 +55,10 @@
 
         function hideScheduleBootstrapModalAsync(modalEl) {
             if (!modalEl || !modalEl.classList.contains('show')) return Promise.resolve();
+            if (typeof deps.hideBootstrapModal !== 'function') return Promise.resolve();
             return new Promise((resolve) => {
                 modalEl.addEventListener('hidden.bs.modal', () => resolve(), { once: true });
-                deps.hideBootstrapModal?.(modalEl);
+                deps.hideBootstrapModal(modalEl);
             });
         }
 
@@ -1629,7 +1630,8 @@
             teacherPersonId = '',
             teacherDisplayName = '',
             classMeta = {},
-            availabilityContext = {}
+            availabilityContext = {},
+            tpsaFromEnrollQueue = false
         } = {}) {
             const classId = String(classMeta?.classId || classMeta?.id || '').trim();
             const personId = String(teacherPersonId || '').trim();
@@ -1646,7 +1648,11 @@
                 return false;
             }
             void (async () => {
-                await hideScheduleBootstrapModalAsync(document.getElementById('scheduleEnrollQueueModal'));
+                const queueModalEl = document.getElementById('scheduleEnrollQueueModal');
+                if (queueModalEl && tpsaFromEnrollQueue === true) {
+                    queueModalEl.dataset.tpsaDismissConfirmed = '1';
+                }
+                await hideScheduleBootstrapModalAsync(queueModalEl);
                 scheduleStageClassContext = {
                     classId,
                     classLabel: String(classMeta?.classLabel || classMeta?.title || classId).trim(),
@@ -1659,13 +1665,14 @@
                     id: personId,
                     name: String(teacherDisplayName || '').trim() || personId
                 };
-                const firstDate = dates[0];
-                const lastDate = dates[dates.length - 1];
-                const startTime = String(ctx.startTime || '').trim();
-                const durationMinutes = Math.max(0, Math.round(Number(ctx.durationMinutes) || 0));
-                const durationHours = durationMinutes >= 15
-                    ? durationMinutes / 60
-                    : nearestScheduleStageDurationChip(1);
+                const enrollStart = String(ctx.enrollmentStartDate || '').trim();
+                const enrollEnd = String(ctx.enrollmentEndDate || '').trim();
+                const firstDate = enrollStart || dates[0];
+                const lastDate = enrollEnd || dates[dates.length - 1];
+                const slotMode = String(ctx.evaluationMode || '').trim().toLowerCase() === 'slot';
+                const startTime = slotMode ? String(ctx.startTime || '').trim() : '';
+                const durationMinutes = slotMode ? Math.max(0, Math.round(Number(ctx.durationMinutes) || 0)) : 0;
+                const durationHours = durationMinutes >= 15 ? durationMinutes / 60 : null;
                 const weekdaySet = new Set();
                 const core = deps.scheduleCalendarCore;
                 dates.forEach((date) => {
@@ -1676,10 +1683,21 @@
                 const weekdays = weekdaySet.size
                     ? Array.from(weekdaySet).sort((a, b) => a - b)
                     : SCHEDULE_STAGE_DEFAULT_WEEKDAYS.slice();
+                const capPrefill = ctx.enrollmentCapPrefill && typeof ctx.enrollmentCapPrefill === 'object'
+                    ? { ...ctx.enrollmentCapPrefill }
+                    : {
+                        enrollmentCapMode: 'date_window',
+                        startDate: firstDate,
+                        endDate: lastDate,
+                        targetSessionCount: dates.length
+                    };
+                if (durationHours != null) capPrefill.durationHours = durationHours;
                 openScheduleStageModal({
                     date: firstDate,
-                    startTime24: startTime || '09:00',
-                    durationHours,
+                    startTime24: startTime,
+                    allowEmptyStartTime: !startTime,
+                    durationHours: durationHours == null ? undefined : durationHours,
+                    clearDurationWhenEmpty: durationHours == null,
                     weekdays,
                     count: dates.length,
                     limitMode: 'count',
@@ -1688,13 +1706,10 @@
                     tpsaAvailabilityDates: dates,
                     tpsaSkipHolidays: ctx.skipHolidays === true,
                     tpsaHolidayDates: Array.isArray(ctx.holidayDates) ? ctx.holidayDates : [],
-                    prefill: {
-                        enrollmentCapMode: 'session_cap',
-                        startDate: firstDate,
-                        endDate: lastDate,
-                        targetSessionCount: dates.length,
-                        durationHours
-                    }
+                    tpsaFromEnrollQueue: tpsaFromEnrollQueue === true,
+                    primaryLabel: 'Create staged sessions',
+                    title: 'Create sessions for enrollment',
+                    prefill: capPrefill
                 });
                 const stageEl = getScheduleStageModalEl();
                 if (stageEl) {
@@ -2351,12 +2366,26 @@
             }
         }
     
+        async function confirmTpsaStageDismissFromEnrollQueue() {
+            const message = 'Close without creating sessions? Unsaved staging choices will be lost. Enrollment drafts you already queued remain until you discard them from the enroll dialog.';
+            if (typeof deps.uiConfirm === 'function') {
+                return deps.uiConfirm(message, 'Discard staging changes', {
+                    icon: 'warning',
+                    cancelText: 'Keep editing',
+                    confirmText: 'Discard',
+                    confirmClass: 'btn-danger btn-md'
+                });
+            }
+            return window.confirm(message);
+        }
+
         function openScheduleStageModal(context) {
             if (!context) return;
             scheduleStageContext = { ...context, purpose: 'stageCreate' };
             const api = stageModalApi();
             if (!api?.open) return;
             scheduleStageModalBound = true;
+            const tpsaFromEnrollQueue = scheduleStageContext.tpsaFromEnrollQueue === true;
             api.configureStaging?.({
                 onHide: () => { scheduleStageContext = null; },
                 onPrimaryStaging: () => commitScheduleStageCreate(),
@@ -2381,19 +2410,31 @@
                 }
             });
             bindScheduleThroughDatePreviewDelegation();
-            const durationHours = nearestScheduleStageDurationChip(context.durationHours);
-            api.open({
+            const durationHours = context.clearDurationWhenEmpty === true
+                ? (Number(context.durationHours) > 0 ? nearestScheduleStageDurationChip(context.durationHours) : null)
+                : nearestScheduleStageDurationChip(context.durationHours);
+            const openOptions = {
                 purpose: 'stageCreate',
-                title: 'Stage sessions',
-                primaryLabel: global.SessionEnrollmentStageModal?.DEFAULT_PRIMARY_LABEL || 'Create staged sessions',
+                title: context.title || 'Stage sessions',
+                primaryLabel: context.primaryLabel || global.SessionEnrollmentStageModal?.DEFAULT_PRIMARY_LABEL || 'Create staged sessions',
                 date: context.date,
                 startTime24: context.startTime24,
                 startTimeLabel: context.startTimeLabel,
+                allowEmptyStartTime: context.allowEmptyStartTime === true,
                 durationHours,
-                weekdays: SCHEDULE_STAGE_DEFAULT_WEEKDAYS,
-                prefill: context.enrollmentCapPrefill,
+                clearDurationWhenEmpty: context.clearDurationWhenEmpty === true,
+                weekdays: Array.isArray(context.weekdays) ? context.weekdays : SCHEDULE_STAGE_DEFAULT_WEEKDAYS,
+                count: context.count,
+                limitMode: context.limitMode,
+                throughDate: context.throughDate,
+                skipHolidays: context.skipHolidays,
+                prefill: context.prefill || context.enrollmentCapPrefill,
                 skipClassMetadata: false
-            });
+            };
+            if (tpsaFromEnrollQueue) {
+                openOptions.onDismissConfirm = () => confirmTpsaStageDismissFromEnrollQueue();
+            }
+            api.open(openOptions);
         }
     
         function initScheduleStageModal() {
