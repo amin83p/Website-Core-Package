@@ -1,0 +1,102 @@
+<% const pifAccess = typeof payItForwardAccess !== 'undefined' ? payItForwardAccess : {};
+const listRows = (typeof data !== 'undefined' && Array.isArray(data)) ? data : (entries || []);
+const contributionHref = typeof contributionNavHref !== 'undefined' ? contributionNavHref : '/dashboard/section-nav/SCHOOL_CONTRIBUTION';
+%>
+<% if (pifAccess.canOpenList && !pifAccess.canViewEntries) { %>
+  <div class="alert alert-info mb-3">You can open Pay It Forward, but your profile does not grant list visibility (READ_ALL).</div>
+<% } %>
+<%- include('partials/tablePages-start', {
+  title,
+  newUrl: typeof newUrl !== 'undefined' ? newUrl : 'school/pay-it-forward',
+  newLabel: typeof newLabel !== 'undefined' ? newLabel : null,
+  newHref: (pifAccess.canCreate && typeof newHref !== 'undefined') ? newHref : '',
+  user,
+  tableName: typeof tableName !== 'undefined' ? tableName : 'School_Pay_It_Forward',
+  btn_export: false,
+  print: typeof print !== 'undefined' ? print : false,
+  actionStateId: typeof actionStateId !== 'undefined' ? actionStateId : '',
+  headerManageBtns: [
+    '<a href="' + contributionHref + '" class="school-navigator-dashboard btn btn-filled btn-secondary btn-md mb-2"><i class="bi bi-easel me-1"></i> School Contribution</a>',
+    '<a href="' + schoolSectionDashboardHref + '" class="school-navigator-dashboard btn btn-filled btn-secondary btn-md mb-2"><i class="bi bi-speedometer2 me-1"></i> School Dashboard</a>'
+  ],
+  manageBtns: []
+}) %>
+
+<%- include('partials/tablePages-search', {
+  placeholder: 'Search pay it forward entries…',
+  fields: []
+}) %>
+
+<div class="table-scroll-wrapper" data-floating-row-actions="true">
+  <table class="table-responsive size-md" id="first-table">
+    <thead>
+      <tr>
+        <th class="draggable ps-4" data-column="occurredAt">Date / time</th>
+        <th class="draggable" data-column="title">Title</th>
+        <th class="draggable" data-column="content">Content</th>
+        <th class="draggable text-end" data-column="photo">Photo</th>
+        <th class="text-end pe-4">Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% if (!listRows || listRows.length === 0) { %>
+        <tr data-empty-row><td colspan="5" class="text-center py-4 text-muted">No entries found.</td></tr>
+      <% } %>
+      <% listRows.forEach((row) => { %>
+        <% const caps = row.capabilities || {};
+        const photoUrl = row.photo && row.photo.url ? String(row.photo.url) : '';
+        const photoFileName = row.photo && row.photo.fileName ? String(row.photo.fileName) : (row.title || 'Photo');
+        const photoMime = row.photo && row.photo.mimeType ? String(row.photo.mimeType) : 'image/jpeg';
+        %>
+        <tr data-entry-id="<%= row.id %>">
+          <td class="ps-4" data-sort-value="<%= row.occurredAt || '' %>">
+            <div class="fw-semibold"><%= row.occurredAtDisplay || '—' %></div>
+          </td>
+          <td data-sort-value="<%= row.title || '' %>">
+            <div class="fw-bold text-dark"><%= row.title || '—' %></div>
+          </td>
+          <td data-sort-value="<%= row.content || '' %>">
+            <div class="text-muted small"><%= row.contentPreview || '—' %></div>
+          </td>
+          <td class="text-end" data-column="photo" data-sort-value="<%= photoUrl ? '1' : '0' %>">
+            <% if (photoUrl) { %>
+              <button type="button" class="btn btn-link p-0 border-0 d-inline-block" data-pif-photo-open data-url="<%= photoUrl %>" data-filename="<%= photoFileName %>" data-mime="<%= photoMime %>" aria-label="View photo for <%= row.title || 'entry' %>">
+                <img src="<%= photoUrl %>" alt="" class="rounded border" style="width:48px;height:48px;object-fit:cover;" loading="lazy">
+              </button>
+            <% } else { %>
+              <span class="text-muted">—</span>
+            <% } %>
+          </td>
+          <td class="table-actions text-end pe-4">
+            <div class="row-actions-wrap">
+              <button type="button" class="btn btn-secondary btn-sm btn-row-actions-toggle" data-row-actions-id="<%= row.id %>" title="Entry actions" aria-label="Entry actions">
+                <i class="bi bi-three-dots-vertical"></i>
+              </button>
+              <div class="row-actions-menu d-none" data-row-actions-id="<%= row.id %>">
+                <% if (caps.canEdit) { %>
+                  <a href="/school/pay-it-forward/edit/<%= row.id %>" class="btn btn-outline-primary btn-sm"><i class="bi bi-pencil-square me-2"></i>Edit</a>
+                <% } %>
+                <% if (caps.canDelete) { %>
+                  <button type="button" class="btn btn-outline-danger btn-sm" data-pif-list-delete data-entry-id="<%= row.id %>" data-entry-label="<%= row.title %>"><i class="bi bi-trash me-2"></i>Delete</button>
+                <% } %>
+              </div>
+            </div>
+          </td>
+        </tr>
+      <% }) %>
+    </tbody>
+  </table>
+</div>
+
+<% if (typeof pagination !== 'undefined' && pagination) { %>
+  <%- include('partials/pagination', {
+    pagination,
+    filters,
+    baseUrlPath: typeof newUrl !== 'undefined' ? newUrl : 'school/pay-it-forward'
+  }) %>
+<% } %>
+
+<%- include('partials/tablePages-end') %>
+<%- include('../../../../../../MVC/views/partials/modal_ImageViewer') %>
+<script src="/scripts/schoolMessageUi.js"></script>
+<script src="/scripts/payItForwardListClient.js"></script>

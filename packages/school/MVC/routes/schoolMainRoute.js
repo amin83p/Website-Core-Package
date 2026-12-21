@@ -54,6 +54,7 @@ router.use('/staff', require('./staffRoutes'));
 router.use('/referrals', require('./referralRoutes'));
 router.use('/word-of-day', require('./wordOfDayRoutes'));
 router.use('/wisdom-of-day', require('./wisdomOfDayRoutes'));
+router.use('/pay-it-forward', require('./payItForwardRoutes'));
 router.use('/swag', require('./schoolSwagRoutes'));
 router.use('/post-training-surveys/public', require('./schoolPostTrainingSurveyPublicRoutes'));
 router.use('/post-training-surveys', require('./schoolPostTrainingSurveyRoutes'));

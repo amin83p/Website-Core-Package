@@ -1,7 +1,7 @@
 {
   "id": "school",
   "name": "School",
-  "version": "0.1.6",
+  "version": "0.1.8",
   "mountPath": "/school",
   "enabledByDefault": false,
   "routes": [
@@ -160,10 +160,7 @@
           "id": "445587"
         },
         {
-          "id": "445588"
-        },
-        {
-          "id": "445589"
+          "id": "446122"
         },
         {
           "id": "446106"
@@ -1526,6 +1523,35 @@
         { "id": "446119" },
         { "id": "446120" },
         { "id": "446121" }
+      ],
+      "related": [],
+      "adoptExisting": true
+    },
+    {
+      "id": "446122",
+      "name": "SCHOOL_CONTRIBUTION",
+      "category": "SCHOOL",
+      "description": "Navigator for daily vocabulary and wisdom contributions from staff and teachers.",
+      "active": true,
+      "trackState": false,
+      "minimumAccessRequirement": 1,
+      "dashboardDisplay": true,
+      "mainDashboardDisplay": false,
+      "navigatorSection": true,
+      "homeURL": "/dashboard/section-nav/SCHOOL_CONTRIBUTION",
+      "inactiveMessage": "",
+      "message": "",
+      "operations": [],
+      "subsections": [
+        {
+          "id": "445588"
+        },
+        {
+          "id": "445589"
+        },
+        {
+          "id": "446123"
+        }
       ],
       "related": [],
       "adoptExisting": true
@@ -4990,6 +5016,56 @@
       "subsections": [],
       "related": [],
       "adoptExisting": true
+    },
+    {
+      "id": "446123",
+      "name": "SCHOOL_PAY_IT_FORWARD",
+      "category": "SCHOOL",
+      "description": "Share pay-it-forward stories with date, narrative, and optional photo, audio, or video link.",
+      "active": true,
+      "trackState": true,
+      "minimumAccessRequirement": 5,
+      "dashboardDisplay": true,
+      "mainDashboardDisplay": false,
+      "navigatorSection": false,
+      "homeURL": "/school/pay-it-forward",
+      "inactiveMessage": "",
+      "message": "",
+      "operations": [
+        {
+          "id": "OP1001",
+          "sessionAttempts": 10,
+          "sessionTime": 30,
+          "active": true
+        },
+        {
+          "id": "OP1002",
+          "sessionAttempts": 10,
+          "sessionTime": 30,
+          "active": true
+        },
+        {
+          "id": "OP1003",
+          "sessionAttempts": 10,
+          "sessionTime": 30,
+          "active": true
+        },
+        {
+          "id": "OP1004",
+          "sessionAttempts": 10,
+          "sessionTime": 30,
+          "active": true
+        },
+        {
+          "id": "OP1005",
+          "sessionAttempts": 10,
+          "sessionTime": 30,
+          "active": true
+        }
+      ],
+      "subsections": [],
+      "related": [],
+      "adoptExisting": true
     }
   ],
   "symbols": [
@@ -5560,6 +5636,18 @@
       "adoptExisting": true
     },
     {
+      "id": "SYM_SCHOOL_CONTRIBUTION_001",
+      "name": "SCHOOL_CONTRIBUTION",
+      "type": "class",
+      "value": "bi bi-easel",
+      "tags": [
+        "SCHOOL_CONTRIBUTION",
+        "446122"
+      ],
+      "orgId": "SYSTEM",
+      "adoptExisting": true
+    },
+    {
       "id": "SYM_SCHOOL_SWAG_001",
       "name": "SCHOOL_SWAG",
       "type": "class",
@@ -5966,6 +6054,18 @@
       "tags": [
         "SCHOOL_WISDOM_OF_THE_DAY",
         "445589"
+      ],
+      "orgId": "SYSTEM",
+      "adoptExisting": true
+    },
+    {
+      "id": "SYM_SCHOOL_PAY_IT_FORWARD_001",
+      "name": "SCHOOL_PAY_IT_FORWARD",
+      "type": "class",
+      "value": "bi bi-heart",
+      "tags": [
+        "SCHOOL_PAY_IT_FORWARD",
+        "446123"
       ],
       "orgId": "SYSTEM",
       "adoptExisting": true
@@ -10802,6 +10902,18 @@
       "applyDefault": true
     },
     {
+      "key": "school.payItForward",
+      "packageName": "SCHOOL",
+      "group": "School Uploads",
+      "label": "Pay It Forward Media",
+      "defaultTemplate": "school/pay-it-forward/{entryId}/{kind}",
+      "placeholders": [
+        "entryId",
+        "kind"
+      ],
+      "applyDefault": true
+    },
+    {
       "key": "school.swagImage",
       "packageName": "SCHOOL",
       "group": "School Uploads",
@@ -11447,6 +11559,11 @@
       "collectionName": "schoolWisdomOfDay"
     },
     {
+      "entityType": "payItForward",
+      "label": "Pay It Forward",
+      "collectionName": "schoolPayItForward"
+    },
+    {
       "entityType": "swag",
       "label": "School Swag",
       "collectionName": "schoolSwag"
@@ -11570,7 +11687,7 @@
     {
       "id": "school-word-of-day-section",
       "version": "0.1.4",
-      "description": "Ensure SCHOOL_WORD_OF_DAY section, symbol, School dashboard link, and SCHOOL_STAFF access are present in MongoDB.",
+      "description": "Ensure SCHOOL_WORD_OF_DAY section, symbol, School Contribution link, and SCHOOL_STAFF access are present in MongoDB.",
       "run": "seeders/school-word-of-day-section-run.js",
       "revert": "seeders/school-word-of-day-section-revert.js",
       "mode": "upsert",
@@ -11582,7 +11699,7 @@
     {
       "id": "school-wisdom-of-day-section",
       "version": "0.1.5",
-      "description": "Ensure SCHOOL_WISDOM_OF_THE_DAY section, symbol, School dashboard link, and SCHOOL_STAFF access are present in MongoDB.",
+      "description": "Ensure SCHOOL_WISDOM_OF_THE_DAY section, symbol, School Contribution link, and SCHOOL_STAFF access are present in MongoDB.",
       "run": "seeders/school-wisdom-of-day-section-run.js",
       "revert": "seeders/school-wisdom-of-day-section-revert.js",
       "mode": "upsert",
@@ -11626,6 +11743,30 @@
         "mongo"
       ],
       "idempotencyKey": "school:section:school-post-training-survey"
+    },
+    {
+      "id": "school-contribution-section",
+      "version": "0.1.10",
+      "description": "Ensure School Contribution navigator groups Word of the Day, Wisdom of the Day, and Pay It Forward under School, with symbol and SCHOOL_STAFF read access.",
+      "run": "seeders/school-contribution-section-run.js",
+      "revert": "seeders/school-contribution-section-revert.js",
+      "mode": "upsert",
+      "backendModes": [
+        "mongo"
+      ],
+      "idempotencyKey": "school:section:school-contribution"
+    },
+    {
+      "id": "school-pay-it-forward-section",
+      "version": "0.1.11",
+      "description": "Ensure SCHOOL_PAY_IT_FORWARD section, symbol, School Contribution link, and SCHOOL_STAFF access are present in MongoDB.",
+      "run": "seeders/school-pay-it-forward-section-run.js",
+      "revert": "seeders/school-pay-it-forward-section-revert.js",
+      "mode": "upsert",
+      "backendModes": [
+        "mongo"
+      ],
+      "idempotencyKey": "school:section:school-pay-it-forward"
     }
   ],
   "migrations": [],

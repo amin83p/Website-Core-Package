@@ -71,6 +71,7 @@ const classEnrollmentPeriodModel = require('../../models/school/classEnrollmentP
 const { normalizeTransactionSummary } = require('../../models/school/registrationTransactionSummary');
 const leaveRequestModel = require('../../models/school/leaveRequestModel');
 const wordOfDayModel = require('../../models/school/wordOfDayModel');
+const payItForwardModel = require('../../models/school/payItForwardModel');
 const wisdomOfDayModel = require('../../models/school/wisdomOfDayModel');
 const schoolSwagModel = require('../../models/school/schoolSwagModel');
 const schoolSwagInventoryModel = require('../../models/school/schoolSwagInventoryModel');
@@ -2026,6 +2027,25 @@ const schoolRepositories = {
     ],
     dateFields: ['audit.createDateTime', 'audit.lastUpdateDateTime', 'workflow.submittedAt', 'workflow.approvedAt', 'display.lastDisplayedAt']
   }),
+  payItForward: createSchoolRepository({
+    entityName: 'payItForward',
+    collectionName: 'schoolPayItForward',
+    getAll: payItForwardModel.getAllPayItForwardEntries,
+    getById: payItForwardModel.getPayItForwardById,
+    create: payItForwardModel.addPayItForwardEntry,
+    update: payItForwardModel.updatePayItForwardEntry,
+    remove: payItForwardModel.deletePayItForwardEntry,
+    generateMongoCreateId: mongoCreateIdFromAllocator(schoolCatalogEntityIdService.allocateUniquePayItForwardId),
+    defaultSearchFields: [
+      'id',
+      'orgId',
+      'title',
+      'content',
+      'occurredAt',
+      'videoUrl'
+    ],
+    dateFields: ['occurredAt', 'audit.createDateTime', 'audit.lastUpdateDateTime']
+  }),
   wisdomOfDay: createSchoolRepository({
     entityName: 'wisdomOfDay',
     collectionName: 'schoolWisdomOfDay',
@@ -3421,6 +3441,7 @@ assertQueryableCrudRepository('schoolRepositories.swag', schoolRepositories.swag
 assertQueryableCrudRepository('schoolRepositories.swagInventory', schoolRepositories.swagInventory);
 assertQueryableCrudRepository('schoolRepositories.wordOfDay', schoolRepositories.wordOfDay);
 assertQueryableCrudRepository('schoolRepositories.wisdomOfDay', schoolRepositories.wisdomOfDay);
+assertQueryableCrudRepository('schoolRepositories.payItForward', schoolRepositories.payItForward);
 assertQueryableCrudRepository('schoolRepositories.attendanceChangeLogs', schoolRepositories.attendanceChangeLogs);
 assertQueryableCrudRepository('schoolRepositories.sessionStudentCases', schoolRepositories.sessionStudentCases);
 assertQueryableCrudRepository('schoolRepositories.tasks', schoolRepositories.tasks);

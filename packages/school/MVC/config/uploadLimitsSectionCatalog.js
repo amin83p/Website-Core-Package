@@ -42,6 +42,26 @@ const UPLOAD_LIMIT_SECTIONS = Object.freeze([
     order: 8
   }),
   Object.freeze({
+    key: 'payItForwardPhoto',
+    title: 'Pay It Forward — photo',
+    description: 'Photo attached to a Pay It Forward entry.',
+    notes: 'Applies to photo uploads on the Pay It Forward form (1 MB hard cap in controller).',
+    defaultMaxMb: 1,
+    minMb: 1,
+    adminMaxMb: 1,
+    order: 8
+  }),
+  Object.freeze({
+    key: 'payItForwardAudio',
+    title: 'Pay It Forward — audio',
+    description: 'Audio clip attached to a Pay It Forward entry.',
+    notes: 'Applies to audio uploads on the Pay It Forward form (2 MB hard cap in controller).',
+    defaultMaxMb: 2,
+    minMb: 1,
+    adminMaxMb: 2,
+    order: 9
+  }),
+  Object.freeze({
     key: 'swagImage',
     title: 'School Swag — product image',
     description: 'Product photos attached to school swag catalog items.',

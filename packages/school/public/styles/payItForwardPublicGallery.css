@@ -1,0 +1,1019 @@
+@import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;1,9..144,400&display=swap');
+
+.pif-public-page {
+  margin-left: auto;
+  margin-right: auto;
+  max-width: min(72rem, 96vw);
+  padding-bottom: 3rem;
+}
+
+.pif-public-topbar {
+  margin-bottom: 1rem;
+}
+
+.pif-autoplay-toggle {
+  align-items: center;
+  display: inline-flex;
+  gap: 0.35rem;
+  user-select: none;
+}
+
+.pif-public-hero {
+  margin-bottom: 1.35rem;
+}
+
+.pif-public-title {
+  color: var(--home-heading, #0f172a);
+  font-family: Fraunces, Georgia, 'Times New Roman', serif;
+  font-size: clamp(1.12rem, 3.4vw, 2.65rem);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  margin: 0 0 0.5rem;
+  white-space: nowrap;
+}
+
+.pif-public-title-heart {
+  color: #e11d48;
+  font-size: 0.88em;
+  margin-left: 0.12em;
+  vertical-align: -0.06em;
+}
+
+.pif-public-lead {
+  color: var(--home-muted, #5a6578);
+  font-size: 1.02rem;
+  margin: 0.35rem 0 0;
+  max-width: 42rem;
+}
+
+.pif-public-empty {
+  margin-top: 0.5rem;
+}
+
+.pif-mosaic-wrap {
+  position: relative;
+}
+
+.pif-mosaic-loading {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  opacity: 1;
+  pointer-events: none;
+  transition: opacity 0.35s ease;
+}
+
+.pif-mosaic-wrap.is-ready .pif-mosaic-loading {
+  opacity: 0;
+  position: absolute;
+  visibility: hidden;
+}
+
+.pif-mosaic-skeleton {
+  animation: pifShimmer 1.4s ease-in-out infinite;
+  background: linear-gradient(90deg, var(--home-soft, #eef3f9) 0%, #fff 50%, var(--home-soft, #eef3f9) 100%);
+  background-size: 200% 100%;
+  border-radius: 14px;
+  min-height: 140px;
+}
+
+.pif-mosaic-skeleton--tall {
+  grid-row: span 2;
+  min-height: 290px;
+}
+
+.pif-mosaic-skeleton--wide {
+  grid-column: span 2;
+  min-height: 180px;
+}
+
+@keyframes pifShimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+
+.pif-mosaic-grid {
+  display: grid;
+  gap: 0.75rem;
+  grid-auto-flow: dense;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+}
+
+.pif-tile {
+  animation: pifTileIn 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+  background: var(--home-surface, #fff);
+  border: 1px solid var(--home-border, #dbe3ee);
+  border-radius: 16px;
+  cursor: pointer;
+  margin: 0;
+  overflow: hidden;
+  padding: 0;
+  position: relative;
+  text-align: left;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease, border-color 0.35s ease;
+}
+
+.pif-tile-shine {
+  background: linear-gradient(
+    115deg,
+    transparent 35%,
+    rgba(255, 255, 255, 0.45) 50%,
+    transparent 65%
+  );
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  position: absolute;
+  transform: translateX(-120%);
+  z-index: 2;
+}
+
+.pif-tile:hover .pif-tile-shine,
+.pif-tile:focus-visible .pif-tile-shine {
+  animation: pifTileShine 0.85s ease;
+}
+
+.pif-tile:hover img,
+.pif-tile:focus-visible img {
+  transform: scale(1.06);
+}
+
+.pif-tile-audio-badge {
+  background: rgba(15, 23, 42, 0.72);
+  border-radius: 999px;
+  color: #fff;
+  font-size: 0.75rem;
+  line-height: 1;
+  padding: 0.35rem 0.45rem;
+  position: absolute;
+  right: 0.55rem;
+  top: 0.55rem;
+  z-index: 3;
+}
+
+.pif-tile--active {
+  border-color: rgba(99, 102, 241, 0.55);
+  box-shadow:
+    0 0 0 2px rgba(99, 102, 241, 0.25),
+    0 16px 34px rgba(79, 70, 229, 0.18);
+  transform: translateY(-4px) scale(1.02);
+  z-index: 1;
+}
+
+.pif-tile--active::after {
+  animation: pifActivePulse 1.6s ease-in-out infinite;
+  border: 2px solid rgba(129, 140, 248, 0.65);
+  border-radius: 18px;
+  content: '';
+  inset: -3px;
+  pointer-events: none;
+  position: absolute;
+  z-index: 4;
+}
+
+.pif-mosaic-spotlight {
+  background:
+    radial-gradient(ellipse 90% 70% at 50% 45%, rgba(99, 102, 241, 0.1), transparent 68%);
+  border-radius: 20px;
+  padding: 0.45rem 0;
+  transition: background 0.45s ease;
+}
+
+.pif-mosaic-spotlight .pif-tile {
+  transition:
+    opacity 0.55s ease,
+    filter 0.55s ease,
+    transform 0.6s cubic-bezier(0.22, 1, 0.36, 1),
+    grid-column 0.55s ease,
+    grid-row 0.55s ease,
+    box-shadow 0.55s ease;
+}
+
+.pif-mosaic-spotlight .pif-tile:not(.pif-tile--spotlight) {
+  filter: saturate(0.55) brightness(0.8);
+  opacity: 0.32;
+  transform: scale(0.94);
+}
+
+.pif-tile--spotlight {
+  border-color: rgba(99, 102, 241, 0.75);
+  box-shadow:
+    0 0 0 3px rgba(99, 102, 241, 0.22),
+    0 22px 48px rgba(79, 70, 229, 0.28);
+  grid-column: span 2;
+  grid-row: span 2;
+  transform: scale(1.03);
+  z-index: 8;
+}
+
+.pif-tile--spotlight img {
+  transform: scale(1.03);
+}
+
+.pif-tile--spotlight.pif-tile--active::after {
+  animation: pifSpotlightRing 1.8s ease-in-out infinite;
+  border-color: rgba(165, 180, 252, 0.9);
+}
+
+@keyframes pifSpotlightRing {
+  0%, 100% { opacity: 0.55; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.02); }
+}
+
+@media (max-width: 640px) {
+  .pif-tile--spotlight {
+    grid-column: span 2;
+    grid-row: span 1;
+  }
+}
+
+.pif-tile:hover,
+.pif-tile:focus-visible {
+  box-shadow: 0 12px 28px rgba(23, 34, 59, 0.14);
+  outline: none;
+  transform: translateY(-3px) scale(1.01);
+}
+
+@keyframes pifTileShine {
+  0% {
+    opacity: 0;
+    transform: translateX(-120%);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(120%);
+  }
+}
+
+@keyframes pifActivePulse {
+  0%, 100% { opacity: 0.45; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.01); }
+}
+
+.pif-mosaic-parade {
+  --pif-parade-dur: 1.05s;
+  background:
+    radial-gradient(ellipse 80% 60% at 50% 0%, rgba(99, 102, 241, 0.06), transparent 65%);
+  border-radius: 20px;
+  padding: 0.35rem 0;
+}
+
+.pif-mosaic-parade .pif-tile {
+  transition: opacity 0.5s ease, filter 0.5s ease, transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pif-mosaic-parade .pif-tile:not(.pif-tile-parade-active) {
+  filter: saturate(0.55) brightness(0.78) blur(0.4px);
+  opacity: 0.28;
+  transform: scale(0.97);
+}
+
+.pif-tile-parade-border {
+  border-radius: 19px;
+  inset: -2px;
+  opacity: 0;
+  pointer-events: none;
+  position: absolute;
+  z-index: 6;
+}
+
+.pif-tile-parade-sheen {
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  position: absolute;
+  z-index: 5;
+}
+
+.pif-mosaic-parade .pif-tile-parade-active {
+  animation: pifParadeCardLift var(--pif-parade-dur) cubic-bezier(0.25, 0.8, 0.3, 1) both;
+  box-shadow: 0 16px 34px rgba(15, 23, 42, 0.14);
+  opacity: 1;
+  transform: scale(1.02);
+  z-index: 4;
+}
+
+.pif-mosaic-parade .pif-tile-parade-active .pif-tile-parade-border {
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  opacity: 1;
+  padding: 2px;
+}
+
+.pif-tile-parade-border.pif-frame-aurora {
+  animation: pifParadeBorderSpin 2.4s linear infinite;
+  background: conic-gradient(from 0deg, #818cf8, #f472b6, #38bdf8, #a78bfa, #818cf8);
+  filter: drop-shadow(0 0 8px rgba(129, 140, 248, 0.35));
+}
+
+.pif-tile-parade-border.pif-frame-gold-pulse {
+  animation: pifFrameGoldPulse var(--pif-parade-dur) ease-out both;
+  background: linear-gradient(135deg, #fbbf24, #f59e0b, #fde68a);
+  padding: 3px;
+}
+
+.pif-tile-parade-border.pif-frame-neon-dash {
+  animation: pifFrameNeonDash 1.6s linear infinite;
+  background: linear-gradient(90deg, #22d3ee, #6366f1, #ec4899, #22d3ee);
+  background-size: 220% 100%;
+  padding: 2px;
+}
+
+.pif-tile-parade-border.pif-frame-soft-frost {
+  animation: pifFrameFrostBreath 1.8s ease-in-out infinite;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.95), rgba(226, 232, 240, 0.85));
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.8) inset;
+  padding: 3px;
+}
+
+.pif-tile-parade-border.pif-frame-ribbon {
+  background: linear-gradient(120deg, #6366f1 0%, #ec4899 45%, #22d3ee 100%);
+  filter: drop-shadow(0 0 6px rgba(236, 72, 153, 0.28));
+  padding: 3px;
+}
+
+.pif-tile-parade-border.pif-frame-elegant {
+  animation: pifFrameElegantGlow var(--pif-parade-dur) ease-out both;
+  background: linear-gradient(160deg, #334155, #64748b, #94a3b8);
+  padding: 2px;
+}
+
+.pif-mosaic-parade .pif-tile-parade-active .pif-tile-parade-sheen {
+  background: linear-gradient(
+    118deg,
+    transparent 30%,
+    rgba(255, 255, 255, 0.08) 42%,
+    rgba(255, 255, 255, 0.82) 50%,
+    rgba(255, 255, 255, 0.1) 58%,
+    transparent 70%
+  );
+}
+
+.pif-mosaic-parade .pif-tile-parade-active img {
+  display: block;
+  height: 100%;
+  object-fit: cover;
+  width: 100%;
+}
+
+.pif-tile-fx-shine-mirror.pif-tile-parade-active .pif-tile-parade-sheen {
+  animation: pifFxMirrorSheen var(--pif-parade-dur) cubic-bezier(0.4, 0, 0.2, 1) both;
+  opacity: 1;
+}
+
+.pif-tile-fx-twin-shine.pif-tile-parade-active .pif-tile-parade-sheen {
+  animation: pifFxTwinShine calc(var(--pif-parade-dur) * 1.05) cubic-bezier(0.4, 0, 0.2, 1) both;
+  opacity: 1;
+}
+
+.pif-tile-fx-paint-down.pif-tile-parade-active img {
+  animation: pifFxPaintDown var(--pif-parade-dur) cubic-bezier(0.33, 1, 0.45, 1) both;
+}
+
+.pif-tile-fx-paint-down.pif-tile-parade-active::after {
+  animation: pifFxPaintBrushDown var(--pif-parade-dur) ease-out both;
+  background: linear-gradient(180deg, rgba(129, 140, 248, 0.35) 0%, transparent 55%);
+  content: "";
+  inset: 0;
+  mix-blend-mode: soft-light;
+  pointer-events: none;
+  position: absolute;
+  z-index: 3;
+}
+
+.pif-tile-fx-paint-up.pif-tile-parade-active img {
+  animation: pifFxPaintUp var(--pif-parade-dur) cubic-bezier(0.33, 1, 0.45, 1) both;
+}
+
+.pif-tile-fx-paint-up.pif-tile-parade-active::after {
+  animation: pifFxPaintBrushUp var(--pif-parade-dur) ease-out both;
+  background: linear-gradient(0deg, rgba(244, 114, 182, 0.32) 0%, transparent 55%);
+  content: "";
+  inset: 0;
+  mix-blend-mode: soft-light;
+  pointer-events: none;
+  position: absolute;
+  z-index: 3;
+}
+
+.pif-tile-fx-paint-left.pif-tile-parade-active img {
+  animation: pifFxPaintLeft var(--pif-parade-dur) cubic-bezier(0.33, 1, 0.45, 1) both;
+}
+
+.pif-tile-fx-paint-right.pif-tile-parade-active img {
+  animation: pifFxPaintRight var(--pif-parade-dur) cubic-bezier(0.33, 1, 0.45, 1) both;
+}
+
+.pif-tile-fx-diagonal-wipe.pif-tile-parade-active img {
+  animation: pifFxDiagonalWipe var(--pif-parade-dur) cubic-bezier(0.33, 1, 0.45, 1) both;
+}
+
+.pif-tile-fx-iris-reveal.pif-tile-parade-active img {
+  animation: pifFxIrisReveal var(--pif-parade-dur) cubic-bezier(0.25, 0.9, 0.3, 1) both;
+}
+
+.pif-tile-fx-glass-shimmer.pif-tile-parade-active img {
+  animation: pifFxGlassShimmer var(--pif-parade-dur) ease-out both;
+}
+
+.pif-tile-fx-glass-shimmer.pif-tile-parade-active .pif-tile-parade-sheen {
+  animation: pifFxMirrorSheen var(--pif-parade-dur) cubic-bezier(0.4, 0, 0.2, 1) 0.08s both;
+  opacity: 1;
+}
+
+.pif-tile-fx-velvet-glow.pif-tile-parade-active {
+  animation: pifParadeCardLift var(--pif-parade-dur) cubic-bezier(0.25, 0.8, 0.3, 1) both,
+    pifFxVelvetGlow var(--pif-parade-dur) ease-out both;
+}
+
+@keyframes pifParadeCardLift {
+  from { transform: scale(0.985) translateY(4px); }
+  to { transform: scale(1.02) translateY(0); }
+}
+
+@keyframes pifFrameGoldPulse {
+  from { filter: brightness(0.92); transform: scale(0.98); }
+  to { filter: brightness(1.05); transform: scale(1); }
+}
+
+@keyframes pifFrameNeonDash {
+  to { background-position: 200% 0; }
+}
+
+@keyframes pifFrameFrostBreath {
+  0%, 100% { opacity: 0.82; }
+  50% { opacity: 1; }
+}
+
+@keyframes pifFrameElegantGlow {
+  from { box-shadow: 0 0 0 rgba(148, 163, 184, 0); }
+  to { box-shadow: 0 0 14px rgba(148, 163, 184, 0.35); }
+}
+
+@keyframes pifParadeBorderSpin {
+  to { transform: rotate(1turn); }
+}
+
+@keyframes pifFxMirrorSheen {
+  0% { opacity: 0; transform: translateX(-130%) skewX(-16deg); }
+  25% { opacity: 1; }
+  100% { opacity: 0; transform: translateX(130%) skewX(-16deg); }
+}
+
+@keyframes pifFxTwinShine {
+  0%, 38%, 100% { opacity: 0; transform: translateX(-130%) skewX(-16deg); }
+  12% { opacity: 1; }
+  52% { opacity: 1; transform: translateX(0) skewX(-16deg); }
+  70% { opacity: 0; transform: translateX(130%) skewX(-16deg); }
+}
+
+@keyframes pifFxPaintDown {
+  0% { clip-path: inset(0 0 100% 0); filter: contrast(1.05) saturate(1.1); }
+  100% { clip-path: inset(0 0 0 0); filter: none; }
+}
+
+@keyframes pifFxPaintUp {
+  0% { clip-path: inset(100% 0 0 0); filter: contrast(1.05) saturate(1.1); }
+  100% { clip-path: inset(0 0 0 0); filter: none; }
+}
+
+@keyframes pifFxPaintLeft {
+  0% { clip-path: inset(0 100% 0 0); filter: contrast(1.04) saturate(1.08); }
+  100% { clip-path: inset(0 0 0 0); filter: none; }
+}
+
+@keyframes pifFxPaintRight {
+  0% { clip-path: inset(0 0 0 100%); filter: contrast(1.04) saturate(1.08); }
+  100% { clip-path: inset(0 0 0 0); filter: none; }
+}
+
+@keyframes pifFxPaintBrushDown {
+  0% { clip-path: inset(0 0 100% 0); opacity: 0.9; }
+  100% { clip-path: inset(0 0 0 0); opacity: 0; }
+}
+
+@keyframes pifFxPaintBrushUp {
+  0% { clip-path: inset(100% 0 0 0); opacity: 0.9; }
+  100% { clip-path: inset(0 0 0 0); opacity: 0; }
+}
+
+@keyframes pifFxDiagonalWipe {
+  0% { clip-path: polygon(0 0, 0 0, 0 100%, 0 100%); }
+  100% { clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%); }
+}
+
+@keyframes pifFxIrisReveal {
+  0% { clip-path: circle(0% at 50% 50%); transform: scale(1.06); }
+  100% { clip-path: circle(78% at 50% 50%); transform: scale(1); }
+}
+
+@keyframes pifFxGlassShimmer {
+  0% { filter: blur(3px) saturate(0.85); opacity: 0.45; }
+  60% { filter: blur(0) saturate(1.05); opacity: 1; }
+  100% { filter: none; opacity: 1; }
+}
+
+@keyframes pifFxVelvetGlow {
+  0% { box-shadow: 0 0 0 rgba(167, 139, 250, 0); }
+  45% { box-shadow: 0 0 36px rgba(167, 139, 250, 0.42); }
+  100% { box-shadow: 0 28px 56px rgba(15, 23, 42, 0.22); }
+}
+
+.pif-tile--sm {
+  grid-column: span 1;
+  grid-row: span 1;
+  min-height: 148px;
+}
+
+.pif-tile--md {
+  grid-column: span 2;
+  grid-row: span 1;
+  min-height: 160px;
+}
+
+.pif-tile--lg {
+  grid-column: span 2;
+  grid-row: span 2;
+  min-height: 300px;
+}
+
+.pif-tile img {
+  display: block;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  width: 100%;
+}
+
+.pif-tile-overlay {
+  background: linear-gradient(180deg, transparent 40%, rgba(15, 23, 42, 0.82));
+  bottom: 0;
+  color: #fff;
+  font-size: 0.82rem;
+  font-weight: 600;
+  left: 0;
+  padding: 0.65rem 0.75rem;
+  position: absolute;
+  right: 0;
+}
+
+@keyframes pifTileIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.pif-story-modal .modal-backdrop.show {
+  backdrop-filter: blur(10px) saturate(1.15);
+  background-color: rgba(15, 23, 42, 0.52);
+}
+
+.pif-story-modal-dialog {
+  margin-block: 1.25rem;
+  max-width: min(96vw, 58rem);
+  width: 100%;
+}
+
+.pif-story-modal.show .pif-modal-shell {
+  animation: pifModalShellIn 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.pif-modal-shell {
+  background: linear-gradient(145deg, #ffffff 0%, #f3f6fc 42%, #eef2ff 100%);
+  border-radius: 1.35rem;
+  box-shadow:
+    0 2rem 4.5rem rgba(15, 23, 42, 0.22),
+    0 0 0 1px rgba(255, 255, 255, 0.65) inset;
+  overflow: hidden;
+  position: relative;
+}
+
+.pif-modal-aurora {
+  background:
+    radial-gradient(ellipse 70% 55% at 12% -8%, rgba(244, 114, 182, 0.22), transparent 62%),
+    radial-gradient(ellipse 60% 50% at 92% 6%, rgba(99, 102, 241, 0.26), transparent 58%),
+    radial-gradient(ellipse 50% 40% at 48% 100%, rgba(56, 189, 248, 0.12), transparent 65%);
+  inset: 0;
+  opacity: 0.85;
+  pointer-events: none;
+  position: absolute;
+  z-index: 0;
+}
+
+.pif-modal-toolbar,
+.pif-modal-body {
+  position: relative;
+  z-index: 1;
+}
+
+.pif-modal-toolbar {
+  align-items: center;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+  padding: 1rem 1.35rem 0.85rem;
+}
+
+.pif-modal-kicker {
+  align-items: center;
+  color: #4f46e5;
+  display: inline-flex;
+  font-size: 0.82rem;
+  font-weight: 700;
+  gap: 0.4rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.pif-modal-kicker .bi {
+  font-size: 0.9rem;
+}
+
+.pif-modal-toolbar-actions {
+  align-items: center;
+  display: flex;
+  gap: 0.55rem;
+}
+
+.pif-modal-mute-btn {
+  align-items: center;
+  background: rgba(255, 255, 255, 0.75);
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  border-radius: 999px;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
+  color: #334155;
+  display: inline-flex;
+  justify-content: center;
+  min-width: 2.35rem;
+  padding: 0.35rem 0.65rem;
+  transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.pif-modal-mute-btn:hover {
+  background: #fff;
+  transform: translateY(-1px);
+}
+
+.pif-modal-mute-btn.is-muted {
+  background: rgba(15, 23, 42, 0.07);
+  color: #64748b;
+}
+
+.pif-modal-close {
+  background-color: rgba(255, 255, 255, 0.82);
+  border-radius: 999px;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+  opacity: 1;
+  padding: 0.65rem;
+}
+
+.pif-modal-body {
+  padding: 0 1.35rem 1.5rem;
+}
+
+.pif-modal-stage {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transform-origin: center top;
+  transition:
+    opacity 0.32s ease,
+    transform 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.32s ease;
+}
+
+.pif-modal-stage.pif-modal-stage--swap-out {
+  filter: blur(2px);
+  opacity: 0;
+  transform: translateY(14px) scale(0.985);
+}
+
+.pif-modal-stage.pif-modal-stage--swap-in {
+  animation: pifModalStageSwapIn 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.pif-modal-layout {
+  display: grid;
+  gap: 1.25rem 1.5rem;
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 768px) {
+  .pif-modal-layout {
+    align-items: stretch;
+    grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+    min-height: min(62vh, 540px);
+  }
+}
+
+.pif-modal-media-col {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  position: relative;
+}
+
+.pif-modal-image-wrap {
+  background: linear-gradient(155deg, #0f172a 0%, #1e293b 100%);
+  border-radius: 1rem;
+  box-shadow:
+    0 18px 40px rgba(15, 23, 42, 0.2),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  flex: 1 1 auto;
+  min-height: min(44vh, 380px);
+  overflow: hidden;
+  position: relative;
+  transition: box-shadow 0.45s ease, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pif-modal-image-shine {
+  background: linear-gradient(
+    115deg,
+    transparent 35%,
+    rgba(255, 255, 255, 0.1) 45%,
+    rgba(255, 255, 255, 0.55) 50%,
+    rgba(255, 255, 255, 0.1) 55%,
+    transparent 65%
+  );
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  position: absolute;
+  transform: translateX(-120%);
+  z-index: 2;
+}
+
+.pif-modal-image-wrap.is-hero-active {
+  box-shadow:
+    0 22px 48px rgba(15, 23, 42, 0.26),
+    0 0 0 1px rgba(255, 255, 255, 0.12) inset;
+}
+
+.pif-modal-image-wrap.is-hero-active .pif-modal-image.is-visible {
+  transform: scale(1.06);
+}
+
+.pif-modal-image-wrap.is-hero-shine-play .pif-modal-image-shine {
+  animation: pifModalHeroShine 1.35s cubic-bezier(0.4, 0, 0.2, 1);
+  opacity: 1;
+}
+
+@keyframes pifModalHeroShine {
+  0% { opacity: 0; transform: translateX(-130%) skewX(-14deg); }
+  22% { opacity: 1; }
+  100% { opacity: 0; transform: translateX(130%) skewX(-14deg); }
+}
+
+.pif-modal-image-wrap.is-hero-active .pif-modal-image.is-visible {
+  transition: transform 1.1s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pif-modal-image-wrap.is-hero-active::before {
+  animation: pifModalHeroRing 2.8s ease-in-out infinite;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: inherit;
+  content: "";
+  inset: 10px;
+  pointer-events: none;
+  position: absolute;
+  z-index: 2;
+}
+
+@keyframes pifModalHeroRing {
+  0%, 100% { opacity: 0.35; transform: scale(1); }
+  50% { opacity: 0.75; transform: scale(1.01); }
+}
+
+@media (min-width: 768px) {
+  .pif-modal-image-wrap {
+    min-height: min(58vh, 480px);
+  }
+}
+
+.pif-modal-image-vignette {
+  background: linear-gradient(180deg, transparent 55%, rgba(15, 23, 42, 0.35));
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
+  z-index: 1;
+}
+
+.pif-audio-tap-prompt {
+  align-items: center;
+  backdrop-filter: blur(4px);
+  background: rgba(15, 23, 42, 0.48);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+  color: #fff;
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 0.92rem;
+  font-weight: 600;
+  gap: 0.45rem;
+  left: 50%;
+  padding: 0.62rem 1rem;
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 8;
+}
+
+.pif-audio-tap-prompt .bi {
+  font-size: 1.05rem;
+}
+
+.pif-audio-tap-prompt.d-none {
+  display: none;
+}
+
+.pif-modal-image {
+  display: block;
+  height: 100%;
+  min-height: min(44vh, 380px);
+  object-fit: cover;
+  opacity: 0;
+  transform: scale(1.04);
+  transition:
+    opacity 0.55s ease,
+    transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+  width: 100%;
+}
+
+@media (min-width: 768px) {
+  .pif-modal-image {
+    min-height: min(58vh, 480px);
+  }
+}
+
+.pif-modal-image.is-visible {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* Page-level player: visible layout box (not inside aria-hidden modal) for autoplay policy. */
+.pif-gallery-page-audio {
+  border: 0;
+  bottom: 1rem;
+  height: 32px;
+  margin: 0;
+  max-height: 32px;
+  max-width: 120px;
+  min-height: 32px;
+  min-width: 120px;
+  opacity: 0.02;
+  padding: 0;
+  pointer-events: none;
+  position: fixed;
+  right: 1rem;
+  width: 120px;
+  z-index: 1040;
+}
+
+.pif-gallery-page-audio::-webkit-media-controls,
+.pif-gallery-page-audio::-webkit-media-controls-panel {
+  display: none;
+}
+
+.pif-modal-copy-col {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0.15rem 0 0.35rem;
+}
+
+.pif-modal-title {
+  animation: pifModalTextIn 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+  font-family: Fraunces, Georgia, 'Times New Roman', serif;
+  font-size: clamp(1.55rem, 2.4vw, 2.15rem);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  margin: 0 0 1rem;
+}
+
+.pif-modal-story-card {
+  animation: pifModalTextIn 0.58s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 1rem;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.06);
+  padding: 1.15rem 1.25rem 1.25rem;
+  position: relative;
+}
+
+.pif-modal-story-card::before {
+  background: linear-gradient(180deg, #818cf8 0%, #ec4899 100%);
+  border-radius: 999px;
+  bottom: 1rem;
+  content: '';
+  left: 0;
+  position: absolute;
+  top: 1rem;
+  width: 4px;
+}
+
+.pif-modal-story-label {
+  color: #6366f1;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  margin: 0 0 0.55rem;
+  text-transform: uppercase;
+}
+
+.pif-modal-caption {
+  color: #334155;
+  font-size: 1.08rem;
+  line-height: 1.65;
+  margin: 0;
+  padding-left: 0.35rem;
+  white-space: pre-wrap;
+}
+
+.pif-modal-stage.pif-modal-stage--swap-in .pif-modal-title,
+.pif-modal-stage.pif-modal-stage--swap-in .pif-modal-story-card {
+  animation: pifModalTextIn 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.pif-modal-stage.pif-modal-stage--swap-in .pif-modal-story-card {
+  animation-delay: 0.07s;
+}
+
+@keyframes pifModalShellIn {
+  from {
+    opacity: 0;
+    transform: translateY(28px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes pifModalStageSwapIn {
+  from {
+    filter: blur(3px);
+    opacity: 0;
+    transform: translateY(22px) scale(0.97);
+  }
+  to {
+    filter: blur(0);
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes pifModalTextIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 576px) {
+  .pif-tile--md,
+  .pif-tile--lg {
+    grid-column: span 1;
+    grid-row: span 1;
+    min-height: 148px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pif-tile,
+  .pif-mosaic-skeleton,
+  .pif-modal-stage,
+  .pif-modal-image,
+  .pif-modal-title,
+  .pif-modal-story-card,
+  .pif-modal-shell,
+  .pif-mosaic-parade .pif-tile,
+  .pif-tile-parade-active,
+  .pif-tile-parade-active img {
+    animation: none !important;
+    clip-path: none !important;
+    filter: none !important;
+    opacity: 1 !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}

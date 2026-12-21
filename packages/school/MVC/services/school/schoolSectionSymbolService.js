@@ -6,8 +6,10 @@ const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 const SEARCH_WAIT_SYMBOL_TAGS = Object.freeze(['search', 'searching', 'lookingfor']);
 
 const SECTION_SYMBOL_DEFAULTS = Object.freeze({
+  SCHOOL_CONTRIBUTION: { type: 'class', value: 'bi bi-easel' },
   SCHOOL_WORD_OF_DAY: { type: 'class', value: 'bi bi-book-half' },
-  SCHOOL_WISDOM_OF_THE_DAY: { type: 'class', value: 'bi bi-quote' }
+  SCHOOL_WISDOM_OF_THE_DAY: { type: 'class', value: 'bi bi-quote' },
+  SCHOOL_PAY_IT_FORWARD: { type: 'class', value: 'bi bi-heart' }
 });
 
 function normalizeSectionSymbolRow(row) {

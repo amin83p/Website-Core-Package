@@ -143,6 +143,7 @@ const SCHOOL_DATA_MAINTENANCE_CATALOG = Object.freeze([
   { entityType: 'leaveRequests', label: 'Leave Requests', group: 'operations', collectionName: 'schoolLeaveRequests', deleteStrategy: DELETE_STRATEGIES.REMOVE, supportsClearAll: true },
   { entityType: 'wordOfDay', label: 'Word of Day', group: 'operations', collectionName: 'schoolWordOfDay', deleteStrategy: DELETE_STRATEGIES.REMOVE, supportsClearAll: true },
   { entityType: 'wisdomOfDay', label: 'Wisdom of Day', group: 'operations', collectionName: 'schoolWisdomOfDay', deleteStrategy: DELETE_STRATEGIES.REMOVE, supportsClearAll: true },
+  { entityType: 'payItForward', label: 'Pay It Forward', group: 'operations', collectionName: 'schoolPayItForward', deleteStrategy: DELETE_STRATEGIES.REMOVE, supportsClearAll: true },
   { entityType: 'tasks', label: 'Tasks', group: 'operations', collectionName: 'schoolTasks', deleteStrategy: DELETE_STRATEGIES.REMOVE, supportsClearAll: true },
   { entityType: 'taskRoutingRules', label: 'Task Routing Rules', group: 'operations', collectionName: 'schoolTaskRoutingRules', deleteStrategy: DELETE_STRATEGIES.REMOVE, supportsClearAll: true },
   { entityType: 'sessionStudentCases', label: 'Session Student Cases', group: 'operations', collectionName: 'schoolSessionStudentCases', deleteStrategy: DELETE_STRATEGIES.REMOVE, supportsClearAll: true },

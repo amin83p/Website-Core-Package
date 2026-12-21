@@ -132,6 +132,10 @@ function candidateWisdomOfDayId() {
   return `WOTD-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
 }
 
+function candidatePayItForwardId() {
+  return `PIF-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
+}
+
 function candidateTaskId() {
   return `STA-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
 }
@@ -219,6 +223,7 @@ module.exports = {
   candidateLeaveRequestId,
   candidateWordOfDayId,
   candidateWisdomOfDayId,
+  candidatePayItForwardId,
   candidateTaskId,
   candidateTaskRoutingRuleId,
   candidateSessionStudentCaseId,
@@ -256,6 +261,7 @@ module.exports = {
   allocateUniqueLeaveRequestId: wrapAllocator(candidateLeaveRequestId),
   allocateUniqueWordOfDayId: wrapAllocator(candidateWordOfDayId),
   allocateUniqueWisdomOfDayId: wrapAllocator(candidateWisdomOfDayId),
+  allocateUniquePayItForwardId: wrapAllocator(candidatePayItForwardId),
   allocateUniqueTaskId: wrapAllocator(candidateTaskId),
   allocateUniqueTaskRoutingRuleId: wrapAllocator(candidateTaskRoutingRuleId),
   allocateUniqueSessionStudentCaseId: wrapAllocator(candidateSessionStudentCaseId),

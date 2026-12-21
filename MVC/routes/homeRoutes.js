@@ -4,6 +4,7 @@ const homeCtrl = require('../controllers/homeController');
 const headerBroadcastController = require('../controllers/headerBroadcastController');
 const wordOfDayPublicController = require('../../packages/school/MVC/controllers/school/wordOfDayPublicController');
 const wisdomOfDayPublicController = require('../../packages/school/MVC/controllers/school/wisdomOfDayPublicController');
+const payItForwardPublicController = require('../../packages/school/MVC/controllers/school/payItForwardPublicController');
 const publicPageContentSettingsDataService = require('../services/publicPageContentSettingsDataService');
 const { requireAuth } = require('../middleware/authMiddleware');
 
@@ -24,6 +25,9 @@ router.post('/wisdom-of-the-day/api/reaction', wisdomOfDayPublicController.postR
 router.post('/wisdom-of-the-day/api/page-visit', wisdomOfDayPublicController.postPageVisit);
 router.get('/wisdom-of-the-day/api/social-export-image', requireAuth, wisdomOfDayPublicController.getSocialExportImage);
 router.get('/wisdom-of-the-day/:dateKey', wisdomOfDayPublicController.showByDate);
+
+router.get('/pay-it-forward', payItForwardPublicController.showGallery);
+router.get('/pay-it-forward/api/gallery', payItForwardPublicController.getGalleryPage);
 
 router.get(['/about', 'aboutus', 'about-us'], async (req, res, next)=>{
     try {

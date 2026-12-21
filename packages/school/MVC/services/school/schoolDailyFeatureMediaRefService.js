@@ -2,6 +2,7 @@
 
 const wordOfDayModel = require('../../models/school/wordOfDayModel');
 const wisdomOfDayModel = require('../../models/school/wisdomOfDayModel');
+const payItForwardModel = require('../../models/school/payItForwardModel');
 const schoolFileService = require('./schoolFileService');
 const { requireCoreModule } = require('./schoolCoreContracts');
 const { idsEqual } = requireCoreModule('MVC/utils/idAdapter');
@@ -19,12 +20,13 @@ function entryUsesStorageKey(entry, storageKey) {
 async function countMediaRefUsage(orgId, storageKey, { excludeEntryId = '' } = {}) {
   const key = String(storageKey || '').trim();
   if (!key || !orgId) return 0;
-  const [wordRows, wisdomRows] = await Promise.all([
+  const [wordRows, wisdomRows, payItForwardRows] = await Promise.all([
     wordOfDayModel.getWordOfDayEntriesByOrg(orgId).catch(() => []),
-    wisdomOfDayModel.getWisdomOfDayEntriesByOrg(orgId).catch(() => [])
+    wisdomOfDayModel.getWisdomOfDayEntriesByOrg(orgId).catch(() => []),
+    payItForwardModel.getPayItForwardEntriesByOrg(orgId).catch(() => [])
   ]);
   let count = 0;
-  const all = [...(wordRows || []), ...(wisdomRows || [])];
+  const all = [...(wordRows || []), ...(wisdomRows || []), ...(payItForwardRows || [])];
   for (const row of all) {
     if (!row) continue;
     if (excludeEntryId && idsEqual(row.id, excludeEntryId)) continue;

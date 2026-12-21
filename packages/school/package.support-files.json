@@ -1,6 +1,6 @@
 {
     "packageId": "school",
-    "step": 44,
+    "step": 45,
     "status": "smoke-auth-verified",
     "notes": [
         "Passes 1-6 completed: scaffold through runtime mount cutover.",
@@ -29,7 +29,9 @@
         "Pass 43 run captured loader evidence: school route mount `requested=1 | prepared=1 | mounted=1 | failed=0` and package summary `enabled=2 | loaded=2 | failed=0`.",
         "Pass 44 validated Core-only host compatibility surface by comparing `Website-Core-Package` and `Website-Core-Only` runtime host shims (`MVC/middleware/authMiddleware.js`, `MVC/models/personModel.js`, `MVC/repositories/personRepository.js`, `MVC/controllers/debugController.js`): no functional diffs were found.",
         "Pass 44 confirmed `Website-Core-Only` repo currently keeps package payload out of source (`packages/school/*` not tracked), with only host install tooling present under `scripts/packages`.",
-        "Pass 44 readiness gap remains: execute one Core-only install-and-run smoke using built school install artifact (`school-*.zip` + `.sig`) to confirm `/school*` behavior under an authorized session."
+        "Pass 44 readiness gap remains: execute one Core-only install-and-run smoke using built school install artifact (`school-*.zip` + `.sig`) to confirm `/school*` behavior under an authorized session.",
+        "Pass 45 added SCHOOL_CONTRIBUTION navigator manifest surface (Word of the Day and Wisdom of the Day grouped) with Mongo seeder school-contribution-section.",
+        "Pass 46 added SCHOOL_PAY_IT_FORWARD under School Contribution (list + form, media limits, Mongo seeder school-pay-it-forward-section)."
     ],
     "scripts": [
         {

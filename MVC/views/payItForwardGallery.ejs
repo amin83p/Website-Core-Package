@@ -1,0 +1,101 @@
+<%- include('./partials/publicPageBackgroundStyles') %>
+<section class="pte-public-page home-pro home-pte-page pif-public-page">
+  <%
+    const items = Array.isArray(typeof galleryItems !== 'undefined' ? galleryItems : null) ? galleryItems : [];
+    const pagination = (typeof galleryPagination !== 'undefined' && galleryPagination) ? galleryPagination : null;
+    const pageErr = typeof pageError !== 'undefined' ? pageError : null;
+    const orgSuffix = typeof orgQuerySuffix !== 'undefined' ? String(orgQuerySuffix || '') : '';
+    const autoPlayOn = typeof autoPlayDefault === 'undefined' ? true : Boolean(autoPlayDefault);
+  %>
+  <meta http-equiv="Permissions-Policy" content="autoplay=(self)" />
+  <script>
+    (function (w, n) {
+      try {
+        w.__pifBootActivation = !!(n.userActivation && n.userActivation.isActive);
+      } catch (_) { /* ignore */ }
+    })(window, navigator);
+  </script>
+  <audio id="pifStoryModalAudio" preload="none" class="pif-gallery-page-audio" playsinline controls width="120" height="32" tabindex="-1" aria-label="Story narration"></audio>
+
+  <div class="wod-public-topbar reveal wod-public-topbar--split pif-public-topbar">
+    <a href="/" class="wod-public-back-link"><i class="bi bi-arrow-left" aria-hidden="true"></i>Back to home</a>
+    <label class="pif-autoplay-toggle form-check form-switch mb-0">
+      <input class="form-check-input" type="checkbox" id="pifAutoPlayToggle" <%= autoPlayOn ? 'checked' : '' %> aria-describedby="pifAutoPlayHelp">
+      <span class="form-check-label fw-semibold" id="pifAutoPlayHelp">Auto Play stories &amp; sound</span>
+    </label>
+  </div>
+
+  <header class="pif-public-hero reveal">
+    <h1 class="pif-public-title">
+      Pay It Forward Like Dina Would
+      <i class="bi bi-heart-fill pif-public-title-heart" aria-hidden="true"></i>
+    </h1>
+    <p class="pif-public-lead">Stories of kindness from our school community.</p>
+  </header>
+
+  <% if (pageErr && !items.length) { %>
+    <section class="wod-public-empty-card reveal pif-public-empty" aria-live="polite">
+      <h1 class="h4 mb-2">Gallery</h1>
+      <p class="text-muted mb-0"><%= pageErr %></p>
+    </section>
+  <% } else { %>
+    <div class="pif-mosaic-wrap reveal" id="pifMosaicWrap" aria-live="off">
+      <div class="pif-mosaic-loading" id="pifMosaicLoading" aria-hidden="true">
+        <div class="pif-mosaic-skeleton"></div>
+        <div class="pif-mosaic-skeleton pif-mosaic-skeleton--tall"></div>
+        <div class="pif-mosaic-skeleton"></div>
+        <div class="pif-mosaic-skeleton pif-mosaic-skeleton--wide"></div>
+      </div>
+      <div class="pif-mosaic-grid" id="pifMosaicGrid" aria-live="polite"></div>
+    </div>
+  <% } %>
+
+  <script type="application/json" id="pifGalleryBootstrap"><%- JSON.stringify({
+    items,
+    pagination,
+    orgQuerySuffix: orgSuffix,
+    autoPlayDefault: autoPlayOn,
+    apiBase: '/pay-it-forward/api/gallery'
+  }).replace(/</g, '\\u003c') %></script>
+</section>
+
+<div class="modal fade pif-story-modal" id="pifStoryModal" tabindex="-1" aria-labelledby="pifStoryModalTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable pif-story-modal-dialog">
+    <div class="modal-content border-0 pif-modal-shell">
+      <div class="pif-modal-aurora" aria-hidden="true"></div>
+      <header class="pif-modal-toolbar">
+        <p class="pif-modal-kicker mb-0">
+          <i class="bi bi-heart-fill" aria-hidden="true"></i>
+          <span>Community kindness</span>
+        </p>
+        <div class="pif-modal-toolbar-actions">
+          <button type="button" class="btn btn-sm pif-modal-mute-btn d-none" id="pifStoryModalMute" aria-pressed="false" title="Mute story audio">
+            <i class="bi bi-volume-up-fill" id="pifStoryModalMuteIcon" aria-hidden="true"></i>
+            <span class="visually-hidden">Mute story audio</span>
+          </button>
+          <button type="button" class="btn-close pif-modal-close" data-bs-dismiss="modal" aria-label="Close story"></button>
+        </div>
+      </header>
+      <div class="modal-body pif-modal-body">
+        <div class="pif-modal-stage" id="pifStoryModalStage">
+          <div class="pif-modal-layout">
+            <div class="pif-modal-media-col">
+              <div class="pif-modal-image-wrap" id="pifStoryModalImageWrap">
+                <span class="pif-modal-image-shine" aria-hidden="true"></span>
+                <img src="" alt="" class="pif-modal-image" id="pifStoryModalImage">
+                <span class="pif-modal-image-vignette" aria-hidden="true"></span>
+              </div>
+            </div>
+            <div class="pif-modal-copy-col">
+              <h2 class="pif-modal-title" id="pifStoryModalTitle"></h2>
+              <div class="pif-modal-story-card">
+                <p class="pif-modal-story-label">The story</p>
+                <div class="pif-modal-caption" id="pifStoryModalCaption"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
