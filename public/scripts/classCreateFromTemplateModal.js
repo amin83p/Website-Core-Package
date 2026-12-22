@@ -119,8 +119,13 @@
     });
   }
 
-  async function fetchBootstrapData() {
-    const response = await fetch('/school/classes/api/create-from-template/bootstrap', {
+  async function fetchBootstrapData(programId) {
+    const params = new URLSearchParams();
+    const scopedProgramId = String(programId || '').trim();
+    if (scopedProgramId) params.set('programId', scopedProgramId);
+    const query = params.toString();
+    const url = `/school/classes/api/create-from-template/bootstrap${query ? `?${query}` : ''}`;
+    const response = await fetch(url, {
       headers: { 'X-AJAX-Request': 'true', Accept: 'application/json' },
       credentials: 'same-origin'
     });
@@ -132,6 +137,68 @@
   }
 
   const NO_TEMPLATES_MESSAGE = 'No active class templates are available for this organization.';
+  const NO_TEMPLATES_FOR_PROGRAM_MESSAGE = 'No active class templates include the selected program on Program Terms.';
+
+  function syncProgramSummary(programId, programLabel) {
+    const wrap = document.getElementById('cft_programWrap');
+    const input = document.getElementById('cft_programLabel');
+    const scopedProgramId = String(programId || '').trim();
+    const label = String(programLabel || scopedProgramId || '').trim();
+    if (!wrap || !input) return;
+    if (!scopedProgramId) {
+      wrap.classList.add('d-none');
+      input.value = '';
+      return;
+    }
+    input.value = label || scopedProgramId;
+    wrap.classList.remove('d-none');
+  }
+
+  function openProgramPickerForCreate(programChoices, options = {}) {
+    const Picker = global.ProgramRegistrationProgramPicker;
+    if (!Picker || typeof Picker.open !== 'function') {
+      return Promise.reject(new Error('Program picker is not available on this page.'));
+    }
+    const choices = Array.isArray(programChoices) ? programChoices : [];
+    if (!choices.length) {
+      return Promise.reject(new Error('No programs are available to pick.'));
+    }
+    Picker.configure({ programChoices: choices });
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const modalEl = document.getElementById('programRegistrationProgramPickerModal');
+      const onHidden = () => {
+        modalEl?.removeEventListener('hidden.bs.modal', onHidden);
+        if (settled) return;
+        settled = true;
+        reject(new Error('Program selection was cancelled.'));
+      };
+      modalEl?.addEventListener('hidden.bs.modal', onHidden);
+      Picker.open({
+        layout: 'columns',
+        selectionMode: 'single',
+        title: String(options.title || 'Select program').trim() || 'Select program',
+        selectedIds: options.selectedProgramId ? [options.selectedProgramId] : [],
+        onDone: (result) => {
+          const programIds = Array.isArray(result?.programIds) ? result.programIds : [];
+          const programId = String(programIds[0] || '').trim();
+          modalEl?.removeEventListener('hidden.bs.modal', onHidden);
+          if (!programId) {
+            if (!settled) {
+              settled = true;
+              reject(new Error('Program selection was cancelled.'));
+            }
+            return;
+          }
+          settled = true;
+          resolve({
+            programId,
+            programLabel: String(result?.labels?.[0] || programId).trim()
+          });
+        }
+      });
+    });
+  }
 
   async function showUserAlert(message, title, options = {}) {
     const icon = String(options.icon || 'info').trim();
@@ -175,6 +242,7 @@
     document.getElementById('cft_templateId').innerHTML = '';
     document.getElementById('cft_teacherPersonId').innerHTML = '';
     document.getElementById('cft_startDateWrap')?.classList.add('d-none');
+    syncProgramSummary('', '');
     const startDateInput = document.getElementById('cft_startDate');
     if (startDateInput) {
       startDateInput.value = '';
@@ -291,7 +359,31 @@
     }
     bindFormOnce();
     titleTouched = false;
+
+    let programId = String(openOptions.programId || '').trim();
+    let programLabel = String(openOptions.programLabel || '').trim();
+
+    if (openOptions.pickProgramFirst && !programId) {
+      try {
+        const pickerBootstrap = await fetchBootstrapData();
+        const picked = await openProgramPickerForCreate(pickerBootstrap.programChoices, {
+          title: 'Select program',
+          selectedProgramId: programId
+        });
+        programId = picked.programId;
+        programLabel = picked.programLabel;
+        openOptions = { ...openOptions, programId, programLabel, pickProgramFirst: false };
+      } catch (error) {
+        const message = String(error?.message || '').trim();
+        if (message && message !== 'Program selection was cancelled.') {
+          await showUserAlert(message, 'Create Class from Template', { icon: 'warning' });
+        }
+        return;
+      }
+    }
+
     resetFormForOpen();
+    syncProgramSummary(programId, programLabel);
     setLoadingState(true);
     modal.show();
 
@@ -299,12 +391,16 @@
     const submitBtn = document.getElementById('cft_submitBtn');
 
     try {
-      const data = await fetchBootstrapData();
+      const data = await fetchBootstrapData(programId);
       const hasTemplates = Array.isArray(data.templates) && data.templates.length > 0;
       if (!hasTemplates) {
         setLoadingState(false);
         modal.hide();
-        await showUserAlert(NO_TEMPLATES_MESSAGE, 'Create Class from Template', { icon: 'warning' });
+        await showUserAlert(
+          programId ? NO_TEMPLATES_FOR_PROGRAM_MESSAGE : NO_TEMPLATES_MESSAGE,
+          'Create Class from Template',
+          { icon: 'warning' }
+        );
         return;
       }
 

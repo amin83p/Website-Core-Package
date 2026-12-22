@@ -412,6 +412,43 @@ test('one-on-one move expands transfer sessions from anchor through enrollment e
   assert.equal(expansion.enrollmentDetails[0].retainedSessions[0].sessionId, 'SES_MAY');
 });
 
+test('one-on-one expandSessionsForMove uses move date when selected span includes later sessions', () => {
+  const sessions = [
+    { sessionId: 'SES_JAN4', date: '2027-01-04', startTime: '09:00', endTime: '10:00' },
+    { sessionId: 'SES_FEB25', date: '2027-02-25', startTime: '09:00', endTime: '10:00' }
+  ];
+  const expansion = moveService.expandSessionsForMove({
+    sourceSessions: sessions,
+    selectedSessions: sessions,
+    sourcePeriods: [period({ id: 'PER_1', startDate: '2026-11-23', endDate: '2027-02-25' })],
+    selectedDates: ['2027-01-04', '2027-02-25'],
+    mode: 'one_on_one',
+    transferAnchorDate: '2027-01-04',
+    limitPeriodIds: ['PER_1']
+  });
+  assert.deepEqual(expansion.transferSessions.map((row) => row.sessionId), ['SES_JAN4', 'SES_FEB25']);
+});
+
+test('one-on-one expandSessionsForMove honors transferAnchorDate over earliest selected date', () => {
+  const sessions = [
+    { sessionId: 'SES_MAY', date: '2026-05-20', startTime: '09:00', endTime: '10:00' },
+    { sessionId: 'SES_JUN1', date: '2026-06-01', startTime: '09:00', endTime: '10:00' },
+    { sessionId: 'SES_JUN8', date: '2026-06-08', startTime: '09:00', endTime: '10:00' },
+    { sessionId: 'SES_JUN15', date: '2026-06-15', startTime: '09:00', endTime: '10:00' }
+  ];
+  const expansion = moveService.expandSessionsForMove({
+    sourceSessions: sessions,
+    selectedSessions: [sessions[1]],
+    sourcePeriods: [period({ id: 'PER_1', startDate: '2026-05-01', endDate: '2026-06-30' })],
+    selectedDates: ['2026-06-01'],
+    mode: 'one_on_one',
+    transferAnchorDate: '2026-06-08',
+    limitPeriodIds: ['PER_1']
+  });
+  assert.deepEqual(expansion.transferSessions.map((row) => row.sessionId), ['SES_JUN8', 'SES_JUN15']);
+  assert.equal(expansion.enrollmentDetails[0].retainedCount, 2);
+});
+
 test('group move keeps only selected sessions for transfer', () => {
   const sessions = [
     { sessionId: 'SES_A', date: '2026-06-01', startTime: '09:00', endTime: '10:00' },

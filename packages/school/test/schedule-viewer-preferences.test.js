@@ -589,7 +589,8 @@ test('Master Schedule admin defaults to two-week continuous grid and locked page
 
   assert.match(source, /function applyDefaultAdminTwoWeekRange/);
   assert.match(source, /computeViewRange\('twoWeeks'/);
-  assert.match(source, /canSelectAnyPerson\) \{\s*applyDefaultAdminTwoWeekRange\(\)/);
+  assert.match(source, /savedPrefs\.startDate && savedPrefs\.endDate[\s\S]*setDateRangeFromIso\(savedPrefs\.startDate, savedPrefs\.endDate\)/);
+  assert.match(source, /else if \(canSelectAnyPerson\) \{\s*applyDefaultAdminTwoWeekRange\(\)/);
   assert.match(source, /shouldUseAdminFortnightRangeLayout/);
   assert.match(source, /schedule-week-grid-continuous-range/);
   assert.match(source, /fortnightRangeBlocks/);

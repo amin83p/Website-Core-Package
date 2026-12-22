@@ -1,53 +1,72 @@
 <div class="modal fade" id="scheduleOneOnOneEnrollmentAdjustModal" tabindex="-1" aria-hidden="true" aria-labelledby="scheduleOneOnOneEnrollmentAdjustModalTitle">
-  <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title" id="scheduleOneOnOneEnrollmentAdjustModalTitle">
-          <i class="bi bi-person-lines-fill me-1" aria-hidden="true"></i>One-on-one enrollment
-        </h5>
+  <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable schedule-one-on-one-adjust-dialog">
+    <div class="modal-content schedule-one-on-one-adjust-shell">
+      <div class="modal-header schedule-one-on-one-adjust-header">
+        <div class="min-w-0">
+          <h5 class="modal-title mb-1" id="scheduleOneOnOneEnrollmentAdjustModalTitle">
+            <i class="bi bi-person-lines-fill me-1" aria-hidden="true"></i>One-on-one enrollment
+          </h5>
+          <p class="small text-muted mb-0 schedule-one-on-one-adjust-subtitle" id="scheduleOneOnOneAdjustModeSubtitle">Review enrollment details and choose an action.</p>
+        </div>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
-      <div class="modal-body">
-        <div id="scheduleOneOnOneAdjustLoading" class="text-center text-muted py-4 d-none">
+      <div class="modal-body schedule-one-on-one-adjust-body">
+        <div id="scheduleOneOnOneAdjustLoading" class="schedule-one-on-one-adjust-loading text-center text-muted py-5 d-none">
           <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Loading enrollment…
         </div>
-        <div id="scheduleOneOnOneAdjustScopePanel">
-          <div class="card border-0 bg-light mb-3">
-            <div class="card-body py-3 small" id="scheduleOneOnOneAdjustScopeSummary"></div>
+
+        <div id="scheduleOneOnOneAdjustScopePanel" class="schedule-one-on-one-adjust-panel">
+          <div class="schedule-one-on-one-adjust-hero mb-3">
+            <div class="schedule-one-on-one-adjust-hero-body" id="scheduleOneOnOneAdjustScopeSummary"></div>
           </div>
-          <p class="small text-muted mb-3" id="scheduleOneOnOneAdjustScopeNote"></p>
-          <div class="row row-cols-1 row-cols-md-2 row-cols-lg-4 g-2" id="scheduleOneOnOneAdjustActionChooser">
+          <p class="small schedule-one-on-one-adjust-note mb-3" id="scheduleOneOnOneAdjustScopeNote"></p>
+          <div class="schedule-one-on-one-adjust-section-label small fw-semibold text-uppercase text-muted mb-2">Actions</div>
+          <div class="row row-cols-1 row-cols-sm-2 row-cols-lg-4 g-2" id="scheduleOneOnOneAdjustActionChooser">
             <div class="col">
-              <button type="button" class="btn btn-primary w-100 h-100 py-2" id="btn_scheduleOneOnOneAdjustViewSessions" aria-controls="sessionEnrollmentCalendarModal" aria-haspopup="dialog" disabled>
-                <i class="bi bi-calendar-week me-1" aria-hidden="true"></i>View sessions
+              <button type="button" class="schedule-one-on-one-adjust-action schedule-one-on-one-adjust-action--primary w-100" id="btn_scheduleOneOnOneAdjustViewSessions" aria-controls="sessionEnrollmentCalendarModal" aria-haspopup="dialog" disabled>
+                <span class="schedule-one-on-one-adjust-action-icon" aria-hidden="true"><i class="bi bi-calendar-week"></i></span>
+                <span class="schedule-one-on-one-adjust-action-text">
+                  <span class="schedule-one-on-one-adjust-action-title">View sessions</span>
+                  <span class="schedule-one-on-one-adjust-action-desc">Open the enrollment calendar</span>
+                </span>
               </button>
             </div>
             <div class="col">
-              <button type="button" class="btn btn-outline-primary w-100 h-100 py-2" id="btn_scheduleOneOnOneAdjustChooseShift" aria-controls="scheduleOneOnOneAdjustShiftPanel">
-                <i class="bi bi-calendar-event me-1" aria-hidden="true"></i>Adjust start date
+              <button type="button" class="schedule-one-on-one-adjust-action w-100" id="btn_scheduleOneOnOneAdjustChooseShift" aria-controls="scheduleOneOnOneAdjustShiftPanel">
+                <span class="schedule-one-on-one-adjust-action-icon" aria-hidden="true"><i class="bi bi-calendar-event"></i></span>
+                <span class="schedule-one-on-one-adjust-action-text">
+                  <span class="schedule-one-on-one-adjust-action-title">Adjust start date</span>
+                  <span class="schedule-one-on-one-adjust-action-desc">Reschedule sessions and cap</span>
+                </span>
               </button>
             </div>
             <div class="col">
-              <button type="button" class="btn btn-outline-primary w-100 h-100 py-2" id="btn_scheduleOneOnOneAdjustChooseTransfer" aria-controls="scheduleOneOnOneAdjustTransferPanel">
-                <i class="bi bi-arrow-left-right me-1" aria-hidden="true"></i>Move / transfer
+              <button type="button" class="schedule-one-on-one-adjust-action w-100" id="btn_scheduleOneOnOneAdjustChooseTransfer" aria-controls="scheduleOneOnOneAdjustTransferPanel">
+                <span class="schedule-one-on-one-adjust-action-icon" aria-hidden="true"><i class="bi bi-arrow-left-right"></i></span>
+                <span class="schedule-one-on-one-adjust-action-text">
+                  <span class="schedule-one-on-one-adjust-action-title">Move / transfer</span>
+                  <span class="schedule-one-on-one-adjust-action-desc">Teacher or class change</span>
+                </span>
               </button>
             </div>
             <div class="col" id="scheduleOneOnOneAdjustDeleteCol">
-              <button type="button" class="btn btn-outline-danger w-100 h-100 py-2" id="btn_scheduleOneOnOneAdjustDeleteEnrollment" disabled>
-                <i class="bi bi-trash me-1" aria-hidden="true"></i>Delete
+              <button type="button" class="schedule-one-on-one-adjust-action schedule-one-on-one-adjust-action--danger w-100" id="btn_scheduleOneOnOneAdjustDeleteEnrollment" disabled>
+                <span class="schedule-one-on-one-adjust-action-icon" aria-hidden="true"><i class="bi bi-trash"></i></span>
+                <span class="schedule-one-on-one-adjust-action-text">
+                  <span class="schedule-one-on-one-adjust-action-title">Delete</span>
+                  <span class="schedule-one-on-one-adjust-action-desc">Remove enrollment and sessions</span>
+                </span>
               </button>
             </div>
           </div>
         </div>
 
-        <div id="scheduleOneOnOneAdjustShiftPanel" class="d-none">
-          <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-            <h6 class="mb-0">Adjust start date and sessions</h6>
-            <button type="button" class="btn btn-outline-secondary btn-sm" id="btn_scheduleOneOnOneAdjustBackFromShift">
-              <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Back to enrollment
-            </button>
+        <div id="scheduleOneOnOneAdjustShiftPanel" class="schedule-one-on-one-adjust-panel d-none">
+          <div class="schedule-one-on-one-adjust-section-head mb-3">
+            <h6 class="schedule-one-on-one-adjust-section-title mb-1">Adjust start date and sessions</h6>
+            <p class="small text-muted mb-0">Compare saved enrollment with new schedule settings, then preview the session plan before applying.</p>
           </div>
-          <div id="scheduleOneOnOneAdjustShiftPreviewLoading" class="text-center text-muted py-5 d-none" role="status" aria-live="polite" aria-busy="false">
+          <div id="scheduleOneOnOneAdjustShiftPreviewLoading" class="schedule-one-on-one-adjust-loading text-center text-muted py-5 d-none" role="status" aria-live="polite" aria-busy="false">
             <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Preparing preview…
           </div>
           <div id="scheduleOneOnOneAdjustShiftApplyLoading" class="text-center py-5 px-3 d-none" role="status" aria-live="polite" aria-busy="false">
@@ -58,67 +77,106 @@
             <div class="small text-muted" id="scheduleOneOnOneAdjustShiftApplyLoadingNote">Saving enrollment…</div>
           </div>
           <div id="scheduleOneOnOneAdjustShiftContent">
-          <p class="text-muted mb-3 d-none" id="scheduleOneOnOneAdjustShiftDraftEmpty">Open schedule settings to choose start date, times, and enrollment length.</p>
-          <div id="scheduleOneOnOneAdjustShiftPanels" class="d-none" aria-live="polite">
-            <div class="row g-3 mb-3">
-              <div class="col-lg-6">
-                <div class="card h-100 schedule-one-on-one-shift-panel schedule-one-on-one-shift-panel--saved border-secondary border-opacity-25">
-                  <div class="card-header py-2 bg-secondary bg-opacity-10 border-secondary border-opacity-25">
-                    <span class="fw-semibold small">Saved enrollment</span>
+            <p class="text-muted mb-3 d-none" id="scheduleOneOnOneAdjustShiftDraftEmpty">Open schedule settings to choose start date, times, and enrollment length.</p>
+            <div id="scheduleOneOnOneAdjustShiftPanels" class="d-none" aria-live="polite">
+              <div class="row g-3 mb-3">
+                <div class="col-lg-6">
+                  <div class="card h-100 schedule-one-on-one-shift-panel schedule-one-on-one-shift-panel--saved">
+                    <div class="card-header schedule-one-on-one-shift-panel-header">
+                      <span class="fw-semibold small">Saved enrollment</span>
+                    </div>
+                    <div class="card-body py-3 small" id="scheduleOneOnOneAdjustShiftSavedPanel"></div>
                   </div>
-                  <div class="card-body py-3 small" id="scheduleOneOnOneAdjustShiftSavedPanel"></div>
                 </div>
-              </div>
-              <div class="col-lg-6">
-                <div class="card h-100 schedule-one-on-one-shift-panel schedule-one-on-one-shift-panel--new border-primary border-opacity-50">
-                  <div class="card-header py-2 bg-primary bg-opacity-10 border-primary border-opacity-25 d-flex flex-wrap align-items-center justify-content-between gap-2">
-                    <span class="fw-semibold small text-primary">New settings</span>
-                    <button type="button" class="btn btn-outline-primary btn-sm" id="btn_scheduleOneOnOneAdjustEditShiftSettings">
-                      <i class="bi bi-sliders me-1" aria-hidden="true"></i>Edit
-                    </button>
+                <div class="col-lg-6">
+                  <div class="card h-100 schedule-one-on-one-shift-panel schedule-one-on-one-shift-panel--new">
+                    <div class="card-header schedule-one-on-one-shift-panel-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+                      <span class="fw-semibold small">New settings</span>
+                      <button type="button" class="btn btn-outline-primary btn-sm" id="btn_scheduleOneOnOneAdjustEditShiftSettings">
+                        <i class="bi bi-sliders me-1" aria-hidden="true"></i>Edit
+                      </button>
+                    </div>
+                    <div class="card-body py-3 small" id="scheduleOneOnOneAdjustShiftProposedPanel"></div>
                   </div>
-                  <div class="card-body py-3 small" id="scheduleOneOnOneAdjustShiftProposedPanel"></div>
                 </div>
               </div>
             </div>
-          </div>
-          <div class="card border border-primary border-opacity-25 mb-3 d-none" id="scheduleOneOnOneAdjustShiftPreviewOutcome">
-            <div class="card-body py-3 small">
-              <div class="fw-semibold text-primary mb-2">Session plan preview</div>
-              <div id="scheduleOneOnOneAdjustShiftPreviewOutcomeBody"></div>
-              <p class="text-muted mb-0 mt-2 d-none" id="scheduleOneOnOneAdjustShiftPreviewHint">Use <strong>Preview changes</strong> in the footer to open the week view again.</p>
+            <div class="card schedule-one-on-one-adjust-outcome mb-3 d-none" id="scheduleOneOnOneAdjustShiftPreviewOutcome">
+              <div class="card-body py-3 small">
+                <div class="fw-semibold schedule-one-on-one-adjust-outcome-title mb-2">Session plan preview</div>
+                <div id="scheduleOneOnOneAdjustShiftPreviewOutcomeBody"></div>
+                <p class="text-muted mb-0 mt-2 d-none" id="scheduleOneOnOneAdjustShiftPreviewHint">Use <strong>Preview changes</strong> in the footer to open the week view again.</p>
+              </div>
             </div>
-          </div>
-          <div class="alert alert-danger py-2 small d-none" id="scheduleOneOnOneAdjustShiftBlockers" role="alert"></div>
+            <div class="alert alert-danger py-2 small d-none" id="scheduleOneOnOneAdjustShiftBlockers" role="alert"></div>
           </div>
         </div>
 
-        <div id="scheduleOneOnOneAdjustTransferPanel" class="d-none">
-          <p class="small text-muted mb-2">Pick a teacher, then a rolling one-on-one class. If none exists, create one from a template.</p>
-          <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-            <button type="button" class="btn btn-outline-secondary btn-sm" id="btn_scheduleOneOnOneAdjustPickTeacher">Choose teacher</button>
-            <span class="small fw-semibold" id="scheduleOneOnOneAdjustTeacherLabel">No teacher selected</span>
+        <div id="scheduleOneOnOneAdjustTransferPanel" class="schedule-one-on-one-adjust-panel d-none">
+          <div id="scheduleOneOnOneAdjustTransferPreviewLoading" class="schedule-one-on-one-adjust-loading text-center text-muted py-5 d-none" role="status" aria-live="polite" aria-busy="false">
+            <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Previewing transfer…
           </div>
-          <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-            <button type="button" class="btn btn-outline-secondary btn-sm" id="btn_scheduleOneOnOneAdjustPickTargetClass" disabled>Choose class</button>
-            <span class="small fw-semibold" id="scheduleOneOnOneAdjustTargetClassLabel">No class selected</span>
+          <div id="scheduleOneOnOneAdjustTransferContent">
+          <div class="schedule-one-on-one-adjust-section-head mb-3">
+            <h6 class="schedule-one-on-one-adjust-section-title mb-1">Move / transfer enrollment</h6>
+            <p class="small text-muted mb-0">Pick a teacher and rolling one-on-one class. Create a class from a template if none exists.</p>
           </div>
-          <div class="mb-3" style="max-width:14rem;">
-            <label class="form-label small mb-1" for="scheduleOneOnOneAdjustTransferStartDate">Enrollment start date</label>
-            <input type="date" class="form-control form-control-sm" id="scheduleOneOnOneAdjustTransferStartDate">
+          <div class="schedule-one-on-one-adjust-transfer-steps">
+            <div class="schedule-one-on-one-adjust-step">
+              <div class="schedule-one-on-one-adjust-step-label">1. Teacher</div>
+              <div class="schedule-one-on-one-adjust-step-body">
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="btn_scheduleOneOnOneAdjustPickTeacher">Choose teacher</button>
+                <span class="schedule-one-on-one-adjust-step-value" id="scheduleOneOnOneAdjustTeacherLabel">No teacher selected</span>
+              </div>
+            </div>
+            <div class="schedule-one-on-one-adjust-step">
+              <div class="schedule-one-on-one-adjust-step-label">2. Target class</div>
+              <div class="schedule-one-on-one-adjust-step-body">
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="btn_scheduleOneOnOneAdjustPickTargetClass" disabled>Choose class</button>
+                <span class="schedule-one-on-one-adjust-step-value" id="scheduleOneOnOneAdjustTargetClassLabel">No class selected</span>
+              </div>
+            </div>
+            <div class="schedule-one-on-one-adjust-step">
+              <div class="schedule-one-on-one-adjust-step-label">3. Move date</div>
+              <div class="schedule-one-on-one-adjust-step-body schedule-one-on-one-adjust-step-body--field">
+                <label class="visually-hidden" for="scheduleOneOnOneAdjustTransferStartDate">Move date (session you opened from)</label>
+                <input type="date" class="form-control form-control-sm schedule-one-on-one-adjust-date-input" id="scheduleOneOnOneAdjustTransferStartDate">
+                <p class="text-muted mb-0 mt-1 schedule-one-on-one-adjust-step-hint">Defaults to the session you right-clicked. Sessions before this date stay on the source class.</p>
+              </div>
+            </div>
           </div>
-          <div class="alert alert-danger py-2 small d-none" id="scheduleOneOnOneAdjustTransferBlockers"></div>
-          <div class="alert alert-warning py-2 small d-none" id="scheduleOneOnOneAdjustTransferWarnings"></div>
-          <div class="alert alert-success py-2 small d-none" id="scheduleOneOnOneAdjustTransferReady">Preview passed. You can apply the transfer.</div>
-          <button type="button" class="btn btn-link btn-sm px-0" id="btn_scheduleOneOnOneAdjustBackFromTransfer">← Back</button>
+          <div id="scheduleOneOnOneAdjustTransferFeedback" class="schedule-one-on-one-adjust-transfer-feedback d-none mt-3" role="region" aria-label="Transfer preview results" aria-live="polite">
+            <div class="card schedule-one-on-one-adjust-transfer-outcome border-0">
+              <div class="card-body py-3 small" id="scheduleOneOnOneAdjustTransferFeedbackBody"></div>
+            </div>
+          </div>
+          </div>
         </div>
       </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
-        <button type="button" class="btn btn-outline-primary d-none" id="btn_scheduleOneOnOneAdjustShiftPreview">Preview changes</button>
-        <button type="button" class="btn btn-primary d-none" id="btn_scheduleOneOnOneAdjustShiftApply" disabled>Approve and apply</button>
-        <button type="button" class="btn btn-outline-primary btn-sm d-none" id="btn_scheduleOneOnOneAdjustTransferPreview">Preview transfer</button>
-        <button type="button" class="btn btn-primary btn-sm d-none" id="btn_scheduleOneOnOneAdjustTransferApply" disabled>Apply transfer</button>
+      <div class="modal-footer schedule-one-on-one-adjust-footer">
+        <div class="schedule-one-on-one-adjust-footer-start">
+          <button type="button" class="schedule-one-on-one-adjust-back d-none" id="btn_scheduleOneOnOneAdjustBackFromShift" data-adjust-back-from="shift">
+            <span class="schedule-one-on-one-adjust-back-chevron" aria-hidden="true"><i class="bi bi-arrow-left"></i></span>
+            <span class="schedule-one-on-one-adjust-back-copy">
+              <span class="schedule-one-on-one-adjust-back-kicker">Back</span>
+              <span class="schedule-one-on-one-adjust-back-destination">Enrollment actions</span>
+            </span>
+          </button>
+          <button type="button" class="schedule-one-on-one-adjust-back d-none" id="btn_scheduleOneOnOneAdjustBackFromTransfer" data-adjust-back-from="transfer">
+            <span class="schedule-one-on-one-adjust-back-chevron" aria-hidden="true"><i class="bi bi-arrow-left"></i></span>
+            <span class="schedule-one-on-one-adjust-back-copy">
+              <span class="schedule-one-on-one-adjust-back-kicker">Back</span>
+              <span class="schedule-one-on-one-adjust-back-destination">Enrollment actions</span>
+            </span>
+          </button>
+        </div>
+        <div class="schedule-one-on-one-adjust-footer-end">
+          <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+          <button type="button" class="btn btn-outline-primary d-none" id="btn_scheduleOneOnOneAdjustShiftPreview">Preview changes</button>
+          <button type="button" class="btn btn-primary d-none" id="btn_scheduleOneOnOneAdjustShiftApply" disabled>Approve and apply</button>
+          <button type="button" class="btn btn-outline-primary btn-sm d-none" id="btn_scheduleOneOnOneAdjustTransferPreview">Preview transfer</button>
+          <button type="button" class="btn btn-primary btn-sm d-none" id="btn_scheduleOneOnOneAdjustTransferApply" disabled>Apply transfer</button>
+        </div>
       </div>
     </div>
   </div>

@@ -86,6 +86,7 @@ const classDeleteCascadeService = require('../../services/school/classDeleteCasc
 const classStorageIntegrityService = require('../../services/school/classStorageIntegrityService');
 const programSubjectScopeService = require('../../services/school/programSubjectScopeService');
 const classTemplateNamingService = require('../../services/school/classTemplateNamingService');
+const { buildHubProgramChoicesFromPrograms } = require('../../services/school/programRegistrationChoiceUtils');
 const {
   applyStartDateToSnapshot,
   snapshotToClassFormBody
@@ -8049,6 +8050,12 @@ async function listActiveClassDefinitionTemplates(reqUser, activeOrgId) {
     .sort((a, b) => String(a?.name || '').localeCompare(String(b?.name || '')));
 }
 
+function collectProgramIdsFromClassDefinitionTemplate(template) {
+  const snapshot = template?.snapshot && typeof template.snapshot === 'object' ? template.snapshot : {};
+  const allowedProgramTerms = Array.isArray(snapshot.allowedProgramTerms) ? snapshot.allowedProgramTerms : [];
+  return programSubjectScopeService.collectProgramIdsFromAllowedProgramTerms(allowedProgramTerms);
+}
+
 function mapClassDefinitionTemplateOption(template) {
   const snapshot = template?.snapshot && typeof template.snapshot === 'object' ? template.snapshot : {};
   const registrationMode = String(snapshot.registrationMode || 'term_based').trim().toLowerCase();
@@ -8057,7 +8064,8 @@ function mapClassDefinitionTemplateOption(template) {
     code: String(template?.code || '').trim(),
     name: String(template?.name || '').trim(),
     titlePattern: String(template?.titlePattern || '').trim(),
-    registrationMode
+    registrationMode,
+    programIds: collectProgramIdsFromClassDefinitionTemplate(template)
   };
 }
 
@@ -8126,15 +8134,25 @@ async function bootstrapCreateClassFromTemplate(req, res) {
   try {
     await assertCreateOrgContextOrThrow(req.user);
     const activeOrgId = getActiveOrgIdOrThrow(req.user);
-    const templates = (await listActiveClassDefinitionTemplates(req.user, activeOrgId))
-      .map(mapClassDefinitionTemplateOption);
+    const programIdFilter = String(req.query?.programId || '').trim();
+    let templateRows = await listActiveClassDefinitionTemplates(req.user, activeOrgId);
+    if (programIdFilter) {
+      templateRows = templateRows.filter((row) => (
+        collectProgramIdsFromClassDefinitionTemplate(row).includes(programIdFilter)
+      ));
+    }
+    const templates = templateRows.map(mapClassDefinitionTemplateOption);
     const teachers = await listTeachersForCreateFromTemplate(req.user, activeOrgId);
+    const programs = await schoolDataService.fetchAllData('programs', {}, req.user);
+    const programChoices = buildHubProgramChoicesFromPrograms(programs, activeOrgId);
     return res.json({
       status: 'success',
       orgToday: resolveOrgTodayFromRequest(req),
       actionStateId: req.actionStateId || '',
+      programIdFilter: programIdFilter || '',
       templates,
-      teachers
+      teachers,
+      programChoices
     });
   } catch (error) {
     return res.status(400).json({ status: 'error', message: error.message });

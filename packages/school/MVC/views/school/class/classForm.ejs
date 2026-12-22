@@ -400,7 +400,7 @@
                <h6 class="fw-bold text-primary m-0">Curriculum Subjects</h6>
                <button type="button" class="btn btn-sm btn-outline-primary" id="openSubjectPickerBtn"><i class="bi bi-plus"></i> Add Subject</button>
            </div>
-           <p class="small text-muted mb-3">Only subjects assigned to this class&rsquo;s program(s) on the Program Terms tab are listed.</p>
+           <p class="small text-muted mb-3" id="curriculumSubjectPickerHint">Search lists subjects from every program on the Program Terms tab (all programs combined). Each subject must be assigned on the related Program form.</p>
            <div class="table-responsive border rounded bg-white mb-4">
                <table class="table table-hover table-sm mb-0 align-middle">
                    <thead class="table-light">
@@ -3254,11 +3254,18 @@ document.addEventListener('DOMContentLoaded', () => {
                 void uiAlert('Subject picker is unavailable on this page.', 'Select Subject');
                 return;
             }
+            const scopeParams = new URLSearchParams();
+            programIds.forEach((programId) => scopeParams.append('programIds', programId));
+            const apiEndpoint = `/school/subjects?${scopeParams.toString()}`;
+            const programCount = programIds.length;
             window.GenericPicker.open(window.GenericPickerPresets.subject({
-                title: 'Select Subject',
+                title: programCount > 1 ? 'Select Subject (all programs)' : 'Select Subject',
                 icon: 'bi-book',
-                apiEndpoint: '/school/subjects?programIds=' + encodeURIComponent(programIds.join(',')),
-                placeholder: 'Search subjects, select multiple, then Add Selected...',
+                apiEndpoint,
+                limit: programCount > 1 ? 100 : 20,
+                placeholder: programCount > 1
+                    ? 'Search subjects across all programs on this class, select multiple, then Add Selected...'
+                    : 'Search subjects, select multiple, then Add Selected...',
                 multiselect: true,
                 onSelect: onSubjectsPicked
             }));

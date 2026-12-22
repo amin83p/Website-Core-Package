@@ -722,6 +722,28 @@
             if (options.rollingOnly === true) {
                 items = items.filter((item) => String(item?.registrationMode || '').trim().toLowerCase() === 'rolling');
             }
+            if (options.oneOnOneOnly === true) {
+                items = items.filter((item) => Number(item?.maxCapacity) === 1);
+            }
+            const excludeClassIds = new Set(
+                (Array.isArray(options.excludeClassIds) ? options.excludeClassIds : [])
+                    .map((id) => String(id || '').trim())
+                    .filter(Boolean)
+            );
+            if (excludeClassIds.size) {
+                items = items.filter((item) => !excludeClassIds.has(String(item?.id || '').trim()));
+            }
+            if (options.onlyShowProgramCompatible === true) {
+                const requiredProgramId = String(options.requiredProgramId || '').trim();
+                if (requiredProgramId) {
+                    items = items.filter((item) => classPickerItemHasRequiredProgram(item, requiredProgramId));
+                } else {
+                    items = items.filter((item) => {
+                        const ids = Array.isArray(item?.allowedProgramIds) ? item.allowedProgramIds : [];
+                        return !ids.length;
+                    });
+                }
+            }
             return items;
         }
 
@@ -829,6 +851,7 @@
                 void modalApi.open({
                     teacherPersonId,
                     redirectOnSuccess: false,
+                    pickProgramFirst: true,
                     onSuccess: async (result) => {
                         resolve(String(result?.classId || result?.id || '').trim() || null);
                     }

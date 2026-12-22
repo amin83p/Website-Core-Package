@@ -4379,6 +4379,64 @@ async function postOneOnOneEnrollmentShiftStartApply(req, res) {
     return runOneOnOneEnrollmentShift(req, res, scheduleOneOnOneEnrollmentAdjustService.applyShiftStart);
 }
 
+async function runOneOnOneEnrollmentTransfer(req, res, operation) {
+    try {
+        const accessContext = schoolDataService.buildRouteAccessContext(req);
+        const capabilities = await scheduleAccessService.buildScheduleCapabilities(req.user, { accessContext, ipAddress: req.ip });
+        if (!capabilities.canDragCreateSessions) {
+            return res.status(403).json({ status: 'error', message: 'You do not have permission to adjust sessions from Master Schedule.' });
+        }
+        const data = await operation({
+            ...req.body,
+            studentLabel: req.body?.studentLabel,
+            reqUser: req.user,
+            req,
+            accessContext
+        });
+        return res.json({ status: 'success', data });
+    } catch (error) {
+        return res.status(Number(error.statusCode) || 400).json({
+            status: 'error',
+            message: error.message || 'Unable to transfer the enrollment.',
+            data: error.preview
+        });
+    }
+}
+
+async function postOneOnOneEnrollmentTransferPreview(req, res) {
+    return runOneOnOneEnrollmentTransfer(req, res, scheduleOneOnOneEnrollmentAdjustService.buildTransferPreview);
+}
+
+async function postOneOnOneEnrollmentTransferApply(req, res) {
+    try {
+        const accessContext = schoolDataService.buildRouteAccessContext(req);
+        const capabilities = await scheduleAccessService.buildScheduleCapabilities(req.user, { accessContext, ipAddress: req.ip });
+        if (!capabilities.canDragCreateSessions) {
+            return res.status(403).json({ status: 'error', message: 'You do not have permission to adjust sessions from Master Schedule.' });
+        }
+        const data = await scheduleOneOnOneEnrollmentAdjustService.applyTransfer({
+            ...req.body,
+            studentLabel: req.body?.studentLabel,
+            previewHash: req.body?.previewHash,
+            reqUser: req.user,
+            req,
+            accessContext
+        });
+        return res.json({
+            status: 'success',
+            message: 'Sessions and enrollments were moved.',
+            data
+        });
+    } catch (error) {
+        return res.status(Number(error.statusCode) || 400).json({
+            status: 'error',
+            message: error.message || 'Unable to transfer the enrollment.',
+            data: error.preview,
+            blockers: error.preview?.blockers || []
+        });
+    }
+}
+
 async function runOneOnOneEnrollmentDelete(req, res, operation) {
     try {
         const accessContext = schoolDataService.buildRouteAccessContext(req);
@@ -5312,6 +5370,8 @@ module.exports = {
     postOneOnOneEnrollmentScope,
     postOneOnOneEnrollmentShiftStartPreview,
     postOneOnOneEnrollmentShiftStartApply,
+    postOneOnOneEnrollmentTransferPreview,
+    postOneOnOneEnrollmentTransferApply,
     postOneOnOneEnrollmentDeletePreview,
     postOneOnOneEnrollmentDeleteApply,
     postManageEnrollmentsList,

@@ -189,7 +189,9 @@ function expandSessionsForMove({
   selectedSessions = [],
   sourcePeriods = [],
   selectedDates = [],
-  mode = 'group'
+  mode = 'group',
+  transferAnchorDate = '',
+  limitPeriodIds = []
 } = {}) {
   const sortedDates = (Array.isArray(selectedDates) ? selectedDates : [])
     .map(normalizeDateOnly)
@@ -209,15 +211,27 @@ function expandSessionsForMove({
   const allSource = Array.isArray(sourceSessions) ? sourceSessions : [];
   const transferIdSet = new Set();
   const enrollmentDetails = [];
+  const limitSet = new Set(
+    (Array.isArray(limitPeriodIds) ? limitPeriodIds : [])
+      .map((id) => toPublicId(id))
+      .filter(Boolean)
+  );
+  const anchorOverride = normalizeDateOnly(transferAnchorDate);
 
   (Array.isArray(sourcePeriods) ? sourcePeriods : []).forEach((period) => {
     const status = String(period?.status || '').trim().toLowerCase();
     if (!OPEN_STATUSES.has(status)) return;
+    const periodId = toPublicId(period.id);
+    if (limitSet.size && !limitSet.has(periodId)) return;
     const coveredDates = sortedDates.filter((date) => (
       dependencies.classEnrollmentSessionApplicabilityService.periodCoversSession(period, { date })
     ));
-    if (!coveredDates.length) return;
-    const anchor = coveredDates[0];
+    if (!coveredDates.length && !anchorOverride) return;
+    const firstCovered = coveredDates[0] || '';
+    let anchor = firstCovered || anchorOverride;
+    if (firstCovered && anchorOverride && anchorOverride > firstCovered) anchor = anchorOverride;
+    else if (!firstCovered) anchor = anchorOverride;
+    if (!anchor) return;
     const periodEnd = normalizeDateOnly(period?.endDate) || '';
     const retained = [];
     const transfer = [];
@@ -994,6 +1008,9 @@ async function buildMovePreview({
   startTime = '',
   sessionIds = [],
   targetEnrollmentStartDate = '',
+  scopedPeriodId = '',
+  transferAnchorDate = '',
+  knownStudentLabel = '',
   reqUser,
   accessContext
 } = {}) {
@@ -1004,6 +1021,15 @@ async function buildMovePreview({
     reqUser,
     accessContext
   });
+  const scopePeriodId = toPublicId(scopedPeriodId);
+  const scopedSourcePeriods = scopePeriodId
+    ? (Array.isArray(context.sourcePeriods) ? context.sourcePeriods : [])
+      .filter((period) => idsEqual(period.id, scopePeriodId))
+    : (Array.isArray(context.sourcePeriods) ? context.sourcePeriods : []);
+  if (scopePeriodId && !scopedSourcePeriods.length) {
+    throw new Error('Enrollment period not found on the source class.');
+  }
+  const moveAnchorDate = normalizeDateOnly(transferAnchorDate) || normalizeDateOnly(targetEnrollmentStartDate);
   const capacityBlockers = evaluateCapacityGate({
     sourceClass: context.sourceClass,
     targetClass: context.targetClass
@@ -1017,14 +1043,16 @@ async function buildMovePreview({
   const expansion = expandSessionsForMove({
     sourceSessions: context.sourceSessions,
     selectedSessions: context.selectedSessions,
-    sourcePeriods: context.sourcePeriods,
+    sourcePeriods: scopedSourcePeriods,
     selectedDates,
-    mode: moveMode
+    mode: moveMode,
+    transferAnchorDate: moveAnchorDate,
+    limitPeriodIds: scopePeriodId ? [scopePeriodId] : []
   });
   const transferSessions = expansion.transferSessions;
   const transferSessionIds = transferSessions.map(sessionIdentity).filter(Boolean).sort();
   const enrollments = classifyMoveEnrollments({
-    periods: context.sourcePeriods,
+    periods: scopedSourcePeriods,
     selectedDates,
     sourceSessions: context.sourceSessions,
     targetEnrollmentStartDate
@@ -1056,14 +1084,22 @@ async function buildMovePreview({
     }
   }
   let blockers = [...capacityBlockers, ...conflict.blockers];
+  const studentLabelHint = String(knownStudentLabel || '').trim();
   const labeled = [];
   for (const row of enrollments) {
     let label = row.studentId;
-    try {
-      const student = await dependencies.schoolDataService.getDataById('students', row.studentId, reqUser, accessContext);
-      label = studentDisplayName(student, row.studentId);
-    } catch (error) {
-      label = row.studentId;
+    const canUseKnownLabel = studentLabelHint
+      && enrollments.length === 1
+      && (!scopePeriodId || idsEqual(row.periodId, scopePeriodId));
+    if (canUseKnownLabel) {
+      label = studentLabelHint;
+    } else {
+      try {
+        const student = await dependencies.schoolDataService.getDataById('students', row.studentId, reqUser, accessContext);
+        label = studentDisplayName(student, row.studentId);
+      } catch (error) {
+        label = row.studentId;
+      }
     }
     labeled.push({ ...row, studentLabel: label });
   }
@@ -1419,6 +1455,9 @@ async function applyMoveSessions({
   startTime = '',
   sessionIds = [],
   targetEnrollmentStartDate = '',
+  scopedPeriodId = '',
+  transferAnchorDate = '',
+  knownStudentLabel = '',
   previewHash = '',
   reqUser,
   req,
@@ -1431,6 +1470,9 @@ async function applyMoveSessions({
     startTime,
     sessionIds,
     targetEnrollmentStartDate,
+    scopedPeriodId,
+    transferAnchorDate,
+    knownStudentLabel,
     reqUser,
     accessContext
   });

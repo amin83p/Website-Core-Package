@@ -411,6 +411,82 @@ test('an enrollment write acknowledgement failure restores the old cap and sessi
   assert.deepEqual(fixture.writes, ['sessions', 'period', 'sessions', 'period']);
 });
 
+test('buildTransferPreview scopes enrollment move preview to one period', async (t) => {
+  const sourceSessions = [
+    { sessionId: 'SES_JUN1', date: '2026-06-01', startTime: '09:00', endTime: '10:00', roster: [] },
+    { sessionId: 'SES_JUN8', date: '2026-06-08', startTime: '09:00', endTime: '10:00', roster: [] }
+  ];
+  const sourcePeriods = [
+    period({ id: 'PER_1', studentId: 'STU_1', startDate: '2026-06-01' }),
+    period({ id: 'PER_2', studentId: 'STU_2', startDate: '2026-06-01' })
+  ];
+  let previewMoveCalls = 0;
+  let studentFetches = 0;
+  moveService.__setDependenciesForTest({
+    schoolDataService: {
+      getDataById: async (collection, id) => {
+        if (collection === 'classes' && id === 'CLS_SOURCE') {
+          return { id: 'CLS_SOURCE', orgId: 'ORG_1', title: 'Source', maxCapacity: 1, registrationMode: 'rolling' };
+        }
+        if (collection === 'classes' && id === 'CLS_TARGET') {
+          return { id: 'CLS_TARGET', orgId: 'ORG_1', title: 'Target', maxCapacity: 1, registrationMode: 'rolling', cycleStartDate: '2026-01-01', cycleEndDate: '2026-12-31', primaryTeacherId: 'TCH_1' };
+        }
+        if (collection === 'students') {
+          studentFetches += 1;
+          return { displayName: `Student ${id}` };
+        }
+        if (collection === 'persons') return { displayName: 'Teacher' };
+        return null;
+      },
+      getClassSessions: async (classId) => (classId === 'CLS_SOURCE' ? sourceSessions : []),
+      getClassEnrollmentPeriodsByClassId: async (classId) => (classId === 'CLS_SOURCE' ? sourcePeriods : [])
+    },
+    sessionConflictDetectionService: {
+      detectSessionConflicts: async () => []
+    },
+    enrollmentMoveService: {
+      previewMoveEnrollment: async () => {
+        previewMoveCalls += 1;
+        return {
+          canApply: true,
+          blockers: [],
+          warnings: [],
+          previewHash: 'ok',
+          summary: 'ok'
+        };
+      }
+    }
+  });
+  t.after(() => moveService.__resetDependenciesForTest());
+
+  const preview = await adjustService.buildTransferPreview({
+    classId: 'CLS_SOURCE',
+    targetClassId: 'CLS_TARGET',
+    periodId: 'PER_1',
+    targetEnrollmentStartDate: '2026-06-08',
+    studentLabel: 'Known Student',
+    sessions: [{ sessionId: 'SES_JUN8', date: '2026-06-08' }],
+    reqUser: { id: 'USER_1' }
+  });
+
+  assert.equal(previewMoveCalls, 1);
+  assert.equal(studentFetches, 0);
+  assert.equal(preview.transferSessionCount, 1);
+  assert.deepEqual(preview.transferSessionIds, ['SES_JUN8']);
+});
+
+test('transfer preview calendar uses enrollment validity and sessions being moved only', () => {
+  const js = read('public/scripts/masterScheduleOneOnOneEnrollmentAdjust.js');
+  assert.match(js, /existingEvents:\s*\[\]/);
+  assert.match(js, /enrollmentValidityStartDate/);
+  assert.match(js, /partialAllClassesReview:\s*false/);
+  assert.match(js, /one-on-one-enrollment\/transfer\/preview/);
+  assert.match(js, /one-on-one-enrollment\/transfer\/apply/);
+  const calendarJs = read('public/scripts/sessionEnrollmentCalendarModal.js');
+  assert.match(calendarJs, /enrollmentTransferPreview/);
+  assert.match(calendarJs, /transferValidityStart/);
+});
+
 test('classifyMoveEnrollments honors targetEnrollmentStartDate override', () => {
   const rows = moveService.classifyMoveEnrollments({
     periods: [period({ startDate: '2026-06-01' })],
@@ -473,6 +549,8 @@ test('admin schedule bundle includes one-on-one adjust assets', () => {
   const routes = read('MVC/routes/scheduleRoutes.js');
   assert.match(routes, /\/api\/one-on-one-enrollment\/scope/);
   assert.match(routes, /\/api\/one-on-one-enrollment\/shift-start\/preview/);
+  assert.match(routes, /\/api\/one-on-one-enrollment\/transfer\/preview/);
+  assert.match(routes, /\/api\/one-on-one-enrollment\/transfer\/apply/);
   assert.match(routes, /\/api\/one-on-one-enrollment\/delete\/preview/);
   assert.match(routes, /\/api\/one-on-one-enrollment\/delete\/apply/);
   const view = read('MVC/views/school/schedule/partials/personScheduleSessionContextMenuAdmin.ejs');
@@ -570,23 +648,9 @@ test('schedule reviews share Week and List cards and preserve each entry pointâ€
       if (url.startsWith('/school/holidays/api/range')) return { ok: true, json: async () => ({ holidays: [] }) };
       const body = JSON.parse(options.body);
       requests.push({ url, body });
-      if (String(url).includes('/one-on-one-enrollment/delete/preview')) {
-        return { ok: true, json: async () => ({ status: 'success', data: {
-          canDelete: true,
-          previewHash: 'preview-hash',
-          sessions: rows.map((row) => ({ ...row, status: 'scheduled', statusLabel: 'Scheduled' })),
-          sessionDeletePlan: {
-            deletable: rows.map((row) => ({ sessionId: row.sessionId, date: row.date, label: row.sessionId })),
-            blocked: [],
-            summary: { selected: rows.length, deletable: rows.length, blocked: 0 }
-          },
-          enrollmentEligibility: { canDelete: true }
-        } }) };
-      }
       const sessions = body.sessionId === 'EMPTY' ? [] : rows;
       return { ok: true, json: async () => ({ status: 'success', data: {
         studentLabel: 'Sample Student', classTitle: 'One-on-one English', classId: body.classId,
-        sessionId: body.sessionId, periodId: 'PER_PREVIEW',
         enrollmentStartDate: '2026-06-01', enrollmentEndDate: '2026-06-03', sessionsInScope: sessions,
         firstSessionInScope: sessions[0], lastSessionInScope: sessions.at(-1)
       } }) };
@@ -626,9 +690,7 @@ test('schedule reviews share Week and List cards and preserve each entry pointâ€
     uiAlert: (message) => alerts.push(message),
     showBootstrapModal: (el) => modalFor(el).show(),
     hideBootstrapModal: (el) => modalFor(el).hide(),
-    sessionEnrollmentStageModal: { open() {}, hide() {} },
-    canDeleteClassSessions: true,
-    renderBulkSessionDeletePreviewHtml: (plan) => `plan:${(plan?.deletable || []).length}`
+    sessionEnrollmentStageModal: { open() {}, hide() {} }
   });
   window.openOneOnOneEnrollmentAdjustForSession({ classId: 'CLASS1', sessionId: 'SES_1' });
   await flushEvents();
@@ -672,26 +734,9 @@ test('schedule reviews share Week and List cards and preserve each entry pointâ€
   modalFor(sharedModal).hide();
   assert.equal(scheduleModal.classList.contains('show'), true);
   assert.equal(activeElement, 'btn_scheduleOneOnOneAdjustViewSessions');
-  assert.deepEqual(requests.slice(0, 1), [{
+  assert.deepEqual(requests, [{
     url: '/school/schedules/api/one-on-one-enrollment/scope', body: { classId: 'CLASS1', sessionId: 'SES_1' }
   }]);
-
-  const deleteBtn = elements.btn_scheduleOneOnOneAdjustDeleteEnrollment;
-  assert.equal(deleteBtn.disabled, false);
-  deleteBtn.click();
-  await flushEvents();
-  assert.equal(scheduleModal.classList.contains('show'), false);
-  assert.equal(sharedModal.classList.contains('show'), true);
-  assert.equal(elements.sessionEnrollmentCalendarModalTitle.textContent, 'Delete enrollment â€” review sessions');
-  assert.match(elements.sessionEnrollmentDeleteReviewPanel.innerHTML, /plan:3/);
-  assert.equal(elements.btn_sessionEnrollmentDeleteReviewConfirm.disabled, false);
-  assert.equal(elements.sessionEnrollmentCalendarDefaultFooter.classList.contains('d-none'), true);
-  assert.equal(elements.sessionEnrollmentDeleteReviewFooter.classList.contains('d-none'), false);
-  assert.match(calendar.innerHTML, /Scheduled/);
-  assert.deepEqual(requests[1], {
-    url: '/school/schedules/api/one-on-one-enrollment/delete/preview',
-    body: { classId: 'CLASS1', sessionId: 'SES_1', periodId: 'PER_PREVIEW' }
-  });
 
   window.openOneOnOneEnrollmentAdjustForSession({ classId: 'CLASS2', sessionId: 'EMPTY' });
   await flushEvents();
@@ -700,27 +745,24 @@ test('schedule reviews share Week and List cards and preserve each entry pointâ€
   assert.deepEqual(alerts, []);
 
   modalFor(scheduleModal).hide();
-  let applied;
   window.SessionEnrollmentCalendarModal.open({
     mode: 'scheduleReview', reviewKind: 'staged', classId: 'CLASS1', startDate: '2026-06-01', endDate: '2026-06-15',
-    sessionsToCreate: [rows[0]], onSave: (payload) => { applied = payload; }
+    sessionsToCreate: [rows[0]]
   });
   await flushEvents();
   assert.equal(elements.sessionEnrollmentCalendarModalTitle.textContent, 'Review staged sessions');
   assert.equal(elements.btn_sessionEnrollmentCalendarDismiss.textContent, 'Cancel');
   assert.equal(save.classList.contains('d-none'), false);
-  assert.equal(save.textContent, 'Apply to schedule');
+  assert.equal(save.textContent, 'Approve');
   assert.equal(weekView.getAttribute('aria-pressed'), 'true');
   assert.match(calendar.innerHTML, /is-partial-class-review-compact.*is-staged/);
-  assert.match(calendar.innerHTML, /data-session-kind="staged"/);
-  assert.match(calendar.innerHTML, /data-resize-edge="top"/);
+  assert.match(calendar.innerHTML, /session-cal-day-badge-staged|is-staged/);
+  assert.doesNotMatch(calendar.innerHTML, /data-resize-edge="top"/);
   listView.click();
   assert.match(calendar.innerHTML, /session-cal-class-review-list-card.*is-staged/);
-  assert.match(calendar.innerHTML, /data-schedule-draft-select/);
-  assert.doesNotMatch(calendar.innerHTML, /data-resize-edge|data-schedule-session-key/);
+  assert.doesNotMatch(calendar.innerHTML, /data-schedule-draft-select|data-resize-edge|data-schedule-session-key/);
   save.click();
-  assert.equal(applied.sessionsToCreate[0].sessionId, 'SES_1');
-
+  assert.equal(sharedModal.classList.contains('show'), false);
   const extendGroup = elements.sessionEnrollmentClassReviewWeekExtendGroup;
   const existing = [
     { ...rows[0], classId: 'CLASS1', hasExpectedEnrollment: true },

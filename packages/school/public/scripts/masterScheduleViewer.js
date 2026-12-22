@@ -507,7 +507,9 @@
             await uiAlert('Select a start and end date first.', 'Date range', { icon: 'info' });
             return false;
         }
-        const payload = buildLockedPersonDateRangePayload(range);
+        const payload = canSelectAnyPerson
+            ? { ...buildScheduleWorkspacePayload(), startDate: range.startDate, endDate: range.endDate }
+            : buildLockedPersonDateRangePayload(range);
         const saved = await putScheduleWorkspacePreferences(payload, { silent: true });
         if (!saved) return false;
         updateScheduleDateRangeSaveButtonState();
@@ -5755,6 +5757,60 @@
         window.bootstrap.Modal.getOrCreateInstance(modalEl).hide();
     }
 
+    let sessionEnrollmentCalendarScriptEnsurePromise = null;
+
+    function bindSessionEnrollmentCalendarStackRaise() {
+        const el = document.getElementById('sessionEnrollmentCalendarModal');
+        const stack = global.SchoolModalStack;
+        if (!el) return;
+        if (stack?.mountModalToBody) stack.mountModalToBody(el);
+        if (el.dataset.scheduleCalendarStackBound === '1') return;
+        el.dataset.scheduleCalendarStackBound = '1';
+        el.addEventListener('hidden.bs.modal', () => {
+            stack?.clearRaise?.(el);
+        });
+        el.addEventListener('shown.bs.modal', () => {
+            stack?.raiseAboveOpenModals?.(el);
+        });
+    }
+
+    function ensureSessionEnrollmentCalendarApi() {
+        const ready = global.SessionEnrollmentCalendarModal;
+        if (typeof ready?.open === 'function') return Promise.resolve(ready);
+        if (!global.SessionCalendarCore || !document.getElementById('sessionEnrollmentCalendarModal')) {
+            return Promise.resolve(null);
+        }
+        if (!sessionEnrollmentCalendarScriptEnsurePromise) {
+            sessionEnrollmentCalendarScriptEnsurePromise = new Promise((resolve) => {
+                const finish = () => {
+                    const api = global.SessionEnrollmentCalendarModal;
+                    resolve(typeof api?.open === 'function' ? api : null);
+                };
+                const script = document.createElement('script');
+                script.src = `/scripts/sessionEnrollmentCalendarModal.js?ensure=${Date.now()}`;
+                script.async = true;
+                script.onload = () => finish();
+                script.onerror = () => finish();
+                document.head.appendChild(script);
+            });
+        }
+        return sessionEnrollmentCalendarScriptEnsurePromise;
+    }
+
+    async function openSessionEnrollmentCalendar(options = {}) {
+        bindSessionEnrollmentCalendarStackRaise();
+        const el = document.getElementById('sessionEnrollmentCalendarModal');
+        if (!el) return false;
+        if (global.SchoolModalStack?.mountModalToBody) global.SchoolModalStack.mountModalToBody(el);
+        let api = global.SessionEnrollmentCalendarModal;
+        if (typeof api?.open !== 'function') {
+            api = await ensureSessionEnrollmentCalendarApi();
+        }
+        if (typeof api?.open !== 'function') return false;
+        api.open(options);
+        return true;
+    }
+
     function isSavedSessionMultiSelectContextMenu(event) {
         if (!isClassSessionScheduleEvent(event)) return false;
         if (countActiveScheduleSelectedSessions() < 2) return false;
@@ -6017,8 +6073,9 @@
 
     function hasScheduleWorkspaceToSave() {
         const range = getScheduleRange();
-        if (canSelectAnyPerson) return scheduleState.persons.length > 0;
-        return Boolean(range.startDate && range.endDate);
+        const hasRange = Boolean(range.startDate && range.endDate);
+        if (canSelectAnyPerson) return scheduleState.persons.length > 0 && hasRange;
+        return hasRange;
     }
 
     function mapSchedulePersonsForPreferences() {
@@ -6135,12 +6192,17 @@
     }
 
     async function saveScheduleWorkspace() {
-        if (!hasScheduleWorkspaceToSave()) {
-            await uiAlert('Select at least one person and a date range before saving.', 'Save workspace?', { icon: 'info' });
+        const range = getScheduleRange();
+        if (!range.startDate || !range.endDate) {
+            await uiAlert('Select a start and end date before saving.', 'Save workspace', { icon: 'info' });
+            return;
+        }
+        if (canSelectAnyPerson && !scheduleState.persons.length) {
+            await uiAlert('Select at least one person before saving.', 'Save workspace', { icon: 'info' });
             return;
         }
         const confirmed = await uiConfirm(
-            'This saves your selected people and date range only. Staged sessions, selections, and other unsaved changes are not saved. Continue?',
+            'This saves your open person tabs and the current date range for future visits. After you save once, tab and date changes update automatically. Staged sessions and other unsaved grid changes are not saved. Continue?',
             'Save workspace?',
             { icon: 'warning', cancelText: 'Cancel', confirmText: 'Save', confirmClass: 'btn-primary btn-md' }
         );
@@ -10228,11 +10290,10 @@ if (canLoadAllSchedules) {
         if (hasSavedWorkspace && !hasUrlDateRange) {
             beginSuppressWorkspaceAutoPersist();
             try {
-                if (canSelectAnyPerson) {
+                if (savedPrefs.startDate && savedPrefs.endDate) {
+                    setDateRangeFromIso(savedPrefs.startDate, savedPrefs.endDate);
+                } else if (canSelectAnyPerson) {
                     applyDefaultAdminTwoWeekRange();
-                } else if (savedPrefs.startDate && savedPrefs.endDate) {
-                    document.getElementById('sch_startDate').value = savedPrefs.startDate;
-                    document.getElementById('sch_endDate').value = savedPrefs.endDate;
                 } else {
                     applyDefaultWeekRange();
                 }
@@ -10475,6 +10536,7 @@ if (canLoadAllSchedules) {
         global.installMasterScheduleOneOnOneEnrollmentAdjust({
             uiAlert,
             uiConfirm,
+            showMessageModal: typeof global.showMessageModal === 'function' ? global.showMessageModal.bind(global) : null,
             escapeHtml,
             showBootstrapModal: showScheduleBootstrapModal,
             hideBootstrapModal: hideScheduleBootstrapModal,
@@ -10486,7 +10548,9 @@ if (canLoadAllSchedules) {
             applyScheduleSessionChangesInView,
             sessionEnrollmentStageModal: global.SessionEnrollmentStageModal,
             canDeleteClassSessions,
-            renderBulkSessionDeletePreviewHtml
+            renderBulkSessionDeletePreviewHtml,
+            openScheduleClassPickerForCallback: openScheduleClassPickerForEnroll,
+            openSessionEnrollmentCalendar
         });
     }
     if (canSelectAnyPerson && typeof global.installMasterScheduleMoveSessions === 'function') {

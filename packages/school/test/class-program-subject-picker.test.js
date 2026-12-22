@@ -28,6 +28,21 @@ test('parseProgramIdsFromQuery merges programId and programIds', () => {
   assert.deepEqual(parsed, ['100', '200', '300']);
 });
 
+test('parseProgramIdsFromQuery accepts repeated programIds query params', () => {
+  const parsed = programSubjectScopeService.parseProgramIdsFromQuery({
+    programIds: ['PRG_A', 'PRG_B', 'PRG_C']
+  });
+  assert.deepEqual(parsed, ['PRG_A', 'PRG_B', 'PRG_C']);
+});
+
+test('collectSubjectIdsFromPrograms unions subjects across multiple programs', () => {
+  const ids = programSubjectScopeService.collectSubjectIdsFromPrograms([
+    { subjects: [{ subjectId: 'SUB_1' }, { subjectId: 'SUB_2' }] },
+    { subjects: [{ subjectId: 'SUB_2' }, { id: 'SUB_3' }] }
+  ]);
+  assert.deepEqual([...ids].sort(), ['SUB_1', 'SUB_2', 'SUB_3']);
+});
+
 test('assertClassCurriculumSubjectsInProgramScope rejects out-of-program subjects', () => {
   const programs = [{ subjects: [{ subjectId: 'SUB_OK' }] }];
   assert.throws(
@@ -68,8 +83,21 @@ test('resolveAllowedSubjectIdsForProgramIds loads program curriculum via schoolD
 
 test('class form wires program-scoped subject picker endpoint', () => {
   const classForm = read('MVC/views/school/class/classForm.ejs');
-  assert.match(classForm, /\/school\/subjects\?programIds=' \+ encodeURIComponent\(programIds\.join\('\,'\)\)/);
-  assert.match(classForm, /Program Terms tab before selecting curriculum subjects/);
+  assert.match(classForm, /scopeParams\.append\('programIds', programId\)/);
+  assert.match(classForm, /Search lists subjects from every program on the Program Terms tab/);
+});
+
+test('class template form scopes subject picker to Program Terms programs', () => {
+  const classForm = read('MVC/views/school/class/classForm.ejs');
+  assert.match(classForm, /const apiEndpoint = `\/school\/subjects\?\$\{scopeParams\.toString\(\)\}`/);
+  assert.doesNotMatch(classForm, /!classFormTemplateMode && programIds\.length/);
+  assert.match(classForm, /if \(!programIds\.length\)/);
+  assert.match(classForm, /Search lists subjects from every program on the Program Terms tab/);
+});
+
+test('class form raises subject picker limit when multiple programs are on the class', () => {
+  const classForm = read('MVC/views/school/class/classForm.ejs');
+  assert.match(classForm, /limit: programCount > 1 \? 100 : 20/);
 });
 
 test('new class subject picker splits fee weight equally after multiselect add', () => {

@@ -9,7 +9,7 @@ function collectSubjectIdsFromPrograms(programs = []) {
   (Array.isArray(programs) ? programs : []).forEach((program) => {
     const rows = Array.isArray(program?.subjects) ? program.subjects : [];
     rows.forEach((row) => {
-      const subjectId = toPublicId(row?.subjectId);
+      const subjectId = toPublicId(row?.subjectId || row?.id);
       if (subjectId) ids.add(subjectId);
     });
   });
@@ -18,14 +18,19 @@ function collectSubjectIdsFromPrograms(programs = []) {
 
 function parseProgramIdsFromQuery(query = {}) {
   const rawList = [];
-  const single = toPublicId(query?.programId);
-  if (single) rawList.push(single);
-  const multi = String(query?.programIds || '').trim();
-  if (multi) {
-    multi.split(',').forEach((part) => {
+  const appendTokens = (value) => {
+    String(value || '').split(',').forEach((part) => {
       const id = toPublicId(part);
       if (id) rawList.push(id);
     });
+  };
+  const single = toPublicId(query?.programId);
+  if (single) rawList.push(single);
+  const multi = query?.programIds;
+  if (Array.isArray(multi)) {
+    multi.forEach((entry) => appendTokens(entry));
+  } else {
+    appendTokens(multi);
   }
   return [...new Set(rawList)];
 }

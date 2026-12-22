@@ -39,7 +39,8 @@
       }
       void modalApi.open({
         teacherPersonId: resolveTeacherPersonIdForOpen(),
-        redirectOnSuccess: false
+        redirectOnSuccess: false,
+        pickProgramFirst: true
       });
     }
 

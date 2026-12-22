@@ -57,4 +57,17 @@ test('create class from template rail is wired on master schedule', () => {
   assert.match(script, /openTeacherClassesList/);
 
   assert.match(modalScript, /openOptions\.teacherPersonId/);
+  assert.match(modalScript, /pickProgramFirst/);
+  assert.match(modalScript, /ProgramRegistrationProgramPicker/);
+  assert.match(modalScript, /programId/);
+
+  assert.match(script, /pickProgramFirst:\s*true/);
+
+  const classController = read('MVC/controllers/school/classController.js');
+  assert.match(classController, /req\.query\?\.programId/);
+  assert.match(classController, /collectProgramIdsFromClassDefinitionTemplate/);
+  assert.match(classController, /programChoices/);
+
+  const modalPartial = read('MVC/views/school/class/partials/classCreateFromTemplateModal.ejs');
+  assert.match(modalPartial, /cft_programWrap/);
 });

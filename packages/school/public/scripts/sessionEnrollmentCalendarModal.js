@@ -63,6 +63,14 @@
     return isEnrollmentReview() && state?.enrollmentShiftPreview === true;
   }
 
+  function isEnrollmentTransferPreview() {
+    return isEnrollmentReview() && state?.enrollmentTransferPreview === true;
+  }
+
+  function isEnrollmentShiftOrTransferPreview() {
+    return isEnrollmentShiftPreview() || isEnrollmentTransferPreview();
+  }
+
   function isEnrollmentDeleteReview() {
     return isEnrollmentReview() && state?.enrollmentDeleteReview === true;
   }
@@ -472,6 +480,8 @@
     const teacherLabel = String(state?.teacherAvailabilityContext?.displayName || state?.studentLabel || '').trim();
     if (titleEl && isEnrollmentDeleteReview()) {
       titleEl.textContent = 'Delete enrollment — review sessions';
+    } else if (titleEl && isEnrollmentTransferPreview()) {
+      titleEl.textContent = 'Transfer preview — review sessions';
     } else if (titleEl && enrollmentReview) {
       titleEl.textContent = 'Enrollment sessions';
     } else if (titleEl && teacherAvailabilityReview) {
@@ -488,9 +498,12 @@
             : (partial ? 'Review staged sessions' : 'Select sessions')));
     }
     if (hintEl) {
-      const shiftEnrollmentPreview = isEnrollmentShiftPreview();
+      const shiftEnrollmentPreview = isEnrollmentShiftOrTransferPreview();
       hintEl.classList.toggle('d-none', enrollmentReview && !shiftEnrollmentPreview && !isEnrollmentDeleteReview());
-      if (shiftEnrollmentPreview) {
+      if (isEnrollmentTransferPreview()) {
+        hintEl.textContent = state?.transferPreviewHint
+          || 'Sessions before the move date stay on the source class. Highlighted sessions move to the target class.';
+      } else if (isEnrollmentShiftPreview()) {
         hintEl.textContent = 'Saved enrollment sessions stay as-is; highlighted sessions are new or moved to a new date or time.';
       } else if (teacherAvailabilityReview) {
         hintEl.textContent = 'Class sessions, work sessions, and approved leave for the master schedule date range. Read-only.';
@@ -4034,7 +4047,7 @@
     const context = global.MasterScheduleViewerSessionContext;
     const stagedPreviewOnly = isStagedSessionsReview() && event.isStaged === true;
     const readOnly = stagedPreviewOnly
-      || (isEnrollmentReview() && !(isEnrollmentShiftPreview() && event.isStaged));
+      || (isEnrollmentReview() && !(isEnrollmentShiftOrTransferPreview() && event.isStaged));
     const resolved = readOnly || event.isStaged ? null : context.resolveSavedSession?.(event);
     return context.buildReviewSessionCardHtml(resolved || event, {
       ...layout,
@@ -4659,27 +4672,40 @@
     const teacherAvailabilityScheduleReview = options.teacherAvailabilityScheduleReview === true;
     const enrollmentReview = options.reviewKind === 'enrollment';
     const enrollmentShiftPreview = enrollmentReview && options.enrollmentShiftPreview === true;
-    const sessionsToCreate = (!enrollmentReview || enrollmentShiftPreview) && Array.isArray(options.sessionsToCreate)
+    const enrollmentTransferPreview = enrollmentReview && options.enrollmentTransferPreview === true;
+    const enrollmentStagedMixPreview = enrollmentShiftPreview || enrollmentTransferPreview;
+    const sessionsToCreate = (!enrollmentReview || enrollmentStagedMixPreview) && Array.isArray(options.sessionsToCreate)
       ? options.sessionsToCreate
       : [];
     const existingEvents = Array.isArray(options.existingEvents) ? options.existingEvents : [];
     const enrollmentDates = [
       ...existingEvents,
-      ...(enrollmentShiftPreview ? sessionsToCreate : [])
+      ...(enrollmentStagedMixPreview ? sessionsToCreate : [])
     ].map((row) => core.normalizeDateOnly(row?.date)).filter(Boolean).sort();
     const dates = enrollmentReview ? enrollmentDates : [];
-    const viewRange = enrollmentReview && !enrollmentShiftPreview
-      ? core.computeWholeCycleViewRange({ startDate: dates[0] || options.startDate, endDate: dates.at(-1) || options.endDate })
-      : enrollmentShiftPreview
-        ? core.computeStagedSessionsViewRange(
-          [...sessionsToCreate, ...existingEvents.map((row) => ({ date: row?.date }))],
-          {
-            startDate: options.startDate,
-            endDate: options.endDate,
-            anchorDate: options.anchorDate || options.startDate,
-            ...partialModePaddingOptions(options)
-          }
-        )
+    const transferValidityStart = core.normalizeDateOnly(
+      options.enrollmentValidityStartDate || options.startDate
+    );
+    const transferValidityEnd = core.normalizeDateOnly(
+      options.enrollmentValidityEndDate || options.endDate
+    );
+    const viewRange = enrollmentTransferPreview
+      ? core.computeWholeCycleViewRange({
+        startDate: transferValidityStart,
+        endDate: transferValidityEnd
+      })
+      : enrollmentReview && !enrollmentStagedMixPreview
+        ? core.computeWholeCycleViewRange({ startDate: dates[0] || options.startDate, endDate: dates.at(-1) || options.endDate })
+        : enrollmentStagedMixPreview
+          ? core.computeStagedSessionsViewRange(
+            [...sessionsToCreate, ...existingEvents.map((row) => ({ date: row?.date }))],
+            {
+              startDate: options.startDate,
+              endDate: options.endDate,
+              anchorDate: options.anchorDate || options.startDate,
+              ...partialModePaddingOptions(options)
+            }
+          )
         : core.computeStagedSessionsViewRange(
           teacherAvailabilityScheduleReview && !sessionsToCreate.length
             ? existingEvents.map((row) => ({ date: row?.date }))
@@ -4854,6 +4880,8 @@
       })(),
       holdPreviewKind: String(options.previewKind || 'projected').trim(),
       enrollmentShiftPreview: options.enrollmentShiftPreview === true,
+      enrollmentTransferPreview: options.enrollmentTransferPreview === true,
+      transferPreviewHint: String(options.transferPreviewHint || '').trim(),
       enrollmentDeleteReview: options.enrollmentDeleteReview === true,
       deleteReviewPanelHtml: String(options.deleteReviewPanelHtml || ''),
       deleteCanConfirm: options.deleteCanConfirm === true,
@@ -4898,7 +4926,7 @@
       }
       getModal()?.show();
       if (isEnrollmentReview()) {
-        if (isEnrollmentShiftPreview()) {
+        if (isEnrollmentShiftOrTransferPreview()) {
           ensureHolidaysLoaded()
             .then(() => {
               if (state === pickerState) applyPickerData(pickerData, { preserveViewRange: true });

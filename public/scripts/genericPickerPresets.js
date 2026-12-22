@@ -447,6 +447,7 @@
     accessProfile: (overrides) => byName('accessProfile', overrides),
     account: (overrides) => byName('account', overrides),
     class: (overrides) => byName('class', overrides),
+    classDefinitionTemplate: (overrides) => byName('classDefinitionTemplate', overrides),
     clbBenchmark: (overrides) => byName('clbBenchmark', overrides),
     clbCompetencyArea: (overrides) => byName('clbCompetencyArea', overrides),
     clbCompetency: (overrides) => byName('clbCompetency', overrides),

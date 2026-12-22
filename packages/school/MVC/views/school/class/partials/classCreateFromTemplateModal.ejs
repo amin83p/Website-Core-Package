@@ -15,6 +15,11 @@
           </div>
           <div id="classCreateFromTemplateFields" class="d-none">
             <input type="hidden" name="actionStateId" id="cft_actionStateId" value="">
+            <div class="mb-3 d-none" id="cft_programWrap">
+              <label class="form-label" for="cft_programLabel">Program</label>
+              <input type="text" class="form-control bg-light" id="cft_programLabel" readonly tabindex="-1" aria-readonly="true">
+              <div class="form-text">Templates listed below include this program on Program Terms.</div>
+            </div>
             <div class="mb-3">
               <label class="form-label" for="cft_templateId">Template *</label>
               <select class="form-select" id="cft_templateId" name="templateId" required></select>

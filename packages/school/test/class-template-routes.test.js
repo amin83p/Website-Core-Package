@@ -72,6 +72,15 @@ test('class template form exposes copy from template control', () => {
   assert.match(formView, /classDefinitionTemplateRecordId = <%- JSON\.stringify/);
 });
 
+test('GenericPickerPresets exposes classDefinitionTemplate factory', () => {
+  const presetsSource = fs.readFileSync(
+    path.join(root, '../../public/scripts/genericPickerPresets.js'),
+    'utf8'
+  );
+  assert.match(presetsSource, /classDefinitionTemplate:\s*\(overrides\)\s*=>\s*byName\('classDefinitionTemplate'/);
+  assert.match(presetsSource, /apiEndpoint:\s*'\/school\/class-templates'/);
+});
+
 test('class list opens create from template modal', () => {
   const listView = read('MVC/views/school/class/classes.ejs');
   assert.match(listView, /btnOpenCreateClassFromTemplate/);

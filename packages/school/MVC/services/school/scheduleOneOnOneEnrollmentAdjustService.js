@@ -317,6 +317,8 @@ async function describeEnrollment(ctx, { studentId, studentPersonId, period }, {
     studentId: toPublicId(studentId),
     studentLabel: await studentDisplayLabel(ctx, studentId, studentPersonId, reqUser, accessContext),
     periodId: toPublicId(period.id),
+    enrollmentProgramId: toPublicId(period?.programId),
+    enrollmentTermId: toPublicId(period?.termId),
     enrollmentStatus: String(period?.status || '').trim(),
     enrollmentStartDate: scope.enrollmentStartDate,
     enrollmentEndDate: scope.enrollmentEndDate,
@@ -1123,12 +1125,77 @@ async function applyEnrollmentDelete(input = {}) {
 }
 
 
+function transferSessionsFromInput(input = {}) {
+  return Array.isArray(input.sessions) ? input.sessions : [];
+}
+
+async function buildTransferPreview(input = {}) {
+  const classId = toPublicId(input.classId);
+  const targetClassId = toPublicId(input.targetClassId);
+  const periodId = toPublicId(input.periodId);
+  const targetEnrollmentStartDate = normalizeDateOnly(input.targetEnrollmentStartDate);
+  if (!classId) throw adjustmentError('Source class is required.', 400);
+  if (!targetClassId) throw adjustmentError('Target class is required.', 400);
+  if (!periodId) throw adjustmentError('Enrollment period is required.', 400);
+  if (!targetEnrollmentStartDate) throw adjustmentError('Move date is required.', 400);
+  const sessionIds = dependencies.scheduleMoveSessionsService.parseSelectedSessionIds({
+    sessions: transferSessionsFromInput(input)
+  });
+  if (!sessionIds.length) throw adjustmentError('Select at least one session to transfer.', 400);
+  return dependencies.scheduleMoveSessionsService.buildMovePreview({
+    classId,
+    targetClassId,
+    sessionIds,
+    targetEnrollmentStartDate,
+    scopedPeriodId: periodId,
+    transferAnchorDate: targetEnrollmentStartDate,
+    knownStudentLabel: String(input.studentLabel || '').trim(),
+    reqUser: input.reqUser,
+    accessContext: input.accessContext
+  });
+}
+
+async function applyTransfer(input = {}) {
+  const classId = toPublicId(input.classId);
+  const targetClassId = toPublicId(input.targetClassId);
+  const periodId = toPublicId(input.periodId);
+  const targetEnrollmentStartDate = normalizeDateOnly(input.targetEnrollmentStartDate);
+  const previewHash = String(input.previewHash || '').trim();
+  if (!classId || !targetClassId || !periodId) {
+    throw adjustmentError('Transfer request is missing required class or enrollment details.', 400);
+  }
+  if (!targetEnrollmentStartDate) throw adjustmentError('Move date is required.', 400);
+  if (!previewHash) {
+    throw adjustmentError('Review the latest preview and approve before applying.', 409);
+  }
+  const sessionIds = dependencies.scheduleMoveSessionsService.parseSelectedSessionIds({
+    sessions: transferSessionsFromInput(input)
+  });
+  const { buildRollingEnrollmentEngineHooks } = require('../../controllers/school/classRollingEnrollmentController');
+  return dependencies.scheduleMoveSessionsService.applyMoveSessions({
+    classId,
+    targetClassId,
+    sessionIds,
+    targetEnrollmentStartDate,
+    scopedPeriodId: periodId,
+    transferAnchorDate: targetEnrollmentStartDate,
+    knownStudentLabel: String(input.studentLabel || '').trim(),
+    previewHash,
+    reqUser: input.reqUser,
+    req: input.req,
+    accessContext: input.accessContext,
+    buildEngineHooks: buildRollingEnrollmentEngineHooks
+  });
+}
+
 module.exports = {
   buildEnrollmentScopePayload,
   buildShiftStartPreview,
   applyShiftStart,
   buildEnrollmentDeletePreview,
   applyEnrollmentDelete,
+  buildTransferPreview,
+  applyTransfer,
   buildEnrollmentScope,
   __setDependenciesForTest,
   __resetDependenciesForTest
