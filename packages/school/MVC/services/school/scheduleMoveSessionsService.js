@@ -651,14 +651,9 @@ function collectClassAllowedProgramIds(classRow = {}) {
 
 function resolveEffectiveEnrollmentProgramForTargetClass(period = {}, sourceClass = {}) {
   const enrollmentProgramId = toPublicId(period?.programId);
+  if (enrollmentProgramId) return enrollmentProgramId;
   const sourceAllowed = collectClassAllowedProgramIds(sourceClass);
-  if (!enrollmentProgramId) {
-    return sourceAllowed.length === 1 ? sourceAllowed[0] : '';
-  }
-  if (!sourceAllowed.length) return enrollmentProgramId;
-  if (sourceAllowed.some((id) => idsEqual(id, enrollmentProgramId))) return enrollmentProgramId;
-  if (sourceAllowed.length === 1) return sourceAllowed[0];
-  return enrollmentProgramId;
+  return sourceAllowed.length === 1 ? sourceAllowed[0] : '';
 }
 
 function classAllowsEnrollmentProgram(period = {}, targetClass = {}, options = {}) {

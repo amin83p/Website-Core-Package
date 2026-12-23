@@ -607,7 +607,7 @@ test('move sessions wizard is wired to the schedule rail', () => {
   assert.match(shell, /Transfer\/Move Enrollment\(s\) and Session\(s\)/);
 });
 
-test('buildScheduleMoveEnrollmentPayload clears stale programRegistrationId when program is realigned', () => {
+test('buildScheduleMoveEnrollmentPayload keeps stored program and registration on the period', () => {
   const moveRow = {
     closeDate: '2026-06-01',
     newStartDate: '2026-06-02',
@@ -617,7 +617,7 @@ test('buildScheduleMoveEnrollmentPayload clears stale programRegistrationId when
   };
   const periodRow = period({
     programId: '232974',
-    programRegistrationId: 'PR_STALE',
+    programRegistrationId: 'PR_KEEP',
     termId: 'TERM_A'
   });
   const source = {
@@ -625,14 +625,14 @@ test('buildScheduleMoveEnrollmentPayload clears stale programRegistrationId when
   };
   const target = {
     id: 'CLS_TARGET',
-    allowedProgramTerms: [{ programId: '811722', programName: 'On Class Program' }]
+    allowedProgramTerms: [{ programId: '232974', programName: 'Stored Program' }]
   };
   const payload = moveService.buildScheduleMoveEnrollmentPayload(moveRow, periodRow, target, source);
-  assert.equal(payload.target.programId, '811722');
-  assert.equal(payload.target.programRegistrationId, '');
+  assert.equal(payload.target.programId, '232974');
+  assert.equal(payload.target.programRegistrationId, 'PR_KEEP');
 });
 
-test('resolveEffectiveEnrollmentProgramForTargetClass prefers source class program when period drifts', () => {
+test('resolveEffectiveEnrollmentProgramForTargetClass keeps stored enrollment program', () => {
   const source = {
     allowedProgramTerms: [{ programId: '811722', programName: 'On Class Program' }]
   };
@@ -641,7 +641,16 @@ test('resolveEffectiveEnrollmentProgramForTargetClass prefers source class progr
     allowedProgramTerms: [{ programId: '811722', programName: 'On Class Program' }]
   };
   const effective = moveService.resolveEffectiveEnrollmentProgramForTargetClass(periodRow, source);
-  assert.equal(effective, '811722');
+  assert.equal(effective, '232974');
   const blockers = moveService.classAllowsEnrollmentProgram(periodRow, target, { sourceClass: source });
-  assert.equal(blockers.length, 0);
+  assert.equal(blockers.length, 1);
+  assert.equal(blockers[0].code, 'PROGRAM_NOT_ALLOWED');
+});
+
+test('resolveEffectiveEnrollmentProgramForTargetClass infers source program when period has none', () => {
+  const source = {
+    allowedProgramTerms: [{ programId: '811722', programName: 'On Class Program' }]
+  };
+  const periodRow = period({ programId: '' });
+  assert.equal(moveService.resolveEffectiveEnrollmentProgramForTargetClass(periodRow, source), '811722');
 });

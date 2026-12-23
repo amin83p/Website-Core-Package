@@ -640,6 +640,50 @@ test('class routes expose enrollment move endpoints', () => {
   assert.match(routesSource, /move\/apply/);
 });
 
+test('listMoveTargetClasses keeps classes that include the enrollment program', async () => {
+  const mocks = buildMocks();
+  const originalFetchAll = mocks.schoolDataService.fetchAllData;
+  mocks.schoolDataService.fetchAllData = async (entity) => {
+    if (entity === 'classes') {
+      return [
+        { ...sourceClass },
+        {
+          ...targetClass,
+          allowedProgramTerms: [{ programId: 'PRG_001', programName: 'Program One' }]
+        },
+        {
+          id: 'CLS_OTHER',
+          orgId: 'ORG_001',
+          title: 'Other Class',
+          registrationMode: 'rolling',
+          isClosedForNewEnrollment: false,
+          allowedProgramTerms: [{ programId: 'PRG_OTHER', programName: 'Other' }]
+        }
+      ];
+    }
+    return originalFetchAll(entity);
+  };
+  enrollmentMoveService.__setDependenciesForTest(mocks);
+  try {
+    const classes = await enrollmentMoveService.listMoveTargetClasses({
+      sourceClassId: 'CLS_SOURCE',
+      programId: 'PRG_001',
+      orgId: 'ORG_001',
+      reqUser: { id: 'U1' }
+    });
+    assert.deepEqual(classes.map((row) => row.id).sort(), ['CLS_TARGET']);
+  } finally {
+    enrollmentMoveService.__resetDependenciesForTest();
+  }
+});
+
+test('rolling enrollment move picker filters target classes by stored program', () => {
+  assert.match(viewSource, /moveSourcePeriodRow\?\.programId/);
+  assert.match(viewSource, /allowedProgramTerms/);
+  assert.match(controllerSource, /programId,\s*\n\s*orgId: classData\.orgId/);
+  assert.match(controllerSource, /explicitProgramId && !idsEqual\(pid, explicitProgramId\)/);
+});
+
 test('detectStudentScheduleConflicts supports excludeClassIds for move enrollment', () => {
   assert.match(conflictServiceSource, /excludeClassIds = \[\]/);
   assert.match(conflictServiceSource, /excludedClassIds\.some/);

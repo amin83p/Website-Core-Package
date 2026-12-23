@@ -24,6 +24,8 @@ test('schedule routes expose schedule viewer session refresh endpoint', () => {
 
 test('schedule routes expose enroll-students API endpoints', () => {
   const routeSource = read('MVC/routes/scheduleRoutes.js');
+  assert.match(routeSource, /\/api\/enroll-students\/program-choices/);
+  assert.match(routeSource, /getEnrollStudentsProgramChoices/);
   assert.match(routeSource, /\/api\/enroll-students\/prepare/);
   assert.match(routeSource, /postEnrollStudentsPrepare/);
   assert.match(routeSource, /\/api\/enroll-students\/session-capacity-check/);
@@ -80,6 +82,11 @@ test('master schedule viewer wires enroll students rail handler', () => {
   assert.match(enroll, /session-capacity-check[\s\S]*sessionMode:\s*flowState\.prepare\.sessionMode/);
   assert.match(enroll, /savedCount >= 1/);
   assert.match(enroll, /startEnrollStudentsFromClass/);
+  assert.match(enroll, /ensureIntendedProgramForFlow/);
+  assert.match(enroll, /intendedProgramId/);
+  assert.match(enroll, /onlyShowProgramCompatible/);
+  assert.match(enroll, /startFromSession/);
+  assert.match(viewer, /MasterScheduleEnrollStudents\.startFromSession/);
   assert.match(enroll, /shouldQueueEnrollmentDraft/);
   assert.match(enroll, /sessionMode\) === 'class_only'/);
   assert.match(enroll, /suppressQueueModalRender/);
@@ -109,11 +116,13 @@ test('staging save opens draft work selection modal instead of inline commit', (
 
 test('class picker supports teacher availability enroll overrides', () => {
   const staging = read('public/scripts/masterScheduleViewerStaging.js');
+  const enroll = read('public/scripts/masterScheduleEnrollStudents.js');
   const pickerView = read('MVC/views/school/schedule/partials/scheduleClassPickerModal.ejs');
   const enrollModals = read('MVC/views/school/schedule/partials/scheduleEnrollStudentsModals.ejs');
   assert.match(staging, /instructorPersonId/);
   assert.match(staging, /requiredProgramId/);
-  assert.match(read('packages/school/MVC/controllers/school/scheduleController.js'), /allowedProgramIds/);
+  assert.match(staging, /if \(!terms\.length && !ids\.length\) return false/);
+  assert.match(read('MVC/controllers/school/scheduleController.js'), /allowedProgramIds/);
   assert.match(staging, /schedule-class-picker-item--disabled/);
   assert.match(staging, /allowedProgramTerms/);
   assert.match(staging, /pickerIdsEqual/);
@@ -866,11 +875,9 @@ test('masterScheduleEnrollStudents auto-ensures program registrations without ma
   const controller = read('MVC/controllers/school/scheduleController.js');
   assert.match(enroll, /autoEnsureProgramRegistrationsAndContinue/);
   assert.match(enroll, /startProgramRegistrationStep/);
-  assert.match(enroll, /scheduleEnrollProgramPickModal/);
   assert.match(enroll, /enrollProgramOptionsFromPrepare/);
-  assert.match(modals, /scheduleEnrollProgramPickModal/);
-  assert.match(modals, /scheduleEnrollProgramPickList/);
-  assert.match(modals, /btn_scheduleEnrollProgramPickContinue/);
+  assert.doesNotMatch(enroll, /scheduleEnrollProgramPickModal/);
+  assert.doesNotMatch(modals, /scheduleEnrollProgramPickModal/);
   assert.match(enroll, /program-registrations\/auto-ensure/);
   assert.match(enroll, /buildProgramRegOutcomeHtml/);
   assert.match(enroll, /schedule-enroll-outcome-summary/);
@@ -912,6 +919,47 @@ test('buildDistinctEnrollProgramOptions dedupes by program and omits term labels
   assert.equal(options[1].programId, 'PROG/1');
   assert.equal(options[1].label, 'Alpha (A)');
   assert.doesNotMatch(options[1].label, /Fall|Spring/);
+});
+
+test('masterScheduleEnrollStudents asks for program before listing classes', () => {
+  const enroll = read('public/scripts/masterScheduleEnrollStudents.js');
+  const viewer = read('public/scripts/masterScheduleViewer.js');
+  const adminScripts = read('MVC/views/school/schedule/partials/personScheduleScriptsAdmin.ejs');
+  const adminView = read('MVC/views/school/schedule/personScheduleAdmin.ejs');
+  assert.match(enroll, /ensureIntendedProgramForFlow/);
+  assert.match(enroll, /ClassCreateFromTemplateModal\?\.pickProgram/);
+  assert.match(enroll, /pickProgramLikeClassCreation/);
+  assert.match(enroll, /enroll-students\/program-choices/);
+  assert.match(enroll, /Select program/);
+  assert.match(adminScripts, /classCreateFromTemplateModal\.js/);
+  assert.match(enroll, /openClassPickerForIntendedProgram/);
+  assert.match(enroll, /onlyShowProgramCompatible:\s*Boolean\(programId\)/);
+  assert.match(enroll, /allowCreateClass:\s*true/);
+  assert.match(enroll, /rollingOnly:\s*true/);
+  assert.match(enroll, /startFromSession/);
+  assert.match(enroll, /programId:\s*clean\(ensured\.programId\)/);
+  assert.match(adminScripts, /schoolProgramPickerScripts/);
+  assert.match(adminView, /schoolProgramPickerAssets/);
+  assert.match(viewer, /startFromSession\(event\)/);
+});
+
+test('rollingEnrollmentGroupClient includes intended program on execute payload', () => {
+  const client = require('../public/scripts/rollingEnrollmentGroupClient.js');
+  const payload = client.buildGroupEnginePayload('CLASS/1', 'STU/1', {
+    startDate: '2026-04-01',
+    endDate: '2026-04-30',
+    targetHours: '4',
+    sessionCapacityType: 'group',
+    status: 'active',
+    funderType: 'self',
+    funderId: 'self',
+    programId: 'PROG/2',
+    programRegistrationId: 'REG/9'
+  });
+  assert.equal(payload.programId, 'PROG/2');
+  assert.equal(payload.programRegistrationId, 'REG/9');
+  assert.equal(payload.students[0].programId, 'PROG/2');
+  assert.equal(payload.students[0].programRegistrationId, 'REG/9');
 });
 
 test('buildProgramRegistrationRows honors selectedProgramId for missing rows', async () => {
@@ -978,6 +1026,54 @@ test('buildProgramRegistrationRows rejects disallowed selectedProgramId', async 
     );
   } finally {
     schoolDataService.getDataById = originalGetById;
+  }
+});
+
+test('buildProgramRegistrationRows treats a sibling class program as missing for selectedProgramId', async () => {
+  const originalGetById = schoolDataService.getDataById;
+  const originalFetch = schoolDataService.fetchData;
+  const classData = {
+    id: 'CLASS/1',
+    orgId: 'ORG-1',
+    registrationMode: 'rolling',
+    allowedProgramTerms: [
+      { programId: 'PROG/1', programName: 'Program A', order: 1 },
+      { programId: 'PROG/2', programName: 'Program B', order: 2 }
+    ]
+  };
+  schoolDataService.getDataById = async (entityType, id) => {
+    if (entityType === 'classes') return classData;
+    if (entityType === 'students') return { id, orgId: 'ORG-1', personId: 'PERSON/1' };
+    return null;
+  };
+  schoolDataService.fetchData = async (entityType) => {
+    if (entityType === 'studentProgramRegistrations') {
+      return [{
+        id: 'REG/1',
+        orgId: 'ORG-1',
+        studentId: 'STU/1',
+        programId: 'PROG/1',
+        status: 'registered',
+        registrationDate: '2026-04-01'
+      }];
+    }
+    return [];
+  };
+  try {
+    const built = await scheduleEnrollStudentsService.buildProgramRegistrationRows({
+      classId: 'CLASS/1',
+      studentIds: ['STU/1'],
+      firstSessionDate: '2026-04-01',
+      selectedProgramId: 'PROG/2',
+      reqUser: { id: 'USER-1', activeOrgId: 'ORG-1' },
+      accessContext: {}
+    });
+    assert.equal(built.rows.length, 1);
+    assert.equal(built.rows[0].status, 'missing');
+    assert.equal(built.rows[0].programId, 'PROG/2');
+  } finally {
+    schoolDataService.getDataById = originalGetById;
+    schoolDataService.fetchData = originalFetch;
   }
 });
 

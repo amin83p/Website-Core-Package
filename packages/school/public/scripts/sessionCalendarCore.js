@@ -721,9 +721,9 @@
   }
 
   function timeToMinutes(timeStr) {
-    if (!timeStr) return 0;
-    const [h, m] = String(timeStr).split(':').map(Number);
-    return (h * 60) + (m || 0);
+    const parts = parseClockTimeParts(timeStr);
+    if (!parts) return 0;
+    return (parts.hour * 60) + parts.minute;
   }
 
   function calculatePosition(startStr, endStr, boundsInput) {
@@ -785,7 +785,9 @@
   function parseClockTimeParts(timeStr) {
     const raw = String(timeStr || '').trim();
     if (!raw) return null;
-    const match = raw.match(/^(\d{1,2}):(\d{2})/);
+    let match = raw.match(/^(\d{1,2}):(\d{2})/);
+    if (!match) match = raw.match(/T(\d{1,2}):(\d{2})/);
+    if (!match) match = raw.match(/\s(\d{1,2}):(\d{2})/);
     if (!match) return null;
     const hour = Number(match[1]);
     const minute = Number(match[2]);
@@ -3350,6 +3352,7 @@
     formatClockTimeRange,
     formatHours,
     parseClockTimeParts,
+    buildEnrollmentBlockHtml,
     renderEnrollmentCalendar,
     renderVerticalWeekGrid,
     renderHorizontalWeekGrid,

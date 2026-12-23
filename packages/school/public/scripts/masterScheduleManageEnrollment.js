@@ -79,6 +79,10 @@
       if (opts.autoNewEnrollment === true) {
         query += '&autoNewEnrollment=1';
       }
+      const programId = clean(opts.programId);
+      if (programId) {
+        query += `&programId=${encodeURIComponent(programId)}`;
+      }
       return `/school/classes/${encodeURIComponent(id)}/rolling-enrollment?${query}`;
     }
 

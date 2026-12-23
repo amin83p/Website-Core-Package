@@ -19,6 +19,29 @@ test('formatHours is exported for enrollment calendar modal', () => {
   assert.equal(core.formatHours(2), '2 Hrs');
 });
 
+test('buildEnrollmentBlockHtml is exported for delete review week blocks', () => {
+  const core = loadSessionCalendarCore();
+  assert.equal(typeof core.buildEnrollmentBlockHtml, 'function');
+  const html = core.buildEnrollmentBlockHtml({
+    sessionId: 'SES_1',
+    start: '09:00',
+    end: '10:00',
+    durationHours: 1,
+    isSessionDeletePreview: true
+  }, new Set());
+  assert.match(html, /is-session-delete-preview/);
+  assert.match(html, /Will delete/);
+});
+
+test('timeToMinutes parses clock and ISO datetime start times', () => {
+  const core = loadSessionCalendarCore();
+  assert.equal(core.timeToMinutes('09:00'), 9 * 60);
+  assert.equal(core.timeToMinutes('2026-11-05T09:00:00'), 9 * 60);
+  const pos = core.calculatePosition('2026-11-05T09:00:00', '2026-11-05T10:00:00', {});
+  assert.ok(Number.isFinite(pos.left));
+  assert.ok(pos.left >= 0 && pos.left < 100);
+});
+
 test('buildWeekBlocks pads partial weeks with inRange flags', () => {
   const core = loadSessionCalendarCore();
   const blocks = core.buildWeekBlocks({ startDate: '2026-01-13', endDate: '2026-01-16' });

@@ -308,6 +308,7 @@ test('manage enrollment opens rolling enrollment iframe from the admin rail only
   assert.match(contextMenu, /btn_scheduleSessionContextEnrollStudent/);
   assert.match(contextMenu, /<span>Enroll Student<\/span>/);
   assert.match(viewer, /btn_scheduleSessionContextEnrollStudent/);
+  assert.match(viewer, /MasterScheduleEnrollStudents\.startFromSession/);
   assert.match(viewer, /openMasterScheduleRollingEnrollmentEmbed/);
   assert.match(viewer, /autoNewEnrollment:\s*true/);
 

@@ -124,6 +124,10 @@ const enrollStudentsProgramMutationActionState = {
   allowInactiveTokenFallback: true
 };
 
+router.get('/api/enroll-students/program-choices',
+  ...enrollStudentsRollingAccess,
+  trackActionState(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL, { requireToken: false, keepActive: true }),
+  ctrl.getEnrollStudentsProgramChoices);
 router.post('/api/enroll-students/prepare',
   ...enrollStudentsRollingAccess,
   trackActionState(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL, { requireToken: false, keepActive: true }),

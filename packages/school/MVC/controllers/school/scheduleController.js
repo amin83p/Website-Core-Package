@@ -4848,6 +4848,23 @@ async function postAddCoTeacherApply(req, res) {
     }
 }
 
+async function getEnrollStudentsProgramChoices(req, res) {
+    try {
+        const activeOrgId = getActiveScheduleOrgId(req.user);
+        if (!activeOrgId) {
+            return res.status(400).json({ status: 'error', message: 'Active organization is required.' });
+        }
+        const programs = await schoolDataService.fetchAllData('programs', {}, req.user);
+        const programChoices = buildHubProgramChoicesFromPrograms(programs, activeOrgId);
+        return res.json({ status: 'success', programChoices });
+    } catch (error) {
+        return res.status(Number(error?.statusCode) || 400).json({
+            status: 'error',
+            message: error?.message || 'Unable to load programs.'
+        });
+    }
+}
+
 async function postEnrollStudentsPrepare(req, res) {
     try {
         const accessContext = schoolDataService.buildRouteAccessContext(req);
@@ -5454,6 +5471,7 @@ module.exports = {
     postCommitStagedSessionsPrecheck,
     postValidatePendingEnrollmentsCommit,
     postExecutePendingEnrollmentsCommit,
+    getEnrollStudentsProgramChoices,
     postEnrollStudentsPrepare,
     postEnrollStudentsOneOnOneStagingEval,
     postEnrollStudentsAttachSessions,

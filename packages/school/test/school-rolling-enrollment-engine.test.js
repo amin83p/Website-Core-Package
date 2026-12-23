@@ -543,6 +543,56 @@ test('execute auto-selects one-on-one hour-cap sessions when unmarkSessionIds om
   );
 });
 
+test('resolveRollingEnrollmentProgramFromStudentRegistrations honors intended programId', async () => {
+  const controller = require('../MVC/controllers/school/classRollingEnrollmentController');
+  const originalFetch = schoolDataService.fetchData;
+  schoolDataService.fetchData = async (entityType) => {
+    if (entityType === 'studentProgramRegistrations') {
+      return [
+        {
+          id: 'REG/A',
+          orgId: 'ORG_900000',
+          studentId: 'STU_001',
+          programId: 'PROG/A',
+          status: 'registered',
+          registrationDate: '2026-01-01'
+        },
+        {
+          id: 'REG/B',
+          orgId: 'ORG_900000',
+          studentId: 'STU_001',
+          programId: 'PROG/B',
+          status: 'registered',
+          registrationDate: '2026-06-01'
+        }
+      ];
+    }
+    return [];
+  };
+  try {
+    const classRow = {
+      orgId: 'ORG_900000',
+      registrationMode: 'rolling',
+      cycleStartDate: '2026-01-01',
+      cycleEndDate: '2026-12-31',
+      allowedProgramTerms: [
+        { programId: 'PROG/A', programName: 'Program A' },
+        { programId: 'PROG/B', programName: 'Program B' }
+      ]
+    };
+    const resolved = await controller.resolveRollingEnrollmentProgramFromStudentRegistrations(
+      { user: { id: 'USER_1' } },
+      classRow,
+      { id: 'STU_001' },
+      { programId: 'PROG/A' }
+    );
+    assert.equal(resolved.programId, 'PROG/A');
+    assert.equal(resolved.programRegistrationId, 'REG/A');
+  } finally {
+    schoolDataService.fetchData = originalFetch;
+  }
+});
+
 test('rolling enrollment UI builds engine payload and calls execute endpoint', () => {
   const uiSource = require('fs').readFileSync(
     require('path').join(__dirname, '../MVC/views/school/class/rollingEnrollment.ejs'),

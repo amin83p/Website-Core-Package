@@ -148,15 +148,24 @@ function assertMovePayloadBasics(normalized, sourcePeriod, sourceClass, targetCl
   return blockers;
 }
 
+function classAllowsProgramId(classRow = {}, programId = '') {
+  const requiredProgramId = toPublicId(programId);
+  if (!requiredProgramId) return true;
+  const rows = Array.isArray(classRow?.allowedProgramTerms) ? classRow.allowedProgramTerms : [];
+  return rows.some((entry) => idsEqual(entry?.programId, requiredProgramId));
+}
+
 async function listMoveTargetClasses({
   sourceClassId,
   studentId = '',
+  programId = '',
   orgId,
   reqUser
 } = {}) {
   const normalizedSourceClassId = toPublicId(sourceClassId);
   const normalizedOrgId = toPublicId(orgId);
   if (!normalizedSourceClassId || !normalizedOrgId) return [];
+  const requiredProgramId = toPublicId(programId);
 
   const classes = await dependencies.schoolDataService.fetchAllData('classes', {}, reqUser);
   return (Array.isArray(classes) ? classes : [])
@@ -164,6 +173,7 @@ async function listMoveTargetClasses({
     .filter((row) => isRollingClass(row))
     .filter((row) => !idsEqual(row?.id, normalizedSourceClassId))
     .filter((row) => !isClosedForNewEnrollment(row))
+    .filter((row) => classAllowsProgramId(row, requiredProgramId))
     .map((row) => {
       const billingMode = normalizeClassBillingMode(row?.billingMode);
       let enrollmentMode = 'date_window';

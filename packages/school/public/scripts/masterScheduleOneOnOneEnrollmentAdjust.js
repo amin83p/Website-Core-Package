@@ -689,9 +689,19 @@
       return parts.join('');
     }
 
+    function deleteReviewClockToken(row, kind) {
+      const clockKey = kind === 'end' ? 'endTime' : 'startTime';
+      const altKey = kind === 'end' ? 'end' : 'start';
+      const clock = String(row?.[clockKey] || '').trim();
+      const alt = String(row?.[altKey] || '').trim();
+      if (clock && /^\d{1,2}:\d{2}/.test(clock)) return clock;
+      if (alt && /^\d{1,2}:\d{2}/.test(alt)) return alt;
+      return clock || alt;
+    }
+
     function deleteReviewEventsFromPreview(scope, preview) {
       const sessions = Array.isArray(preview?.sessions) ? preview.sessions : [];
-      return sessions.map((row) => ({
+      const events = sessions.map((row) => ({
         ...row,
         classId: scope.classId,
         title: scope.classTitle,
@@ -702,9 +712,10 @@
         role: 'teacher',
         status: row.status,
         statusLabel: row.statusLabel,
-        start: String(row?.start || row?.startTime || '').trim(),
-        end: String(row?.end || row?.endTime || '').trim()
+        start: deleteReviewClockToken(row, 'start'),
+        end: deleteReviewClockToken(row, 'end')
       }));
+      return events;
     }
 
     function showEnrollmentDeleteReview(scope, preview) {
@@ -716,15 +727,24 @@
         return;
       }
       const bounds = enrollmentDeleteDateBounds(scope, preview.sessions);
+      const sessionDates = (Array.isArray(preview.sessions) ? preview.sessions : [])
+        .map((row) => clean(row?.date))
+        .filter(Boolean)
+        .sort();
+      const firstSessionDate = sessionDates[0] || bounds.startDate;
       const openReview = () => calendarModal.open({
         mode: 'scheduleReview',
         reviewKind: 'enrollment',
         enrollmentDeleteReview: true,
+        viewPreset: 'fourWeeks',
+        paddingWeeksBefore: 2,
+        paddingWeeksAfter: 2,
         classId: scope.classId,
         classLabel: scope.classTitle,
         studentLabel: scope.studentLabel,
         startDate: bounds.startDate,
         endDate: bounds.endDate,
+        anchorDate: firstSessionDate,
         existingEvents: deleteReviewEventsFromPreview(scope, preview),
         deleteReviewPanelHtml: buildEnrollmentDeleteReviewPanelHtml(preview),
         deleteCanConfirm: preview.canDelete === true,

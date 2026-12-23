@@ -439,5 +439,8 @@
     }
   }
 
-  global.ClassCreateFromTemplateModal = { open };
+  global.ClassCreateFromTemplateModal = {
+    open,
+    pickProgram: openProgramPickerForCreate
+  };
 })(window);

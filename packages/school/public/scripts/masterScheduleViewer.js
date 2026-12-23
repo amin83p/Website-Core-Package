@@ -4379,6 +4379,18 @@
             const classId = String(event?.classId || '').trim();
             if (!classId) return;
             const classTitle = String(event?.classTitle || event?.title || event?.classLabel || '').trim();
+            const startFromSession = global.MasterScheduleEnrollStudents
+                && typeof global.MasterScheduleEnrollStudents.startFromSession === 'function'
+                ? global.MasterScheduleEnrollStudents.startFromSession
+                : null;
+            if (startFromSession) {
+                try {
+                    await startFromSession(event);
+                } catch (error) {
+                    await uiAlert(error.message || 'Unable to start enrollment.', 'Enroll Student', { icon: 'warning' });
+                }
+                return;
+            }
             const openEmbed = typeof global.openMasterScheduleRollingEnrollmentEmbed === 'function'
                 ? global.openMasterScheduleRollingEnrollmentEmbed
                 : null;
@@ -5351,10 +5363,14 @@
             await openSessionEnrollmentCalendar({
                 mode: 'scheduleReview',
                 reviewKind: 'delete',
+                viewPreset: 'fourWeeks',
+                paddingWeeksBefore: 2,
+                paddingWeeksAfter: 2,
                 classId: payload.classId,
                 classLabel: String(plan?.classTitle || payload.classId || '').trim(),
                 startDate: bounds.startDate,
                 endDate: bounds.endDate,
+                anchorDate: bounds.startDate,
                 existingEvents: events,
                 deleteReviewPanelHtml: renderBulkSessionDeleteSummaryHtml(plan),
                 deleteCanConfirm: deletableCount > 0,

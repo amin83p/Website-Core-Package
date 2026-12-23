@@ -504,8 +504,9 @@ test('adjust enrollment scope panel includes delete action', () => {
   const view = read('MVC/views/school/schedule/partials/scheduleOneOnOneEnrollmentAdjustModal.ejs');
   const calendar = read('MVC/views/school/partials/sessionEnrollmentCalendarModal.ejs');
   assert.match(view, /btn_scheduleOneOnOneAdjustDeleteEnrollment/);
-  assert.match(calendar, /sessionEnrollmentDeleteReviewPanel/);
   assert.match(calendar, /btn_sessionEnrollmentDeleteReviewConfirm/);
+  assert.match(calendar, /btn_sessionEnrollmentDeleteReviewDetails/);
+  assert.match(calendar, /sessionEnrollmentDeleteReviewDetailsModal/);
 });
 
 test('adjust enrollment shift panel uses shared stage modal entry points', () => {

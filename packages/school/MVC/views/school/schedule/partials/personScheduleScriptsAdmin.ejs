@@ -18,6 +18,7 @@
 <script src="/scripts/masterScheduleViewerAdmin.js"></script>
 <script src="/scripts/studentClaimNumbersManager.js"></script>
 <script src="/scripts/rollingEnrollmentGroupClient.js"></script>
+<script src="/scripts/classCreateFromTemplateModal.js"></script>
 <script src="/scripts/masterScheduleEnrollStudents.js"></script>
 <script src="/scripts/masterScheduleManageEnrollment.js"></script>
 <script src="/scripts/reportPeriodBasePolicy.js"></script>
@@ -29,17 +30,12 @@
 <script src="/scripts/masterScheduleMergeSessions.js"></script>
 <script src="/scripts/masterScheduleTakeOverSessions.js"></script>
 <script src="/scripts/masterScheduleAddCoTeacher.js"></script>
-<% if (showCreateClassFromTemplateModal) { %>
 <script src="/scripts/schoolModalStack.js"></script>
 <%- include('school/partials/schoolProgramPickerScripts') %>
-<script src="/scripts/classCreateFromTemplateModal.js"></script>
+<% if (showCreateClassFromTemplateModal) { %>
 <script src="/scripts/masterScheduleCreateClassFromTemplate.js"></script>
 <% } %>
 <% if (canUseGlobalComparison) { %>
-<% if (!showCreateClassFromTemplateModal) { %>
-<script src="/scripts/schoolModalStack.js"></script>
-<%- include('school/partials/schoolProgramPickerScripts') %>
-<% } %>
 <script src="/scripts/teacherProgramSlotAvailabilityModal.js"></script>
 <% } %>
 <script src="/scripts/masterSchedulePersonNote.js"></script>

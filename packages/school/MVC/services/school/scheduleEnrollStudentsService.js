@@ -466,22 +466,26 @@ async function listStudentPickerExclusions({ classData, startDate, endDate, reqU
   return Array.from(studentIds instanceof Set ? studentIds : []).map((id) => toPublicId(id)).filter(Boolean);
 }
 
-async function findApprovedProgramRegistration(classData, student, reqUser) {
+async function findApprovedProgramRegistration(classData, student, reqUser, selectedProgramId = '') {
   const choices = buildRollingProgramChoices(classData);
   if (!choices.length) return null;
   const studentId = toPublicId(student?.id);
   const classOrgId = toPublicId(classData?.orgId);
+  const requestedProgramId = toPublicId(selectedProgramId);
   const progRegRows = await schoolDataService.fetchData('studentProgramRegistrations', {
     studentId__eq: studentId,
     page: 1,
     limit: 200
   }, reqUser);
   const allowed = new Set(choices.map((c) => c.programId));
-  const match = (Array.isArray(progRegRows) ? progRegRows : []).find((row) => (
-    idsEqual(row?.orgId, classOrgId)
-    && registrationIntegrityService.isApprovedProgramRegistrationStatus(row?.status)
-    && allowed.has(toPublicId(row?.programId))
-  ));
+  const match = (Array.isArray(progRegRows) ? progRegRows : []).find((row) => {
+    const programId = toPublicId(row?.programId);
+    if (!idsEqual(row?.orgId, classOrgId)) return false;
+    if (!registrationIntegrityService.isApprovedProgramRegistrationStatus(row?.status)) return false;
+    if (!allowed.has(programId)) return false;
+    if (requestedProgramId && !idsEqual(programId, requestedProgramId)) return false;
+    return true;
+  });
   if (!match) return null;
   const choice = choices.find((c) => idsEqual(c.programId, match.programId));
   return {
@@ -541,7 +545,7 @@ async function buildProgramRegistrationRows({
       continue;
     }
     const studentLabel = await resolveStudentDisplayLabel(student, reqUser);
-    const existing = await findApprovedProgramRegistration(classData, student, reqUser);
+    const existing = await findApprovedProgramRegistration(classData, student, reqUser, requestedProgramId);
     if (existing) {
       rows.push({
         studentId,
@@ -770,6 +774,14 @@ function pendingEntryStudentId(entry = {}) {
   return toPublicId(entry?.studentId || entry?.students?.[0]?.studentId);
 }
 
+function pendingEntryProgramId(entry = {}) {
+  return toPublicId(entry?.programId || entry?.students?.[0]?.programId);
+}
+
+function pendingEntryProgramRegistrationId(entry = {}) {
+  return toPublicId(entry?.programRegistrationId || entry?.students?.[0]?.programRegistrationId);
+}
+
 function pendingEntryStudentLabel(entry = {}) {
   const label = String(entry?.studentLabel || '').trim();
   if (label) return label;
@@ -973,13 +985,22 @@ function buildSessionsToCreateForPendingEntry(entry = {}, pendingStagedSessions 
 function buildEngineRawRequestFromPendingEntry(classId, entry = {}, { pendingStagedSessions = [] } = {}) {
   const studentId = pendingEntryStudentId(entry);
   const sessionsToCreate = buildSessionsToCreateForPendingEntry(entry, pendingStagedSessions);
-  const students = Array.isArray(entry?.students) && entry.students.length
+  const intendedProgramId = pendingEntryProgramId(entry);
+  const intendedProgramRegistrationId = pendingEntryProgramRegistrationId(entry);
+  const students = (Array.isArray(entry?.students) && entry.students.length
     ? entry.students
-    : [{ studentId, ...(entry.studentEntry || {}) }];
+    : [{ studentId, ...(entry.studentEntry || {}) }]
+  ).map((row) => ({
+    ...row,
+    programId: toPublicId(row?.programId) || intendedProgramId,
+    programRegistrationId: toPublicId(row?.programRegistrationId) || intendedProgramRegistrationId
+  }));
   const raw = {
     classId: toPublicId(classId),
     ...entry,
     studentId,
+    programId: intendedProgramId || toPublicId(entry?.programId),
+    programRegistrationId: intendedProgramRegistrationId || toPublicId(entry?.programRegistrationId),
     students,
     enrollmentSource: String(entry?.enrollmentSource || 'master_schedule').trim(),
     extendCycleEndDate: false,
@@ -1098,7 +1119,13 @@ async function validatePendingEnrollmentsProgramRegistration({
       });
       continue;
     }
-    const registration = await findApprovedProgramRegistration(classData, student, reqUser);
+    const intendedProgramId = pendingEntryProgramId(entry);
+    const registration = await findApprovedProgramRegistration(
+      classData,
+      student,
+      reqUser,
+      intendedProgramId
+    );
     if (!registration) {
       issues.push({
         studentId,
@@ -1457,6 +1484,8 @@ module.exports = {
   autoEnsureProgramRegistrationsForStudents,
   parsePendingEnrollmentsFromBody,
   pendingEntryStudentId,
+  pendingEntryProgramId,
+  pendingEntryProgramRegistrationId,
   buildRollingProgramChoices,
   buildDistinctEnrollProgramOptions,
   summarizeSessionWindow,

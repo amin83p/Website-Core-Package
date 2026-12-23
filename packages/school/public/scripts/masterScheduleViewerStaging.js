@@ -552,7 +552,7 @@
             if (!programId) return true;
             const terms = Array.isArray(item?.allowedProgramTerms) ? item.allowedProgramTerms : [];
             const ids = Array.isArray(item?.allowedProgramIds) ? item.allowedProgramIds : [];
-            if (!terms.length && !ids.length) return true;
+            if (!terms.length && !ids.length) return false;
 
             if (terms.length) {
                 const matches = terms.filter((row) => pickerIdsEqual(row?.programId, programId));
@@ -884,6 +884,12 @@
                 );
                 const pickerRenderOptions = scheduleClassPickerRenderOptionsFromFlow(options);
                 scheduleStageClassPickerItems = items;
+                const emptyDetailEl = document.getElementById('scheduleClassPickerEmptyDetail');
+                if (emptyDetailEl) {
+                    emptyDetailEl.textContent = requiredProgramId && showCreateClass
+                        ? 'No classes include this program. Create a new class to continue.'
+                        : 'This teacher has no active instructor classes in the current organization.';
+                }
                 if (!items.length) {
                     listEl.innerHTML = '';
                     if (emptyEl) emptyEl.classList.remove('d-none');
@@ -927,11 +933,15 @@
                 return;
             }
             getScheduleClassPickerModal()?.hide();
+            const requiredProgramId = String(opts.requiredProgramId || '').trim();
+            const requiredProgramLabel = String(opts.requiredProgramLabel || '').trim();
             const createdId = await new Promise((resolve) => {
                 void modalApi.open({
                     teacherPersonId,
                     redirectOnSuccess: false,
-                    pickProgramFirst: true,
+                    pickProgramFirst: !requiredProgramId,
+                    programId: requiredProgramId || undefined,
+                    programLabel: requiredProgramLabel || undefined,
                     onSuccess: async (result) => {
                         resolve(String(result?.classId || result?.id || '').trim() || null);
                     }
@@ -3549,10 +3559,14 @@
                 await deps.openSessionEnrollmentCalendar({
                     mode: 'scheduleReview',
                     reviewKind: 'delete',
+                    viewPreset: 'fourWeeks',
+                    paddingWeeksBefore: 2,
+                    paddingWeeksAfter: 2,
                     classId,
                     classLabel: String(events[0]?.title || 'Staged sessions').trim(),
                     startDate: dates[0] || '',
                     endDate: dates.at(-1) || dates[0] || '',
+                    anchorDate: dates[0] || '',
                     existingEvents: events,
                     deleteReviewPanelHtml: `<p class="small mb-0">${deps.escapeHtml(String(count))} staged session${count === 1 ? '' : 's'} will be removed from this schedule.</p>`,
                     deleteCanConfirm: true,

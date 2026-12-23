@@ -161,7 +161,9 @@
       reasonStart: String(entry.reasonStart || '').trim(),
       targetSessionCount: String(entry.targetSessionCount || '').trim(),
       targetHours: String(entry.targetHours || '').trim(),
-      sessionCapacityType: normalizeSessionCapacityTypeValue(entry.sessionCapacityType)
+      sessionCapacityType: normalizeSessionCapacityTypeValue(entry.sessionCapacityType),
+      programId: String(entry.programId || '').trim(),
+      programRegistrationId: String(entry.programRegistrationId || '').trim()
     };
     settings.enrollmentCapMode = normalizeEnrollmentCapMode(
       entry.enrollmentCapMode || entry.enrollmentMode || inferGroupEnrollmentMode(settings)
@@ -184,12 +186,19 @@
       {}
     );
     const enrollmentMode = normalizeEnrollmentCapMode(normalized.enrollmentCapMode || inferGroupEnrollmentMode(normalized));
+    const programId = String(normalized.programId || settings.programId || '').trim();
+    const programRegistrationId = String(
+      normalized.programRegistrationId || settings.programRegistrationId || ''
+    ).trim();
+    const studentEntry = {
+      studentId: String(studentId || '').trim(),
+      sessionCapacityType: normalizeSessionCapacityTypeValue(normalized.sessionCapacityType)
+    };
+    if (programId) studentEntry.programId = programId;
+    if (programRegistrationId) studentEntry.programRegistrationId = programRegistrationId;
     const payload = {
       classId: String(classId || '').trim(),
-      students: [{
-        studentId: String(studentId || '').trim(),
-        sessionCapacityType: normalizeSessionCapacityTypeValue(normalized.sessionCapacityType)
-      }],
+      students: [studentEntry],
       enrollmentMode,
       startDate: normalized.startDate,
       endDate: normalized.endDate,
@@ -202,6 +211,8 @@
       sessionCountPolicy: 'all_non_na',
       sessionCapacityType: normalizeSessionCapacityTypeValue(normalized.sessionCapacityType)
     };
+    if (programId) payload.programId = programId;
+    if (programRegistrationId) payload.programRegistrationId = programRegistrationId;
     if (enrollmentMode === 'session_cap') {
       payload.targetSessionCount = normalizeTargetSessionCountValue(normalized.targetSessionCount);
     } else if (enrollmentMode === 'hour_cap') {

@@ -1896,8 +1896,9 @@ async function resolveProgramRegistrationDateForRollingPreview(req, student, pro
 
 /**
  * Rolling enrollment: program/term come from the student's active program (and when required, term)
- * registrations that intersect the class allowedProgramTerms — not from a free-form program picker.
- * Optional body.programRegistrationId disambiguates when multiple program registrations match.
+ * registrations that intersect the class allowedProgramTerms.
+ * body.programId selects the intended program when the student has more than one matching registration.
+ * Optional body.programRegistrationId further disambiguates a specific registration.
  */
 async function resolveRollingEnrollmentProgramFromStudentRegistrations(req, classData, student, body = {}) {
   const choices = buildRollingEnrollmentProgramChoices(classData);
@@ -1911,6 +1912,7 @@ async function resolveRollingEnrollmentProgramFromStudentRegistrations(req, clas
   }
 
   const explicitPrId = toPublicId(body?.programRegistrationId);
+  const explicitProgramId = toPublicId(body?.programId);
 
   const [progRegRows, termRegRows] = await Promise.all([
     schoolDataService.fetchData('studentProgramRegistrations', {
@@ -1932,6 +1934,9 @@ async function resolveRollingEnrollmentProgramFromStudentRegistrations(req, clas
     && isApprovedTermRegistrationStatus(r?.status));
 
   const allowedProgramIds = new Set(choices.map((c) => c.programId));
+  if (explicitProgramId && !allowedProgramIds.has(explicitProgramId)) {
+    throw new Error('This enrollment\'s program is not allowed on this class.');
+  }
 
   const termRegsByProgram = new Map();
   termRegs.forEach((tr) => {
@@ -1953,6 +1958,7 @@ async function resolveRollingEnrollmentProgramFromStudentRegistrations(req, clas
     const pid = toPublicId(progReg?.programId);
     const prId = toPublicId(progReg?.id);
     if (!pid || !allowedProgramIds.has(pid)) continue;
+    if (explicitProgramId && !idsEqual(pid, explicitProgramId)) continue;
     if (explicitPrId && !idsEqual(prId, explicitPrId)) continue;
     hasAllowedProgramRegistration = true;
 
@@ -2008,7 +2014,7 @@ async function resolveRollingEnrollmentProgramFromStudentRegistrations(req, clas
     }
   }
 
-  if (explicitPrId && !candidates.length) {
+  if ((explicitPrId || explicitProgramId) && !candidates.length) {
     const explicitReg = progRegs.find((row) => idsEqual(row?.id, explicitPrId));
     if (explicitReg && allowedProgramIds.has(toPublicId(explicitReg?.programId))
       && !classCycleEnrollmentPolicyService.isProgramRegistrationDateWithinCycle(classData, explicitReg.registrationDate)) {
@@ -2040,7 +2046,9 @@ async function resolveRollingEnrollmentProgramFromStudentRegistrations(req, clas
       'Rolling enrollment could not link this move to an approved student program registration on the target class.',
       linkedProgramId
         ? `The enrollment is tied to a program registration for ${linkedProgramLabel || 'another program'}, which is not usable on this class for this transfer.`
-        : 'The enrollment’s linked program registration could not be matched.',
+        : (explicitProgramId
+          ? 'The enrollment’s intended program could not be matched to an approved student program registration on this class.'
+          : 'The enrollment’s linked program registration could not be matched.'),
       allowedLabels.length
         ? `This class allows: ${allowedLabels.join('; ')}.`
         : 'This class has no allowed programs configured.',
@@ -2953,8 +2961,12 @@ function buildRollingEnrollmentEngineHooks(req, classData) {
     applyResolution: async (student, studentEntry = {}, resolution = {}) => {
       if (!req.body || typeof req.body !== 'object') req.body = {};
       if (studentEntry.programId) req.body.programId = studentEntry.programId;
+      else if (resolution.programId && !req.body.programId) req.body.programId = resolution.programId;
       if (studentEntry.termId) req.body.termId = studentEntry.termId;
       if (studentEntry.programRegistrationId) req.body.programRegistrationId = studentEntry.programRegistrationId;
+      else if (resolution.programRegistrationId && !req.body.programRegistrationId) {
+        req.body.programRegistrationId = resolution.programRegistrationId;
+      }
       await applyRollingEnrollmentResolutionFromRegistrations(req, classData, student);
       return {
         programId: toPublicId(req.body?.programId || resolution.programId || studentEntry.programId || ''),
@@ -6019,9 +6031,26 @@ async function listEnrollmentMoveTargetClasses(req, res) {
     const { classData } = await getClassByIdWithOrgCheck(classId, req.user, buildRouteAccessContext(req));
     assertRollingWorkflowEnabledForClass(req, classData);
     assertEnrollmentOfficeAccess(req);
+    const studentId = toPublicId(req.query?.studentId || '');
+    let programId = toPublicId(req.query?.programId || '');
+    if (!programId && studentId) {
+      const periods = await schoolDataService.fetchData('classEnrollmentPeriods', {
+        classId__eq: classData.id,
+        studentId__eq: studentId,
+        page: 1,
+        limit: 100
+      }, req.user);
+      const openStatuses = new Set(['draft', 'planned', 'to_be_confirmed', 'waiting_list', 'active']);
+      const match = (Array.isArray(periods) ? periods : []).find((row) => {
+        const status = String(row?.status || '').trim().toLowerCase();
+        return openStatuses.has(status) && toPublicId(row?.programId);
+      });
+      programId = toPublicId(match?.programId);
+    }
     const classes = await enrollmentMoveService.listMoveTargetClasses({
       sourceClassId: classData.id,
-      studentId: toPublicId(req.query?.studentId || ''),
+      studentId,
+      programId,
       orgId: classData.orgId,
       reqUser: req.user
     });
@@ -6385,6 +6414,7 @@ module.exports = {
   applyClassMoveBatch,
   previewEnrollmentMove,
   applyEnrollmentMove,
+  resolveRollingEnrollmentProgramFromStudentRegistrations,
   postEnrollmentSessionAlignment,
   postRollingEnrollmentWorkspace,
   postRollingEnrollmentPrerequisites,

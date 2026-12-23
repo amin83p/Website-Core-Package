@@ -64,6 +64,7 @@ test('create class from template rail is wired on master schedule', () => {
   assert.match(modalScript, /openOptions\.teacherPersonId/);
   assert.match(modalScript, /pickProgramFirst/);
   assert.match(modalScript, /ProgramRegistrationProgramPicker/);
+  assert.match(modalScript, /pickProgram:\s*openProgramPickerForCreate/);
   assert.match(modalScript, /programId/);
 
   assert.match(script, /pickProgramFirst:\s*true/);

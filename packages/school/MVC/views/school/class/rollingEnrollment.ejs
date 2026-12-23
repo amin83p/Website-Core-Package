@@ -11658,6 +11658,16 @@
         if (!itemId) return false;
         if (String(item?.registrationMode || '').trim().toLowerCase() !== 'rolling') return false;
         if (getMoveEnrollmentMode() === 'new_elsewhere' && itemId === sourceClassId) return false;
+        const requiredProgramId = String(moveSourcePeriodRow?.programId || '').trim();
+        if (requiredProgramId) {
+          const terms = Array.isArray(item?.allowedProgramTerms) ? item.allowedProgramTerms : [];
+          const ids = Array.isArray(item?.allowedProgramIds) ? item.allowedProgramIds : [];
+          if (terms.length || ids.length) {
+            const matchesTerm = terms.some((row) => String(row?.programId || '').trim() === requiredProgramId);
+            const matchesId = ids.some((id) => String(id || '').trim() === requiredProgramId);
+            if (!matchesTerm && !matchesId) return false;
+          }
+        }
         return true;
       },
       onSelect: (item) => {

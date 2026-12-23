@@ -20,12 +20,71 @@
       scheduleEnrollActionStateId: '',
       programRegOutcome: null,
       programRegOutcomeShown: false,
-      teacherAvailabilityContext: null
+      teacherAvailabilityContext: null,
+      intendedProgramId: '',
+      intendedProgramLabel: '',
+      instructorClassItems: null,
+      hubProgramChoices: null
     };
     let oneOnOnePostEnrollContext = null;
 
     function clean(value) {
       return String(value || '').trim();
+    }
+
+    function clientIdsEqual(left, right) {
+      const a = clean(left);
+      const b = clean(right);
+      return Boolean(a && b && a === b);
+    }
+
+    function resetIntendedProgram() {
+      flowState.intendedProgramId = '';
+      flowState.intendedProgramLabel = '';
+      flowState.instructorClassItems = null;
+    }
+
+    function setIntendedProgram(programId, label) {
+      flowState.intendedProgramId = clean(programId);
+      flowState.intendedProgramLabel = clean(label) || flowState.intendedProgramId;
+    }
+
+    function classItemAllowsProgram(item, programId) {
+      const pid = clean(programId);
+      if (!pid || !item) return false;
+      const ids = Array.isArray(item.allowedProgramIds) ? item.allowedProgramIds : [];
+      if (ids.some((id) => clientIdsEqual(id, pid))) return true;
+      const terms = Array.isArray(item.allowedProgramTerms) ? item.allowedProgramTerms : [];
+      return terms.some((row) => clientIdsEqual(row?.programId, pid));
+    }
+
+    async function fetchInstructorRollingClassItems() {
+      if (Array.isArray(flowState.instructorClassItems)) return flowState.instructorClassItems;
+      const person = typeof deps.activeSchedulePerson === 'function' ? deps.activeSchedulePerson() : null;
+      const personId = clean(person?.id);
+      if (!personId) {
+        throw new Error('Load a teacher schedule before continuing.');
+      }
+      const res = await fetch(`/school/schedules/api/instructor-classes?personId=${encodeURIComponent(personId)}`, {
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json', 'X-AJAX-Request': 'true' }
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || clean(data.status).toLowerCase() === 'error') {
+        throw new Error(clean(data.message) || 'Unable to load classes.');
+      }
+      const items = (Array.isArray(data.items) ? data.items : []).filter((item) => (
+        clean(item?.registrationMode).toLowerCase() === 'rolling'
+      ));
+      flowState.instructorClassItems = items;
+      return items;
+    }
+
+    function findInstructorClassItem(classId) {
+      const id = clean(classId);
+      if (!id) return null;
+      const items = Array.isArray(flowState.instructorClassItems) ? flowState.instructorClassItems : [];
+      return items.find((item) => clientIdsEqual(item?.id || item?.classId, id)) || null;
     }
 
     function clockToMinutes(clock) {
@@ -113,7 +172,6 @@
     function dismissEnrollStudentModals() {
       deps.hideBootstrapModal?.(document.getElementById('scheduleEnrollQueueModal'));
       deps.hideBootstrapModal?.(document.getElementById('scheduleEnrollProgramRegModal'));
-      deps.hideBootstrapModal?.(document.getElementById('scheduleEnrollProgramPickModal'));
     }
 
     function resolveFirstSelectedSessionDate(prep) {
@@ -680,46 +738,82 @@
         .filter((row) => row.programId);
     }
 
-    function renderProgramPickModal(options) {
-      const listEl = document.getElementById('scheduleEnrollProgramPickList');
-      const continueBtn = document.getElementById('btn_scheduleEnrollProgramPickContinue');
-      if (!listEl || !continueBtn) return;
-      const name = 'scheduleEnrollProgramPick';
-      listEl.innerHTML = (Array.isArray(options) ? options : []).map((opt, index) => {
-        const id = `scheduleEnrollProgramPick_${index}`;
-        const programId = clean(opt.programId);
-        const label = clean(opt.label) || programId;
-        return `<div class="form-check">
-  <input class="form-check-input" type="radio" name="${name}" id="${id}" value="${escapeHtml(programId)}">
-  <label class="form-check-label" for="${id}">${escapeHtml(label)}</label>
-</div>`;
-      }).join('');
-      continueBtn.disabled = true;
-      listEl.querySelectorAll(`input[name="${name}"]`).forEach((input) => {
-        input.addEventListener('change', () => {
-          continueBtn.disabled = !listEl.querySelector(`input[name="${name}"]:checked`);
-        });
+    async function loadHubProgramChoices() {
+      if (Array.isArray(flowState.hubProgramChoices) && flowState.hubProgramChoices.length) {
+        return flowState.hubProgramChoices;
+      }
+      const res = await fetch('/school/schedules/api/enroll-students/program-choices', {
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json', 'X-AJAX-Request': 'true' }
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || clean(data.status).toLowerCase() === 'error') {
+        throw new Error(clean(data.message) || 'Unable to load programs.');
+      }
+      const choices = Array.isArray(data.programChoices) ? data.programChoices.slice() : [];
+      flowState.hubProgramChoices = choices;
+      return choices;
+    }
+
+    function hubChoicesForProgramIds(programIds) {
+      const allow = new Set((Array.isArray(programIds) ? programIds : []).map((id) => clean(id)).filter(Boolean));
+      const hub = Array.isArray(flowState.hubProgramChoices) ? flowState.hubProgramChoices : [];
+      if (!allow.size) return hub;
+      return hub.filter((row) => allow.has(clean(row?.programId || row?.id)));
+    }
+
+    async function pickProgramLikeClassCreation(programChoices, options = {}) {
+      const pick = global.ClassCreateFromTemplateModal?.pickProgram;
+      const choices = Array.isArray(programChoices) ? programChoices : [];
+      if (typeof pick !== 'function') {
+        throw new Error('Program picker is not available on this page.');
+      }
+      return pick(choices, {
+        title: 'Select program',
+        ...options
       });
     }
 
-    function readSelectedProgramPickId() {
-      const checked = document.querySelector('#scheduleEnrollProgramPickList input[type="radio"]:checked');
-      return clean(checked?.value);
-    }
-
-    function openProgramPickModal(options) {
-      renderProgramPickModal(options);
-      const modalEl = document.getElementById('scheduleEnrollProgramPickModal');
-      if (!modalEl) {
-        void autoEnsureProgramRegistrationsAndContinue(clean(options[0]?.programId));
-        return;
+    async function ensureIntendedProgramForFlow(options = {}) {
+      const preferred = clean(flowState.intendedProgramId)
+        || clean(flowState.teacherAvailabilityContext?.programId)
+        || clean(options.preferredProgramId);
+      if (preferred) {
+        if (!flowState.intendedProgramId) {
+          setIntendedProgram(preferred, options.preferredLabel);
+        }
+        return flowState.intendedProgramId;
       }
-      deps.showBootstrapModal?.(modalEl);
+      let choices = [];
+      try {
+        choices = await loadHubProgramChoices();
+      } catch (error) {
+        await deps.uiAlert?.(error.message || 'Unable to load programs.', 'Enroll students', { icon: 'warning' });
+        return '';
+      }
+      if (!choices.length) {
+        await deps.uiAlert?.(
+          'No programs are available to enroll into.',
+          'Enroll students',
+          { icon: 'info' }
+        );
+        return '';
+      }
+      try {
+        const picked = await pickProgramLikeClassCreation(choices);
+        setIntendedProgram(picked.programId, picked.programLabel);
+      } catch (error) {
+        if (clean(error?.message) === 'Program selection was cancelled.') return '';
+        await deps.uiAlert?.(clean(error?.message) || 'Unable to choose a program.', 'Enroll students', { icon: 'warning' });
+        return '';
+      }
+      return flowState.intendedProgramId;
     }
 
     function startProgramRegistrationStep() {
       if (!flowState.students.length) return;
-      const preferredProgramId = clean(flowState.teacherAvailabilityContext?.programId);
+      const preferredProgramId = clean(flowState.intendedProgramId)
+        || clean(flowState.teacherAvailabilityContext?.programId);
       const options = enrollProgramOptionsFromPrepare(flowState.prepare);
       if (preferredProgramId) {
         void autoEnsureProgramRegistrationsAndContinue(preferredProgramId);
@@ -729,7 +823,26 @@
         void autoEnsureProgramRegistrationsAndContinue(clean(options[0]?.programId));
         return;
       }
-      openProgramPickModal(options);
+      void (async () => {
+        try {
+          if (!Array.isArray(flowState.hubProgramChoices) || !flowState.hubProgramChoices.length) {
+            await loadHubProgramChoices();
+          }
+          const pickerChoices = hubChoicesForProgramIds(options.map((row) => row.programId));
+          const fallbackChoices = pickerChoices.length
+            ? pickerChoices
+            : options.map((row) => ({
+              programId: clean(row.programId),
+              label: clean(row.label) || clean(row.programId)
+            }));
+          const picked = await pickProgramLikeClassCreation(fallbackChoices);
+          setIntendedProgram(picked.programId, picked.programLabel);
+          void autoEnsureProgramRegistrationsAndContinue(picked.programId);
+        } catch (error) {
+          if (clean(error?.message) === 'Program selection was cancelled.') return;
+          await deps.uiAlert?.(clean(error?.message) || 'Unable to choose a program.', 'Enroll students', { icon: 'warning' });
+        }
+      })();
     }
 
     async function autoEnsureProgramRegistrationsAndContinue(selectedProgramId) {
@@ -758,14 +871,26 @@
         const eligibleSet = new Set(
           (Array.isArray(data.eligibleStudentIds) ? data.eligibleStudentIds : []).map((id) => clean(id))
         );
+        const ensuredByStudentId = new Map();
+        [...(Array.isArray(data.alreadyRegistered) ? data.alreadyRegistered : []),
+          ...(Array.isArray(data.created) ? data.created : [])]
+          .forEach((row) => {
+            const id = clean(row?.studentId);
+            if (id) ensuredByStudentId.set(id, row);
+          });
+        if (programId) setIntendedProgram(programId, flowState.intendedProgramLabel);
         flowState.students = studentIds
           .filter((id) => eligibleSet.has(id))
           .map((id) => {
             const prior = priorById.get(id) || {};
+            const ensured = ensuredByStudentId.get(id) || {};
             return {
               studentId: id,
               studentLabel: clean(prior.studentLabel) || id,
-              status: 'registered'
+              status: 'registered',
+              programId: clean(ensured.programId) || programId || clean(flowState.intendedProgramId),
+              programRegistrationId: clean(ensured.registrationId || ensured.programRegistrationId),
+              programLabel: clean(ensured.programLabel) || clean(flowState.intendedProgramLabel)
             };
           });
 
@@ -948,7 +1073,10 @@
           claimNumberId: '',
           claimNumber: '',
           reasonStart: '',
-          enrollmentStatus: 'pending'
+          enrollmentStatus: 'pending',
+          programId: clean(student.programId) || clean(flowState.intendedProgramId),
+          programRegistrationId: clean(student.programRegistrationId),
+          programLabel: clean(student.programLabel) || clean(flowState.intendedProgramLabel)
         };
       });
     }
@@ -1079,7 +1207,9 @@
           : [],
         startDate: clean(entry?.startDate || entry?.firstSessionDate) || clean(manageState.meta?.startDate),
         firstSessionDate: clean(entry?.firstSessionDate || entry?.startDate) || clean(manageState.meta?.startDate),
-        enrollmentStatus: 'draft'
+        enrollmentStatus: 'draft',
+        programId: clean(entry?.programId || entry?.students?.[0]?.programId),
+        programRegistrationId: clean(entry?.programRegistrationId || entry?.students?.[0]?.programRegistrationId)
       };
     }
 
@@ -1858,7 +1988,11 @@
         }
         return { ok: false, message: targetValidation.message };
       }
-      const settings = rowSettingsForPayload(row);
+      const settings = {
+        ...rowSettingsForPayload(row),
+        programId: clean(row.programId) || clean(flowState.intendedProgramId),
+        programRegistrationId: clean(row.programRegistrationId)
+      };
       const payload = groupClient.buildGroupEnginePayload?.(flowState.prepare?.classId, row.studentId, settings) || {};
       if (shouldQueueEnrollmentDraft() && options.forceExecute !== true) {
         row.enrollmentStatus = 'draft';
@@ -2170,7 +2304,11 @@
         }
       }
       const entries = manageState.queue.map((row) => {
-        const settings = rowSettingsForPayload(row);
+        const settings = {
+          ...rowSettingsForPayload(row),
+          programId: clean(row.programId) || clean(flowState.intendedProgramId),
+          programRegistrationId: clean(row.programRegistrationId)
+        };
         const studentLabel = (() => {
           const id = clean(row.studentId);
           const name = clean(row.label || row.studentLabel);
@@ -2261,6 +2399,11 @@
       flowState.programRegActionStateId = '';
       flowState.programRegOutcome = null;
       flowState.programRegOutcomeShown = false;
+      resetIntendedProgram();
+      const availabilityProgramId = clean(ctx.programId);
+      if (availabilityProgramId) {
+        setIntendedProgram(availabilityProgramId, ctx.programLabel || ctx.programName);
+      }
       const teacherPersonId = clean(ctx.teacherPersonId);
       const startDate = clean(ctx.startDate);
       const endDate = clean(ctx.endDate);
@@ -2327,14 +2470,18 @@
       });
     }
 
-    async function startEnrollStudentsFromClass() {
-      flowState.teacherAvailabilityContext = null;
-      if (typeof deps.openScheduleClassPickerForEnroll !== 'function') {
-        await deps.uiAlert?.('Class picker is unavailable.', 'Enroll students', { icon: 'warning' });
-        return;
-      }
+    function openClassPickerForIntendedProgram() {
+      const programId = clean(flowState.intendedProgramId);
+      const programLabel = clean(flowState.intendedProgramLabel) || programId;
       deps.openScheduleClassPickerForEnroll({
-        subtitle: 'Choose a class, then pick students to enroll.',
+        subtitle: programId
+          ? `Choose a rolling class that includes ${programLabel}.`
+          : 'Choose a class, then pick students to enroll.',
+        requiredProgramId: programId,
+        requiredProgramLabel: programLabel,
+        onlyShowProgramCompatible: Boolean(programId),
+        rollingOnly: true,
+        allowCreateClass: true,
         onClassPicked: async (classMeta) => {
           try {
             const range = typeof deps.getScheduleRange === 'function' ? deps.getScheduleRange() : {};
@@ -2352,12 +2499,59 @@
       });
     }
 
+    async function startEnrollStudentsFromClass() {
+      flowState.teacherAvailabilityContext = null;
+      if (typeof deps.openScheduleClassPickerForEnroll !== 'function') {
+        await deps.uiAlert?.('Class picker is unavailable.', 'Enroll students', { icon: 'warning' });
+        return;
+      }
+      if (!clean(flowState.intendedProgramId)) {
+        const picked = await ensureIntendedProgramForFlow();
+        if (!picked) return;
+      }
+      openClassPickerForIntendedProgram();
+    }
+
+    async function continueWithPreparedSessions(sessionMode, sessions) {
+      const classId = clean(sessions?.[0]?.classId);
+      if (!classId) {
+        await deps.uiAlert?.('Select at least one valid class session.', 'Enroll students', { icon: 'info' });
+        return;
+      }
+      try {
+        await fetchInstructorRollingClassItems();
+      } catch (_) {
+        // Class list is optional here; prepare still validates the selected program.
+      }
+      const classItem = findInstructorClassItem(classId);
+      if (classItem && clean(flowState.intendedProgramId) && !classItemAllowsProgram(classItem, flowState.intendedProgramId)) {
+        await deps.uiAlert?.(
+          'The selected sessions are not in a class for this program. Choose a class that includes it.',
+          'Enroll students',
+          { icon: 'info' }
+        );
+        openClassPickerForIntendedProgram();
+        return;
+      }
+      try {
+        const prepareRes = await postJson('/school/schedules/api/enroll-students/prepare', {
+          classId,
+          sessionMode,
+          sessions
+        });
+        await continueEnrollAfterPrepare(prepareRes.data);
+      } catch (error) {
+        await deps.uiAlert?.(error.message || 'Unable to start Enroll Students.', 'Enroll students', { icon: 'warning' });
+      }
+    }
+
     async function startEnrollStudentsFlow() {
       flowState.teacherAvailabilityContext = null;
       flowState.scheduleEnrollActionStateId = '';
       flowState.programRegActionStateId = '';
       flowState.programRegOutcome = null;
       flowState.programRegOutcomeShown = false;
+      resetIntendedProgram();
       const ctx = resolveSelectionContext();
       if (ctx.error === 'mixed') {
         await deps.uiAlert?.(
@@ -2367,25 +2561,44 @@
         );
         return;
       }
-      if (ctx.error === 'insufficient') {
+      const sessions = ctx.error === 'insufficient' ? [] : mapSessionsForApi(ctx.events);
+      const picked = await ensureIntendedProgramForFlow({
+        sessionClassId: clean(sessions[0]?.classId)
+      });
+      if (!picked) return;
+      if (ctx.error === 'insufficient' || sessions.length < 1) {
         void startEnrollStudentsFromClass();
         return;
       }
-      const sessions = mapSessionsForApi(ctx.events);
-      if (sessions.length < 1) {
-        await deps.uiAlert?.('Select at least one valid class session.', 'Enroll students', { icon: 'info' });
+      await continueWithPreparedSessions(ctx.sessionMode, sessions);
+    }
+
+    async function startFromSession(event) {
+      flowState.teacherAvailabilityContext = null;
+      flowState.scheduleEnrollActionStateId = '';
+      flowState.programRegActionStateId = '';
+      flowState.programRegOutcome = null;
+      flowState.programRegOutcomeShown = false;
+      resetIntendedProgram();
+      const classId = clean(event?.classId);
+      const sessionId = clean(event?.sessionId || event?.id);
+      const date = clean(event?.date);
+      if (!classId || !sessionId || !date) {
+        await deps.uiAlert?.('This session cannot be used for enrollment.', 'Enroll Student', { icon: 'warning' });
         return;
       }
-      try {
-        const prepareRes = await postJson('/school/schedules/api/enroll-students/prepare', {
-          classId: sessions[0].classId,
-          sessionMode: ctx.sessionMode,
-          sessions
-        });
-        await continueEnrollAfterPrepare(prepareRes.data);
-      } catch (error) {
-        await deps.uiAlert?.(error.message || 'Unable to start Enroll Students.', 'Enroll students', { icon: 'warning' });
-      }
+      const picked = await ensureIntendedProgramForFlow({ sessionClassId: classId });
+      if (!picked) return;
+      const sessionMode = event?._isDraft === true || clean(event?.source) === 'draft' ? 'staged' : 'saved';
+      const sessions = mapSessionsForApi([{
+        ...event,
+        classId,
+        sessionId,
+        date,
+        start: event?.start || event?.startTime,
+        end: event?.end || event?.endTime
+      }]);
+      await continueWithPreparedSessions(sessionMode, sessions);
     }
 
     document.getElementById('btn_scheduleEnrollAll')?.addEventListener('click', () => {
@@ -2418,13 +2631,6 @@
       buildQueueFromStudents();
       deps.hideBootstrapModal?.(document.getElementById('scheduleEnrollProgramRegModal'));
       renderQueueModal();
-    });
-
-    document.getElementById('btn_scheduleEnrollProgramPickContinue')?.addEventListener('click', () => {
-      const programId = readSelectedProgramPickId();
-      if (!programId) return;
-      deps.hideBootstrapModal?.(document.getElementById('scheduleEnrollProgramPickModal'));
-      void autoEnsureProgramRegistrationsAndContinue(programId);
     });
 
     document.getElementById('btn_scheduleEnrollPendingManageSave')?.addEventListener('click', () => {
@@ -2461,6 +2667,7 @@
     global.MasterScheduleEnrollStudents = {
       openPendingEnrollmentManageModal,
       startFromTeacherAvailability,
+      startFromSession,
       buildStagedSessionsFromTpsaDates
     };
   }

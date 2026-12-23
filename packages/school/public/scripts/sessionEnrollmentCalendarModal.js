@@ -571,23 +571,38 @@
     syncEnrollmentDeleteReviewChrome();
   }
 
+  function openEnrollmentDeleteReviewDetailsModal() {
+    const detailsModalEl = qs('sessionEnrollmentDeleteReviewDetailsModal');
+    const detailsBody = qs('sessionEnrollmentDeleteReviewDetailsBody');
+    const titleEl = qs('sessionEnrollmentDeleteReviewDetailsModalTitle');
+    if (!detailsModalEl || !detailsBody || !state?.deleteReviewPanelHtml) return;
+    detailsBody.innerHTML = state.deleteReviewPanelHtml;
+    if (titleEl) {
+      titleEl.textContent = isEnrollmentDeleteReview()
+        ? 'Delete enrollment — details & blockers'
+        : 'Delete sessions — details & blockers';
+    }
+    const ModalCtor = global.bootstrap?.Modal;
+    if (ModalCtor) ModalCtor.getOrCreateInstance(detailsModalEl).show();
+  }
+
   function syncEnrollmentDeleteReviewChrome() {
     const deleteReview = isDeleteReviewMode();
     modalEl?.classList.toggle('session-enrollment-delete-review-active', deleteReview);
     const panel = qs('sessionEnrollmentDeleteReviewPanel');
+    const detailsBtn = qs('btn_sessionEnrollmentDeleteReviewDetails');
+    const detailsBody = qs('sessionEnrollmentDeleteReviewDetailsBody');
     const deleteFooter = qs('sessionEnrollmentDeleteReviewFooter');
     const defaultFooter = qs('sessionEnrollmentCalendarDefaultFooter');
     defaultFooter?.classList.toggle('d-none', deleteReview);
     deleteFooter?.classList.toggle('d-none', !deleteReview);
     if (panel) {
-      if (deleteReview && state?.deleteReviewPanelHtml) {
-        panel.innerHTML = state.deleteReviewPanelHtml;
-        panel.classList.remove('d-none');
-      } else {
-        panel.innerHTML = '';
-        panel.classList.add('d-none');
-      }
+      panel.innerHTML = '';
+      panel.classList.add('d-none');
     }
+    const hasDetails = Boolean(String(state?.deleteReviewPanelHtml || '').trim());
+    detailsBtn?.classList.toggle('d-none', !deleteReview || !hasDetails);
+    if (detailsBody && !deleteReview) detailsBody.innerHTML = '';
     const confirmBtn = qs('btn_sessionEnrollmentDeleteReviewConfirm');
     if (confirmBtn) {
       confirmBtn.disabled = deleteReview ? state?.deleteCanConfirm !== true : true;
@@ -597,12 +612,12 @@
       hintElDelete.classList.remove('d-none');
       if (isSessionDeleteReview()) {
         hintElDelete.textContent = state?.deleteCanConfirm
-          ? 'Highlighted sessions will be deleted. Confirm when ready.'
-          : 'Resolve each blocker listed below before deleting.';
+          ? 'Review highlighted sessions in week or list view. Use Delete details & blockers for the summary.'
+          : 'Resolve blockers (see Delete details & blockers), then try again.';
       } else {
         hintElDelete.textContent = state?.deleteCanConfirm
-          ? 'All sessions are scheduled with no blocking records. Confirm to delete sessions and the enrollment.'
-          : 'Resolve each blocker below (one session at a time), then run Delete again from Adjust Enrollment.';
+          ? 'Review highlighted sessions in week or list view. Use Delete details & blockers for the summary.'
+          : 'Resolve blockers (see Delete details & blockers), then run Delete again from Adjust Enrollment.';
       }
     }
   }
@@ -2869,6 +2884,26 @@
     return true;
   }
 
+  function resolveEnrollmentDeleteReviewScrollDate() {
+    const dates = allEvents
+      .map((row) => core.normalizeDateOnly(row?.date))
+      .filter(Boolean)
+      .sort();
+    return dates[0] || core.normalizeDateOnly(state?.startDate || '');
+  }
+
+  function scrollEnrollmentDeleteReviewToFirstSession() {
+    if (!isEnrollmentDeleteReview()) return false;
+    const targetDate = resolveEnrollmentDeleteReviewScrollDate();
+    if (!targetDate) return false;
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        scrollHostToStagedDate(targetDate, { align: 'start' });
+      });
+    });
+    return true;
+  }
+
   function scrollHostToStagedDate(dateStr, options = {}) {
     hostEl = qs('sessionEnrollmentCalendarHost');
     if (!hostEl || !dateStr) return false;
@@ -3882,6 +3917,9 @@
     if (isPartialMode() && options.scrollToFirstStaged !== false) {
       scrollPartialToFirstStagedSession();
     }
+    if (isEnrollmentDeleteReview()) {
+      scrollEnrollmentDeleteReviewToFirstSession();
+    }
     if (isDeleteReviewMode() && hostEl) {
       requestAnimationFrame(() => {
         hostEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -4071,7 +4109,17 @@
   }
 
   function buildScheduleReviewCardHtml(event, layout) {
+    if (isDeleteReviewMode() && event?.isSessionDeletePreview === true) {
+      const durationHours = Number(event?.durationHours)
+        || Math.max(0, (core.timeToMinutes(event?.end) - core.timeToMinutes(event?.start)) / 60);
+      return core.buildEnrollmentBlockHtml({ ...event, durationHours }, state.selectedSet);
+    }
     const context = global.MasterScheduleViewerSessionContext;
+    if (typeof context?.buildReviewSessionCardHtml !== 'function') {
+      const durationHours = Number(event?.durationHours)
+        || Math.max(0, (core.timeToMinutes(event?.end) - core.timeToMinutes(event?.start)) / 60);
+      return core.buildEnrollmentBlockHtml({ ...event, durationHours }, state.selectedSet);
+    }
     const stagedPreviewOnly = isStagedSessionsReview() && event.isStaged === true;
     const readOnly = stagedPreviewOnly
       || (isEnrollmentReview() && !(isEnrollmentShiftOrTransferPreview() && event.isStaged));
@@ -4200,9 +4248,10 @@
     hostEl = qs('sessionEnrollmentCalendarHost');
     if (!hostEl || !state) return;
     const review = isScheduleReviewMode();
+    const deleteReview = isDeleteReviewMode();
     const quadView = isQuadScrollCalendarView();
     const listScroll = review && state.viewMode === 'singleDay' ? captureScrollPositions() : null;
-    if (quadView || review) ensureQuadScrollViewRange();
+    if ((quadView || review) && !deleteReview) ensureQuadScrollViewRange();
     hostEl.classList.toggle('session-cal-four-week-quad', quadView);
     const dialogEl = modalEl?.querySelector('.modal-dialog');
     dialogEl?.classList.toggle('session-enrollment-calendar-dialog--quad', quadView);
@@ -4229,10 +4278,8 @@
         calendarOptions.timelineStartHour = bounds.startHour;
         calendarOptions.timelineEndHour = bounds.endHour;
       }
-      if (typeof global.MasterScheduleViewerSessionContext?.buildReviewSessionCardHtml === 'function') {
-        calendarOptions.buildPositionedBlockHtml = buildScheduleReviewCardHtml;
-        calendarOptions.buildListDayCardHtml = (event) => buildScheduleReviewCardHtml(event, { mode: 'singleDay' });
-      }
+      calendarOptions.buildPositionedBlockHtml = buildScheduleReviewCardHtml;
+      calendarOptions.buildListDayCardHtml = (event) => buildScheduleReviewCardHtml(event, { mode: 'singleDay' });
     } else if (isManageLikeMode()) {
       calendarOptions.buildPositionedBlockHtml = buildManageEnrollmentBlockHtml;
       calendarOptions.buildListDayCardHtml = buildManageListDayCardHtml;
@@ -4403,6 +4450,10 @@
       if (!isDeleteReviewMode() || state?.deleteCanConfirm !== true) return;
       const handler = state?.onSessionDeleteConfirm || state?.onEnrollmentDeleteConfirm;
       if (typeof handler === 'function') void handler();
+    });
+
+    qs('btn_sessionEnrollmentDeleteReviewDetails')?.addEventListener('click', () => {
+      openEnrollmentDeleteReviewDetailsModal();
     });
 
     qs('btn_sessionEnrollmentTeacherAvailabilityEnroll')?.addEventListener('click', () => {
@@ -4640,6 +4691,14 @@
     modalEl?.addEventListener('shown.bs.modal', () => {
       document.body.classList.add('session-enrollment-calendar-modal-open');
       scheduleCalendarAutoFit();
+      if (isEnrollmentDeleteReview()) {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            const targetDate = resolveEnrollmentDeleteReviewScrollDate();
+            if (targetDate) scrollHostToStagedDate(targetDate, { align: 'start' });
+          });
+        });
+      }
     });
 
     modalEl?.addEventListener('hidden.bs.modal', () => {
@@ -4699,6 +4758,7 @@
     const teacherAvailabilityScheduleReview = options.teacherAvailabilityScheduleReview === true;
     const enrollmentReview = options.reviewKind === 'enrollment';
     const sessionDeleteReview = options.reviewKind === 'delete';
+    const enrollmentDeleteReview = options.enrollmentDeleteReview === true;
     const calendarEnrollmentReview = enrollmentReview || sessionDeleteReview;
     const enrollmentShiftPreview = enrollmentReview && options.enrollmentShiftPreview === true;
     const enrollmentTransferPreview = enrollmentReview && options.enrollmentTransferPreview === true;
@@ -4718,14 +4778,27 @@
     const transferValidityEnd = core.normalizeDateOnly(
       options.enrollmentValidityEndDate || options.endDate
     );
+    const deleteReviewViewRange = enrollmentDeleteReview || sessionDeleteReview
+      ? core.computeStagedSessionsViewRange(
+        existingEvents.map((row) => ({ date: row?.date })),
+        {
+          startDate: options.startDate,
+          endDate: options.endDate,
+          anchorDate: options.anchorDate || options.startDate,
+          ...partialModePaddingOptions(options)
+        }
+      )
+      : null;
     const viewRange = enrollmentTransferPreview
       ? core.computeWholeCycleViewRange({
         startDate: transferValidityStart,
         endDate: transferValidityEnd
       })
-      : calendarEnrollmentReview && !enrollmentStagedMixPreview
-        ? core.computeWholeCycleViewRange({ startDate: dates[0] || options.startDate, endDate: dates.at(-1) || options.endDate })
-        : enrollmentStagedMixPreview
+      : deleteReviewViewRange
+        ? { ...deleteReviewViewRange, preset: String(options.viewPreset || 'fourWeeks').trim() }
+        : calendarEnrollmentReview && !enrollmentStagedMixPreview
+          ? core.computeWholeCycleViewRange({ startDate: dates[0] || options.startDate, endDate: dates.at(-1) || options.endDate })
+          : enrollmentStagedMixPreview
           ? core.computeStagedSessionsViewRange(
             [...sessionsToCreate, ...existingEvents.map((row) => ({ date: row?.date }))],
             {
