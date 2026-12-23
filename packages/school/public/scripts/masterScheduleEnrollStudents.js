@@ -1770,7 +1770,7 @@
         }
         deps.setPendingEnrollMetaForClass(classId, meta);
       }
-      deps.linkClassOnlyPendingEnrollmentsToStagedSessions?.(classId);
+      deps.linkClassOnlyPendingEnrollmentsToStagedSessions?.(classId, clean(row?.studentId));
       deps.refreshScheduleViewWithHolidays?.();
       deps.syncPartialModalFromTimelineDrafts?.();
     }

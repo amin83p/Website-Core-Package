@@ -102,10 +102,20 @@ test('master schedule viewer wires enroll students rail handler', () => {
   assert.match(enroll, /btn_scheduleEnrollQueueTpsaStage/);
   assert.match(viewer, /openTeacherAvailabilityTpsaStageFlow/);
   assert.match(staging, /tpsaAvailabilityDates/);
-  assert.match(viewer, /linkClassOnlyPendingEnrollmentsToStagedSessions/);
+  assert.match(viewer, /linkClassOnlyPendingEnrollmentsToStagedSessions\(classId, studentId/);
+  assert.match(enroll, /linkClassOnlyPendingEnrollmentsToStagedSessions\?\.\(classId, clean\(row\?\.studentId\)\)/);
   assert.match(viewer, /countActivePersonDraftSessions[\s\S]*installMasterScheduleEnrollStudents/);
   assert.doesNotMatch(enroll, /Select at least two class sessions/);
   assert.match(viewer, /applyScheduleSessionChangesInView[\s\S]*installMasterScheduleEnrollStudents/);
+});
+
+test('attach sessions reconciles sibling one-on-one enrollment marks', () => {
+  const serviceSource = read('MVC/services/school/scheduleEnrollStudentsService.js');
+  const alignmentSource = read('MVC/services/school/rollingEnrollmentSessionAlignmentService.js');
+  const engineSource = read('MVC/services/school/rollingEnrollmentEngineService.js');
+  assert.match(serviceSource, /reconcileOneOnOneSiblingSessionMarks/);
+  assert.match(alignmentSource, /async function reconcileOneOnOneSiblingSessionMarks/);
+  assert.match(engineSource, /reconcileSiblingOneOnOneSessionMarks/);
 });
 
 test('staging save opens draft work selection modal instead of inline commit', () => {

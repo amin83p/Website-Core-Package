@@ -252,6 +252,10 @@ test('enrollment_excluded session is not expected and is ineligible for rollup d
   );
 });
 
+test('reconcileOneOnOneSiblingSessionMarks is exported from alignment service', () => {
+  assert.equal(typeof rollingAlignmentService.reconcileOneOnOneSiblingSessionMarks, 'function');
+});
+
 test('computeOneOnOneExcludedSessionIds excludes non-selected in-window sessions', () => {
   const sessions = [
     { sessionId: 'SES_A', date: '2026-01-05' },

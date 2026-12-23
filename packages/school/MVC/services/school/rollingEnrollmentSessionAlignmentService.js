@@ -1097,6 +1097,81 @@ async function materializePlannedNaAttendance({ classId, personId, sessionIds = 
   return { updatedCount, sessionIds: targetIds };
 }
 
+async function reconcileOneOnOneSiblingSessionMarks({
+  classId,
+  ownerPeriodId,
+  activeSessionIds = [],
+  reqUser,
+  accessContext
+} = {}) {
+  const classToken = toPublicId(classId);
+  const ownerId = toPublicId(ownerPeriodId);
+  const activeIds = sanitizePlannedNaSessionIds(activeSessionIds);
+  if (!classToken || !ownerId || !activeIds.length) {
+    return { updatedPeriodIds: [], markCount: 0 };
+  }
+
+  const classSessionCapacityService = require('./classSessionCapacityService');
+  const schoolDataService = resolveSchoolDataService();
+  const enrollmentSessionMarksService = require('./enrollmentSessionMarksService');
+  const openStatuses = classEnrollmentSessionApplicabilityService.OPEN_STATUSES;
+
+  const classData = await schoolDataService.getDataById('classes', classToken, reqUser, accessContext);
+  if (!classData || !classSessionCapacityService.isRollingCapacityOneClass(classData)) {
+    return { updatedPeriodIds: [], markCount: 0 };
+  }
+
+  const ownerPeriod = await schoolDataService.getDataById('classEnrollmentPeriods', ownerId, reqUser, accessContext);
+  if (!ownerPeriod || !idsEqual(ownerPeriod?.classId, classToken)) {
+    return { updatedPeriodIds: [], markCount: 0 };
+  }
+
+  let sessions = Array.isArray(classData?.sessions) ? classData.sessions : [];
+  if (!sessions.length) {
+    sessions = await schoolDataService.getClassSessions(classToken, reqUser, accessContext);
+  }
+
+  const periodRows = await schoolDataService.getClassEnrollmentPeriodsByClassId(classToken, reqUser, accessContext);
+  const sessionById = new Map(
+    (Array.isArray(sessions) ? sessions : [])
+      .map((row) => [getSessionId(row), row])
+      .filter(([sessionId]) => Boolean(sessionId))
+  );
+
+  const updatedPeriodIds = [];
+  let markCount = 0;
+  const markOptions = accessContext && typeof accessContext === 'object' ? accessContext : {};
+
+  await Promise.all((Array.isArray(periodRows) ? periodRows : []).map(async (period) => {
+    const periodId = toPublicId(period?.id);
+    if (!periodId || idsEqual(periodId, ownerId)) return;
+    const status = String(period?.status || '').trim().toLowerCase();
+    if (!openStatuses.has(status)) return;
+
+    const excluded = classEnrollmentSessionApplicabilityService.getEnrollmentExcludedSessionIds(period);
+    const toMark = activeIds.filter((sessionId) => {
+      if (excluded.has(sessionId)) return false;
+      const session = sessionById.get(sessionId);
+      if (!session) return false;
+      return classEnrollmentSessionApplicabilityService.periodCoversSession(period, session);
+    });
+    if (!toMark.length) return;
+
+    const changes = toMark.map((sessionId) => ({
+      sessionId,
+      action: 'mark_na',
+      note: 'Session assigned to another one-on-one enrollment in this class.',
+      locked: true
+    }));
+
+    await enrollmentSessionMarksService.applySessionMarks(periodId, changes, reqUser, markOptions);
+    updatedPeriodIds.push(periodId);
+    markCount += toMark.length;
+  }));
+
+  return { updatedPeriodIds, markCount };
+}
+
 function parsePlannedNaSessionIdsFromBody(body = {}) {
   const raw = body?.plannedNotApplicableSessionIds ?? body?.plannedNaSessionIds ?? [];
   if (Array.isArray(raw)) return sanitizePlannedNaSessionIds(raw);
@@ -1525,6 +1600,7 @@ module.exports = {
   buildDuplicateClassDateMessage,
   appendBatchSessions,
   materializePlannedNaAttendance,
+  reconcileOneOnOneSiblingSessionMarks,
   removePersonFromExcludedSessionRosters,
   filterSessionsInEnrollmentWindow,
   computeOneOnOneExcludedSessionIds,

@@ -3979,11 +3979,18 @@
   }
 
   function defaultRequestJson(url, method, body) {
-    return fetch(url, {
-      method,
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify(body || {})
-    }).then(async (res) => {
+    const upperMethod = String(method || 'GET').toUpperCase();
+    const mayHaveBody = upperMethod !== 'GET' && upperMethod !== 'HEAD';
+    const init = {
+      method: upperMethod,
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' }
+    };
+    if (mayHaveBody) {
+      init.headers['Content-Type'] = 'application/json';
+      init.body = JSON.stringify(body || {});
+    }
+    return fetch(url, init).then(async (res) => {
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(payload?.message || `Request failed (${res.status})`);
       return payload;

@@ -492,6 +492,51 @@ async function materializeEnrollmentPlannedNa({ classData, period, student, reqU
   });
 }
 
+async function reconcileSiblingOneOnOneSessionMarks({
+  classData,
+  period,
+  normalized,
+  studentEntry = {},
+  reqUser
+} = {}) {
+  if (!classData?.id || !period?.id) return { updatedPeriodIds: [], markCount: 0 };
+  const effectiveType = classSessionCapacityService.resolveEffectiveSessionCapacityType(
+    classData,
+    classEnrollmentPeriodModel.sanitizeSessionCapacityType(
+      period?.sessionCapacityType || normalized?.sessionCapacityType,
+      { defaultValue: 'group' }
+    )
+  );
+  if (effectiveType !== 'one_on_one') return { updatedPeriodIds: [], markCount: 0 };
+
+  let activeIds = rollingEnrollmentSessionAlignmentService.sanitizePlannedNaSessionIds(
+    studentEntry?.unmarkSessionIds || normalized?.unmarkSessionIds || []
+  );
+  if (!activeIds.length) {
+    let sessions = Array.isArray(classData?.sessions) ? classData.sessions : [];
+    if (!sessions.length) {
+      sessions = await schoolDataService.getClassSessions(classData.id, reqUser);
+    }
+    const excluded = new Set(
+      rollingEnrollmentSessionAlignmentService.sanitizePlannedNaSessionIds(
+        period?.plannedNotApplicableSessionIds
+      )
+    );
+    activeIds = rollingEnrollmentSessionAlignmentService
+      .filterSessionsInEnrollmentWindow(sessions, period.startDate, period.endDate)
+      .map((session) => toPublicId(session?.sessionId || session?.id))
+      .filter((sessionId) => sessionId && !excluded.has(sessionId));
+  }
+  if (!activeIds.length) return { updatedPeriodIds: [], markCount: 0 };
+
+  return rollingEnrollmentSessionAlignmentService.reconcileOneOnOneSiblingSessionMarks({
+    classId: classData.id,
+    ownerPeriodId: period.id,
+    activeSessionIds: activeIds,
+    reqUser
+  });
+}
+
 async function materializeEnrollmentSessionUnmarks({
   classData,
   period,
@@ -811,6 +856,13 @@ async function enrollStudentNoCharge({
       normalized,
       reqUser
     });
+    await reconcileSiblingOneOnOneSessionMarks({
+      classData: classAfter,
+      period: createdPeriod,
+      studentEntry,
+      normalized,
+      reqUser
+    });
     await refreshTargetSessionEnrollmentProgress({
       classData: classAfter,
       period: createdPeriod,
@@ -883,6 +935,13 @@ async function applyExistingPlanningEnrollment({
     classData: classAfter,
     period: periodRow,
     student,
+    studentEntry,
+    normalized,
+    reqUser
+  });
+  await reconcileSiblingOneOnOneSessionMarks({
+    classData: classAfter,
+    period: periodRow,
     studentEntry,
     normalized,
     reqUser

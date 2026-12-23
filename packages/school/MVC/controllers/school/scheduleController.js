@@ -2893,7 +2893,17 @@ async function buildEventsForPersonAndRange({
                 ));
                 if (!expectedOnSession) soloStudentApplicable = null;
             }
-            let soloStudentForName = normalizeSoloStudentIdentity(soloStudentApplicable || soloStudentResolved);
+            let soloStudentForName = normalizeSoloStudentIdentity(soloStudentApplicable);
+            if (!soloStudentForName && !rollingApplicability) {
+                soloStudentForName = normalizeSoloStudentIdentity(soloStudentResolved);
+            }
+            if (classIsOneOnOne && expectedPersonIds.size === 1) {
+                const onlyExpectedPersonId = normalizeId(Array.from(expectedPersonIds)[0]);
+                const currentPersonId = normalizeId(soloStudentForName?.soloStudentPersonId);
+                if (currentPersonId && !idsEqual(currentPersonId, onlyExpectedPersonId)) {
+                    soloStudentForName = null;
+                }
+            }
             if (!soloStudentForName && classIsOneOnOne && expectedPersonIds.size >= 1) {
                 soloStudentForName = mergeSoloStudentWithExpectedEnrollmentPerson(
                     null,

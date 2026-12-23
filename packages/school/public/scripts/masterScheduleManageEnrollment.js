@@ -3,6 +3,7 @@
 
   const EMBED_QUERY = 'smEmbed=1&scheduleEmbed=1&autoValidEnrollment=1';
   const MULTI_CLASS_MESSAGE = 'Select saved sessions from a single class, or clear the selection and choose a class.';
+  const ONE_ON_ONE_SCOPE_API = '/school/schedules/api/one-on-one-enrollment/scope';
 
   function installMasterScheduleManageEnrollment(deps) {
     if (!deps || typeof deps !== 'object') return;
@@ -162,37 +163,115 @@
       });
     }
 
-    async function openManageFlow() {
-      const ctx = selectionContext();
-      if (ctx.error === 'mixed') {
-        await deps.uiAlert?.('Clear staged session selections before managing saved enrollments.', 'Manage Enrollment', { icon: 'info' });
-        return;
+    async function postScope(classId, sessionId) {
+      const res = await fetch(ONE_ON_ONE_SCOPE_API, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'X-AJAX-Request': 'true'
+        },
+        body: JSON.stringify({ classId: clean(classId), sessionId: clean(sessionId) })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.status !== 'success') {
+        throw new Error(clean(data.message) || `Request failed (${res.status}).`);
       }
-      if (ctx.error === 'staged') {
-        await deps.uiAlert?.('Save staged sessions before managing enrollments.', 'Manage Enrollment', { icon: 'info' });
-        return;
-      }
-      if (ctx.error === 'insufficient' || !ctx.sessions?.length) {
-        await startManageEnrollmentFromClass();
-        return;
-      }
+      return data.data || null;
+    }
 
-      const classId = resolveSingleClassId(ctx.sessions);
-      if (classId === null) {
-        await deps.uiAlert?.(MULTI_CLASS_MESSAGE, 'Manage Enrollment', { icon: 'info' });
-        return;
+  async function openManageEnrollmentSessionsFromScope(scope) {
+    if (!scope || !clean(scope.periodId)) return false;
+    const openCalendar = typeof deps.openSessionEnrollmentCalendar === 'function'
+      ? deps.openSessionEnrollmentCalendar
+      : null;
+    const calendarApi = global.SessionEnrollmentCalendarModal;
+    if (!openCalendar && typeof calendarApi?.open !== 'function') return false;
+    const payload = {
+      mode: 'manageEnrollmentSessions',
+      periodId: clean(scope.periodId),
+      classId: clean(scope.classId),
+      classLabel: clean(scope.classTitle) || clean(scope.classId),
+      studentId: clean(scope.studentId),
+      studentLabel: clean(scope.studentLabel) || clean(scope.studentId),
+      startDate: clean(scope.enrollmentStartDate),
+      endDate: clean(scope.enrollmentEndDate),
+      cycleEndDate: clean(scope.cycleEndDate) || clean(scope.enrollmentEndDate),
+      targetSessionCount: Number(scope.targetSessionCount || 0),
+      targetHours: Number(scope.targetHours || 0),
+      anchorDate: clean(scope.sessionDate) || clean(scope.enrollmentStartDate),
+      onMarksChanged: async () => {
+        if (typeof deps.refreshScheduleAfterEnrollmentChange === 'function') {
+          await deps.refreshScheduleAfterEnrollmentChange();
+        }
       }
-      if (!classId) {
-        await deps.uiAlert?.('Select at least one saved class session.', 'Manage Enrollment', { icon: 'info' });
-        return;
-      }
+    };
+    if (openCalendar) {
+      return openCalendar(payload);
+    }
+    calendarApi.open(payload);
+    return true;
+  }
 
-      try {
-        await openRollingEnrollmentEmbed(classId, 'Rolling enrollment');
-      } catch (error) {
-        await deps.uiAlert?.(error.message || 'Unable to open rolling enrollment.', 'Manage Enrollment', { icon: 'warning' });
+  async function openManageFlow() {
+    const ctx = selectionContext();
+    if (ctx.error === 'mixed') {
+      await deps.uiAlert?.('Clear staged session selections before managing saved enrollments.', 'Manage Enrollment', { icon: 'info' });
+      return;
+    }
+    if (ctx.error === 'staged') {
+      await deps.uiAlert?.('Save staged sessions before managing enrollments.', 'Manage Enrollment', { icon: 'info' });
+      return;
+    }
+    if (ctx.error === 'insufficient' || !ctx.sessions?.length) {
+      await startManageEnrollmentFromClass();
+      return;
+    }
+
+    const classId = resolveSingleClassId(ctx.sessions);
+    if (classId === null) {
+      await deps.uiAlert?.(MULTI_CLASS_MESSAGE, 'Manage Enrollment', { icon: 'info' });
+      return;
+    }
+    if (!classId) {
+      await deps.uiAlert?.('Select at least one saved class session.', 'Manage Enrollment', { icon: 'info' });
+      return;
+    }
+
+    if (ctx.sessions.length === 1 && typeof deps.scheduleEventIsRollingOneOnOneClassSession === 'function') {
+      const events = typeof deps.getSelectedSavedClassSessionEvents === 'function'
+        ? deps.getSelectedSavedClassSessionEvents()
+        : [];
+      const event = Array.isArray(events) ? events[0] : null;
+      if (event && deps.scheduleEventIsRollingOneOnOneClassSession(event)) {
+        const sessionId = clean(event?.sessionId || event?.id);
+        if (sessionId) {
+          const loadingToken = showLoading('Resolving enrollment for session…');
+          try {
+            const scope = await postScope(classId, sessionId);
+            const opened = await openManageEnrollmentSessionsFromScope(scope);
+            hideLoading(loadingToken);
+            if (opened) return;
+          } catch (error) {
+            hideLoading(loadingToken);
+            await deps.uiAlert?.(
+              error.message || 'Unable to resolve enrollment for this session.',
+              'Manage Enrollment',
+              { icon: 'warning' }
+            );
+            return;
+          }
+        }
       }
     }
+
+    try {
+      await openRollingEnrollmentEmbed(classId, 'Rolling enrollment');
+    } catch (error) {
+      await deps.uiAlert?.(error.message || 'Unable to open rolling enrollment.', 'Manage Enrollment', { icon: 'warning' });
+    }
+  }
 
     function bindOnce() {
       if (state.bound) return;

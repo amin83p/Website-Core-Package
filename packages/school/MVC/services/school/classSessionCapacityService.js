@@ -304,19 +304,70 @@ async function resolveSessionOneOnOneContext({
       enrollmentPeriods: rollingEnrollmentPeriods,
       studentToPersonMap
     });
-    const rosterStudentIds = resolveRosterStudentIds(session, studentToPersonMap);
-    const enrollmentContext = buildEnrollmentStudentContext(rosterStudentIds, { studentToPersonMap });
-    let singleStudentId = enrollmentContext.singleStudentId || '';
-    let singleStudentPersonId = enrollmentContext.singleStudentPersonId || '';
-    if (!singleStudentPersonId && rosterStudentIds.size === 1) {
-      singleStudentPersonId = toPublicId(
-        studentToPersonMap.get(Array.from(rosterStudentIds)[0])
+
+    let resolvedStatusMap = statusMap;
+    if (!resolvedStatusMap) {
+      resolvedStatusMap = await sessionStatusPolicyService.getStatusMap(
+        classData?.orgId || activeOrgId,
+        { includeInactive: true }
       );
     }
-    if (!singleStudentId && rosterStudentIds.size === 1) {
-      singleStudentId = Array.from(rosterStudentIds)[0];
+
+    let rollingApplicabilityRow = rollingApplicability;
+    if (!rollingApplicabilityRow && rollingApplicabilityByClassId instanceof Map && classId) {
+      rollingApplicabilityRow = rollingApplicabilityByClassId.get(classId);
     }
-    const applicablePersonIds = new Set(
+    if (!rollingApplicabilityRow && classId) {
+      const sessions = await schoolDataService.getClassSessions(classId, reqUser);
+      const periodRows = Array.isArray(rollingEnrollmentPeriods) ? rollingEnrollmentPeriods : [];
+      rollingApplicabilityRow = await classEnrollmentSessionApplicabilityService.resolveRollingEnrollmentApplicabilityWithLeaves({
+        sessions,
+        periodRows,
+        studentToPersonMap,
+        activeOrgId: classData?.orgId || activeOrgId,
+        orgId: classData?.orgId || activeOrgId,
+        reqUser,
+        allowedStatuses: classEnrollmentSessionApplicabilityService.OPEN_STATUSES,
+        forceNotApplicableSessionKeys: sessionStatusPolicyService.buildForceNotApplicableAttendanceSessionKeys(
+          resolvedStatusMap,
+          sessions
+        )
+      });
+    }
+
+    const applicablePersonIds = resolveSessionEnrollmentPersonIds({
+      classData,
+      session,
+      studentToPersonMap,
+      statusMap: resolvedStatusMap,
+      rollingApplicability: rollingApplicabilityRow,
+      termEnrollmentPersonIds: new Set()
+    });
+
+    let singleStudentPersonId = '';
+    let singleStudentId = '';
+    if (applicablePersonIds.size === 1) {
+      singleStudentPersonId = Array.from(applicablePersonIds)[0];
+      for (const [studentId, mappedPersonId] of studentToPersonMap.entries()) {
+        if (idsEqual(mappedPersonId, singleStudentPersonId)) {
+          singleStudentId = toPublicId(studentId);
+          break;
+        }
+      }
+    }
+
+    const rosterStudentIds = resolveRosterStudentIds(session, studentToPersonMap);
+    if (!singleStudentId) {
+      const enrollmentContext = buildEnrollmentStudentContext(rosterStudentIds, { studentToPersonMap });
+      singleStudentId = enrollmentContext.singleStudentId || '';
+      singleStudentPersonId = enrollmentContext.singleStudentPersonId || '';
+    }
+
+    const enrollmentStudentCount = applicablePersonIds.size > 0
+      ? applicablePersonIds.size
+      : rosterStudentIds.size;
+
+    const resolvedApplicable = applicablePersonIds.size ? applicablePersonIds : new Set(
       Array.from(rosterStudentIds)
         .map((studentId) => toPublicId(studentToPersonMap.get(studentId)))
         .filter(Boolean)
@@ -327,8 +378,8 @@ async function resolveSessionOneOnOneContext({
       classMaxCapacity,
       singleStudentId,
       singleStudentPersonId,
-      applicablePersonIds,
-      enrollmentStudentCount: rosterStudentIds.size
+      applicablePersonIds: resolvedApplicable,
+      enrollmentStudentCount
     };
   }
 

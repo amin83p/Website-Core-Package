@@ -85,11 +85,143 @@ async function getClassSessions(classId, options = {}) {
   return Array.isArray(classRow?.sessions) ? classRow.sessions : [];
 }
 
+function listEnrollmentWindowSessionsForStudent(period, sessions, options = {}) {
+  const periodRow = period && typeof period === 'object' ? period : null;
+  const allSessions = Array.isArray(sessions) ? sessions : [];
+  if (!periodRow) return [];
+  const personId = toPublicId(periodRow.personId);
+  const dateWindow = enrollmentCycleSummaryService.listSessionsInEnrollmentWindow(periodRow, allSessions);
+  const respectEnrollmentExclusions = options.respectEnrollmentExclusions !== false;
+  const excluded = respectEnrollmentExclusions
+    ? classEnrollmentSessionApplicabilityService.getEnrollmentExcludedSessionIds(periodRow)
+    : new Set();
+  return dateWindow.filter((session) => {
+    const sessionId = getSessionId(session);
+    if (!sessionId || excluded.has(sessionId)) return false;
+    if (!personId) return true;
+    const roster = Array.isArray(session?.roster) ? session.roster : [];
+    return roster.some((row) => idsEqual(row?.personId, personId));
+  });
+}
+
+async function listSessionsAssignedToEnrollmentPeriod(period, sessions, options = {}) {
+  const periodRow = period && typeof period === 'object' ? period : null;
+  const allSessions = Array.isArray(sessions) ? sessions : [];
+  if (!periodRow) return [];
+  const personId = toPublicId(periodRow.personId);
+  const studentId = toPublicId(periodRow.studentId);
+  const activeOrgId = toPublicId(periodRow.orgId || options.activeOrgId || '');
+  const statusMap = options.statusMap
+    || await sessionStatusPolicyService.getStatusMap(activeOrgId, { includeInactive: true });
+  const studentToPersonMap = options.studentToPersonMap instanceof Map
+    ? options.studentToPersonMap
+    : new Map();
+  if (studentId && personId && !studentToPersonMap.has(studentId)) {
+    studentToPersonMap.set(studentId, personId);
+  }
+
+  const applicabilityService = classEnrollmentSessionApplicabilityService;
+  const enrollmentStartDate = applicabilityService.normalizeDateOnly(periodRow.startDate);
+  const effectiveEndDate = applicabilityService.periodEffectiveEndDate(periodRow);
+  const listed = rollingEnrollmentSessionAlignmentService.listSessionsInWindow({
+    sessions: allSessions,
+    startDate: enrollmentStartDate,
+    endDate: effectiveEndDate,
+    statusMap
+  });
+  const occupied = rollingEnrollmentSessionAlignmentService.resolveOccupiedSessionIdsFromSessions(allSessions, {
+    excludePersonId: personId
+  });
+  const excluded = applicabilityService.getEnrollmentExcludedSessionIds(periodRow);
+  const candidates = listed.countableSessions.filter(({ sessionId }) => (
+    sessionId && !occupied.has(sessionId) && !excluded.has(sessionId)
+  ));
+  const sessionById = new Map(
+    allSessions
+      .map((row) => [getSessionId(row), row])
+      .filter(([sessionId]) => Boolean(sessionId))
+  );
+  const applicability = applicabilityService.resolveRollingEnrollmentApplicability({
+    sessions: candidates.map(({ sessionId }) => sessionById.get(sessionId)).filter(Boolean),
+    periodRows: [periodRow],
+    studentToPersonMap,
+    allowedStatuses: applicabilityService.OPEN_STATUSES
+  });
+  const eligible = personId
+    ? candidates.filter(({ sessionId }) => {
+      const session = sessionById.get(sessionId);
+      if (!session) return false;
+      return applicabilityService.getApplicabilityState(
+        applicability.stateByKey,
+        personId,
+        session,
+        sessionId
+      )?.expected === true;
+    })
+    : candidates;
+  const hourTarget = applicabilityService.normalizeTargetHours(periodRow.targetHours);
+  const sessionTarget = applicabilityService.normalizeTargetSessionCount(periodRow.targetSessionCount);
+  const allocation = hourTarget || sessionTarget
+    ? rollingEnrollmentSessionAlignmentService.computeOneOnOneUnmarkSessionIdsForCap({
+      sessions: eligible.map(({ sessionId }) => sessionById.get(sessionId)).filter(Boolean),
+      startDate: enrollmentStartDate,
+      endDate: effectiveEndDate,
+      targetHours: hourTarget,
+      targetSessionCount: sessionTarget,
+      statusMap,
+      occupiedSessionIds: occupied
+    })
+    : null;
+  const applyCapAllocation = options.applyCapAllocation === true;
+  const allocatedIds = allocation ? new Set(allocation.sessionIds) : null;
+  let eligibleRows = applyCapAllocation && allocatedIds
+    ? eligible.filter(({ sessionId }) => allocatedIds.has(sessionId))
+    : eligible;
+  if (!eligibleRows.length) {
+    const dateWindow = enrollmentCycleSummaryService.listSessionsInEnrollmentWindow(periodRow, allSessions);
+    const fallbackApplicability = applicabilityService.resolveRollingEnrollmentApplicability({
+      sessions: dateWindow,
+      periodRows: [periodRow],
+      studentToPersonMap,
+      allowedStatuses: applicabilityService.OPEN_STATUSES
+    });
+    eligibleRows = dateWindow
+      .map((session) => ({ sessionId: getSessionId(session), session }))
+      .filter(({ sessionId, session }) => {
+        if (!sessionId || occupied.has(sessionId) || excluded.has(sessionId)) return false;
+        if (!personId) return true;
+        const roster = Array.isArray(session?.roster) ? session.roster : [];
+        const onRoster = roster.some((row) => idsEqual(row?.personId, personId));
+        const state = applicabilityService.getApplicabilityState(
+          fallbackApplicability.stateByKey,
+          personId,
+          session,
+          sessionId
+        );
+        return onRoster || state?.expected === true;
+      });
+  }
+  return eligibleRows
+    .map(({ sessionId }) => sessionById.get(sessionId))
+    .filter(Boolean)
+    .sort((left, right) => {
+      const leftDate = normalizeDateOnly(left?.date || left?.sessionDate);
+      const rightDate = normalizeDateOnly(right?.date || right?.sessionDate);
+      if (leftDate !== rightDate) return leftDate.localeCompare(rightDate);
+      const leftStart = String(left?.startTime || left?.start || '').trim();
+      const rightStart = String(right?.startTime || right?.start || '').trim();
+      return leftStart.localeCompare(rightStart);
+    });
+}
+
 async function buildSessionWindowPayload(periodId, options = {}) {
   const period = await getPeriodOrThrow(periodId, options);
   const sessions = await getClassSessions(period.classId, options);
   const marksMap = getMarksMap(period);
-  const windowSessions = enrollmentCycleSummaryService.listSessionsInEnrollmentWindow(period, sessions);
+  const windowSessions = await listSessionsAssignedToEnrollmentPeriod(period, sessions, {
+    ...options,
+    applyCapAllocation: true
+  });
   const personId = toPublicId(period.personId);
 
   const rows = windowSessions.map((session) => {
@@ -133,10 +265,11 @@ async function applySessionMarks(periodId, changes = [], requestingUser = null, 
   const actor = resolveActor(requestingUser);
   const marksMap = getMarksMap(period);
   const sessions = await getClassSessions(period.classId, options);
+  const markWindowSessions = listEnrollmentWindowSessionsForStudent(period, sessions, {
+    respectEnrollmentExclusions: false
+  });
   const windowIds = new Set(
-    enrollmentCycleSummaryService.listSessionsInEnrollmentWindow(period, sessions)
-      .map((session) => getSessionId(session))
-      .filter(Boolean)
+    markWindowSessions.map((session) => getSessionId(session)).filter(Boolean)
   );
 
   (Array.isArray(changes) ? changes : []).forEach((change) => {
@@ -163,7 +296,7 @@ async function applySessionMarks(periodId, changes = [], requestingUser = null, 
   const marks = marksArrayFromMap(marksMap);
   const plannedIds = syncPlannedNaIds(marks);
 
-  const windowSessions = enrollmentCycleSummaryService.listSessionsInEnrollmentWindow(period, sessions);
+  const windowSessions = markWindowSessions;
   const countableSessions = windowSessions.map((session) => {
     const sessionId = getSessionId(session);
     return {
@@ -356,6 +489,7 @@ function __resetDependenciesForTest() {
 
 module.exports = {
   buildSessionWindowPayload,
+  listSessionsAssignedToEnrollmentPeriod,
   applySessionMarks,
   clearRosterNaForSessions,
   findLockedEnrollmentNaMark,

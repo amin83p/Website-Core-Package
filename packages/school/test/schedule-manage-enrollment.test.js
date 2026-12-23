@@ -302,6 +302,10 @@ test('manage enrollment opens rolling enrollment iframe from the admin rail only
   assert.match(script, /openScheduleClassPickerForEnroll/);
   assert.match(script, /autoNewEnrollment=1/);
   assert.match(script, /openMasterScheduleRollingEnrollmentEmbed/);
+  assert.match(script, /one-on-one-enrollment\/scope/);
+  assert.match(script, /manageEnrollmentSessions/);
+  assert.match(viewer, /scheduleEventIsRollingOneOnOneClassSession/);
+  assert.match(viewer, /openSessionEnrollmentCalendar/);
   assert.doesNotMatch(script, /manage-enrollments\/list/);
 
   const contextMenu = read('MVC/views/school/schedule/partials/personScheduleSessionContextMenuAdmin.ejs');

@@ -29,6 +29,14 @@ function period(overrides = {}) {
   };
 }
 
+function testStatusPolicyService(overrides = {}) {
+  return {
+    getStatusMap: async () => new Map(),
+    buildForceNotApplicableAttendanceSessionKeys: () => new Set(),
+    ...overrides
+  };
+}
+
 test('buildEnrollmentScope selects first applicable session through cap', async (t) => {
   const sessions = [
     { sessionId: 'SES_MAY', date: '2026-05-28', startTime: '09:00', endTime: '10:00', roster: [{ personId: 'PER_STU' }] },
@@ -37,9 +45,7 @@ test('buildEnrollmentScope selects first applicable session through cap', async 
     { sessionId: 'SES_JUN15', date: '2026-06-15', startTime: '09:00', endTime: '10:00', roster: [] }
   ];
   adjustService.__setDependenciesForTest({
-    sessionStatusPolicyService: {
-      getStatusMap: async () => new Map()
-    }
+    sessionStatusPolicyService: testStatusPolicyService()
   });
   t.after(() => adjustService.__resetDependenciesForTest());
   const scope = await adjustService.buildEnrollmentScope({
@@ -74,7 +80,7 @@ test('one-on-one scope returns the full date-based enrollment through the scope 
   ];
   const classData = { id: 'CLS_1', registrationMode: 'rolling', enrollment: { maxCapacity: 1 } };
   adjustService.__setDependenciesForTest({
-    sessionStatusPolicyService: { getStatusMap: async () => new Map() },
+    sessionStatusPolicyService: testStatusPolicyService(),
     scheduleSessionContextService: { loadSessionContext: async () => ({
       activeOrgId: 'ORG_1', classData, session: enrolled[0], sessions,
       studentToPersonMap: new Map([['STU_1', 'PER_STU']])
@@ -98,7 +104,7 @@ test('one-on-one scope returns the full date-based enrollment through the scope 
 });
 
 test('capped one-on-one scope counts eligible sessions beyond an informational end date', async (t) => {
-  adjustService.__setDependenciesForTest({ sessionStatusPolicyService: { getStatusMap: async () => new Map() } });
+  adjustService.__setDependenciesForTest({ sessionStatusPolicyService: testStatusPolicyService() });
   t.after(() => adjustService.__resetDependenciesForTest());
   const input = period({ endDate: '2026-06-02', targetSessionCount: 2, plannedNotApplicableSessionIds: ['EXCLUDED'] });
   const sessions = [
@@ -464,6 +470,7 @@ test('buildTransferPreview scopes enrollment move preview to one period', async 
     targetClassId: 'CLS_TARGET',
     periodId: 'PER_1',
     targetEnrollmentStartDate: '2026-06-08',
+    startTime: '10:00',
     studentLabel: 'Known Student',
     sessions: [{ sessionId: 'SES_JUN8', date: '2026-06-08' }],
     reqUser: { id: 'USER_1' }
@@ -475,6 +482,41 @@ test('buildTransferPreview scopes enrollment move preview to one period', async 
   assert.deepEqual(preview.transferSessionIds, ['SES_JUN8']);
 });
 
+test('buildTransferPreview requires class start time and forwards it to move preview', async (t) => {
+  let captured = null;
+  adjustService.__setDependenciesForTest({
+    scheduleMoveSessionsService: {
+      parseSelectedSessionIds: () => ['SES_JUN8'],
+      buildMovePreview: async (input) => {
+        captured = input;
+        return {
+          canContinue: true,
+          transferSessionCount: 1,
+          transferSessionIds: ['SES_JUN8']
+        };
+      }
+    }
+  });
+  t.after(() => adjustService.__resetDependenciesForTest());
+
+  const base = {
+    classId: 'CLS_SOURCE',
+    targetClassId: 'CLS_TARGET',
+    periodId: 'PER_1',
+    targetEnrollmentStartDate: '2026-06-08',
+    sessions: [{ sessionId: 'SES_JUN8', date: '2026-06-08' }],
+    reqUser: { id: 'USER_1' }
+  };
+
+  await assert.rejects(
+    adjustService.buildTransferPreview(base),
+    (error) => error.message.includes('Class start time is required')
+  );
+
+  await adjustService.buildTransferPreview({ ...base, startTime: '10:30' });
+  assert.equal(captured?.startTime, '10:30');
+});
+
 test('transfer preview calendar uses enrollment validity and sessions being moved only', () => {
   const js = read('public/scripts/masterScheduleOneOnOneEnrollmentAdjust.js');
   assert.match(js, /existingEvents:\s*\[\]/);
@@ -482,6 +524,7 @@ test('transfer preview calendar uses enrollment validity and sessions being move
   assert.match(js, /partialAllClassesReview:\s*false/);
   assert.match(js, /one-on-one-enrollment\/transfer\/preview/);
   assert.match(js, /one-on-one-enrollment\/transfer\/apply/);
+  assert.match(js, /startTime:\s*transferStartTimeInputValue\(\)/);
   const calendarJs = read('public/scripts/sessionEnrollmentCalendarModal.js');
   assert.match(calendarJs, /enrollmentTransferPreview/);
   assert.match(calendarJs, /transferValidityStart/);
@@ -500,8 +543,86 @@ test('classifyMoveEnrollments honors targetEnrollmentStartDate override', () => 
   assert.equal(rows[0].closeDate, '2026-06-14');
 });
 
+test('scope resolves student when two one-on-one enrollments share class dates', async (t) => {
+  const sessions = [
+    {
+      sessionId: 'SES_A',
+      date: '2026-06-01',
+      startTime: '09:00',
+      endTime: '10:00',
+      roster: [{ personId: 'PER_A', attendance: 'present' }]
+    },
+    {
+      sessionId: 'SES_B',
+      date: '2026-06-08',
+      startTime: '09:00',
+      endTime: '10:00',
+      roster: [{ personId: 'PER_B', attendance: 'present' }]
+    }
+  ];
+  const classData = { id: 'CLS_MULTI', registrationMode: 'rolling', enrollment: { maxCapacity: 1 }, orgId: 'ORG_1' };
+  const periodRows = [
+    period({
+      id: 'PER_A',
+      studentId: 'STU_A',
+      personId: 'PER_A',
+      startDate: '2026-06-01',
+      endDate: '2026-06-30',
+      targetSessionCount: 1,
+      plannedNotApplicableSessionIds: ['SES_B']
+    }),
+    period({
+      id: 'PER_B',
+      studentId: 'STU_B',
+      personId: 'PER_B',
+      startDate: '2026-06-01',
+      endDate: '2026-06-30',
+      targetSessionCount: 1,
+      plannedNotApplicableSessionIds: ['SES_A']
+    })
+  ];
+  const ctxFactory = (anchorSession) => ({
+    activeOrgId: 'ORG_1',
+    classData,
+    session: anchorSession,
+    sessions,
+    studentToPersonMap: new Map([['STU_A', 'PER_A'], ['STU_B', 'PER_B']])
+  });
+  adjustService.__setDependenciesForTest({
+    sessionStatusPolicyService: testStatusPolicyService(),
+    scheduleSessionContextService: {
+      loadSessionContext: async (_classId, sessionId) => {
+        const session = sessions.find((row) => row.sessionId === sessionId) || sessions[0];
+        return ctxFactory(session);
+      }
+    },
+    schoolDataService: {
+      getClassEnrollmentPeriodsByClassId: async () => periodRows,
+      getDataById: async () => ({ displayName: 'Student' })
+    }
+  });
+  t.after(() => adjustService.__resetDependenciesForTest());
+
+  const scopeA = await adjustService.buildEnrollmentScopePayload({
+    classId: classData.id,
+    sessionId: 'SES_A'
+  });
+  assert.equal(scopeA.studentId, 'STU_A');
+  assert.equal(scopeA.periodId, 'PER_A');
+  assert.equal(scopeA.clickedSessionInScope, true);
+
+  const scopeB = await adjustService.buildEnrollmentScopePayload({
+    classId: classData.id,
+    sessionId: 'SES_B'
+  });
+  assert.equal(scopeB.studentId, 'STU_B');
+  assert.equal(scopeB.periodId, 'PER_B');
+});
+
 test('adjust enrollment scope panel includes delete action', () => {
   const view = read('MVC/views/school/schedule/partials/scheduleOneOnOneEnrollmentAdjustModal.ejs');
+  assert.match(view, /scheduleOneOnOneAdjustTransferStartTime/);
+  assert.match(view, /Manage sessions/);
   const calendar = read('MVC/views/school/partials/sessionEnrollmentCalendarModal.ejs');
   assert.match(view, /btn_scheduleOneOnOneAdjustDeleteEnrollment/);
   assert.match(calendar, /btn_sessionEnrollmentDeleteReviewConfirm/);
@@ -521,6 +642,113 @@ test('adjust enrollment shift panel uses shared stage modal entry points', () =>
   assert.doesNotMatch(view, /btn_scheduleOneOnOneAdjustViewShiftPreview/);
   assert.doesNotMatch(view, /scheduleOneOnOneAdjustShiftPreviewTableWrap/);
   assert.match(scripts, /sessionEnrollmentStageModal\.js/);
+});
+
+test('shift-start preview does not block on sibling enrollment date overlap for in-scope sessions', async (t) => {
+  const classData = {
+    id: 'CLS_1',
+    orgId: 'ORG_1',
+    registrationMode: 'rolling',
+    cycleStartDate: '2027-01-01',
+    cycleEndDate: '2027-12-31',
+    enrollment: { maxCapacity: 1 }
+  };
+  const periodA = period({
+    id: 'PER_A',
+    studentId: 'STU_A',
+    orgId: 'ORG_1',
+    classId: 'CLS_1',
+    startDate: '2027-01-01',
+    endDate: '2027-03-31',
+    targetSessionCount: 4
+  });
+  const periodB = period({
+    id: 'PER_B',
+    studentId: 'STU_B',
+    orgId: 'ORG_1',
+    classId: 'CLS_1',
+    startDate: '2027-01-01',
+    endDate: '2027-03-31',
+    targetSessionCount: 4
+  });
+  const sessions = [
+    {
+      sessionId: 'SES_A1',
+      date: '2027-01-04',
+      startTime: '11:00',
+      endTime: '14:00',
+      status: 'scheduled',
+      roster: [{ personId: 'PER_A' }]
+    },
+    {
+      sessionId: 'SES_A2',
+      date: '2027-01-06',
+      startTime: '11:00',
+      endTime: '14:00',
+      status: 'scheduled',
+      roster: [{ personId: 'PER_A' }]
+    },
+    {
+      sessionId: 'SES_B1',
+      date: '2027-01-04',
+      startTime: '15:00',
+      endTime: '16:00',
+      status: 'scheduled',
+      roster: [{ personId: 'PER_B' }]
+    }
+  ];
+  adjustService.__setDependenciesForTest({
+    scheduleSessionContextService: {
+      loadSessionContext: async (_classId, sessionId) => ({
+        classData,
+        activeOrgId: classData.orgId,
+        sessions: structuredClone(sessions),
+        session: structuredClone(sessions.find((row) => row.sessionId === sessionId)),
+        studentToPersonMap: new Map([['STU_A', 'PER_A'], ['STU_B', 'PER_B']]),
+        personById: new Map(),
+        studentRows: [
+          { id: 'STU_A', personId: 'PER_A' },
+          { id: 'STU_B', personId: 'PER_B' }
+        ]
+      })
+    },
+    classSessionCapacityService: capacityService,
+    sessionStatusPolicyService: {
+      ...statusPolicy,
+      getStatusMap: async () => new Map()
+    },
+    schoolDataService: {
+      fetchAllData: async () => [],
+      getClassSessions: async () => structuredClone(sessions),
+      getClassEnrollmentPeriodsByClassId: async () => [structuredClone(periodA), structuredClone(periodB)]
+    },
+    sessionManagementService: {
+      ...managementService,
+      assertSessionScheduleUpdateAllowed: async () => {},
+      assertSessionCanDeleteOrThrow: async () => {}
+    },
+    sessionConflictDetectionService: { evaluateEnrollmentGapBatchConflicts: async () => ({ allConflicts: [] }) },
+    classEnrollmentPeriodService: { updatePeriod: async () => structuredClone(periodA) },
+    schoolIndexService: { rebuildIndexesForClass: async () => {} }
+  });
+  t.after(() => adjustService.__resetDependenciesForTest());
+
+  const preview = await adjustService.buildShiftStartPreview({
+    classId: classData.id,
+    periodId: periodA.id,
+    anchorSessionId: 'SES_A1',
+    newStartDate: '2027-01-01',
+    startTime: '10:00',
+    durationMinutes: 180,
+    weekdays: [1, 3],
+    cap: { type: 'sessions', value: 4 },
+    canDeleteSessions: true
+  });
+
+  const ownership = (preview.blockers || []).filter((row) => row.code === 'OWNERSHIP_CONFLICT');
+  const overlap = (preview.blockers || []).filter((row) => row.code === 'OVERLAPPING_ENROLLMENT');
+  assert.equal(ownership.length, 0, JSON.stringify(preview.blockers));
+  assert.equal(overlap.length, 0, JSON.stringify(preview.blockers));
 });
 
 test('mapOneOnOneShiftFormToApi builds shift-start payload', () => {
@@ -650,6 +878,28 @@ test('schedule reviews share Week and List cards and preserve each entry pointâ€
     setTimeout: (callback) => callback(),
     fetch: async (url, options) => {
       if (url.startsWith('/school/holidays/api/range')) return { ok: true, json: async () => ({ holidays: [] }) };
+      if (String(url).includes('/session-window')) {
+        return {
+          ok: true,
+          json: async () => ({
+            status: 'success',
+            data: {
+              startDate: '2026-06-01',
+              endDate: '2026-06-30',
+              targetSessionCount: 3,
+              targetHours: 0,
+              sessions: rows.map((row) => ({
+                sessionId: row.sessionId,
+                date: row.date,
+                startTime: row.startTime,
+                endTime: row.endTime,
+                attendance: 'present',
+                marked: false
+              }))
+            }
+          })
+        };
+      }
       const body = JSON.parse(options.body);
       requests.push({ url, body });
       if (body.sessionId === 'FAIL') {
@@ -658,8 +908,17 @@ test('schedule reviews share Week and List cards and preserve each entry pointâ€
       const sessions = body.sessionId === 'EMPTY' ? [] : rows;
       return { ok: true, json: async () => ({ status: 'success', data: {
         studentLabel: 'Sample Student', classTitle: 'One-on-one English', classId: body.classId,
-        enrollmentStartDate: '2026-06-01', enrollmentEndDate: '2026-06-03', sessionsInScope: sessions,
-        firstSessionInScope: sessions[0], lastSessionInScope: sessions.at(-1)
+        periodId: body.sessionId === 'EMPTY' ? '' : 'PER_1',
+        studentId: 'STU_1',
+        sessionId: body.sessionId,
+        sessionDate: '2026-06-01',
+        enrollmentStartDate: '2026-06-01', enrollmentEndDate: '2026-06-30',
+        cycleEndDate: '2026-06-30',
+        targetSessionCount: 3,
+        targetHours: 0,
+        sessionsInScope: sessions,
+        firstSessionInScope: sessions[0], lastSessionInScope: sessions.at(-1),
+        clickedSessionInScope: true
       } }) };
     }
   });
@@ -712,38 +971,20 @@ test('schedule reviews share Week and List cards and preserve each entry pointâ€
   assert.equal(viewButton.disabled, false);
 
   viewButton.click();
+  await flushEvents();
   assert.equal(scheduleModal.classList.contains('show'), false);
   assert.equal(sharedModal.classList.contains('show'), true);
-  assert.equal(calendarDialog.classList.contains('session-enrollment-calendar-dialog--class-schedule-review'), true);
-  assert.equal(weekView.getAttribute('aria-pressed'), 'true');
-  assert.equal(viewModeGroup.classList.contains('d-none'), false);
-  assert.equal(timelineView.classList.contains('d-none'), true);
-  assert.equal(calendar.classList.contains('session-cal-four-week-quad'), true);
-  assert.equal(elements.sessionEnrollmentCalendarModalTitle.textContent, 'Enrollment sessions');
-  assert.match(summary.textContent, /^3 sessions/);
+  assert.equal(elements.sessionEnrollmentCalendarModalTitle.textContent, 'Manage enrollment sessions');
   assert.equal(save.classList.contains('d-none'), true);
   assert.equal(clear.classList.contains('d-none'), true);
-  assert.equal((calendar.innerHTML.match(/class="session-cal-positioned-session/g) || []).length, 3);
-  assert.match(calendar.innerHTML, /data-timeline-end-hour="24"/);
-  assert.match(calendar.innerHTML, /is-partial-class-review-compact is-review-read-only/);
-  assert.match(calendar.innerHTML, /11:30â€“11:55/);
-  assert.doesNotMatch(calendar.innerHTML, /data-session-id|data-selectable|data-session-kind="staged"/);
-  calendar.dispatch('click');
-  calendar.dispatch('contextmenu');
-  clear.click();
-  save.click();
-  assert.match(summary.textContent, /^3 sessions/);
-  assert.equal(sharedModal.classList.contains('show'), true);
-
-  listView.click();
-  assert.equal(listView.getAttribute('aria-pressed'), 'true');
-  assert.equal((calendar.innerHTML.match(/session-cal-class-review-list-card/g) || []).length, 3);
   modalFor(sharedModal).hide();
+  await flushEvents();
   assert.equal(scheduleModal.classList.contains('show'), true);
   assert.equal(activeElement, 'btn_scheduleOneOnOneAdjustViewSessions');
-  assert.deepEqual(requests, [{
+  assert.ok(requests.length >= 1);
+  assert.deepEqual(requests[0], {
     url: '/school/schedules/api/one-on-one-enrollment/scope', body: { classId: 'CLASS1', sessionId: 'SES_1' }
-  }]);
+  });
 
   window.openOneOnOneEnrollmentAdjustForSession({ classId: 'CLASS2', sessionId: 'EMPTY' });
   await flushEvents();

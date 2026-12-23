@@ -1875,13 +1875,61 @@ async function buildEnrichedSessionRosterForMutation({
         ? rosterResolution.periodRows
         : (Array.isArray(prefetchedPeriodRows) ? prefetchedPeriodRows : []);
 
+    const statusMapForSession = prefetchedStatusMap
+        || await sessionStatusPolicyService.getStatusMap(orgId, { includeInactive: true });
+
+    if (
+        getClassRegistrationModeKey(classData) === 'rolling'
+        && classSessionCapacityService.isRollingCapacityOneClass(classData)
+    ) {
+        const studentToPersonMapForCap = new Map(
+            (Array.isArray(students) ? students : [])
+                .map((row) => [toPublicId(row?.id), cleanPersonId(row?.personId)])
+                .filter(([studentId, personId]) => Boolean(studentId && personId))
+        );
+        const sessionsForForceNa = Array.isArray(prefetchedSessions) && prefetchedSessions.length
+            ? prefetchedSessions
+            : [workingSession];
+        const forceKeysForOpen = sessionStatusPolicyService.buildForceNotApplicableAttendanceSessionKeys(
+            statusMapForSession,
+            sessionsForForceNa
+        );
+        const openApplicability = classEnrollmentSessionApplicabilityService.resolveRollingEnrollmentApplicability({
+            sessions: [workingSession],
+            periodRows,
+            studentToPersonMap: studentToPersonMapForCap,
+            activeOrgId: orgId,
+            allowedStatuses: classEnrollmentSessionApplicabilityService.OPEN_STATUSES,
+            forceNotApplicableSessionKeys: forceKeysForOpen
+        });
+        const expectedOpenPersonIds = new Set();
+        openApplicability.personIds.forEach((personId) => {
+            const state = classEnrollmentSessionApplicabilityService.getApplicabilityState(
+                openApplicability.stateByKey,
+                personId,
+                workingSession,
+                workingSession?.sessionId || workingSession?.id
+            );
+            if (state?.expected === true) {
+                expectedOpenPersonIds.add(cleanPersonId(personId));
+            }
+        });
+        if (expectedOpenPersonIds.size > 0) {
+            [...activePersonIds].forEach((pid) => {
+                if (!expectedOpenPersonIds.has(pid)) activePersonIds.delete(pid);
+            });
+            [...activeApplicabilityByPersonId.keys()].forEach((pid) => {
+                if (!expectedOpenPersonIds.has(pid)) activeApplicabilityByPersonId.delete(pid);
+            });
+        }
+    }
+
     if (getClassRegistrationModeKey(classData) === 'rolling') {
         workingSession.roster = workingSession.roster.filter((row) => {
             const pid = cleanPersonId(row?.personId);
             return pid && activePersonIds.has(pid);
         });
     }
-    const statusMapForSession = await sessionStatusPolicyService.getStatusMap(orgId, { includeInactive: true });
     const forceSessionNotApplicable = sessionStatusPolicyService.shouldForceNotApplicableAttendanceByMap(statusMapForSession, {
         status: workingSession?.status,
         notes: workingSession?.notes

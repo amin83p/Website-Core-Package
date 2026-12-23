@@ -79,6 +79,10 @@ test('person schedule includes bulk select modal and saved context Select action
   assert.match(view, /name="scheduleSessionBulkSelectMode"/);
   assert.match(view, /scheduleSessionBulkSelectModeCount/);
   assert.match(view, /scheduleSessionBulkSelectModeDate/);
+  assert.match(view, /scheduleSessionBulkSelectModeEnrollment/);
+  assert.match(view, /scheduleSessionBulkSelectEnrollmentPanel/);
+  assert.match(view, /scheduleSessionBulkSelectEnrollmentActionAll/);
+  assert.match(view, /scheduleSessionBulkSelectEnrollmentFromDate/);
   assert.match(view, /data-bulk-select-weekday/);
   assert.match(view, /scheduleSessionBulkSelectWeekdays/);
 });
@@ -105,6 +109,9 @@ test('master schedule viewer wires bulk select helpers and staging dep', () => {
   assert.match(source, /readBulkSelectWeekdays/);
   assert.match(source, /normalizeBulkSelectWeekdays/);
   assert.match(source, /selectionMode/);
+  assert.match(source, /collectMatchingSessionsForEnrollmentBulkSelect/);
+  assert.match(source, /loadBulkSelectEnrollmentScope/);
+  assert.match(source, /one-on-one-enrollment\/scope/);
 });
 
 test('bulk select apply expands view range without clearing selection via dedicated helpers', () => {

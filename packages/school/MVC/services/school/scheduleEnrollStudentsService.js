@@ -414,6 +414,14 @@ async function attachSessionsToEnrollmentPeriod({
     reqUser
   );
 
+  await rollingEnrollmentSessionAlignmentService.reconcileOneOnOneSiblingSessionMarks({
+    classId: classData.id,
+    ownerPeriodId: normalizedPeriodId,
+    activeSessionIds: activeIds,
+    reqUser,
+    accessContext
+  });
+
   return {
     periodId: normalizedPeriodId,
     attachedSessionIds: activeIds,

@@ -30,8 +30,32 @@
               <input class="form-check-input" type="radio" name="scheduleSessionBulkSelectMode" id="scheduleSessionBulkSelectModeDate" value="date">
               <label class="form-check-label" for="scheduleSessionBulkSelectModeDate">Up to date</label>
             </div>
+            <div class="form-check d-none" id="scheduleSessionBulkSelectEnrollmentOption">
+              <input class="form-check-input" type="radio" name="scheduleSessionBulkSelectMode" id="scheduleSessionBulkSelectModeEnrollment" value="enrollment">
+              <label class="form-check-label" for="scheduleSessionBulkSelectModeEnrollment">Enrollment</label>
+            </div>
           </div>
         </div>
+        <div id="scheduleSessionBulkSelectEnrollmentPanel" class="mb-3 d-none">
+          <div class="small mb-2 p-2 rounded border bg-light" id="scheduleSessionBulkSelectEnrollmentSummaryWrap">
+            <p class="mb-0" id="scheduleSessionBulkSelectEnrollmentSummary">
+              <span class="text-muted">Loading enrollment…</span>
+            </p>
+          </div>
+          <div class="d-flex flex-column gap-2">
+            <div class="form-check">
+              <input class="form-check-input" type="radio" name="scheduleSessionBulkSelectEnrollmentAction" id="scheduleSessionBulkSelectEnrollmentActionAll" value="all" checked>
+              <label class="form-check-label" for="scheduleSessionBulkSelectEnrollmentActionAll">Select all sessions for this enrollment</label>
+            </div>
+            <div class="form-check d-flex flex-wrap align-items-center gap-2">
+              <input class="form-check-input" type="radio" name="scheduleSessionBulkSelectEnrollmentAction" id="scheduleSessionBulkSelectEnrollmentActionFromDate" value="fromDate">
+              <label class="form-check-label mb-0" for="scheduleSessionBulkSelectEnrollmentActionFromDate">Select the sessions from:</label>
+              <input type="date" class="form-control form-control-sm" style="width: auto;" id="scheduleSessionBulkSelectEnrollmentFromDate" aria-label="Enrollment sessions from date" disabled>
+            </div>
+          </div>
+          <p class="small text-muted mb-0 mt-2 d-none" id="scheduleSessionBulkSelectEnrollmentFromCount"></p>
+        </div>
+        <div id="scheduleSessionBulkSelectStandardFields">
         <div class="mb-3">
           <div class="form-label mb-2">Weekdays</div>
           <div class="d-flex flex-wrap gap-1" id="scheduleSessionBulkSelectWeekdays" role="group" aria-label="Weekdays">
@@ -50,6 +74,7 @@
             <label class="form-label" for="scheduleSessionBulkSelectStopDate">Up to date</label>
             <input type="date" class="form-control form-control-sm" id="scheduleSessionBulkSelectStopDate" aria-label="Stop date for selection" disabled>
           </div>
+        </div>
         </div>
         <p class="small text-muted mt-3 mb-0" id="scheduleSessionBulkSelectHelp">Use one option: enter a session count starting from the anchor session, or choose an end date. Only sessions on the selected weekdays are included, until that count is met or that date is reached. Start times must fall within the anchor session&rsquo;s start&ndash;end time.</p>
       </div>

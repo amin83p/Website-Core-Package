@@ -135,63 +135,134 @@ async function loadSessionBundle({ classId, sessionId, reqUser, accessContext })
   return ctx;
 }
 
+function rosterPersonAttendance(session = {}, personId = '') {
+  const roster = Array.isArray(session?.roster) ? session.roster : [];
+  const row = roster.find((entry) => idsEqual(entry?.personId, personId));
+  if (!row) return '';
+  const attendanceMatrixMetricsService = require('./attendanceMatrixMetricsService');
+  return attendanceMatrixMetricsService.normalizeAttendanceStatusForSave(row.attendance, '');
+}
+
 async function resolveStudentAndPeriod({ ctx, session, reqUser, accessContext }) {
-  const sessionDay = sessionDate(session);
+  const applicabilityService = dependencies.classEnrollmentSessionApplicabilityService;
+  const sessionId = sessionIdentity(session);
   const periods = await dependencies.schoolDataService.getClassEnrollmentPeriodsByClassId(
     ctx.classData.id,
     reqUser,
     { accessContext }
   );
-  const oneOnOne = await dependencies.classSessionCapacityService.resolveSessionOneOnOneContext({
-    classData: ctx.classData,
-    session,
-    reqUser,
-    activeOrgId: ctx.activeOrgId,
+  const activeOrgId = String(ctx.activeOrgId || '').trim();
+  const sessions = Array.isArray(ctx.sessions) ? ctx.sessions : [];
+  const statusMap = await dependencies.sessionStatusPolicyService.getStatusMap(activeOrgId, { includeInactive: true });
+  const applicability = await applicabilityService.resolveRollingEnrollmentApplicabilityWithLeaves({
+    sessions,
+    periodRows: periods,
     studentToPersonMap: ctx.studentToPersonMap,
-    enrollmentPeriods: periods
+    activeOrgId,
+    orgId: ctx.classData?.orgId || activeOrgId,
+    reqUser,
+    allowedStatuses: OPEN_STATUSES,
+    forceNotApplicableSessionKeys: dependencies.sessionStatusPolicyService.buildForceNotApplicableAttendanceSessionKeys(
+      statusMap,
+      sessions
+    )
   });
-  let studentId = toPublicId(oneOnOne?.singleStudentId || oneOnOne?.soloStudentId || '');
-  let studentPersonId = toPublicId(oneOnOne?.singleStudentPersonId || '');
 
-  if (!studentId) {
-    const coveringPeriods = (Array.isArray(periods) ? periods : []).filter((period) => {
-      const status = String(period?.status || '').trim().toLowerCase();
-      if (!OPEN_STATUSES.has(status)) return false;
-      return dependencies.classEnrollmentSessionApplicabilityService.periodCoversSession(period, { date: sessionDay });
-    });
-    const studentIdsFromPeriods = new Set(
-      coveringPeriods.map((row) => toPublicId(row?.studentId)).filter(Boolean)
+  const attendanceMatrixMetricsService = require('./attendanceMatrixMetricsService');
+  const notApplicableAttendance = attendanceMatrixMetricsService.ATTENDANCE_STATUS.NOT_APPLICABLE;
+  const candidates = [];
+
+  (Array.isArray(periods) ? periods : []).forEach((period) => {
+    const status = String(period?.status || '').trim().toLowerCase();
+    if (!OPEN_STATUSES.has(status)) return;
+    if (!applicabilityService.periodCoversSession(period, session)) return;
+
+    const excluded = applicabilityService.getEnrollmentExcludedSessionIds(period);
+    if (excluded.has(sessionId)) return;
+
+    const personId = applicabilityService.resolveStudentPersonId(period, ctx.studentToPersonMap);
+    if (!personId) return;
+
+    const state = applicabilityService.getApplicabilityState(
+      applicability.stateByKey,
+      personId,
+      session,
+      sessionId
     );
-    if (studentIdsFromPeriods.size === 1) {
-      studentId = [...studentIdsFromPeriods][0];
-      studentPersonId = toPublicId(ctx.studentToPersonMap.get(studentId) || '');
-    } else if (studentIdsFromPeriods.size > 1) {
-      throw new Error('Multiple enrollments cover this session. Resolve in Rolling Enrollment first.');
+    const attendance = rosterPersonAttendance(session, personId);
+    const hasRosterRow = Array.isArray(session?.roster)
+      && session.roster.some((row) => idsEqual(row?.personId, personId));
+    const onRoster = hasRosterRow && attendance !== notApplicableAttendance;
+    const expected = state?.expected === true;
+
+    if (!expected && !onRoster) return;
+
+    candidates.push({
+      period,
+      studentId: toPublicId(period?.studentId),
+      studentPersonId: toPublicId(personId),
+      expected,
+      onRoster
+    });
+  });
+
+  let chosen = null;
+  if (candidates.length === 1) {
+    chosen = candidates[0];
+  } else if (candidates.length > 1) {
+    const rosterMatches = candidates.filter((row) => row.onRoster);
+    if (rosterMatches.length === 1) {
+      chosen = rosterMatches[0];
+    } else {
+      const expectedMatches = candidates.filter((row) => row.expected);
+      if (expectedMatches.length === 1) {
+        chosen = expectedMatches[0];
+      } else {
+        const labels = [...new Set(candidates.map((row) => row.studentId).filter(Boolean))];
+        throw new Error(
+          labels.length
+            ? `Multiple enrollments are assigned to this session (${labels.join(', ')}). Resolve session marks in Rolling Enrollment first.`
+            : 'Multiple enrollments are assigned to this session. Resolve session marks in Rolling Enrollment first.'
+        );
+      }
     }
   }
 
-  if (!studentId) {
-    throw new Error('Could not resolve the student for this one-on-one session.');
+  if (!chosen) {
+    const oneOnOne = await dependencies.classSessionCapacityService.resolveSessionOneOnOneContext({
+      classData: ctx.classData,
+      session,
+      reqUser,
+      activeOrgId,
+      studentToPersonMap: ctx.studentToPersonMap,
+      enrollmentPeriods: periods,
+      statusMap,
+      rollingApplicability: applicability
+    });
+    const studentId = toPublicId(oneOnOne?.singleStudentId || '');
+    const studentPersonId = toPublicId(oneOnOne?.singleStudentPersonId || '');
+    if (!studentId) {
+      throw new Error('Could not resolve the student for this one-on-one session.');
+    }
+    const matching = (Array.isArray(periods) ? periods : []).filter((period) => (
+      OPEN_STATUSES.has(String(period?.status || '').trim().toLowerCase())
+      && idsEqual(period?.studentId, studentId)
+      && applicabilityService.periodCoversSession(period, session)
+    ));
+    if (!matching.length) {
+      throw new Error('No active enrollment was found for this session.');
+    }
+    chosen = {
+      period: matching[0],
+      studentId,
+      studentPersonId: studentPersonId || toPublicId(ctx.studentToPersonMap.get(studentId) || '')
+    };
   }
-  if (!studentPersonId) {
-    studentPersonId = toPublicId(ctx.studentToPersonMap.get(studentId) || '');
-  }
-  const matching = (Array.isArray(periods) ? periods : []).filter((period) => {
-    const status = String(period?.status || '').trim().toLowerCase();
-    if (!OPEN_STATUSES.has(status)) return false;
-    if (!idsEqual(period?.studentId, studentId)) return false;
-    return dependencies.classEnrollmentSessionApplicabilityService.periodCoversSession(period, { date: sessionDay });
-  });
-  if (!matching.length) {
-    throw new Error('No active enrollment was found for this session.');
-  }
-  if (matching.length > 1) {
-    throw new Error('Multiple active enrollments match this session. Resolve in Rolling Enrollment first.');
-  }
+
   return {
-    studentId,
-    studentPersonId,
-    period: matching[0],
+    studentId: chosen.studentId,
+    studentPersonId: chosen.studentPersonId || toPublicId(ctx.studentToPersonMap.get(chosen.studentId) || ''),
+    period: chosen.period,
     periods
   };
 }
@@ -327,7 +398,7 @@ function resolveScheduleDefaults(ctx, scope) {
 }
 
 async function describeEnrollment(ctx, { studentId, studentPersonId, period }, { reqUser, accessContext, statusMap } = {}) {
-  const scope = await buildEnrollmentScope({
+  let scope = await buildEnrollmentScope({
     ctx,
     period,
     studentPersonId,
@@ -335,6 +406,31 @@ async function describeEnrollment(ctx, { studentId, studentPersonId, period }, {
     statusMap
   });
   const clickedSessionId = sessionIdentity(ctx.session);
+  const applicabilityService = dependencies.classEnrollmentSessionApplicabilityService;
+  const excludedForPeriod = applicabilityService.getEnrollmentExcludedSessionIds(period);
+  if (clickedSessionId
+    && !scope.sessionIdsInScope.includes(clickedSessionId)
+    && !excludedForPeriod.has(clickedSessionId)) {
+    const anchorRow = {
+      sessionId: clickedSessionId,
+      date: sessionDate(ctx.session),
+      startTime: sessionStart(ctx.session),
+      endTime: sessionEnd(ctx.session),
+      status: String(ctx.session?.status || 'scheduled').trim()
+    };
+    const merged = [...scope.sessionsInScope, anchorRow].sort((a, b) => {
+      const dateCmp = String(a.date || '').localeCompare(String(b.date || ''));
+      if (dateCmp !== 0) return dateCmp;
+      return String(a.startTime || '').localeCompare(String(b.startTime || ''));
+    });
+    scope = {
+      ...scope,
+      sessionsInScope: merged,
+      sessionIdsInScope: merged.map((row) => row.sessionId).filter(Boolean),
+      firstSessionInScope: merged[0] || scope.firstSessionInScope,
+      lastSessionInScope: merged.length ? merged[merged.length - 1] : scope.lastSessionInScope
+    };
+  }
   const clickedInScope = scope.sessionIdsInScope.includes(clickedSessionId);
 
   const teacherMeta = scheduleMoveSessionsService.resolveTargetTeacher(ctx.classData);
@@ -417,6 +513,12 @@ function formatClock(minutes) {
   return [Math.floor(minutes / 60), minutes % 60].map((part) => String(part).padStart(2, '0')).join(':');
 }
 
+function normalizeTransferStartTime(value) {
+  const minutes = clockMinutes(value);
+  if (!Number.isFinite(minutes)) return '';
+  return formatClock(minutes);
+}
+
 function normalizeSettings({ newStartDate, startTime, durationMinutes, weekdays, cap, skipHolidays }) {
   const startDate = normalizeDateOnly(newStartDate);
   const start = clockMinutes(startTime);
@@ -493,7 +595,10 @@ function findEnrollmentSessions(ctx, enrollment, scope, statusMap) {
     const belongs = allocated.has(id) || positivelyLinked || (solePeriodWithinCap && (outsideAttendance || makeup));
     if (!belongs) continue;
     review.set(id, session);
-    if (occupied.has(id) || (otherCoverage.length && !positivelyLinked)) {
+    const inAllocatedScope = allocated.has(id);
+    const sharedRosterConflict = occupied.has(id);
+    const dateOverlapConflict = otherCoverage.length && !positivelyLinked && !inAllocatedScope;
+    if (sharedRosterConflict || dateOverlapConflict) {
       ambiguous.push(session);
       continue;
     }
@@ -673,10 +778,18 @@ async function prepareShiftStart(input) {
     blockers.push({ code: 'INSUFFICIENT_SLOTS', message: 'The selected weekdays and dates do not provide enough sessions for the new cap.' });
   }
 
-  const otherPeriod = current.otherPeriods.find((row) => (
-    preview.proposedEndDate && normalizeDateOnly(row.startDate) <= preview.proposedEndDate
-    && dependencies.classEnrollmentSessionApplicabilityService.periodEffectiveEndDate(row) >= settings.startDate
-  ));
+  const applicabilityForOverlap = dependencies.classEnrollmentSessionApplicabilityService;
+  const otherPeriod = current.otherPeriods.find((row) => {
+    if (!preview.proposedEndDate) return false;
+    const datesOverlap = normalizeDateOnly(row.startDate) <= preview.proposedEndDate
+      && applicabilityForOverlap.periodEffectiveEndDate(row) >= settings.startDate;
+    if (!datesOverlap) return false;
+    if (idsEqual(row.studentId, period.studentId)) return true;
+    if (dependencies.classSessionCapacityService.isRollingCapacityOneClass(ctx.classData)) {
+      return false;
+    }
+    return true;
+  });
   if (otherPeriod) blockers.push({
     code: 'OVERLAPPING_ENROLLMENT', message: 'The new dates overlap another enrollment in this one-on-one class.'
   });
@@ -1205,6 +1318,8 @@ async function buildTransferPreview(input = {}) {
   if (!targetClassId) throw adjustmentError('Target class is required.', 400);
   if (!periodId) throw adjustmentError('Enrollment period is required.', 400);
   if (!targetEnrollmentStartDate) throw adjustmentError('Move date is required.', 400);
+  const startTime = normalizeTransferStartTime(input.startTime);
+  if (!startTime) throw adjustmentError('Class start time is required.', 400);
   const sessionIds = dependencies.scheduleMoveSessionsService.parseSelectedSessionIds({
     sessions: transferSessionsFromInput(input)
   });
@@ -1212,6 +1327,7 @@ async function buildTransferPreview(input = {}) {
   return dependencies.scheduleMoveSessionsService.buildMovePreview({
     classId,
     targetClassId,
+    startTime,
     sessionIds,
     targetEnrollmentStartDate,
     scopedPeriodId: periodId,
@@ -1232,6 +1348,8 @@ async function applyTransfer(input = {}) {
     throw adjustmentError('Transfer request is missing required class or enrollment details.', 400);
   }
   if (!targetEnrollmentStartDate) throw adjustmentError('Move date is required.', 400);
+  const startTime = normalizeTransferStartTime(input.startTime);
+  if (!startTime) throw adjustmentError('Class start time is required.', 400);
   if (!previewHash) {
     throw adjustmentError('Review the latest preview and approve before applying.', 409);
   }
@@ -1242,6 +1360,7 @@ async function applyTransfer(input = {}) {
   return dependencies.scheduleMoveSessionsService.applyMoveSessions({
     classId,
     targetClassId,
+    startTime,
     sessionIds,
     targetEnrollmentStartDate,
     scopedPeriodId: periodId,

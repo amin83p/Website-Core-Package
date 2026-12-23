@@ -497,7 +497,7 @@
       syncShiftPreviewLoadingUi();
       syncShiftApplyLoadingUi();
       if (transferPreviewBtn) {
-        transferPreviewBtn.disabled = state.transferPreviewBusy || !state.targetClassId;
+        transferPreviewBtn.disabled = state.transferPreviewBusy || !transferFormReady();
         if (state.transferPreviewBusy) transferPreviewBtn.textContent = 'Preparing preview…';
         else if (state.transferPreview?.previewHash && !state.transferPreviewStale) {
           transferPreviewBtn.textContent = 'Review sessions';
@@ -620,7 +620,7 @@
           </dl>`;
       }
       const viewSessionsBtn = qs('btn_scheduleOneOnOneAdjustViewSessions');
-      if (viewSessionsBtn) viewSessionsBtn.disabled = rows.length === 0;
+      if (viewSessionsBtn) viewSessionsBtn.disabled = !clean(scope.periodId);
       const canDeleteSessions = deps.canDeleteClassSessions === true;
       qs('scheduleOneOnOneAdjustDeleteCol')?.classList.toggle('d-none', !canDeleteSessions);
       const deleteBtn = qs('btn_scheduleOneOnOneAdjustDeleteEnrollment');
@@ -840,8 +840,8 @@
 
     function showEnrollmentSessions() {
       const scope = state.scope;
-      const rows = scope?.sessionsInScope;
-      if (!Array.isArray(rows) || !rows.length) return;
+      const periodId = clean(scope?.periodId);
+      if (!periodId) return;
       const modalEl = qs('scheduleOneOnOneEnrollmentAdjustModal');
       if (!modalEl?.classList.contains('show')) return;
       const calendarModal = global.SessionEnrollmentCalendarModal;
@@ -849,32 +849,47 @@
         void deps.uiAlert?.('The session calendar is unavailable.', 'Adjust Enrollment', { icon: 'warning' });
         return;
       }
-      const openPreview = () => calendarModal.open({
-        mode: 'scheduleReview',
-        reviewKind: 'enrollment',
+      const openManage = () => calendarModal.open({
+        mode: 'manageEnrollmentSessions',
+        periodId,
         classId: scope.classId,
         classLabel: scope.classTitle,
+        studentId: scope.studentId,
         studentLabel: scope.studentLabel,
         startDate: scope.enrollmentStartDate,
         endDate: scope.enrollmentEndDate,
-        existingEvents: rows.map((row) => ({
-          ...row,
-          classId: scope.classId,
-          title: scope.classTitle,
-          teacherName: scope.teacherName,
-          soloStudentName: scope.studentLabel,
-          isOneOnOneClass: true,
-          role: 'teacher'
-        })),
-        onClose: () => {
+        cycleEndDate: scope.cycleEndDate || scope.enrollmentEndDate,
+        targetSessionCount: Number(scope.targetSessionCount || 0),
+        targetHours: Number(scope.targetHours || 0),
+        anchorDate: scope.sessionDate || scope.enrollmentStartDate,
+        onMarksChanged: async () => {
+          if (typeof deps.refreshScheduleViewWithHolidays === 'function') {
+            await deps.refreshScheduleViewWithHolidays();
+          } else if (typeof deps.applyScheduleSessionChangesInView === 'function') {
+            await deps.applyScheduleSessionChangesInView({ showProgress: true });
+          }
+        },
+        onClose: async () => {
           if (state.scope !== scope) return;
+          try {
+            const refreshed = await loadScopeForEvent({
+              classId: scope.classId,
+              sessionId: scope.sessionId,
+              id: scope.sessionId,
+              date: scope.sessionDate
+            });
+            if (refreshed) {
+              state.scope = refreshed;
+              renderScope(refreshed);
+            }
+          } catch (_) { /* keep prior scope */ }
           modalEl.addEventListener('shown.bs.modal', () => qs('btn_scheduleOneOnOneAdjustViewSessions')?.focus(), { once: true });
           deps.showBootstrapModal?.(modalEl);
         }
       });
-      modalEl.addEventListener('hidden.bs.modal', openPreview, { once: true });
+      modalEl.addEventListener('hidden.bs.modal', openManage, { once: true });
       deps.hideBootstrapModal?.(modalEl);
-      if (modalEl.classList.contains('show')) modalEl.removeEventListener('hidden.bs.modal', openPreview);
+      if (modalEl.classList.contains('show')) modalEl.removeEventListener('hidden.bs.modal', openManage);
     }
 
     function resetShiftPreview(opts = {}) {
@@ -1342,12 +1357,53 @@
       return clean(scope?.enrollmentStartDate);
     }
 
+    function normalizeTransferTimeInputValue(value) {
+      const raw = clean(value);
+      if (!raw) return '';
+      const match = raw.match(/^(\d{1,2}):(\d{2})/);
+      if (!match) return raw.slice(0, 5);
+      return `${String(match[1]).padStart(2, '0')}:${match[2]}`;
+    }
+
+    function defaultTransferStartTime(scope, moveDate) {
+      const move = clean(moveDate);
+      const sessions = Array.isArray(scope?.sessionsInScope) ? scope.sessionsInScope : [];
+      const afterMove = sessions
+        .filter((row) => {
+          const date = clean(row?.date);
+          return date && (!move || date >= move);
+        })
+        .sort((left, right) => clean(left?.date).localeCompare(clean(right?.date)));
+      const pickFrom = afterMove[0] || sessions[0];
+      const fromSession = normalizeTransferTimeInputValue(pickFrom?.startTime || pickFrom?.start);
+      if (fromSession) return fromSession;
+      return normalizeTransferTimeInputValue(scope?.scheduleDefaults?.startTime);
+    }
+
+    function transferStartTimeInputValue() {
+      return normalizeTransferTimeInputValue(qs('scheduleOneOnOneAdjustTransferStartTime')?.value);
+    }
+
+    function setTransferStartTimeFromScope(scope) {
+      const input = qs('scheduleOneOnOneAdjustTransferStartTime');
+      if (!input || !scope) return;
+      const moveDate = clean(qs('scheduleOneOnOneAdjustTransferStartDate')?.value)
+        || transferSessionsDefaultStartDate(scope);
+      input.value = defaultTransferStartTime(scope, moveDate);
+    }
+
+    function transferFormReady() {
+      const moveDate = clean(qs('scheduleOneOnOneAdjustTransferStartDate')?.value);
+      return Boolean(state.targetClassId && moveDate && transferStartTimeInputValue());
+    }
+
     function setTransferStartDateFromScope(scope) {
       const transferStart = qs('scheduleOneOnOneAdjustTransferStartDate');
       if (transferStart && scope) {
         const value = transferSessionsDefaultStartDate(scope);
         transferStart.value = value;
       }
+      setTransferStartTimeFromScope(scope);
     }
 
     function resetTransferState() {
@@ -1366,6 +1422,8 @@
       if (teacherLabel) teacherLabel.textContent = 'No teacher selected';
       if (classLabel) classLabel.textContent = 'No class selected';
       qs('btn_scheduleOneOnOneAdjustPickTargetClass')?.setAttribute('disabled', 'disabled');
+      const transferTime = qs('scheduleOneOnOneAdjustTransferStartTime');
+      if (transferTime) transferTime.value = '';
       clearTransferPreviewFeedback();
       syncFooter();
     }
@@ -1770,6 +1828,7 @@
         periodId: scope?.periodId,
         targetClassId: state.targetClassId,
         targetEnrollmentStartDate: moveDate,
+        startTime: transferStartTimeInputValue(),
         studentLabel: scope?.studentLabel,
         sessions
       };
@@ -1863,6 +1922,10 @@
       const scope = state.scope;
       if (!scope || !state.targetClassId) {
         await deps.uiAlert?.('Select a target class.', 'Transfer', { icon: 'info' });
+        return;
+      }
+      if (!transferStartTimeInputValue()) {
+        await deps.uiAlert?.('Class start time is required.', 'Transfer', { icon: 'info' });
         return;
       }
       state.transferPreviewStale = true;
@@ -1961,6 +2024,13 @@
     qs('btn_scheduleOneOnOneAdjustTransferPreview')?.addEventListener('click', () => { handleTransferPreviewClick(); });
     qs('btn_scheduleOneOnOneAdjustTransferApply')?.addEventListener('click', () => { void applyTransfer(); });
     qs('scheduleOneOnOneAdjustTransferStartDate')?.addEventListener('change', () => {
+      if (state.scope) setTransferStartTimeFromScope(state.scope);
+      state.transferPreviewStale = true;
+      syncFooter();
+    });
+    qs('scheduleOneOnOneAdjustTransferStartTime')?.addEventListener('change', () => {
+      const input = qs('scheduleOneOnOneAdjustTransferStartTime');
+      if (input) input.value = normalizeTransferTimeInputValue(input.value);
       state.transferPreviewStale = true;
       syncFooter();
     });

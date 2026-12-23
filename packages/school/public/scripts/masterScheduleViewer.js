@@ -4579,6 +4579,9 @@
     let scheduleBulkSelectMode = '';
     let scheduleBulkSelectSource = 'timeline';
     let scheduleSessionBulkSelectModalInstance = null;
+    let scheduleBulkSelectEnrollmentScope = null;
+    let scheduleBulkSelectEnrollmentScopeLoading = false;
+    let scheduleBulkSelectEnrollmentScopeError = '';
 
     function normalizeBulkSelectIsoDate(value) {
         const cleaned = scheduleCalendarCore?.normalizeDateOnly?.(value) || String(value || '').trim();
@@ -4683,16 +4686,208 @@
 
     function readBulkSelectModalSelectionMode() {
         const checked = document.querySelector('input[name="scheduleSessionBulkSelectMode"]:checked');
-        return String(checked?.value || 'count').trim() === 'date' ? 'date' : 'count';
+        const value = String(checked?.value || 'count').trim();
+        if (value === 'date') return 'date';
+        if (value === 'enrollment') return 'enrollment';
+        return 'count';
+    }
+
+    function readBulkSelectEnrollmentAction() {
+        const checked = document.querySelector('input[name="scheduleSessionBulkSelectEnrollmentAction"]:checked');
+        return String(checked?.value || 'all').trim() === 'fromDate' ? 'fromDate' : 'all';
+    }
+
+    function bulkSelectEnrollmentSessionIdSet(scope) {
+        const ids = new Set();
+        (Array.isArray(scope?.sessionIdsInScope) ? scope.sessionIdsInScope : []).forEach((row) => {
+            const id = String(row || '').trim();
+            if (id) ids.add(id);
+        });
+        return ids;
+    }
+
+    function countEnrollmentSessionsFromDate(scope, fromDate) {
+        const from = normalizeBulkSelectIsoDate(fromDate);
+        if (!from) return 0;
+        return (Array.isArray(scope?.sessionsInScope) ? scope.sessionsInScope : []).filter((row) => {
+            const date = normalizeBulkSelectIsoDate(row?.date);
+            return date && compareBulkSelectIsoDates(date, from) >= 0;
+        }).length;
+    }
+
+    function syncBulkSelectEnrollmentScopeUi() {
+        const summaryEl = document.getElementById('scheduleSessionBulkSelectEnrollmentSummary');
+        const enrollmentRadio = document.getElementById('scheduleSessionBulkSelectModeEnrollment');
+        const scope = scheduleBulkSelectEnrollmentScope;
+        if (scheduleBulkSelectEnrollmentScopeLoading) {
+            if (summaryEl) summaryEl.innerHTML = '<span class="text-muted">Loading enrollment…</span>';
+            if (enrollmentRadio) enrollmentRadio.disabled = true;
+            return;
+        }
+        if (scheduleBulkSelectEnrollmentScopeError) {
+            if (summaryEl) {
+                summaryEl.innerHTML = `<span class="text-warning">${escapeHtml(scheduleBulkSelectEnrollmentScopeError)}</span>`;
+            }
+            if (enrollmentRadio) enrollmentRadio.disabled = true;
+            return;
+        }
+        if (!scope) {
+            if (summaryEl) summaryEl.innerHTML = '<span class="text-muted">Enrollment details are not available.</span>';
+            if (enrollmentRadio) enrollmentRadio.disabled = true;
+            return;
+        }
+        const studentLabel = String(scope.studentLabel || scope.studentId || 'Student').trim();
+        const sessionCount = (Array.isArray(scope.sessionsInScope) ? scope.sessionsInScope.length : 0)
+            || bulkSelectEnrollmentSessionIdSet(scope).size;
+        if (summaryEl) {
+            const sessionLabel = `${sessionCount} session${sessionCount === 1 ? '' : 's'} in this enrollment`;
+            summaryEl.innerHTML = [
+                `<strong class="text-body">${escapeHtml(studentLabel)}</strong>`,
+                `<span class="text-muted"> · ${escapeHtml(sessionLabel)}</span>`
+            ].join('');
+        }
+        if (enrollmentRadio) enrollmentRadio.disabled = sessionCount < 1;
+    }
+
+    function updateBulkSelectEnrollmentFromCount() {
+        const countEl = document.getElementById('scheduleSessionBulkSelectEnrollmentFromCount');
+        const fromInput = document.getElementById('scheduleSessionBulkSelectEnrollmentFromDate');
+        if (!countEl) return;
+        const action = readBulkSelectEnrollmentAction();
+        const scope = scheduleBulkSelectEnrollmentScope;
+        if (action !== 'fromDate' || !scope) {
+            countEl.classList.add('d-none');
+            countEl.textContent = '';
+            return;
+        }
+        const fromDate = normalizeBulkSelectIsoDate(fromInput?.value);
+        const count = countEnrollmentSessionsFromDate(scope, fromDate);
+        countEl.textContent = `${count} session${count === 1 ? '' : 's'}`;
+        countEl.classList.toggle('d-none', !fromDate);
+    }
+
+    async function loadBulkSelectEnrollmentScope(anchorEvent) {
+        const classId = String(anchorEvent?.classId || '').trim();
+        const sessionId = String(anchorEvent?.sessionId || anchorEvent?.id || '').trim();
+        scheduleBulkSelectEnrollmentScope = null;
+        scheduleBulkSelectEnrollmentScopeError = '';
+        scheduleBulkSelectEnrollmentScopeLoading = true;
+        syncBulkSelectEnrollmentScopeUi();
+        if (!classId || !sessionId) {
+            scheduleBulkSelectEnrollmentScopeLoading = false;
+            scheduleBulkSelectEnrollmentScopeError = 'Session is missing class or session id.';
+            syncBulkSelectEnrollmentScopeUi();
+            return;
+        }
+        try {
+            const res = await fetch('/school/schedules/api/one-on-one-enrollment/scope', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json',
+                    'X-AJAX-Request': 'true'
+                },
+                body: JSON.stringify({ classId, sessionId })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || String(data?.status || '').toLowerCase() !== 'success' || !data.data) {
+                throw new Error(data?.message || `Unable to load enrollment (${res.status}).`);
+            }
+            scheduleBulkSelectEnrollmentScope = data.data;
+        } catch (error) {
+            scheduleBulkSelectEnrollmentScope = null;
+            scheduleBulkSelectEnrollmentScopeError = error?.message || 'Unable to load enrollment.';
+        } finally {
+            scheduleBulkSelectEnrollmentScopeLoading = false;
+            syncBulkSelectEnrollmentScopeUi();
+            updateBulkSelectEnrollmentFromCount();
+        }
     }
 
     function syncBulkSelectModalModeUi() {
         const selectionMode = readBulkSelectModalSelectionMode();
         const stopInput = document.getElementById('scheduleSessionBulkSelectStopDate');
         const countInput = document.getElementById('scheduleSessionBulkSelectCount');
+        const standardFields = document.getElementById('scheduleSessionBulkSelectStandardFields');
+        const enrollmentPanel = document.getElementById('scheduleSessionBulkSelectEnrollmentPanel');
+        const helpEl = document.getElementById('scheduleSessionBulkSelectHelp');
+        const fromDateInput = document.getElementById('scheduleSessionBulkSelectEnrollmentFromDate');
+        const isEnrollmentMode = selectionMode === 'enrollment';
         const isDateMode = selectionMode === 'date';
-        if (stopInput) stopInput.disabled = !isDateMode;
-        if (countInput) countInput.disabled = isDateMode;
+        if (standardFields) standardFields.classList.toggle('d-none', isEnrollmentMode);
+        if (enrollmentPanel) enrollmentPanel.classList.toggle('d-none', !isEnrollmentMode);
+        if (helpEl) helpEl.classList.toggle('d-none', isEnrollmentMode);
+        if (stopInput) stopInput.disabled = !isDateMode || isEnrollmentMode;
+        if (countInput) countInput.disabled = isDateMode || isEnrollmentMode;
+        if (fromDateInput) {
+            const fromDateAction = readBulkSelectEnrollmentAction() === 'fromDate';
+            fromDateInput.disabled = !isEnrollmentMode || !fromDateAction;
+        }
+        if (isEnrollmentMode) {
+            syncBulkSelectEnrollmentScopeUi();
+            updateBulkSelectEnrollmentFromCount();
+        }
+    }
+
+    function collectMatchingSessionsForEnrollmentBulkSelect(anchorEvent, scope, options = {}) {
+        const anchor = anchorEvent && typeof anchorEvent === 'object' ? anchorEvent : null;
+        const person = activeSchedulePerson();
+        const classId = String(anchor?.classId || scope?.classId || '').trim();
+        const sessionIds = bulkSelectEnrollmentSessionIdSet(scope);
+        if (!anchor || !person?.id || !classId || !sessionIds.size) return [];
+        const action = String(options.enrollmentAction || 'all').trim() === 'fromDate' ? 'fromDate' : 'all';
+        const fromDate = action === 'fromDate' ? normalizeBulkSelectIsoDate(options.fromDate) : '';
+        if (action === 'fromDate' && !fromDate) return [];
+        return listBulkSelectCandidateEvents(person.id, 'saved')
+            .filter((ev) => String(ev?.classId || '').trim() === classId)
+            .filter((ev) => {
+                const sessionId = String(ev?.sessionId || ev?.id || '').trim();
+                if (!sessionIds.has(sessionId)) return false;
+                const date = normalizeBulkSelectIsoDate(ev?.date);
+                if (!date) return false;
+                if (action === 'fromDate' && compareBulkSelectIsoDates(date, fromDate) < 0) return false;
+                return true;
+            })
+            .sort((a, b) => {
+                const dateCmp = compareBulkSelectIsoDates(a?.date, b?.date);
+                if (dateCmp !== 0) return dateCmp;
+                return timeToMinutes(a?.start) - timeToMinutes(b?.start);
+            });
+    }
+
+    function enrollmentBulkSelectDateSpan(scope, enrollmentAction, fromDate) {
+        const rows = Array.isArray(scope?.sessionsInScope) ? scope.sessionsInScope : [];
+        let dates = rows
+            .map((row) => normalizeBulkSelectIsoDate(row?.date))
+            .filter(Boolean);
+        if (enrollmentAction === 'fromDate') {
+            const from = normalizeBulkSelectIsoDate(fromDate);
+            if (!from) return { startDate: '', endDate: '' };
+            dates = dates.filter((date) => compareBulkSelectIsoDates(date, from) >= 0);
+        }
+        if (!dates.length) return { startDate: '', endDate: '' };
+        dates.sort(compareBulkSelectIsoDates);
+        return { startDate: dates[0], endDate: dates[dates.length - 1] };
+    }
+
+    function planBulkSelectEnrollmentRangeLoad(anchor, scope, enrollmentAction, fromDate) {
+        const span = enrollmentBulkSelectDateSpan(scope, enrollmentAction, fromDate);
+        const matches = collectMatchingSessionsForEnrollmentBulkSelect(anchor, scope, {
+            enrollmentAction,
+            fromDate
+        });
+        if (!span.startDate || !span.endDate) {
+            return { needsReload: false, matches, startDate: '', endDate: '', skipReason: 'no_enrollment_dates' };
+        }
+        const inView = scheduleViewRangeCoversIsoSpan(span.startDate, span.endDate);
+        return {
+            needsReload: !inView,
+            matches,
+            startDate: span.startDate,
+            endDate: span.endDate,
+            skipReason: inView ? 'enrollment_span_in_loaded_view' : ''
+        };
     }
 
     function bulkSelectCountModeHorizonEnd(anchorDate) {
@@ -4904,6 +5099,24 @@
         const defaultStop = defaultBulkSelectStopDate(anchorDate);
         if (modeCountRadio) modeCountRadio.checked = true;
         setBulkSelectWeekdayChecks([0, 1, 2, 3, 4, 5, 6]);
+        const enrollmentOption = document.getElementById('scheduleSessionBulkSelectEnrollmentOption');
+        const enrollmentFromDateInput = document.getElementById('scheduleSessionBulkSelectEnrollmentFromDate');
+        const enrollmentActionAll = document.getElementById('scheduleSessionBulkSelectEnrollmentActionAll');
+        const showEnrollmentBulkSelect = mode === 'saved' && scheduleEventIsRollingOneOnOneClassSession(anchorEvent);
+        scheduleBulkSelectEnrollmentScope = null;
+        scheduleBulkSelectEnrollmentScopeError = '';
+        scheduleBulkSelectEnrollmentScopeLoading = false;
+        if (enrollmentOption) enrollmentOption.classList.toggle('d-none', !showEnrollmentBulkSelect);
+        if (enrollmentActionAll) enrollmentActionAll.checked = true;
+        if (enrollmentFromDateInput) {
+            enrollmentFromDateInput.value = anchorDate || '';
+            enrollmentFromDateInput.min = anchorDate || '';
+        }
+        if (showEnrollmentBulkSelect) {
+            void loadBulkSelectEnrollmentScope(anchorEvent);
+        } else {
+            syncBulkSelectEnrollmentScopeUi();
+        }
         syncBulkSelectModalModeUi();
         if (stopInput) {
             stopInput.min = anchorDate || '';
@@ -4942,30 +5155,60 @@
         const anchorDate = normalizeBulkSelectIsoDate(anchor?.date);
         const criteria = { mode, selectionMode, stopDate, maxCount, weekdays };
         if (!anchor) return;
-        if (!weekdays.length) {
-            await uiAlert('Select at least one weekday.', 'Select sessions', { icon: 'info' });
-            return;
+        let collectOpts = null;
+        let loadPlan = null;
+        if (selectionMode === 'enrollment') {
+            if (mode !== 'saved') {
+                await uiAlert('Enrollment selection applies to saved class sessions only.', 'Select sessions', { icon: 'info' });
+                return;
+            }
+            if (scheduleBulkSelectEnrollmentScopeLoading) {
+                await uiAlert('Enrollment details are still loading. Please wait and try again.', 'Select sessions', { icon: 'info' });
+                return;
+            }
+            const scope = scheduleBulkSelectEnrollmentScope;
+            if (!scope) {
+                await uiAlert(scheduleBulkSelectEnrollmentScopeError || 'Unable to load enrollment for this session.', 'Select sessions', { icon: 'warning' });
+                return;
+            }
+            const enrollmentAction = readBulkSelectEnrollmentAction();
+            const enrollmentFromInput = document.getElementById('scheduleSessionBulkSelectEnrollmentFromDate');
+            const enrollmentFromDate = normalizeBulkSelectIsoDate(enrollmentFromInput?.value) || anchorDate;
+            if (enrollmentAction === 'fromDate' && !enrollmentFromDate) {
+                await uiAlert('Choose a start date for enrollment session selection.', 'Select sessions', { icon: 'info' });
+                return;
+            }
+            loadPlan = planBulkSelectEnrollmentRangeLoad(anchor, scope, enrollmentAction, enrollmentFromDate);
+            if (!loadPlan.matches.length && !loadPlan.needsReload) {
+                await uiAlert('No sessions in this enrollment match the selected criteria in the loaded schedule.', 'Select sessions', { icon: 'info' });
+                return;
+            }
+        } else {
+            if (!weekdays.length) {
+                await uiAlert('Select at least one weekday.', 'Select sessions', { icon: 'info' });
+                return;
+            }
+            if (selectionMode === 'count' && maxCount < 1) {
+                await uiAlert('Enter how many sessions to select (at least 1).', 'Select sessions', { icon: 'info' });
+                return;
+            }
+            if (selectionMode === 'date' && !stopDate) {
+                await uiAlert('Choose an end date for selection.', 'Select sessions', { icon: 'info' });
+                return;
+            }
+            if (selectionMode === 'date' && compareBulkSelectIsoDates(stopDate, anchorDate) < 0) {
+                await uiAlert('End date must be on or after the selected session date.', 'Select sessions', { icon: 'info' });
+                return;
+            }
+            const anchorStartMin = timeToMinutes(anchor.start);
+            const anchorEndMin = timeToMinutes(anchor.end);
+            if (anchorEndMin <= anchorStartMin) {
+                await uiAlert('The selected session must have a valid start and end time.', 'Select sessions', { icon: 'info' });
+                return;
+            }
+            collectOpts = buildBulkSelectCollectOptions(anchor, criteria);
+            loadPlan = planBulkSelectRangeLoad(anchor, collectOpts, criteria);
         }
-        if (selectionMode === 'count' && maxCount < 1) {
-            await uiAlert('Enter how many sessions to select (at least 1).', 'Select sessions', { icon: 'info' });
-            return;
-        }
-        if (selectionMode === 'date' && !stopDate) {
-            await uiAlert('Choose an end date for selection.', 'Select sessions', { icon: 'info' });
-            return;
-        }
-        if (selectionMode === 'date' && compareBulkSelectIsoDates(stopDate, anchorDate) < 0) {
-            await uiAlert('End date must be on or after the selected session date.', 'Select sessions', { icon: 'info' });
-            return;
-        }
-        const anchorStartMin = timeToMinutes(anchor.start);
-        const anchorEndMin = timeToMinutes(anchor.end);
-        if (anchorEndMin <= anchorStartMin) {
-            await uiAlert('The selected session must have a valid start and end time.', 'Select sessions', { icon: 'info' });
-            return;
-        }
-        const collectOpts = buildBulkSelectCollectOptions(anchor, criteria);
-        const loadPlan = planBulkSelectRangeLoad(anchor, collectOpts, criteria);
         const applyBtn = document.getElementById('btn_scheduleSessionBulkSelectApply');
         let loadingToken = null;
         if (applyScheduleSessionBulkSelectModal.inFlight === true) return;
@@ -4990,11 +5233,25 @@
                     mode
                 });
                 if (rangeResult.reloaded) {
-                    matches = collectMatchingSessionsForBulkSelect(anchor, collectOpts);
+                    if (selectionMode === 'enrollment') {
+                        const scope = scheduleBulkSelectEnrollmentScope;
+                        const enrollmentAction = readBulkSelectEnrollmentAction();
+                        const enrollmentFromInput = document.getElementById('scheduleSessionBulkSelectEnrollmentFromDate');
+                        const enrollmentFromDate = normalizeBulkSelectIsoDate(enrollmentFromInput?.value) || anchorDate;
+                        matches = collectMatchingSessionsForEnrollmentBulkSelect(anchor, scope, {
+                            enrollmentAction,
+                            fromDate: enrollmentFromDate
+                        });
+                    } else {
+                        matches = collectMatchingSessionsForBulkSelect(anchor, collectOpts);
+                    }
                 }
             }
             if (!matches.length) {
-                await uiAlert('No sessions match the selected weekdays, time window, and date range.', 'Select sessions', { icon: 'info' });
+                const emptyMessage = selectionMode === 'enrollment'
+                    ? 'No sessions in this enrollment match the selected criteria.'
+                    : 'No sessions match the selected weekdays, time window, and date range.';
+                await uiAlert(emptyMessage, 'Select sessions', { icon: 'info' });
                 return;
             }
             const added = applyBulkSessionSelection(matches, {
@@ -5025,6 +5282,12 @@
         bindScheduleSessionBulkSelectModal.bound = true;
         document.querySelectorAll('input[name="scheduleSessionBulkSelectMode"]').forEach((input) => {
             input.addEventListener('change', () => syncBulkSelectModalModeUi());
+        });
+        document.querySelectorAll('input[name="scheduleSessionBulkSelectEnrollmentAction"]').forEach((input) => {
+            input.addEventListener('change', () => syncBulkSelectModalModeUi());
+        });
+        document.getElementById('scheduleSessionBulkSelectEnrollmentFromDate')?.addEventListener('change', () => {
+            updateBulkSelectEnrollmentFromCount();
         });
         document.getElementById('btn_scheduleSessionBulkSelectApply')?.addEventListener('click', (clickEvent) => {
             clickEvent.preventDefault();
@@ -5705,9 +5968,10 @@
         return ids;
     }
 
-    function linkClassOnlyPendingEnrollmentsToStagedSessions(classId) {
+    function linkClassOnlyPendingEnrollmentsToStagedSessions(classId, studentId = '') {
         const cid = String(classId || '').trim();
         if (!cid) return;
+        const targetStudentId = String(studentId || '').trim();
         const meta = getPendingEnrollMetaForClass(cid);
         if (String(meta?.sessionMode || '').trim() !== 'class_only') return;
         const stagedIds = collectStagedSessionIdsForClass(cid);
@@ -5728,11 +5992,15 @@
         const sessionIdList = [...stagedIds];
         const entries = getPendingEnrollStudentsForClass(cid);
         if (!entries.length) return;
-        const next = entries.map((entry) => ({
-            ...entry,
-            selectedSessionIds: sessionIdList,
-            selectedSessions
-        }));
+        const next = entries.map((entry) => {
+            const entryStudentId = pendingEnrollEntryStudentId(entry);
+            if (targetStudentId && entryStudentId !== targetStudentId) return entry;
+            return {
+                ...entry,
+                selectedSessionIds: sessionIdList,
+                selectedSessions
+            };
+        });
         replacePendingEnrollStudentsForClass(cid, next);
     }
 
@@ -10678,6 +10946,8 @@ if (canLoadAllSchedules) {
             countActiveScheduleSelectedSessions,
             countActiveDraftSelectedSessions,
             getSelectedSavedClassSessionEvents,
+            scheduleEventIsRollingOneOnOneClassSession,
+            openSessionEnrollmentCalendar,
             openScheduleClassPickerForEnroll,
             showLoading: (options) => {
                 if (typeof global.showLoading === 'function') return global.showLoading(options);
