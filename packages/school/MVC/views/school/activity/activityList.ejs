@@ -151,7 +151,7 @@
         <% const itemVisibilityScope = String(item.visibilityScope || 'school').toLowerCase() === 'individual' ? 'individual' : 'school'; %>
         <tr>
           <td class="ps-4">
-            <div class="fw-bold text-dark"><%= item.title || '-' %></div>
+            <a href="/school/activities/edit/<%= encodeURIComponent(item.id) %>" class="fw-bold text-primary text-decoration-none" title="Edit activity"><%= item.title || '-' %></a>
             <div class="x-small text-muted font-monospace mb-1"><%= item.id || '-' %></div>
             <span class="badge <%= itemVisibilityScope === 'school' ? 'bg-primary' : 'bg-secondary' %>"><%= itemVisibilityScope === 'school' ? 'School / Public' : 'Individual' %></span>
             <span class="badge bg-light text-dark border ms-1"><%= evaluationType === 'completion' ? 'Completion' : 'Attendance' %></span>

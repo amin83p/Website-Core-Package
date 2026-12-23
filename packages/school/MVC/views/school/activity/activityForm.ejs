@@ -320,7 +320,11 @@
               <h6 class="fw-bold text-primary m-0"><i class="bi bi-list-check me-1"></i>Sessions / Work Items</h6>
               <p class="small text-muted mb-0 mt-1">Each session can have its own date, time, assignees, and payable hours.</p>
             </div>
-            <button type="button" class="btn btn-outline-secondary btn-sm" id="addActivityEntry"><i class="bi bi-plus"></i> Add Work Session</button>
+            <div class="d-flex flex-wrap gap-2">
+              <button type="button" class="btn btn-outline-primary btn-sm" id="generateActivityWorkSessions"><i class="bi bi-magic me-1"></i>Generate Work Sessions</button>
+              <button type="button" class="btn btn-outline-primary btn-sm" id="openActivityAddAssigneesModal"><i class="bi bi-person-plus me-1"></i>Add Assignees</button>
+              <button type="button" class="btn btn-outline-secondary btn-sm" id="addActivityEntry"><i class="bi bi-plus-lg me-1"></i>Add Work Session</button>
+            </div>
           </div>
           <div class="table-responsive border rounded bg-white table-scroll-wrapper" data-floating-row-actions="true" style="max-height: 500px; overflow-y: auto;">
             <table class="table table-hover table-sm mb-0 align-middle" id="activityEntriesTable">
@@ -420,9 +424,10 @@
             <label class="form-label fw-bold">Location</label>
             <input type="text" id="activityBatchLocation" class="form-control form-control-sm" placeholder="Optional location">
           </div>
-          <div class="col-md-3">
-            <label class="form-label fw-bold">Title Prefix</label>
-            <input type="text" id="activityBatchTitlePrefix" class="form-control form-control-sm" placeholder="Work Session">
+          <div class="col-md-6">
+            <label class="form-label fw-bold" for="activityBatchTitlePrefix">Work session name</label>
+            <input type="text" id="activityBatchTitlePrefix" class="form-control form-control-sm" placeholder="Morning - AM" autocomplete="off">
+            <div class="form-text small">Each generated session is named with this label and a counter, for example <strong>Morning - AM 1</strong>, <strong>Morning - AM 2</strong>.</div>
           </div>
           <div class="col-12">
             <label class="form-label fw-bold">Days</label>
@@ -477,6 +482,147 @@
   </div>
 </div>
 
+<div class="modal fade" id="activityAddAssigneesModal" tabindex="-1" aria-labelledby="activityAddAssigneesModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-xl modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header bg-light">
+        <div>
+          <h5 class="modal-title fw-bold" id="activityAddAssigneesModalLabel"><i class="bi bi-person-plus me-2"></i>Add Assignees to Work Sessions</h5>
+          <div class="small text-muted">Match existing work sessions by date and status, extend times when needed, and add people without creating new sessions.</div>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div class="alert alert-light border small mb-3">
+          Preview the changes first. Assignees are applied to the activity form when you click <strong>Apply assignees</strong>; use <strong>Save Activity</strong> to persist.
+        </div>
+        <div class="row g-3" id="activityAddAssigneesFormPanel">
+          <div class="col-md-3">
+            <label class="form-label fw-bold" for="activityAddAssigneesStartDate">Start Date *</label>
+            <input type="date" id="activityAddAssigneesStartDate" class="form-control form-control-sm">
+          </div>
+          <div class="col-md-3">
+            <label class="form-label fw-bold" for="activityAddAssigneesEndDate">End Date *</label>
+            <input type="date" id="activityAddAssigneesEndDate" class="form-control form-control-sm">
+          </div>
+          <div class="col-md-3">
+            <label class="form-label fw-bold" for="activityAddAssigneesStartTime">Start Time *</label>
+            <input type="time" id="activityAddAssigneesStartTime" class="form-control form-control-sm">
+          </div>
+          <div class="col-md-3">
+            <label class="form-label fw-bold" for="activityAddAssigneesEndTime">End Time *</label>
+            <input type="time" id="activityAddAssigneesEndTime" class="form-control form-control-sm">
+          </div>
+          <div class="col-12">
+            <label class="form-label fw-bold">Days</label>
+            <div class="d-flex flex-wrap gap-2">
+              <input type="checkbox" class="btn-check activity-add-assignees-day" id="activityAddAssigneesDayMon" value="1"><label class="btn btn-sm btn-outline-primary" for="activityAddAssigneesDayMon">Mon</label>
+              <input type="checkbox" class="btn-check activity-add-assignees-day" id="activityAddAssigneesDayTue" value="2"><label class="btn btn-sm btn-outline-primary" for="activityAddAssigneesDayTue">Tue</label>
+              <input type="checkbox" class="btn-check activity-add-assignees-day" id="activityAddAssigneesDayWed" value="3"><label class="btn btn-sm btn-outline-primary" for="activityAddAssigneesDayWed">Wed</label>
+              <input type="checkbox" class="btn-check activity-add-assignees-day" id="activityAddAssigneesDayThu" value="4"><label class="btn btn-sm btn-outline-primary" for="activityAddAssigneesDayThu">Thu</label>
+              <input type="checkbox" class="btn-check activity-add-assignees-day" id="activityAddAssigneesDayFri" value="5"><label class="btn btn-sm btn-outline-primary" for="activityAddAssigneesDayFri">Fri</label>
+              <input type="checkbox" class="btn-check activity-add-assignees-day" id="activityAddAssigneesDaySat" value="6"><label class="btn btn-sm btn-outline-primary" for="activityAddAssigneesDaySat">Sat</label>
+              <input type="checkbox" class="btn-check activity-add-assignees-day" id="activityAddAssigneesDaySun" value="0"><label class="btn btn-sm btn-outline-primary" for="activityAddAssigneesDaySun">Sun</label>
+            </div>
+            <div class="form-text small">If no day is selected, the weekday of the start date will be used.</div>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-bold" for="activityAddAssigneesExceptions">Exception Dates</label>
+            <input type="text" id="activityAddAssigneesExceptions" class="form-control form-control-sm" placeholder="2026-07-01, 2026-07-08">
+            <div class="form-text small">Comma-separated dates to skip.</div>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-bold">Holiday Handling</label>
+            <div class="form-check form-switch border rounded bg-light px-3 py-2">
+              <input class="form-check-input ms-0 me-2" type="checkbox" role="switch" id="activityAddAssigneesSkipHolidays">
+              <label class="form-check-label fw-bold" for="activityAddAssigneesSkipHolidays">Skip school holidays</label>
+              <div class="small text-muted mt-1" id="activityAddAssigneesHolidayHint">Uses the school holiday range endpoint when enabled.</div>
+            </div>
+          </div>
+          <div class="col-12">
+            <label class="form-label fw-bold">Work session status</label>
+            <div class="d-flex flex-wrap gap-3 border rounded bg-light px-3 py-2">
+              <div class="form-check">
+                <input class="form-check-input activity-add-assignees-status" type="checkbox" id="activityAddAssigneesStatusPosted" value="posted" checked>
+                <label class="form-check-label" for="activityAddAssigneesStatusPosted">Posted</label>
+              </div>
+              <div class="form-check">
+                <input class="form-check-input activity-add-assignees-status" type="checkbox" id="activityAddAssigneesStatusDraft" value="draft">
+                <label class="form-check-label" for="activityAddAssigneesStatusDraft">Draft</label>
+              </div>
+              <div class="form-check">
+                <input class="form-check-input activity-add-assignees-status" type="checkbox" id="activityAddAssigneesStatusCancelled" value="cancelled">
+                <label class="form-check-label" for="activityAddAssigneesStatusCancelled">Cancelled</label>
+              </div>
+            </div>
+          </div>
+          <div class="col-12">
+            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
+              <div>
+                <div class="fw-bold small"><i class="bi bi-people me-1"></i>Assignees to add</div>
+                <div class="small text-muted">Selected people are added to each matching work session.</div>
+              </div>
+              <div class="d-flex gap-2">
+                <button type="button" class="btn btn-outline-primary btn-sm" id="activityAddAssigneesPickPeople"><i class="bi bi-person-plus me-1"></i>Add People</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="activityAddAssigneesClearPeople"><i class="bi bi-x-lg me-1"></i>Clear</button>
+              </div>
+            </div>
+            <div id="activityAddAssigneesPeople" class="border rounded bg-light p-3 small text-muted">No people selected yet.</div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-filled btn-secondary btn-md" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-outline-primary btn-md" id="activityAddAssigneesPreviewBtn"><i class="bi bi-eye me-1"></i>Preview</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="activityAddAssigneesPreviewModal" tabindex="-1" aria-labelledby="activityAddAssigneesPreviewModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-xl modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header bg-light">
+        <div>
+          <h5 class="modal-title fw-bold" id="activityAddAssigneesPreviewModalLabel"><i class="bi bi-eye me-2"></i>Add Assignees Preview</h5>
+          <div class="small text-muted">Included work sessions only. Uncheck any session you do not want to update. Use <kbd>↑</kbd> <kbd>↓</kbd> to move between rows and <kbd>Space</kbd> to include or exclude.</div>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+          <div class="d-flex flex-wrap gap-2" id="activityAddAssigneesPreviewSummary"></div>
+          <div class="form-check m-0">
+            <input class="form-check-input" type="checkbox" id="activityAddAssigneesPreviewSelectAll" checked>
+            <label class="form-check-label small fw-bold" for="activityAddAssigneesPreviewSelectAll">Select all</label>
+          </div>
+        </div>
+        <div class="table-responsive border rounded activity-add-assignees-preview-table-wrap" style="max-height: min(65vh, 520px); overflow: auto;">
+          <table class="table table-sm table-striped align-middle mb-0" id="activityAddAssigneesPreviewTable">
+            <thead class="table-light sticky-top">
+              <tr>
+                <th style="width: 42px;" aria-label="Include session"></th>
+                <th>Date</th>
+                <th>Work session</th>
+                <th>Status</th>
+                <th>Time</th>
+                <th>Assignees added</th>
+                <th>Notes</th>
+              </tr>
+            </thead>
+            <tbody id="activityAddAssigneesPreviewBody"></tbody>
+          </table>
+        </div>
+        <div id="activityAddAssigneesPreviewEmpty" class="d-none alert alert-warning mb-0 mt-3">No work sessions are included in this preview.</div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-filled btn-secondary btn-md" data-bs-dismiss="modal">Back</button>
+        <button type="button" class="btn btn-filled btn-primary btn-md" id="activityAddAssigneesApplyBtn" disabled><i class="bi bi-check2 me-1"></i>Apply assignees</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="modal fade" id="activityEntryModal" tabindex="-1" aria-labelledby="activityEntryModalLabel" aria-hidden="true">
   <div class="modal-dialog modal-xl modal-dialog-scrollable">
     <div class="modal-content">
@@ -498,6 +644,7 @@
 <%- include('partials/modal') %>
 <%- include('partials/modal_GenericPicker') %>
 
+<script src="/scripts/activityWorkSessionScheduleUtils.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
   const form = document.getElementById('schoolActivityForm');
@@ -509,6 +656,8 @@ document.addEventListener('DOMContentLoaded', function () {
   const entriesTbody = document.getElementById('activityEntriesTbody');
   const noEntriesMsg = document.getElementById('activityNoEntriesMsg');
   const batchModalEl = document.getElementById('activityBatchModal');
+  const addAssigneesModalEl = document.getElementById('activityAddAssigneesModal');
+  const addAssigneesPreviewModalEl = document.getElementById('activityAddAssigneesPreviewModal');
   const entryModalEl = document.getElementById('activityEntryModal');
   const entryModalBody = document.getElementById('activityEntryModalBody');
   const paidInput = document.getElementById('activityPaid');
@@ -578,6 +727,11 @@ document.addEventListener('DOMContentLoaded', function () {
   let entryModalPriorStartTime = '';
   let batchModalInstance = null;
   let batchAssignees = [];
+  let addAssigneesModalInstance = null;
+  let addAssigneesPreviewModalInstance = null;
+  let addAssigneesPeople = [];
+  let addAssigneesLastPlan = null;
+  let addAssigneesPreviewKeyboardIndex = 0;
   let entryModalInstance = null;
   const eligiblePersonMap = new Map();
   let eligiblePersonsLoaded = false;
@@ -1587,7 +1741,9 @@ document.addEventListener('DOMContentLoaded', function () {
         '<td data-sort-value="' + escapeHtml(entry.date || '') + '"><div class="fw-bold text-dark">' + escapeHtml(entry.date || '-') + '</div></td>',
         '<td data-sort-value="' + escapeHtml(entry.startTime || '') + '"><div class="small text-dark">' + escapeHtml(entry.startTime || '-') + ' - ' + escapeHtml(entry.endTime || '-') + '</div></td>',
         '<td data-sort-value="' + escapeHtml(Number(entry.durationHours || 0).toFixed(2)) + '"><span class="badge bg-light text-dark border">' + escapeHtml(Number(entry.durationHours || 0).toFixed(2)) + '</span></td>',
-        '<td data-sort-value="' + escapeHtml(titleLabel) + '"><div class="fw-bold text-dark">' + escapeHtml(titleLabel) + '</div><div class="x-small text-muted">' + escapeHtml(entry.notes || 'No notes') + '</div>' + lockBadge + '</td>',
+        '<td data-sort-value="' + escapeHtml(titleLabel) + '">',
+        '<button type="button" class="btn btn-link p-0 border-0 text-start fw-bold text-primary text-decoration-none js-entry-title-open" data-index="' + entryIndex + '" title="Edit work session">' + escapeHtml(titleLabel) + '</button>',
+        '<div class="x-small text-muted">' + escapeHtml(entry.notes || 'No notes') + '</div>' + lockBadge + '</td>',
         '<td data-sort-value="' + escapeHtml(getEntryAssigneeSortLabel(entry)) + '"><div class="small text-dark">' + assigneeLabel + escapeHtml(extraAssignees) + '</div><div class="x-small text-muted">' + assignees.length + ' assigned</div></td>',
         '<td data-sort-value="' + escapeHtml(status) + '"><span class="badge ' + statusClass + ' text-capitalize">' + escapeHtml(status) + '</span></td>',
         '<td data-sort-value="' + escapeHtml(entry.location || '') + '"><div class="small text-muted">' + escapeHtml(entry.location || '-') + '</div></td>',
@@ -1822,10 +1978,13 @@ document.addEventListener('DOMContentLoaded', function () {
     }).filter(Boolean));
   }
 
-  async function getHolidayDatesForBatch(startToken, endToken) {
-    const skipHolidays = document.getElementById('activityBatchSkipHolidays')?.checked;
-    const hint = document.getElementById('activityBatchHolidayHint');
-    if (!skipHolidays || !startToken || !endToken) return new Set();
+  async function getHolidayDatesForScheduleRange(startToken, endToken, skipCheckboxId, hintId) {
+    const skipHolidays = document.getElementById(skipCheckboxId)?.checked;
+    const hint = document.getElementById(hintId);
+    if (!skipHolidays || !startToken || !endToken) {
+      if (hint && skipHolidays) hint.textContent = 'Select start and end dates to load holidays.';
+      return new Set();
+    }
     try {
       if (hint) hint.textContent = 'Loading holidays...';
       const response = await fetch('/school/holidays/api/range?start=' + encodeURIComponent(startToken) + '&end=' + encodeURIComponent(endToken), {
@@ -1843,15 +2002,19 @@ document.addEventListener('DOMContentLoaded', function () {
         return String(holiday?.date || '').trim();
       }).filter(Boolean));
     } catch (error) {
-      if (hint) hint.textContent = 'Holiday lookup failed; generation will continue without holiday skipping.';
+      if (hint) hint.textContent = 'Holiday lookup failed; matching will continue without holiday skipping.';
       await safeShowMessage({
         title: 'Holiday Lookup Failed',
         icon: 'warning',
-        message: error.message || 'Unable to load holidays. Generation will continue without skipping holidays.',
+        message: error.message || 'Unable to load holidays. Matching will continue without skipping holidays.',
         buttons: [{ text: 'OK', class: 'btn-warning' }]
       });
       return new Set();
     }
+  }
+
+  async function getHolidayDatesForBatch(startToken, endToken) {
+    return getHolidayDatesForScheduleRange(startToken, endToken, 'activityBatchSkipHolidays', 'activityBatchHolidayHint');
   }
 
   function buildBatchDateTokens({ startDateToken, endDateToken, sessionCount, weekdays, exceptions, holidays }) {
@@ -1878,6 +2041,20 @@ document.addEventListener('DOMContentLoaded', function () {
     return generated;
   }
 
+  function inferBatchWorkSessionNameBase(title) {
+    const text = String(title || '').trim();
+    if (!text) return '';
+    const match = text.match(/^(.+?)\s(\d+)$/);
+    return match ? String(match[1] || '').trim() : '';
+  }
+
+  function buildBatchWorkSessionTitle(baseName, zeroBasedIndex) {
+    const base = String(baseName || '').trim() || 'Work Session';
+    const sequence = Number(zeroBasedIndex);
+    const counter = Number.isFinite(sequence) ? sequence + 1 : 1;
+    return base + ' ' + counter;
+  }
+
   function openActivityBatchModal() {
     const previousEntry = entries[entries.length - 1] || {};
     setBatchFieldValue('activityBatchStartDate', previousEntry.date || '');
@@ -1885,7 +2062,8 @@ document.addEventListener('DOMContentLoaded', function () {
     setBatchFieldValue('activityBatchStartTime', previousEntry.startTime || '');
     setBatchFieldValue('activityBatchEndTime', previousEntry.endTime || '');
     setBatchFieldValue('activityBatchLocation', previousEntry.location || activityLocationInput.value || '');
-    setBatchFieldValue('activityBatchTitlePrefix', activityTitleInput.value || 'Work Session');
+    const inferredNameBase = inferBatchWorkSessionNameBase(previousEntry.title);
+    setBatchFieldValue('activityBatchTitlePrefix', inferredNameBase);
     setBatchFieldValue('activityBatchStatus', 'posted');
     setBatchFieldValue('activityBatchNotes', '');
     setBatchFieldValue('activityBatchExceptions', '');
@@ -2051,7 +2229,7 @@ document.addEventListener('DOMContentLoaded', function () {
       return;
     }
 
-    const titlePrefix = getBatchFieldValue('activityBatchTitlePrefix') || activityTitleInput.value || 'Work Session';
+    const titleBase = getBatchFieldValue('activityBatchTitlePrefix');
     const location = getBatchFieldValue('activityBatchLocation') || activityLocationInput.value || '';
     const status = getBatchFieldValue('activityBatchStatus') || 'posted';
     const notes = getBatchFieldValue('activityBatchNotes');
@@ -2067,7 +2245,7 @@ document.addEventListener('DOMContentLoaded', function () {
         };
       });
       entries.push(getDefaultEntry({
-        title: titlePrefix + ' ' + (index + 1),
+        title: buildBatchWorkSessionTitle(titleBase, index),
         date: dateToken,
         startTime,
         endTime,
@@ -2083,7 +2261,521 @@ document.addEventListener('DOMContentLoaded', function () {
     if (modal) modal.hide();
   }
 
+  function getAddAssigneesModalInstance() {
+    if (!addAssigneesModalEl || !window.bootstrap || !window.bootstrap.Modal) return null;
+    if (!addAssigneesModalInstance) {
+      addAssigneesModalInstance = window.bootstrap.Modal.getOrCreateInstance(addAssigneesModalEl);
+    }
+    return addAssigneesModalInstance;
+  }
+
+  function getAddAssigneesFieldValue(id) {
+    return String(document.getElementById(id)?.value || '').trim();
+  }
+
+  function setAddAssigneesFieldValue(id, value) {
+    const field = document.getElementById(id);
+    if (field) field.value = value || '';
+  }
+
+  function getActivityWorkSessionScheduleUtils() {
+    return window.ActivityWorkSessionScheduleUtils || null;
+  }
+
+  function resetAddAssigneesPreviewState() {
+    addAssigneesLastPlan = null;
+    const applyBtn = document.getElementById('activityAddAssigneesApplyBtn');
+    if (applyBtn) applyBtn.disabled = true;
+    const summary = document.getElementById('activityAddAssigneesPreviewSummary');
+    const body = document.getElementById('activityAddAssigneesPreviewBody');
+    const emptyMsg = document.getElementById('activityAddAssigneesPreviewEmpty');
+    const selectAll = document.getElementById('activityAddAssigneesPreviewSelectAll');
+    if (summary) summary.innerHTML = '';
+    if (body) body.innerHTML = '';
+    if (emptyMsg) emptyMsg.classList.add('d-none');
+    if (selectAll) {
+      selectAll.checked = true;
+      selectAll.indeterminate = false;
+    }
+    addAssigneesPreviewKeyboardIndex = 0;
+    const previewModal = getAddAssigneesPreviewModalInstance();
+    if (previewModal && addAssigneesPreviewModalEl?.classList.contains('show')) previewModal.hide();
+  }
+
+  function getAddAssigneesPreviewModalInstance() {
+    if (!addAssigneesPreviewModalEl || !window.bootstrap || !window.bootstrap.Modal) return null;
+    if (!addAssigneesPreviewModalInstance) {
+      addAssigneesPreviewModalInstance = window.bootstrap.Modal.getOrCreateInstance(addAssigneesPreviewModalEl);
+    }
+    return addAssigneesPreviewModalInstance;
+  }
+
+  function beginAddAssigneesPreviewLoading() {
+    if (typeof window.showLoading !== 'function') return null;
+    return window.showLoading({
+      title: 'Preparing preview',
+      note: 'Matching work sessions and assignees...',
+      operation: 'Add Assignees Preview'
+    });
+  }
+
+  function endAddAssigneesPreviewLoading(token) {
+    if (typeof window.hideLoading !== 'function') return;
+    if (token) window.hideLoading(token);
+    else window.hideLoading({ force: true });
+  }
+
+  function getAddAssigneesIncludedPreviewRows(plan) {
+    return (Array.isArray(plan?.rows) ? plan.rows : []).filter(function (row) {
+      return row.outcome === 'updated';
+    });
+  }
+
+  function getSelectedAddAssigneesPreviewEntryIndices() {
+    return Array.from(document.querySelectorAll('.activity-add-assignees-preview-row:checked'))
+      .map(function (checkbox) { return Number(checkbox.getAttribute('data-entry-index')); })
+      .filter(Number.isInteger);
+  }
+
+  function updateAddAssigneesPreviewSelectionUi() {
+    const includedRows = getAddAssigneesIncludedPreviewRows(addAssigneesLastPlan || {});
+    const rowCheckboxes = Array.from(document.querySelectorAll('.activity-add-assignees-preview-row'));
+    const selectedIndices = new Set(getSelectedAddAssigneesPreviewEntryIndices());
+    const applyBtn = document.getElementById('activityAddAssigneesApplyBtn');
+    if (applyBtn) applyBtn.disabled = selectedIndices.size === 0;
+    const selectAll = document.getElementById('activityAddAssigneesPreviewSelectAll');
+    if (selectAll && rowCheckboxes.length) {
+      selectAll.checked = selectedIndices.size === rowCheckboxes.length;
+      selectAll.indeterminate = selectedIndices.size > 0 && selectedIndices.size < rowCheckboxes.length;
+    }
+    const selectedBadge = document.getElementById('activityAddAssigneesPreviewSelectedBadge');
+    if (selectedBadge) {
+      selectedBadge.textContent = 'Selected: ' + selectedIndices.size + ' of ' + includedRows.length;
+    }
+  }
+
+  function getAddAssigneesPreviewNavRows() {
+    return Array.from(document.querySelectorAll('#activityAddAssigneesPreviewBody tr.activity-add-assignees-preview-item'));
+  }
+
+  function focusAddAssigneesPreviewRowByIndex(nextIndex, options) {
+    const rows = getAddAssigneesPreviewNavRows();
+    if (!rows.length) return;
+    const index = Math.max(0, Math.min(nextIndex, rows.length - 1));
+    addAssigneesPreviewKeyboardIndex = index;
+    rows.forEach(function (row, rowIndex) {
+      const isActive = rowIndex === index;
+      row.classList.toggle('table-primary', isActive);
+      row.setAttribute('aria-selected', isActive ? 'true' : 'false');
+    });
+    const row = rows[index];
+    if (!row) return;
+    row.focus({ preventScroll: Boolean(options?.preventScroll) });
+    if (!options?.preventScroll) {
+      row.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  function toggleAddAssigneesPreviewRowSelection(row) {
+    const checkbox = row?.querySelector('.activity-add-assignees-preview-row');
+    if (!checkbox) return;
+    checkbox.checked = !checkbox.checked;
+    updateAddAssigneesPreviewSelectionUi();
+  }
+
+  function syncAddAssigneesPreviewKeyboardIndexFromRow(row) {
+    const rows = getAddAssigneesPreviewNavRows();
+    const index = rows.indexOf(row);
+    if (index >= 0) addAssigneesPreviewKeyboardIndex = index;
+  }
+
+  function handleAddAssigneesPreviewKeydown(event) {
+    if (!addAssigneesPreviewModalEl?.classList.contains('show')) return;
+    const rows = getAddAssigneesPreviewNavRows();
+    if (!rows.length) return;
+
+    const key = event.key;
+    if (key === 'ArrowDown' || key === 'ArrowUp') {
+      event.preventDefault();
+      const activeRow = rows[addAssigneesPreviewKeyboardIndex];
+      if (activeRow && !activeRow.contains(document.activeElement) && document.activeElement !== activeRow) {
+        const focusedRow = document.activeElement?.closest?.('.activity-add-assignees-preview-item');
+        if (focusedRow) syncAddAssigneesPreviewKeyboardIndexFromRow(focusedRow);
+      }
+      const delta = key === 'ArrowDown' ? 1 : -1;
+      focusAddAssigneesPreviewRowByIndex(addAssigneesPreviewKeyboardIndex + delta);
+      return;
+    }
+    if (key === ' ' || key === 'Spacebar') {
+      const checkboxTarget = event.target?.classList?.contains('activity-add-assignees-preview-row');
+      const row = rows[addAssigneesPreviewKeyboardIndex];
+      if (!checkboxTarget && row && (event.target === row || row.contains(event.target))) {
+        event.preventDefault();
+        toggleAddAssigneesPreviewRowSelection(row);
+      }
+      return;
+    }
+    if (key === 'Home') {
+      event.preventDefault();
+      focusAddAssigneesPreviewRowByIndex(0);
+      return;
+    }
+    if (key === 'End') {
+      event.preventDefault();
+      focusAddAssigneesPreviewRowByIndex(rows.length - 1);
+    }
+  }
+
+  function bindAddAssigneesPreviewSelectionHandlers() {
+    const selectAll = document.getElementById('activityAddAssigneesPreviewSelectAll');
+    if (selectAll && !selectAll.dataset.bound) {
+      selectAll.dataset.bound = 'true';
+      selectAll.addEventListener('change', function () {
+        const checked = Boolean(selectAll.checked);
+        document.querySelectorAll('.activity-add-assignees-preview-row').forEach(function (checkbox) {
+          checkbox.checked = checked;
+        });
+        updateAddAssigneesPreviewSelectionUi();
+      });
+    }
+    document.querySelectorAll('.activity-add-assignees-preview-row').forEach(function (checkbox) {
+      if (checkbox.dataset.bound) return;
+      checkbox.dataset.bound = 'true';
+      checkbox.addEventListener('change', updateAddAssigneesPreviewSelectionUi);
+      checkbox.addEventListener('focus', function () {
+        const row = checkbox.closest('.activity-add-assignees-preview-item');
+        if (row) {
+          syncAddAssigneesPreviewKeyboardIndexFromRow(row);
+          focusAddAssigneesPreviewRowByIndex(addAssigneesPreviewKeyboardIndex, { preventScroll: true });
+        }
+      });
+    });
+    document.querySelectorAll('.activity-add-assignees-preview-item').forEach(function (row) {
+      if (row.dataset.navBound) return;
+      row.dataset.navBound = 'true';
+      row.addEventListener('click', function (event) {
+        if (event.target?.classList?.contains('activity-add-assignees-preview-row')) return;
+        syncAddAssigneesPreviewKeyboardIndexFromRow(row);
+        focusAddAssigneesPreviewRowByIndex(addAssigneesPreviewKeyboardIndex, { preventScroll: true });
+      });
+    });
+    updateAddAssigneesPreviewSelectionUi();
+  }
+
+  function getSelectedAddAssigneesWeekdays(startDateToken) {
+    const selectedDays = Array.from(document.querySelectorAll('.activity-add-assignees-day:checked'))
+      .map(function (checkbox) { return Number(checkbox.value); })
+      .filter(Number.isFinite);
+    if (selectedDays.length) return selectedDays;
+    const startDate = parseLocalDateToken(startDateToken);
+    return startDate ? [startDate.getDay()] : [];
+  }
+
+  function getSelectedAddAssigneesStatuses() {
+    const statuses = Array.from(document.querySelectorAll('.activity-add-assignees-status:checked'))
+      .map(function (checkbox) { return String(checkbox.value || '').trim().toLowerCase(); })
+      .filter(Boolean);
+    return new Set(statuses);
+  }
+
+  function renderAddAssigneesPeople() {
+    const target = document.getElementById('activityAddAssigneesPeople');
+    if (!target) return;
+    if (!addAssigneesPeople.length) {
+      target.classList.add('text-muted');
+      target.innerHTML = 'No people selected yet.';
+      return;
+    }
+    target.classList.remove('text-muted');
+    target.innerHTML = addAssigneesPeople.map(function (assignee, index) {
+      return [
+        '<div class="d-flex align-items-center justify-content-between gap-2 border rounded bg-white p-2 mb-2" data-add-assignee-index="' + index + '">',
+        '<div><div class="fw-bold text-dark">' + escapeHtml(resolvePersonLabel(assignee.personId, assignee.personName)) + '</div><div class="x-small text-muted">' + escapeHtml(roleLabel(assignee.role)) + ' · ' + escapeHtml(assignee.personId || '') + '</div></div>',
+        '<button type="button" class="btn btn-outline-danger btn-sm js-add-assignees-person-remove"><i class="bi bi-trash"></i></button>',
+        '</div>'
+      ].join('');
+    }).join('');
+    target.querySelectorAll('[data-add-assignee-index]').forEach(function (row) {
+      const index = Number(row.getAttribute('data-add-assignee-index'));
+      row.querySelector('.js-add-assignees-person-remove')?.addEventListener('click', function () {
+        addAssigneesPeople.splice(index, 1);
+        renderAddAssigneesPeople();
+        resetAddAssigneesPreviewState();
+      });
+    });
+  }
+
+  function openActivityAddAssigneesModal() {
+    const previousEntry = entries[entries.length - 1] || {};
+    setAddAssigneesFieldValue('activityAddAssigneesStartDate', previousEntry.date || '');
+    setAddAssigneesFieldValue('activityAddAssigneesEndDate', previousEntry.date || '');
+    setAddAssigneesFieldValue('activityAddAssigneesStartTime', previousEntry.startTime || '');
+    setAddAssigneesFieldValue('activityAddAssigneesEndTime', previousEntry.endTime || '');
+    setAddAssigneesFieldValue('activityAddAssigneesExceptions', '');
+    const skipHolidays = document.getElementById('activityAddAssigneesSkipHolidays');
+    if (skipHolidays) skipHolidays.checked = false;
+    const hint = document.getElementById('activityAddAssigneesHolidayHint');
+    if (hint) hint.textContent = 'Uses the school holiday range endpoint when enabled.';
+    document.querySelectorAll('.activity-add-assignees-day').forEach(function (checkbox) { checkbox.checked = false; });
+    document.querySelectorAll('.activity-add-assignees-status').forEach(function (checkbox) {
+      checkbox.checked = String(checkbox.value || '').toLowerCase() === 'posted';
+    });
+    addAssigneesPeople = [];
+    renderAddAssigneesPeople();
+    resetAddAssigneesPreviewState();
+    const modal = getAddAssigneesModalInstance();
+    if (modal) modal.show();
+  }
+
+  function openAddAssigneesPersonPicker() {
+    const entryDuration = calculateDurationHours(
+      getAddAssigneesFieldValue('activityAddAssigneesStartTime'),
+      getAddAssigneesFieldValue('activityAddAssigneesEndTime')
+    ) || '';
+    openWorkSessionAssigneePicker({
+      title: 'Select People to Add',
+      onSelect: function (items) {
+        const selectedRows = Array.isArray(items) ? items : [items];
+        let blockedCount = 0;
+        selectedRows.forEach(function (item) {
+          const person = ensurePersonRecord(item);
+          const personId = String(person?.personId || '').trim();
+          if (!personId || !isPersonAllowedByScope(personId)) {
+            blockedCount += 1;
+            return;
+          }
+          const attendee = normalizeAttendee(item, entryDuration);
+          if (!attendee) return;
+          const existing = addAssigneesPeople.find(function (row) {
+            return String(row.personId) === String(attendee.personId);
+          });
+          if (existing) {
+            existing.roles = attendee.roles;
+            existing.role = pickDefaultRole(attendee.roles, existing.role || attendee.role);
+            existing.personName = attendee.personName || existing.personName;
+            existing.paidHours = attendee.paidHours || existing.paidHours;
+            return;
+          }
+          addAssigneesPeople.push(attendee);
+        });
+        renderAddAssigneesPeople();
+        resetAddAssigneesPreviewState();
+        if (blockedCount > 0) {
+          safeShowMessage({
+            title: 'Scope Restriction',
+            icon: 'warning',
+            message: blockedCount + ' selected person(s) were skipped because of activity scope or exclusion rules.',
+            buttons: [{ text: 'OK', class: 'btn-warning' }]
+          });
+        }
+      }
+    });
+  }
+
+  function formatAddAssigneesTimeRange(before, after) {
+    const beforeStart = before?.start || '—';
+    const beforeEnd = before?.end || '—';
+    const afterStart = after?.start || '—';
+    const afterEnd = after?.end || '—';
+    const beforeLabel = beforeStart + ' – ' + beforeEnd;
+    const afterLabel = afterStart + ' – ' + afterEnd;
+    if (beforeStart === afterStart && beforeEnd === afterEnd) return escapeHtml(afterLabel);
+    return escapeHtml(beforeLabel) + ' → ' + escapeHtml(afterLabel);
+  }
+
+  function openAddAssigneesPreviewModal(plan) {
+    const summary = document.getElementById('activityAddAssigneesPreviewSummary');
+    const body = document.getElementById('activityAddAssigneesPreviewBody');
+    const emptyMsg = document.getElementById('activityAddAssigneesPreviewEmpty');
+    if (!summary || !body) return;
+    const includedRows = getAddAssigneesIncludedPreviewRows(plan);
+    const badges = [
+      { label: 'Included sessions', value: includedRows.length, className: 'bg-primary' },
+      { label: 'Assignees added', value: plan.summary.assigneesAdded, className: 'bg-success' },
+      { label: 'Not included', value: Math.max(0, (plan.summary.scanned || 0) - includedRows.length), className: 'bg-light text-dark border' }
+    ];
+    summary.innerHTML = badges.map(function (badge) {
+      return '<span class="badge ' + badge.className + '">' + escapeHtml(badge.label) + ': ' + escapeHtml(String(badge.value)) + '</span>';
+    }).join('') + '<span class="badge bg-info text-dark" id="activityAddAssigneesPreviewSelectedBadge">Selected: 0</span>';
+    body.innerHTML = includedRows.map(function (row, rowIndex) {
+      const addedNames = (row.addedAssignees || []).map(function (person) {
+        return escapeHtml(person.personName || person.personId || '');
+      }).join(', ') || '—';
+      const skipParts = [];
+      (row.skippedAssignees || []).forEach(function (person) {
+        skipParts.push((person.personName || person.personId) + (person.reason ? ' (' + person.reason + ')' : ''));
+      });
+      const notes = skipParts.length ? escapeHtml(skipParts.join('; ')) : '—';
+      return [
+        '<tr class="activity-add-assignees-preview-item" data-preview-row-index="' + rowIndex + '" tabindex="-1" role="row" aria-selected="false">',
+        '<td><input type="checkbox" class="form-check-input activity-add-assignees-preview-row" data-entry-index="' + row.entryIndex + '" checked aria-label="Include session"></td>',
+        '<td>' + escapeHtml(row.date || '—') + '</td>',
+        '<td>' + escapeHtml(row.title || 'Work session') + '</td>',
+        '<td class="text-capitalize">' + escapeHtml(row.status || '') + '</td>',
+        '<td>' + formatAddAssigneesTimeRange(row.timeBefore, row.timeAfter) + '</td>',
+        '<td>' + addedNames + '</td>',
+        '<td class="small text-muted">' + notes + '</td>',
+        '</tr>'
+      ].join('');
+    }).join('');
+    if (emptyMsg) emptyMsg.classList.toggle('d-none', includedRows.length > 0);
+    bindAddAssigneesPreviewSelectionHandlers();
+    const modal = getAddAssigneesPreviewModalInstance();
+    if (modal) {
+      addAssigneesPreviewModalEl?.addEventListener('shown.bs.modal', function focusAddAssigneesPreviewList() {
+        focusAddAssigneesPreviewRowByIndex(0);
+      }, { once: true });
+      modal.show();
+    }
+  }
+
+  async function previewAddAssigneesToSessions() {
+    const utils = getActivityWorkSessionScheduleUtils();
+    if (!utils || typeof utils.planAssigneesToExistingEntries !== 'function') {
+      await safeShowMessage({
+        title: 'Planner Unavailable',
+        icon: 'error',
+        message: 'Add assignees planner script did not load. Refresh the page and try again.',
+        buttons: [{ text: 'OK', class: 'btn-danger' }]
+      });
+      return;
+    }
+    const startDateToken = getAddAssigneesFieldValue('activityAddAssigneesStartDate');
+    const endDateToken = getAddAssigneesFieldValue('activityAddAssigneesEndDate');
+    const startTime = getAddAssigneesFieldValue('activityAddAssigneesStartTime');
+    const endTime = getAddAssigneesFieldValue('activityAddAssigneesEndTime');
+    const allowedStatuses = getSelectedAddAssigneesStatuses();
+    if (!startDateToken || !endDateToken) {
+      await safeShowMessage({ title: 'Complete Date Range', icon: 'warning', message: 'Start date and end date are required.', buttons: [{ text: 'OK', class: 'btn-warning' }] });
+      return;
+    }
+    if (endDateToken < startDateToken) {
+      await safeShowMessage({ title: 'Check Date Range', icon: 'warning', message: 'End date cannot be before the start date.', buttons: [{ text: 'OK', class: 'btn-warning' }] });
+      return;
+    }
+    if (!startTime || !endTime) {
+      await safeShowMessage({ title: 'Complete Time Range', icon: 'warning', message: 'Start time and end time are required.', buttons: [{ text: 'OK', class: 'btn-warning' }] });
+      return;
+    }
+    if (!(calculateDurationHours(startTime, endTime) > 0)) {
+      await safeShowMessage({ title: 'Check Time Range', icon: 'warning', message: 'End time must be after start time.', buttons: [{ text: 'OK', class: 'btn-warning' }] });
+      return;
+    }
+    if (!allowedStatuses.size) {
+      await safeShowMessage({ title: 'Select Status', icon: 'warning', message: 'Select at least one work session status to match.', buttons: [{ text: 'OK', class: 'btn-warning' }] });
+      return;
+    }
+    if (!addAssigneesPeople.length) {
+      await safeShowMessage({ title: 'Add People', icon: 'warning', message: 'Select at least one person to add.', buttons: [{ text: 'OK', class: 'btn-warning' }] });
+      return;
+    }
+
+    const loadingToken = beginAddAssigneesPreviewLoading();
+    let plan = null;
+    try {
+      const weekdays = getSelectedAddAssigneesWeekdays(startDateToken);
+      const exceptions = parseExceptionDates(getAddAssigneesFieldValue('activityAddAssigneesExceptions'));
+      const skipHolidays = Boolean(document.getElementById('activityAddAssigneesSkipHolidays')?.checked);
+      const holidays = await getHolidayDatesForScheduleRange(
+        startDateToken,
+        endDateToken,
+        'activityAddAssigneesSkipHolidays',
+        'activityAddAssigneesHolidayHint'
+      );
+      const modalDuration = calculateDurationHours(startTime, endTime);
+      const assignees = addAssigneesPeople.map(function (assignee) {
+        return {
+          ...assignee,
+          paidHours: assignee.paidHours || modalDuration,
+          startTime: normalizeClockTime(assignee.startTime) || startTime,
+          endTime: normalizeClockTime(assignee.endTime) || endTime
+        };
+      });
+      plan = utils.planAssigneesToExistingEntries(entries, {
+        startDate: startDateToken,
+        endDate: endDateToken,
+        weekdays,
+        exceptions,
+        holidays,
+        skipHolidays,
+        allowedStatuses,
+        reqStartTime: startTime,
+        reqEndTime: endTime,
+        assignees,
+        isBlankEntry: isBlankActivityEntry,
+        isEntryLocked: isEntryTimesheetLocked,
+        canAssignPerson: function (entry, entryIndex, personId) {
+          return isPersonAllowedByScope(personId, entryIndex);
+        }
+      });
+    } finally {
+      endAddAssigneesPreviewLoading(loadingToken);
+    }
+
+    addAssigneesLastPlan = plan;
+    const includedCount = getAddAssigneesIncludedPreviewRows(plan).length;
+    if (!includedCount && !plan.rows.some(function (row) { return row.outcome === 'no_assignees_added'; })) {
+      await safeShowMessage({
+        title: 'No Matching Sessions',
+        icon: 'warning',
+        message: 'No existing work sessions matched the selected filters. Adjust the date range, weekdays, status, or holidays and preview again.',
+        buttons: [{ text: 'OK', class: 'btn-warning' }]
+      });
+      return;
+    }
+    if (!includedCount) {
+      await safeShowMessage({
+        title: 'Nothing to Apply',
+        icon: 'warning',
+        message: 'Matching sessions were found, but no assignees would be added to any of them.',
+        buttons: [{ text: 'OK', class: 'btn-warning' }]
+      });
+      return;
+    }
+    openAddAssigneesPreviewModal(plan);
+  }
+
+  async function applyAddAssigneesPlan() {
+    const utils = getActivityWorkSessionScheduleUtils();
+    const selectedIndices = new Set(getSelectedAddAssigneesPreviewEntryIndices());
+    const patches = (Array.isArray(addAssigneesLastPlan?.patches) ? addAssigneesLastPlan.patches : [])
+      .filter(function (patch) { return selectedIndices.has(Number(patch?.entryIndex)); });
+    if (!utils || !patches.length) {
+      await safeShowMessage({
+        title: 'Select Sessions',
+        icon: 'warning',
+        message: selectedIndices.size
+          ? 'Run preview again before applying assignees.'
+          : 'Select at least one work session in the preview list.',
+        buttons: [{ text: 'OK', class: 'btn-warning' }]
+      });
+      return;
+    }
+    utils.applyAssigneePatches(entries, patches);
+    syncEntries();
+    renderEntries();
+    resetAddAssigneesPreviewState();
+    getAddAssigneesPreviewModalInstance()?.hide();
+    const modal = getAddAssigneesModalInstance();
+    if (modal) modal.hide();
+    await safeShowMessage({
+      title: 'Assignees Applied',
+      icon: 'success',
+      message: 'Assignees were added to matching work sessions in this form. Click Save Activity to persist the changes.',
+      buttons: [{ text: 'OK', class: 'btn-success' }]
+    });
+  }
+
   document.addEventListener('click', function (event) {
+    const titleButton = event.target.closest('.js-entry-title-open');
+    if (titleButton) {
+      const titleEntryIndex = Number(titleButton.getAttribute('data-index'));
+      if (Number.isInteger(titleEntryIndex) && entries[titleEntryIndex]) {
+        openEntryModal(titleEntryIndex);
+      }
+      return;
+    }
+
     const actionButton = event.target.closest('.js-entry-edit, .js-entry-add-person, .js-entry-duplicate, .js-entry-remove, .js-entry-force-unlock');
     if (!actionButton) return;
     const actionMenu = actionButton.closest('.row-actions-menu');
@@ -2442,9 +3134,31 @@ document.addEventListener('DOMContentLoaded', function () {
     openScopePersonPicker('excluded');
   });
 
+  document.getElementById('generateActivityWorkSessions')?.addEventListener('click', openActivityBatchModal);
+  document.getElementById('openActivityAddAssigneesModal')?.addEventListener('click', openActivityAddAssigneesModal);
   document.getElementById('addActivityEntry')?.addEventListener('click', function () {
-    openActivityBatchModal();
+    if (entries.length === 1 && isBlankActivityEntry(entries[0])) {
+      entries[0] = getDefaultEntry();
+      openEntryModal(0);
+      return;
+    }
+    entries.push(getDefaultEntry());
+    openEntryModal(entries.length - 1);
   });
+  document.getElementById('activityAddAssigneesPickPeople')?.addEventListener('click', openAddAssigneesPersonPicker);
+  document.getElementById('activityAddAssigneesClearPeople')?.addEventListener('click', function () {
+    addAssigneesPeople = [];
+    renderAddAssigneesPeople();
+    resetAddAssigneesPreviewState();
+  });
+  document.getElementById('activityAddAssigneesPreviewBtn')?.addEventListener('click', previewAddAssigneesToSessions);
+  document.getElementById('activityAddAssigneesApplyBtn')?.addEventListener('click', applyAddAssigneesPlan);
+  addAssigneesPreviewModalEl?.addEventListener('keydown', handleAddAssigneesPreviewKeydown);
+  addAssigneesModalEl?.addEventListener('hidden.bs.modal', function () {
+    resetAddAssigneesPreviewState();
+  });
+  document.getElementById('activityAddAssigneesFormPanel')?.addEventListener('change', resetAddAssigneesPreviewState);
+  document.getElementById('activityAddAssigneesFormPanel')?.addEventListener('input', resetAddAssigneesPreviewState);
   document.getElementById('activityBatchAddAssignees')?.addEventListener('click', openBatchAssigneePicker);
   document.getElementById('activityBatchClearAssignees')?.addEventListener('click', function () {
     batchAssignees = [];
