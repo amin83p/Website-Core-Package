@@ -6,6 +6,7 @@
     saveSessions: 'Save staged sessions',
     programRegistration: 'Program registration check',
     classEnrollment: 'Class enrollment check',
+    preflight: 'Enrollment preflight',
     applyEnrollment: 'Apply enrollments'
   };
 
@@ -72,6 +73,35 @@
       return data;
     }
 
+    function formatDetailValue(value) {
+      const token = clean(value);
+      return token || '—';
+    }
+
+    function formatEnrollmentIssueDetailsHtml(issue) {
+      const details = issue?.details && typeof issue.details === 'object' ? issue.details : null;
+      if (!details) return '';
+      const rows = [
+        ['Program', details.programLabel || details.programId],
+        ['Registration status', details.registrationStatus],
+        ['Registration date', details.registrationDate],
+        ['Registration record', details.programRegistrationId],
+        ['Class cycle', [details.classCycleStartDate, details.classCycleEndDate].filter(Boolean).join(' → ') || details.classLabel],
+        ['Enrollment start', details.enrollmentStartDate],
+        ['First selected session', details.firstSelectedSessionDate]
+      ].filter((row) => row[1] !== undefined && row[1] !== null && String(row[1]).trim() !== '');
+      if (!rows.length) return '';
+      const rowHtml = rows.map(([label, value]) => (
+        `<div class="d-flex gap-2 py-1 border-bottom border-light-subtle"><span class="text-muted" style="min-width:9.5rem">${escapeHtml(label)}</span><span class="fw-medium">${escapeHtml(formatDetailValue(value))}</span></div>`
+      )).join('');
+      const actions = Array.isArray(issue?.requiredActions) ? issue.requiredActions : [];
+      const actionsHtml = actions.length
+        ? `<div class="fw-semibold mt-2 mb-1">What to do</div><ul class="mb-0 ps-3">${actions.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul>`
+        : (issue?.remediation ? `<div class="fw-semibold mt-2 mb-1">What to do</div><p class="mb-0">${escapeHtml(issue.remediation)}</p>` : '');
+      return `<div class="schedule-save-issue-detail border rounded p-2 mt-2 mb-1 bg-light-subtle text-start small">`
+        + `<div class="fw-semibold mb-1">Current status</div>${rowHtml}${actionsHtml}</div>`;
+    }
+
     function formatPipelineError(error) {
       const stepLabel = STEP_TITLES[error?.step] || 'Save staged work';
       const lines = [`<strong>${stepLabel}</strong>`, escapeHtml(error?.message || 'The operation failed.')];
@@ -82,13 +112,18 @@
       const warnings = Array.isArray(error?.warnings) ? error.warnings : [];
       if (issues.length) {
         lines.push('<div class="mt-2"><strong>Errors</strong></div>');
-        lines.push('<ul class="mb-0 mt-1 ps-3">');
+        lines.push('<div class="d-flex flex-column gap-2 mt-1">');
         issues.forEach((issue) => {
           const student = issue?.studentLabel || issue?.studentId || '';
-          const prefix = student ? `<strong>${escapeHtml(student)}:</strong> ` : '';
-          lines.push(`<li>${prefix}${escapeHtml(issue?.message || '')}${issue?.remediation ? ` <span class="text-muted">${escapeHtml(issue.remediation)}</span>` : ''}</li>`);
+          const header = student
+            ? `<div class="fw-semibold">${escapeHtml(student)}</div>`
+            : '';
+          lines.push(`<div class="schedule-save-issue-card border rounded p-2">${header}`
+            + `<div>${escapeHtml(issue?.message || '')}</div>`
+            + `${formatEnrollmentIssueDetailsHtml(issue)}`
+            + `</div>`);
         });
-        lines.push('</ul>');
+        lines.push('</div>');
       }
       if (warnings.length) {
         lines.push('<div class="mt-2"><strong>Warnings</strong></div>');
@@ -246,6 +281,52 @@
       });
     }
 
+    async function confirmDraftSavePreflightWarnings(warnings = []) {
+      const rows = Array.isArray(warnings) ? warnings : [];
+      if (!rows.length) return true;
+      const lines = rows.map((row) => clean(row?.message)).filter(Boolean);
+      if (!lines.length) return true;
+      const message = ['Please confirm before saving:', ...lines].join('\n');
+      if (typeof deps.uiConfirm === 'function') {
+        return deps.uiConfirm(message, 'Enrollment warnings', {
+          icon: 'warning',
+          confirmText: 'Continue',
+          confirmClass: 'btn-warning'
+        });
+      }
+      if (typeof global.confirm === 'function') return global.confirm(message);
+      return true;
+    }
+
+    async function validatePendingEnrollmentsForClassWork({
+      classLabel,
+      baseBody,
+      pendingStagedSessions = []
+    }) {
+      const stagedPayload = pendingStagedSessions.length
+        ? { pendingStagedSessions }
+        : {};
+      setLoadingNote(`Checking program registrations for ${classLabel}…`, 'Program registration check');
+      await postJson(deps.SCHEDULE_VALIDATE_PENDING_ENROLL_API, {
+        ...baseBody,
+        ...stagedPayload,
+        phase: 'programRegistration'
+      });
+      setLoadingNote(`Checking class enrollment for ${classLabel}…`, 'Class enrollment check');
+      await postJson(deps.SCHEDULE_VALIDATE_PENDING_ENROLL_API, {
+        ...baseBody,
+        ...stagedPayload,
+        phase: 'classEnrollment'
+      });
+      setLoadingNote(`Running enrollment preflight for ${classLabel}…`, 'Enrollment preflight');
+      const preflightRes = await postJson(deps.SCHEDULE_VALIDATE_PENDING_ENROLL_API, {
+        ...baseBody,
+        ...stagedPayload,
+        phase: 'preflight'
+      });
+      return Array.isArray(preflightRes?.data?.warnings) ? preflightRes.data.warnings : [];
+    }
+
     async function runSelectedDraftSave(selection) {
       const person = typeof deps.activeSchedulePerson === 'function' ? deps.activeSchedulePerson() : null;
       if (!person?.id) return;
@@ -254,26 +335,68 @@
 
       setLoadingNote('Preparing save…', 'Save staged work');
       try {
+        const range = typeof deps.getScheduleRange === 'function' ? deps.getScheduleRange() : {};
+        const commitRole = typeof deps.selectedScheduleRole === 'function'
+          ? deps.selectedScheduleRole() || person?.selectedRole || ''
+          : '';
+        const collectedWarnings = [];
+
         for (const classWork of classes) {
           const classId = clean(classWork.classId);
           const classLabel = resolveClassWorkLabel(classWork, person);
           const sessionIds = Array.isArray(classWork.sessionIds) ? classWork.sessionIds : [];
           const enrollmentEntries = Array.isArray(classWork.enrollmentEntries) ? classWork.enrollmentEntries : [];
-          const enrollmentIndexes = Array.isArray(classWork.enrollmentIndexes) ? classWork.enrollmentIndexes : [];
-          const range = typeof deps.getScheduleRange === 'function' ? deps.getScheduleRange() : {};
-          const commitRole = typeof deps.selectedScheduleRole === 'function'
-            ? deps.selectedScheduleRole() || person?.selectedRole || ''
-            : '';
-
-          let remappedEnrollmentEntries = enrollmentEntries;
-          if (sessionIds.length) {
-            const pendingStagedSessions = draftEventsToStagedSessions(classId, sessionIds, person);
+          if (!enrollmentEntries.length) continue;
+          const pendingStagedSessions = sessionIds.length
+            ? draftEventsToStagedSessions(classId, sessionIds, person)
+            : [];
+          const baseBody = {
+            classId,
+            personId: person.id,
+            pendingEnrollments: enrollmentEntries,
+            startDate: range.startDate,
+            endDate: range.endDate,
+            role: commitRole
+          };
+          if (pendingStagedSessions.length) {
             setLoadingNote(`Checking staged session conflicts for ${classLabel}…`, 'Session conflict check');
             await postJson(deps.SCHEDULE_COMMIT_STAGED_PRECHECK_API, {
               classId,
               personId: person.id,
               pendingStagedSessions
             });
+          }
+          const warnings = await validatePendingEnrollmentsForClassWork({
+            classLabel,
+            baseBody,
+            pendingStagedSessions
+          });
+          collectedWarnings.push(...warnings);
+        }
+
+        if (collectedWarnings.length && !await confirmDraftSavePreflightWarnings(collectedWarnings)) {
+          hideLoading();
+          return;
+        }
+
+        for (const classWork of classes) {
+          const classId = clean(classWork.classId);
+          const classLabel = resolveClassWorkLabel(classWork, person);
+          const sessionIds = Array.isArray(classWork.sessionIds) ? classWork.sessionIds : [];
+          const enrollmentEntries = Array.isArray(classWork.enrollmentEntries) ? classWork.enrollmentEntries : [];
+          const enrollmentIndexes = Array.isArray(classWork.enrollmentIndexes) ? classWork.enrollmentIndexes : [];
+
+          let remappedEnrollmentEntries = enrollmentEntries;
+          if (sessionIds.length) {
+            const pendingStagedSessions = draftEventsToStagedSessions(classId, sessionIds, person);
+            if (!enrollmentEntries.length) {
+              setLoadingNote(`Checking staged session conflicts for ${classLabel}…`, 'Session conflict check');
+              await postJson(deps.SCHEDULE_COMMIT_STAGED_PRECHECK_API, {
+                classId,
+                personId: person.id,
+                pendingStagedSessions
+              });
+            }
 
             setLoadingNote(`Saving staged sessions for ${classLabel}…`, 'Save staged sessions');
             const commitResult = await commitSessionsForClass({
@@ -306,16 +429,6 @@
               endDate: range.endDate,
               role: commitRole
             };
-            setLoadingNote(`Checking program registrations for ${classLabel}…`, 'Program registration check');
-            await postJson(deps.SCHEDULE_VALIDATE_PENDING_ENROLL_API, {
-              ...baseBody,
-              phase: 'programRegistration'
-            });
-            setLoadingNote(`Checking class enrollment for ${classLabel}…`, 'Class enrollment check');
-            await postJson(deps.SCHEDULE_VALIDATE_PENDING_ENROLL_API, {
-              ...baseBody,
-              phase: 'classEnrollment'
-            });
             setLoadingNote(`Applying enrollments for ${classLabel}…`, 'Apply enrollments');
             await postJson(deps.SCHEDULE_EXECUTE_PENDING_ENROLL_API, baseBody);
             removeSavedPendingEnrollmentsForClass(classId, enrollmentIndexes);

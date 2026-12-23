@@ -171,11 +171,15 @@ test('execute commits sessions before creating enrollment period', async (t) => 
   assert.equal(result.summary.succeeded, 1);
 });
 
-test('execute returns partial success for batch enrollment', async (t) => {
+test('execute throws before commit when preflight fails for any student', async (t) => {
   const originalGetById = schoolDataService.getDataById;
   const originalGetSessions = schoolDataService.getClassSessions;
   const originalCreate = schoolDataService.createClassEnrollmentPeriod;
+  const originalCommit = alignmentService.commitStagedSessions;
   const originalStatusMap = sessionStatusPolicyService.getStatusMap;
+
+  let commitCalled = false;
+  let createCalled = false;
 
   schoolDataService.getDataById = async (collection, id) => {
     if (collection === 'students' && id === 'STU_OK') {
@@ -190,43 +194,109 @@ test('execute returns partial success for batch enrollment', async (t) => {
   sessionStatusPolicyService.getStatusMap = async () => new Map([
     ['scheduled', { code: 'scheduled', countable: true }]
   ]);
-  schoolDataService.createClassEnrollmentPeriod = async (payload) => ({
-    period: { id: `EP_${payload.studentId}`, status: 'active', studentId: payload.studentId }
-  });
+  alignmentService.commitStagedSessions = async () => {
+    commitCalled = true;
+    return { createdCount: 0, classData, cycleEndDateExtended: false };
+  };
+  schoolDataService.createClassEnrollmentPeriod = async () => {
+    createCalled = true;
+    return { period: { id: 'EP_001', status: 'active', studentId: 'STU_OK' } };
+  };
 
   t.after(() => {
     schoolDataService.getDataById = originalGetById;
     schoolDataService.getClassSessions = originalGetSessions;
     schoolDataService.createClassEnrollmentPeriod = originalCreate;
+    alignmentService.commitStagedSessions = originalCommit;
     sessionStatusPolicyService.getStatusMap = originalStatusMap;
   });
 
-  const result = await engineService.execute({
-    classData,
-    reqUser: { activeOrgId: classData.orgId },
-    rawRequest: {
-      classId: classData.id,
-      students: [{ studentId: 'STU_OK' }, { studentId: 'STU_FAIL' }],
-      enrollmentMode: 'date_window',
-      startDate: '2026-01-01',
-      status: 'active',
-      funder: { funderId: 'self', funderType: 'self' }
-    },
-    hooks: {
-      assertPrerequisites: async (student) => {
-        if (student.id === 'STU_FAIL') throw new Error('Not eligible for enrollment.');
+  await assert.rejects(
+    () => engineService.execute({
+      classData,
+      reqUser: { activeOrgId: classData.orgId },
+      rawRequest: {
+        classId: classData.id,
+        students: [{ studentId: 'STU_OK' }, { studentId: 'STU_FAIL' }],
+        enrollmentMode: 'date_window',
+        startDate: '2026-01-01',
+        status: 'active',
+        funder: { funderId: 'self', funderType: 'self' }
+      },
+      hooks: {
+        assertPrerequisites: async (student) => {
+          if (student.id === 'STU_FAIL') throw new Error('Not eligible for enrollment.');
+        }
       }
+    }),
+    (error) => {
+      assert.match(String(error?.message || ''), /Not eligible/i);
+      assert.equal(error?.preflight?.ok, false);
+      return true;
     }
+  );
+  assert.equal(commitCalled, false);
+  assert.equal(createCalled, false);
+});
+
+test('preflightRollingEnrollmentExecute reports enrollment before program registration as blocker', async (t) => {
+  const originalGetById = schoolDataService.getDataById;
+  const originalGetSessions = schoolDataService.getClassSessions;
+  const originalStatusMap = sessionStatusPolicyService.getStatusMap;
+  const classEnrollmentPeriodService = require('../MVC/services/school/classEnrollmentPeriodService');
+
+  schoolDataService.getDataById = async (collection, id) => {
+    if (collection === 'students' && id === 'STU_OK') {
+      return { id: 'STU_OK', orgId: classData.orgId, personId: 'PERSON_OK' };
+    }
+    if (collection === 'studentProgramRegistrations' && id === 'SPR_001') {
+      return { id: 'SPR_001', registrationDate: '2026-02-01' };
+    }
+    return null;
+  };
+  schoolDataService.getClassSessions = async () => [];
+  sessionStatusPolicyService.getStatusMap = async () => new Map([
+    ['scheduled', { code: 'scheduled', countable: true }]
+  ]);
+
+  const originalAssert = classEnrollmentPeriodService.assertCanCreateEnrollmentPeriod;
+  classEnrollmentPeriodService.assertCanCreateEnrollmentPeriod = async (payload) => {
+    const classCycleEnrollmentPolicyService = require('../MVC/services/school/classCycleEnrollmentPolicyService');
+    classCycleEnrollmentPolicyService.assertEnrollmentNotBeforeProgramRegistration({
+      enrollmentStartDate: payload.startDate,
+      programRegistrationDate: '2026-02-01'
+    });
+  };
+
+  t.after(() => {
+    schoolDataService.getDataById = originalGetById;
+    schoolDataService.getClassSessions = originalGetSessions;
+    sessionStatusPolicyService.getStatusMap = originalStatusMap;
+    classEnrollmentPeriodService.assertCanCreateEnrollmentPeriod = originalAssert;
   });
 
-  assert.equal(result.summary.total, 2);
-  assert.equal(result.summary.succeeded, 1);
-  assert.equal(result.summary.failed, 1);
-  const okRow = result.results.find((row) => row.studentId === 'STU_OK');
-  const failRow = result.results.find((row) => row.studentId === 'STU_FAIL');
-  assert.equal(okRow?.ok, true);
-  assert.equal(failRow?.ok, false);
-  assert.match(String(failRow?.error || ''), /Not eligible/i);
+  const normalized = engineService.normalizeEnrollmentEngineRequest({
+    classId: classData.id,
+    studentId: 'STU_OK',
+    programRegistrationId: 'SPR_001',
+    enrollmentMode: 'date_window',
+    startDate: '2026-01-01',
+    status: 'active',
+    funder: { funderId: 'self', funderType: 'self' }
+  }, classData);
+
+  const preflight = await engineService.preflightRollingEnrollmentExecute({
+    classData,
+    reqUser: { activeOrgId: classData.orgId },
+    normalized,
+    hooks: { assertPrerequisites: async () => {} }
+  });
+
+  assert.equal(preflight.ok, false);
+  assert.match(
+    preflight.blockers.map((row) => row.message).join(' '),
+    /cannot be before the linked program registration date/i
+  );
 });
 
 test('rolling enrollment controller exposes execute endpoint and engine service', () => {
@@ -236,6 +306,7 @@ test('rolling enrollment controller exposes execute endpoint and engine service'
   );
   assert.match(controllerSource, /rollingEnrollmentEngineService/);
   assert.match(controllerSource, /postExecuteRollingEnrollment/);
+  assert.match(controllerSource, /postRollingEnrollmentPreflight/);
   assert.match(controllerSource, /rollingEnrollmentEngineService\.execute/);
 });
 

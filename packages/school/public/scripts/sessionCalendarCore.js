@@ -882,14 +882,15 @@
     const selectable = ev?.selectable === true;
     const selected = selectedSet && selectedSet.has(sessionId);
     const isStaged = ev?.isStaged === true;
+    const isDeletePreview = ev?.isSessionDeletePreview === true;
     const classes = [
       'session-enrollment-block',
-      isStaged ? 'is-staged' : 'is-scheduled',
+      isDeletePreview ? 'is-session-delete-preview' : (isStaged ? 'is-staged' : 'is-scheduled'),
       selected ? 'is-selected' : '',
       selectable ? '' : 'is-unselectable'
     ].filter(Boolean).join(' ');
     const tip = selectable ? '' : String(ev?.excludeReason || 'Not selectable');
-    const statusLabel = isStaged ? 'Staged' : 'Scheduled';
+    const statusLabel = isDeletePreview ? 'Will delete' : (isStaged ? 'Staged' : 'Scheduled');
     const manageUrl = String(ev?.manageSessionUrl || '').trim();
     const manageLink = manageUrl && ev?.manageable
       ? `<a class="session-manage-link" href="${escapeHtml(manageUrl)}" target="_blank" rel="noopener noreferrer" title="Manage session" data-session-manage="1"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></a>`
@@ -2412,13 +2413,14 @@
         const sessionId = String(ev?.sessionId || '').trim();
         const selectable = ev?.selectable === true;
         const selected = selectedSet && selectedSet.has(sessionId);
+        const isDeletePreview = ev?.isSessionDeletePreview === true;
         const classes = [
           'session-day-card',
-          ev?.isStaged ? 'is-staged' : 'is-scheduled',
+          isDeletePreview ? 'is-session-delete-preview' : (ev?.isStaged ? 'is-staged' : 'is-scheduled'),
           selected ? 'is-selected' : '',
           selectable ? '' : 'is-unselectable'
         ].filter(Boolean).join(' ');
-        const statusLabel = ev?.isStaged ? 'Staged' : 'Scheduled';
+        const statusLabel = isDeletePreview ? 'Will delete' : (ev?.isStaged ? 'Staged' : 'Scheduled');
         const manageUrl = String(ev?.manageSessionUrl || '').trim();
         html += `
           <div class="${classes}" data-session-id="${escapeHtml(sessionId)}" data-selectable="${selectable ? '1' : '0'}" data-session-kind="${ev?.isStaged ? 'staged' : 'scheduled'}" role="button" aria-selected="${selected ? 'true' : 'false'}">

@@ -4899,6 +4899,7 @@
         return;
       }
       let inner = '<div class="fw-semibold text-dark">' + formatResolvedRegistrationLabel(data.resolved) + '</div>';
+      inner += enrollmentStartBeforeRegistrationWarning(data.resolved);
       if (issuesHtml) inner += '<div class="text-danger small mt-1">' + issuesHtml + '</div>';
       if (conflictIssue) inner += renderStudentConflictHtml(conflictIssue);
       if (capacityWarningHtml) inner += capacityWarningHtml;
@@ -9758,6 +9759,61 @@
     }
   }
 
+  function enrollmentStartBeforeRegistrationWarning(resolved) {
+    const reg = String(resolved?.registrationDate || '').trim();
+    const start = String(qs('inp_startDate')?.value || '').trim();
+    if (!reg || !start || start >= reg) return '';
+    return '<div class="alert alert-warning border py-2 px-2 small mt-2 mb-0">Enrollment start ('
+      + htmlEscape(start) + ') cannot be before the linked program registration date ('
+      + htmlEscape(reg) + '). Adjust dates before saving.</div>';
+  }
+
+  async function runRollingEnrollmentPreflight(enginePayload) {
+    const payload = enginePayload && typeof enginePayload === 'object'
+      ? enginePayload
+      : buildRollingEnrollmentEnginePayload();
+    const result = await requestJson(
+      `/school/classes/api/${encodeURIComponent(classId)}/rolling-enrollment/preflight`,
+      'POST',
+      payload
+    );
+    return result?.data || null;
+  }
+
+  async function confirmRollingEnrollmentPreflightWarnings(preflight) {
+    const warnings = Array.isArray(preflight?.warnings) ? preflight.warnings : [];
+    if (!warnings.length) return true;
+    const lines = warnings.map((row) => String(row?.message || '').trim()).filter(Boolean);
+    if (!lines.length) return true;
+    return showConfirm(
+      '<p class="mb-2">Please confirm before continuing:</p><ul class="mb-0"><li>'
+        + lines.map((line) => htmlEscape(line)).join('</li><li>')
+        + '</li></ul>',
+      'Enrollment warnings',
+      { html: true, confirmText: 'Continue', confirmClass: 'btn-warning', cancelText: 'Cancel' }
+    );
+  }
+
+  async function ensureRollingEnrollmentPreflightAllowsSave(enginePayload) {
+    showBusy('Checking enrollment readiness...');
+    try {
+      const preflight = await runRollingEnrollmentPreflight(enginePayload);
+      if (!preflight) return false;
+      if (!preflight.ok) {
+        const blockerMsg = (Array.isArray(preflight.blockers) ? preflight.blockers : [])
+          .map((row) => String(row?.message || '').trim())
+          .filter(Boolean)
+          .join('\n') || 'Enrollment cannot proceed until the listed issues are resolved.';
+        await showMsg('Cannot enroll yet', 'warning', blockerMsg);
+        return false;
+      }
+      if (!await confirmRollingEnrollmentPreflightWarnings(preflight)) return false;
+      return true;
+    } finally {
+      hideBusy();
+    }
+  }
+
   async function proceedWithEnrollmentAfterAlignment() {
     const payload = collectEnrollmentPayloadFromForm();
     if (!payload.studentId || !payload.startDate) {
@@ -9810,10 +9866,12 @@
         }
       }
 
+      const enginePayload = buildRollingEnrollmentEnginePayload();
+      if (!await ensureRollingEnrollmentPreflightAllowsSave(enginePayload)) return;
+
       showBusy(planningSave
         ? 'Saving planning enrollment...'
         : (applyPlanningSave ? 'Applying planning enrollment...' : 'Saving enrollment...'));
-      const enginePayload = buildRollingEnrollmentEnginePayload();
       const result = await requestJson(
         `/school/classes/api/${encodeURIComponent(classId)}/rolling-enrollment/execute`,
         'POST',

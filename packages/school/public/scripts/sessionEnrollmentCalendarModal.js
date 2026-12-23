@@ -75,6 +75,19 @@
     return isEnrollmentReview() && state?.enrollmentDeleteReview === true;
   }
 
+  function isSessionDeleteReview() {
+    return isScheduleReviewMode()
+      && (state?.reviewKind === 'delete' || state?.sessionDeleteReview === true);
+  }
+
+  function isDeleteReviewMode() {
+    return isEnrollmentDeleteReview() || isSessionDeleteReview();
+  }
+
+  function isCalendarSessionListingReview() {
+    return isEnrollmentReview() || isSessionDeleteReview();
+  }
+
   function isClassScheduleReview() {
     return isScheduleReviewMode() && state.reviewKind === 'class';
   }
@@ -478,7 +491,9 @@
     const filterNoEnrollment = classScheduleReview && state?.filterNoEnrollmentOnly === true;
     const teacherAvailabilityReview = isTeacherAvailabilityScheduleReview();
     const teacherLabel = String(state?.teacherAvailabilityContext?.displayName || state?.studentLabel || '').trim();
-    if (titleEl && isEnrollmentDeleteReview()) {
+    if (titleEl && isSessionDeleteReview()) {
+      titleEl.textContent = 'Delete sessions — review';
+    } else if (titleEl && isEnrollmentDeleteReview()) {
       titleEl.textContent = 'Delete enrollment — review sessions';
     } else if (titleEl && isEnrollmentTransferPreview()) {
       titleEl.textContent = 'Transfer preview — review sessions';
@@ -557,7 +572,8 @@
   }
 
   function syncEnrollmentDeleteReviewChrome() {
-    const deleteReview = isEnrollmentDeleteReview();
+    const deleteReview = isDeleteReviewMode();
+    modalEl?.classList.toggle('session-enrollment-delete-review-active', deleteReview);
     const panel = qs('sessionEnrollmentDeleteReviewPanel');
     const deleteFooter = qs('sessionEnrollmentDeleteReviewFooter');
     const defaultFooter = qs('sessionEnrollmentCalendarDefaultFooter');
@@ -579,9 +595,15 @@
     const hintElDelete = qs('sessionEnrollmentCalendarHint');
     if (deleteReview && hintElDelete) {
       hintElDelete.classList.remove('d-none');
-      hintElDelete.textContent = state?.deleteCanConfirm
-        ? 'All sessions are scheduled with no blocking records. Confirm to delete sessions and the enrollment.'
-        : 'Resolve each blocker below (one session at a time), then run Delete again from Adjust Enrollment.';
+      if (isSessionDeleteReview()) {
+        hintElDelete.textContent = state?.deleteCanConfirm
+          ? 'Highlighted sessions will be deleted. Confirm when ready.'
+          : 'Resolve each blocker listed below before deleting.';
+      } else {
+        hintElDelete.textContent = state?.deleteCanConfirm
+          ? 'All sessions are scheduled with no blocking records. Confirm to delete sessions and the enrollment.'
+          : 'Resolve each blocker below (one session at a time), then run Delete again from Adjust Enrollment.';
+      }
     }
   }
 
@@ -3860,6 +3882,11 @@
     if (isPartialMode() && options.scrollToFirstStaged !== false) {
       scrollPartialToFirstStagedSession();
     }
+    if (isDeleteReviewMode() && hostEl) {
+      requestAnimationFrame(() => {
+        hostEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      });
+    }
   }
 
   async function refreshPickerViewLocally() {
@@ -4373,8 +4400,8 @@
     });
 
     qs('btn_sessionEnrollmentDeleteReviewConfirm')?.addEventListener('click', () => {
-      if (!isEnrollmentDeleteReview() || state?.deleteCanConfirm !== true) return;
-      const handler = state?.onEnrollmentDeleteConfirm;
+      if (!isDeleteReviewMode() || state?.deleteCanConfirm !== true) return;
+      const handler = state?.onSessionDeleteConfirm || state?.onEnrollmentDeleteConfirm;
       if (typeof handler === 'function') void handler();
     });
 
@@ -4671,6 +4698,8 @@
     const allClassesReview = options.allClassesReview === true;
     const teacherAvailabilityScheduleReview = options.teacherAvailabilityScheduleReview === true;
     const enrollmentReview = options.reviewKind === 'enrollment';
+    const sessionDeleteReview = options.reviewKind === 'delete';
+    const calendarEnrollmentReview = enrollmentReview || sessionDeleteReview;
     const enrollmentShiftPreview = enrollmentReview && options.enrollmentShiftPreview === true;
     const enrollmentTransferPreview = enrollmentReview && options.enrollmentTransferPreview === true;
     const enrollmentStagedMixPreview = enrollmentShiftPreview || enrollmentTransferPreview;
@@ -4682,7 +4711,7 @@
       ...existingEvents,
       ...(enrollmentStagedMixPreview ? sessionsToCreate : [])
     ].map((row) => core.normalizeDateOnly(row?.date)).filter(Boolean).sort();
-    const dates = enrollmentReview ? enrollmentDates : [];
+    const dates = calendarEnrollmentReview ? enrollmentDates : [];
     const transferValidityStart = core.normalizeDateOnly(
       options.enrollmentValidityStartDate || options.startDate
     );
@@ -4694,7 +4723,7 @@
         startDate: transferValidityStart,
         endDate: transferValidityEnd
       })
-      : enrollmentReview && !enrollmentStagedMixPreview
+      : calendarEnrollmentReview && !enrollmentStagedMixPreview
         ? core.computeWholeCycleViewRange({ startDate: dates[0] || options.startDate, endDate: dates.at(-1) || options.endDate })
         : enrollmentStagedMixPreview
           ? core.computeStagedSessionsViewRange(
@@ -4755,6 +4784,7 @@
           manageable: false,
           selectable: false,
           isStaged: false,
+          isSessionDeletePreview: sessionDeleteReview || ev?.isSessionDeletePreview === true,
           hasExpectedEnrollment: ev?.hasExpectedEnrollment !== false
         };
       });
@@ -4777,7 +4807,7 @@
       console.error('SessionEnrollmentCalendarModal.open requires classId');
       return;
     }
-    if (mode === 'scheduleReview' && !['class', 'staged', 'enrollment'].includes(reviewKind)) return;
+    if (mode === 'scheduleReview' && !['class', 'staged', 'enrollment', 'delete'].includes(reviewKind)) return;
     if ((mode === 'manageEnrollmentSessions' || mode === 'enrollmentOnHoldPreview') && !periodId) {
       console.error('SessionEnrollmentCalendarModal.open manage/on-hold preview mode requires periodId');
       return;
@@ -4883,10 +4913,14 @@
       enrollmentTransferPreview: options.enrollmentTransferPreview === true,
       transferPreviewHint: String(options.transferPreviewHint || '').trim(),
       enrollmentDeleteReview: options.enrollmentDeleteReview === true,
+      sessionDeleteReview: reviewKind === 'delete' || options.sessionDeleteReview === true,
       deleteReviewPanelHtml: String(options.deleteReviewPanelHtml || ''),
       deleteCanConfirm: options.deleteCanConfirm === true,
       onEnrollmentDeleteConfirm: typeof options.onEnrollmentDeleteConfirm === 'function'
         ? options.onEnrollmentDeleteConfirm
+        : null,
+      onSessionDeleteConfirm: typeof options.onSessionDeleteConfirm === 'function'
+        ? options.onSessionDeleteConfirm
         : null,
       partialAllClassesReview: options.partialAllClassesReview === true,
       filterNoEnrollmentOnly: options.filterNoEnrollmentOnly === true,
@@ -4911,22 +4945,22 @@
     if (dayWidthInput) dayWidthInput.value = String(dayWidth);
 
     hostEl = qs('sessionEnrollmentCalendarHost');
-    if (hostEl && !isEnrollmentReview()) {
+    if (hostEl && !isCalendarSessionListingReview()) {
       hostEl.innerHTML = '<div class="text-center py-5"><div class="spinner-border text-primary"></div><div class="mt-2 text-muted small">Loading sessions...</div></div>';
     }
     if (reviewKind || (options.prefetchedPickerData && !isManageLikeMode())) {
       const pickerState = state;
       const pickerData = reviewKind ? buildScheduleReviewData({ ...options, allClassesReview: state.partialAllClassesReview }) : options.prefetchedPickerData;
       if (reviewKind) {
-        const rows = isEnrollmentReview() ? pickerData.allEvents : pickerData.events;
+        const rows = isCalendarSessionListingReview() ? pickerData.allEvents : pickerData.events;
         state.selectedSet = new Set(rows.map((row) => row.sessionId).filter(Boolean));
-        if (isEnrollmentReview()) {
+        if (isCalendarSessionListingReview()) {
           state.reviewBounds = { minDate: pickerData.viewRange.startDate, maxDate: pickerData.viewRange.endDate };
         }
       }
       getModal()?.show();
-      if (isEnrollmentReview()) {
-        if (isEnrollmentShiftOrTransferPreview()) {
+      if (isCalendarSessionListingReview()) {
+        if (isEnrollmentReview() && isEnrollmentShiftOrTransferPreview()) {
           ensureHolidaysLoaded()
             .then(() => {
               if (state === pickerState) applyPickerData(pickerData, { preserveViewRange: true });
@@ -4935,6 +4969,7 @@
           return;
         }
         applyPickerData(pickerData, { preserveViewRange: true });
+        syncEnrollmentDeleteReviewChrome();
         return;
       }
       ensureHolidaysLoaded()

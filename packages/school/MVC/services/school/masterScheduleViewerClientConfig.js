@@ -8,7 +8,8 @@ const scheduleViewerPreferencesService = require('./scheduleViewerPreferencesSer
 function buildMasterScheduleViewerClientConfig({
   scheduleCapabilities = {},
   viewerScheduleAccess = {},
-  initialScheduleViewerPrefs = null
+  initialScheduleViewerPrefs = null,
+  canCreateClassFromTemplate = false
 } = {}) {
   const caps = scheduleCapabilities && typeof scheduleCapabilities === 'object' ? scheduleCapabilities : {};
   const access = viewerScheduleAccess && typeof viewerScheduleAccess === 'object' ? viewerScheduleAccess : {};
@@ -38,6 +39,7 @@ function buildMasterScheduleViewerClientConfig({
     canOpenRollingEnrollment,
     canUseGlobalComparison,
     canAssignSessionReports,
+    canCreateClassFromTemplate: canCreateClassFromTemplate === true,
     initialScheduleRoles: scheduleRoles,
     initialDefaultRole: defaultRole,
     initialLockedPersonId: String(lockedPersonId || ''),

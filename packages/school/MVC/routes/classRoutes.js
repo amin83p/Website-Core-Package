@@ -357,6 +357,11 @@ router.post('/api/:classId/enrollment-session-picker',
   trackActionState(SECTIONS.SCHOOL_ROLLING_ENROLLMENT, OPERATIONS.READ_ALL, { keepActive: true }),
   rollingCtrl.postEnrollmentSessionPicker);
 
+router.post('/api/:classId/rolling-enrollment/preflight',
+  requireAccess(SECTIONS.SCHOOL_ROLLING_ENROLLMENT, OPERATIONS.READ_ALL),
+  trackActionState(SECTIONS.SCHOOL_ROLLING_ENROLLMENT, OPERATIONS.READ_ALL, { keepActive: true }),
+  rollingCtrl.postRollingEnrollmentPreflight);
+
 router.post('/api/:classId/rolling-enrollment/execute',
   requireAccess(SECTIONS.SCHOOL_ROLLING_ENROLLMENT, OPERATIONS.UPDATE),
   trackActionState(SECTIONS.SCHOOL_ROLLING_ENROLLMENT, OPERATIONS.UPDATE, {

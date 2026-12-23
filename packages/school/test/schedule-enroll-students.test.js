@@ -259,6 +259,63 @@ test('resolveFirstSessionDateForPendingEntry falls back to selectedSessions afte
   }
 });
 
+test('validatePendingEnrollmentsClassEnrollment skips DB session lookup for pending staged sessions', async () => {
+  const scheduleSessionContextService = require('../MVC/services/school/scheduleSessionContextService');
+  const sessionStatusPolicyService = require('../MVC/services/school/sessionStatusPolicyService');
+  const originalGetSessions = schoolDataService.getClassSessions;
+  const originalBuild = scheduleSessionContextService.buildSessionEnrollmentList;
+  const originalStatusMap = sessionStatusPolicyService.getStatusMap;
+  schoolDataService.getClassSessions = async () => [];
+  sessionStatusPolicyService.getStatusMap = async () => new Map([
+    ['scheduled', { code: 'scheduled', countable: true }]
+  ]);
+  scheduleSessionContextService.buildSessionEnrollmentList = async () => {
+    throw new Error('Session not found.');
+  };
+  const classData = {
+    id: 'CLASS/1',
+    orgId: 'ORG-1',
+    registrationMode: 'rolling',
+    enrollment: { maxCapacity: 1 },
+    maxCapacity: 1
+  };
+  const pendingStagedSessions = [{
+    sessionId: 'DRAFT-1',
+    date: '2027-01-04',
+    startTime: '09:00',
+    endTime: '10:00'
+  }];
+  try {
+    const result = await scheduleEnrollStudentsService.validatePendingEnrollmentsClassEnrollment({
+      classData,
+      pendingEnrollments: [{
+        studentId: 'STU/1',
+        studentLabel: 'Student One',
+        startDate: '2027-01-04',
+        selectedSessionIds: ['DRAFT-1'],
+        selectedSessions: [{
+          sessionId: 'DRAFT-1',
+          date: '2027-01-04',
+          start: '09:00',
+          end: '10:00'
+        }],
+        enrollmentMode: 'date_window',
+        status: 'active',
+        funderType: 'self',
+        funderId: 'self'
+      }],
+      reqUser: { id: 'USER-1', activeOrgId: 'ORG-1' },
+      accessContext: {},
+      pendingStagedSessions
+    });
+    assert.equal(result.ok, true, JSON.stringify(result.issues));
+  } finally {
+    schoolDataService.getClassSessions = originalGetSessions;
+    scheduleSessionContextService.buildSessionEnrollmentList = originalBuild;
+    sessionStatusPolicyService.getStatusMap = originalStatusMap;
+  }
+});
+
 test('checkOneOnOneSessionOccupancy skips persisted lookup for staged sessions', async () => {
   const scheduleSessionContextService = require('../MVC/services/school/scheduleSessionContextService');
   const originalBuild = scheduleSessionContextService.buildSessionEnrollmentList;
@@ -560,6 +617,59 @@ test('validatePendingEnrollmentsProgramRegistration rejects registration after f
     });
     assert.equal(result.ok, false);
     assert.match(result.issues[0].message, /after the first selected session/i);
+  } finally {
+    schoolDataService.getDataById = originalGetById;
+    schoolDataService.getClassSessions = originalGetSessions;
+    schoolDataService.fetchData = originalFetch;
+  }
+});
+
+test('validatePendingEnrollmentsProgramRegistration rejects registration outside class cycle', async () => {
+  const originalGetById = schoolDataService.getDataById;
+  const originalGetSessions = schoolDataService.getClassSessions;
+  const originalFetch = schoolDataService.fetchData;
+  const classData = {
+    id: 'CLASS/1',
+    orgId: 'ORG-1',
+    registrationMode: 'rolling',
+    cycleStartDate: '2026-01-01',
+    cycleEndDate: '2026-03-31',
+    allowedProgramTerms: [{ programId: 'PROG/1', programName: 'Program A' }]
+  };
+  schoolDataService.getDataById = async (entityType) => {
+    if (entityType === 'students') {
+      return { id: 'STU/1', orgId: 'ORG-1', name: 'Student One' };
+    }
+    return null;
+  };
+  schoolDataService.getClassSessions = async () => [];
+  schoolDataService.fetchData = async (entityType) => {
+    if (entityType !== 'studentProgramRegistrations') return [];
+    return [{
+      id: 'REG/1',
+      orgId: 'ORG-1',
+      programId: 'PROG/1',
+      status: 'registered',
+      registrationDate: '2026-07-01'
+    }];
+  };
+  try {
+    const result = await scheduleEnrollStudentsService.validatePendingEnrollmentsProgramRegistration({
+      classData,
+      pendingEnrollments: [{
+        studentId: 'STU/1',
+        studentLabel: 'Student One',
+        selectedSessions: [{ date: '2026-04-01', start: '09:00', end: '10:00' }]
+      }],
+      reqUser: { id: 'USER-1', activeOrgId: 'ORG-1' },
+      accessContext: {}
+    });
+    assert.equal(result.ok, false);
+    assert.match(result.issues[0].message, /after the class cycle end/i);
+    assert.equal(result.issues[0].code, 'program_registration_outside_cycle');
+    assert.equal(result.issues[0].details.registrationDate, '2026-07-01');
+    assert.equal(result.issues[0].details.classCycleEndDate, '2026-03-31');
+    assert.ok(Array.isArray(result.issues[0].requiredActions) && result.issues[0].requiredActions.length);
   } finally {
     schoolDataService.getDataById = originalGetById;
     schoolDataService.getClassSessions = originalGetSessions;

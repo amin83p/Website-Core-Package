@@ -5,6 +5,8 @@ const { performance } = require('perf_hooks');
 const SCHEDULE_ORG_SCAN_ACCESS_CONTEXT = { scopeId: 'SCP_ORG' };
 const { requireCoreModule } = require('../../services/school/schoolCoreContracts');
 const { canCreateOrgScopedItem } = requireCoreModule('MVC/utils/orgContextUtils');
+const accessService = requireCoreModule('MVC/services/security/index');
+const { SECTIONS, OPERATIONS } = require('../../../config/accessConstants');
 const { idsEqual } = requireCoreModule('MVC/utils/idAdapter');
 const { resolveOrgTodayFromRequest, resolveOrgTodayFromContext } = requireCoreModule('MVC/utils/timezoneUtils');
 const schoolDataService = require('../../services/school/schoolDataService'); 
@@ -3355,6 +3357,30 @@ async function resolveScheduleViewerAccessContext(req) {
     return { scheduleCapabilities, viewerScheduleAccess };
 }
 
+async function resolveScheduleClassCreateFromTemplateForViewer(req, viewerScheduleAccess = {}) {
+    if (await canCreateOrgScopedItem(req.user, { scopeLabel: 'classes' })) {
+        return true;
+    }
+    if (viewerScheduleAccess.canSelectAnyPerson !== true) {
+        return false;
+    }
+    const activeOrgId = String(req.user?.activeOrgId || '').trim();
+    if (!activeOrgId || activeOrgId.toUpperCase() === 'SYSTEM') {
+        return false;
+    }
+    try {
+        const access = await accessService.evaluateAccess({
+            user: req.user,
+            sectionId: SECTIONS.SCHOOL_CLASSES,
+            operationId: OPERATIONS.CREATE,
+            ipAddress: req.ip || ''
+        });
+        return access?.allowed === true;
+    } catch (_) {
+        return false;
+    }
+}
+
 async function showSchedulePage(req, res) {
     try {
         const { personId, personName, date } = req.query;
@@ -3373,12 +3399,13 @@ async function showSchedulePage(req, res) {
             })
             : scheduleViewerPreferencesService.emptyPreferences();
 
+        const canCreateClasses = await resolveScheduleClassCreateFromTemplateForViewer(req, viewerScheduleAccess);
         const masterScheduleViewerClientConfig = buildMasterScheduleViewerClientConfig({
             scheduleCapabilities,
             viewerScheduleAccess,
-            initialScheduleViewerPrefs
+            initialScheduleViewerPrefs,
+            canCreateClassFromTemplate: canCreateClasses
         });
-        const canCreateClasses = await canCreateOrgScopedItem(req.user, { scopeLabel: 'classes' });
 
         const scheduleView = viewerScheduleAccess.canSelectAnyPerson
             ? 'school/schedule/personScheduleAdmin'
@@ -4205,7 +4232,13 @@ async function postValidatePendingEnrollmentsCommit(req, res) {
             throw new Error('No pending enrollments to validate.');
         }
 
+        const pendingStagedSessions = Array.isArray(req.body?.pendingStagedSessions)
+            ? req.body.pendingStagedSessions
+            : [];
         const phase = String(req.body?.phase || 'all').trim().toLowerCase();
+        const { buildRollingEnrollmentEngineHooks } = require('./classRollingEnrollmentController');
+        const engineHooks = buildRollingEnrollmentEngineHooks(req, classData);
+
         if (phase === 'programregistration' || phase === 'all') {
             const programResult = await scheduleEnrollStudentsService.validatePendingEnrollmentsProgramRegistration({
                 classData,
@@ -4217,8 +4250,8 @@ async function postValidatePendingEnrollmentsCommit(req, res) {
                 return res.status(400).json({
                     status: 'error',
                     step: 'programRegistration',
-                    message: 'Program registration validation failed for one or more students.',
-                    remediation: 'Use Enroll Students to update program registrations, then retry saving selected enrollments.',
+                    message: 'Program registration does not meet class cycle rules for one or more students. No sessions were saved.',
+                    remediation: 'Review each student\'s details below, correct program registration dates or the class cycle, then retry Save staged work.',
                     issues: programResult.issues || []
                 });
             }
@@ -4228,15 +4261,42 @@ async function postValidatePendingEnrollmentsCommit(req, res) {
                 classData,
                 pendingEnrollments,
                 reqUser: req.user,
-                accessContext
+                accessContext,
+                pendingStagedSessions
             });
             if (!enrollmentResult.ok) {
                 return res.status(400).json({
                     status: 'error',
                     step: 'classEnrollment',
-                    message: 'Class enrollment validation failed for one or more students.',
-                    remediation: 'Review enrollment settings and session capacity, update drafts, then retry.',
+                    message: 'Class enrollment rules or session checks failed for one or more students. No sessions were saved.',
+                    remediation: 'Review each student\'s details below, update the enrollment draft or sessions, then retry Save staged work.',
                     issues: enrollmentResult.issues || []
+                });
+            }
+        }
+        if (phase === 'preflight' || phase === 'all') {
+            const preflightResult = await scheduleEnrollStudentsService.validatePendingEnrollmentsRollingPreflight({
+                classData,
+                pendingEnrollments,
+                reqUser: req.user,
+                hooks: engineHooks,
+                pendingStagedSessions
+            });
+            if (!preflightResult.ok) {
+                return res.status(400).json({
+                    status: 'error',
+                    step: 'preflight',
+                    message: 'Enrollment preflight failed for one or more students.',
+                    remediation: 'Fix program registration, cycle dates, and enrollment rules before saving sessions.',
+                    issues: preflightResult.issues || [],
+                    warnings: preflightResult.warnings || []
+                });
+            }
+            if (phase === 'preflight' || phase === 'all') {
+                return res.json({
+                    status: 'success',
+                    message: phase === 'all' ? 'Pending enrollments validated.' : 'Enrollment preflight passed.',
+                    data: { warnings: preflightResult.warnings || [] }
                 });
             }
         }
@@ -4269,11 +4329,17 @@ async function postExecutePendingEnrollmentsCommit(req, res) {
             throw new Error('No pending enrollments to apply.');
         }
 
+        const pendingStagedSessions = Array.isArray(req.body?.pendingStagedSessions)
+            ? req.body.pendingStagedSessions
+            : [];
+        const { buildRollingEnrollmentEngineHooks } = require('./classRollingEnrollmentController');
         const validation = await scheduleEnrollStudentsService.validatePendingEnrollmentsForCommit({
             classData,
             pendingEnrollments,
             reqUser: req.user,
-            accessContext
+            accessContext,
+            hooks: buildRollingEnrollmentEngineHooks(req, classData),
+            pendingStagedSessions
         });
         if (!validation.ok) {
             return res.status(400).json({
@@ -4285,7 +4351,6 @@ async function postExecutePendingEnrollmentsCommit(req, res) {
             });
         }
 
-        const { buildRollingEnrollmentEngineHooks } = require('./classRollingEnrollmentController');
         await scheduleEnrollStudentsService.executePendingEnrollmentsForCommit({
             classData,
             pendingEnrollments,

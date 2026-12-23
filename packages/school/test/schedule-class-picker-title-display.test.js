@@ -53,3 +53,20 @@ test('leaves unstructured titles unchanged', async () => {
   assert.equal(parsed.displayTitle, 'Fall workshop');
   assert.equal(parsed.badges.length, 0);
 });
+
+test('compareScheduleClassPickerItems sorts in person before online then AM PM Evening', async () => {
+  const api = await getApi();
+  const items = [
+    { id: 'pm-online', title: 'EAL/LESSON-PM-O/G-ANN' },
+    { id: 'am-inperson', title: 'EAL/LESSON-AM-I/G-BOB' },
+    { id: 'eve-online', title: 'EAL/LESSON-EVENING-O/G-CAR' },
+    { id: 'pm-inperson', title: 'EAL/LESSON-PM-I/G-DAN' },
+    { id: 'eve-inperson', title: 'EAL/LESSON-EVENING-I/G-EVA' },
+    { id: 'am-online', title: 'EAL/LESSON-AM-O/G-FAY' }
+  ];
+  const sorted = items.slice().sort(api.compareScheduleClassPickerItems);
+  assert.deepEqual(
+    sorted.map((row) => row.id),
+    ['am-inperson', 'pm-inperson', 'eve-inperson', 'am-online', 'pm-online', 'eve-online']
+  );
+});

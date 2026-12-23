@@ -141,8 +141,10 @@
 <% if (showCreateClassFromTemplateModal) { %>
 <%- include('school/class/partials/classCreateFromTemplateModal') %>
 <% } %>
-<% if (canUseGlobalComparison) { %>
+<% if (showCreateClassFromTemplateModal || canUseGlobalComparison) { %>
 <%- include('school/partials/schoolProgramPickerAssets') %>
+<% } %>
+<% if (canUseGlobalComparison) { %>
 <%- include('school/schedule/partials/teacherProgramSlotAvailabilityModal') %>
 <% } %>
 

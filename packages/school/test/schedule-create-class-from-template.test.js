@@ -38,7 +38,12 @@ test('create class from template rail is wired on master schedule', () => {
   assert.match(adminBundle, /classCreateFromTemplateModal/);
   assert.match(adminBundle, /masterScheduleCreateClassFromTemplate\.js/);
 
+  assert.match(controller, /resolveScheduleClassCreateFromTemplateForViewer/);
   assert.match(controller, /includeClassCreateFromTemplateModal:\s*canCreateClasses/);
+  assert.match(controller, /canCreateClassFromTemplate:\s*canCreateClasses/);
+
+  const clientConfig = read('MVC/services/school/masterScheduleViewerClientConfig.js');
+  assert.match(clientConfig, /canCreateClassFromTemplate/);
   assert.match(controller, /canCreateOrgScopedItem/);
 
   assert.match(viewer, /create-class-from-template/);

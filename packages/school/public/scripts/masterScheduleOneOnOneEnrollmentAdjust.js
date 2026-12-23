@@ -454,6 +454,14 @@
       syncFooter();
     }
 
+    function clearScopePanelDisplay() {
+      const summary = qs('scheduleOneOnOneAdjustScopeSummary');
+      if (summary) summary.innerHTML = '';
+      const note = qs('scheduleOneOnOneAdjustScopeNote');
+      if (note) note.textContent = '';
+      qs('btn_scheduleOneOnOneAdjustViewSessions')?.setAttribute('disabled', 'disabled');
+    }
+
     function renderScope(scope) {
       const rows = Array.isArray(scope.sessionsInScope) ? scope.sessionsInScope : [];
       const capParts = [];
@@ -528,8 +536,11 @@
       const parts = [
         '<p class="small mb-2">This removes every enrollment-linked session in the review set and voids the enrollment period.</p>'
       ];
-      if (typeof deps.renderBulkSessionDeletePreviewHtml === 'function') {
-        parts.push(deps.renderBulkSessionDeletePreviewHtml(preview?.sessionDeletePlan));
+      const renderSummary = typeof deps.renderBulkSessionDeleteSummaryHtml === 'function'
+        ? deps.renderBulkSessionDeleteSummaryHtml
+        : deps.renderBulkSessionDeletePreviewHtml;
+      if (typeof renderSummary === 'function') {
+        parts.push(renderSummary(preview?.sessionDeletePlan));
       }
       const messages = []
         .concat(preview?.ambiguousBlockers || [])
@@ -557,9 +568,12 @@
         teacherName: scope.teacherName,
         soloStudentName: scope.studentLabel,
         isOneOnOneClass: true,
+        isSessionDeletePreview: true,
         role: 'teacher',
         status: row.status,
-        statusLabel: row.statusLabel
+        statusLabel: row.statusLabel,
+        start: String(row?.start || row?.startTime || '').trim(),
+        end: String(row?.end || row?.endTime || '').trim()
       }));
     }
 
@@ -1222,10 +1236,12 @@
       state.deleteApplyBusy = false;
       resetShiftPreview();
       resetTransferState();
+      clearScopePanelDisplay();
       showMode('scope');
       qs('scheduleOneOnOneAdjustLoading')?.classList.remove('d-none');
       qs('scheduleOneOnOneAdjustScopePanel')?.classList.add('d-none');
       deps.showBootstrapModal?.(modalEl);
+      let scopeLoadOk = false;
       try {
         const scope = await loadScopeForEvent(event);
         if (requestId !== state.scopeRequestId) return;
@@ -1233,15 +1249,21 @@
         renderScope(scope);
         populateShiftSettings(scope);
         setTransferStartDateFromScope(scope);
+        scopeLoadOk = true;
       } catch (error) {
         if (requestId !== state.scopeRequestId) return;
+        qs('scheduleOneOnOneAdjustScopePanel')?.classList.add('d-none');
         deps.hideBootstrapModal?.(modalEl);
         await deps.uiAlert?.(error.message || 'Unable to open enrollment adjustment.', 'One-on-one enrollment', { icon: 'warning' });
         return;
       } finally {
         if (requestId === state.scopeRequestId) {
           qs('scheduleOneOnOneAdjustLoading')?.classList.add('d-none');
-          qs('scheduleOneOnOneAdjustScopePanel')?.classList.remove('d-none');
+          if (scopeLoadOk && state.scope) {
+            qs('scheduleOneOnOneAdjustScopePanel')?.classList.remove('d-none');
+          } else {
+            qs('scheduleOneOnOneAdjustScopePanel')?.classList.add('d-none');
+          }
         }
       }
     }
@@ -1418,6 +1440,20 @@
       });
     }
 
+    function canCreateClassFromTemplateInTransfer() {
+      let configAllows = false;
+      try {
+        const el = document.getElementById('masterScheduleViewerConfig');
+        const cfg = el ? JSON.parse(el.textContent || '{}') : {};
+        configAllows = cfg.canCreateClassFromTemplate === true;
+      } catch (_) {
+        configAllows = false;
+      }
+      return configAllows
+        && typeof global.ClassCreateFromTemplateModal?.open === 'function'
+        && Boolean(document.getElementById('classCreateFromTemplateModal'));
+    }
+
     function transferClassMatchesEnrollmentProgram(classItem, scope) {
       const allowed = Array.isArray(classItem?.allowedProgramIds) ? classItem.allowedProgramIds : [];
       const programId = clean(scope?.enrollmentProgramId);
@@ -1428,14 +1464,25 @@
 
     async function promptCreateClassFromTemplate() {
       const modalApi = global.ClassCreateFromTemplateModal;
-      if (!modalApi || typeof modalApi.open !== 'function') {
-        await deps.uiAlert?.('Create class from template is not available.', 'Transfer', { icon: 'warning' });
+      if (!canCreateClassFromTemplateInTransfer() || !modalApi || typeof modalApi.open !== 'function') {
+        const message = (() => {
+          try {
+            const el = document.getElementById('masterScheduleViewerConfig');
+            const cfg = el ? JSON.parse(el.textContent || '{}') : {};
+            if (cfg.canCreateClassFromTemplate !== true) {
+              return 'Create class is not available in your current organization. Switch out of System/Global mode to a valid organization, or pick an existing class.';
+            }
+          } catch (_) { /* ignore */ }
+          return 'Create class from template is not available on this page. Refresh the schedule page and try again.';
+        })();
+        await deps.uiAlert?.(message, 'Transfer', { icon: 'warning' });
         return null;
       }
       return new Promise((resolve) => {
         void modalApi.open({
           teacherPersonId: state.teacherPersonId,
           redirectOnSuccess: false,
+          pickProgramFirst: true,
           onSuccess: async (result) => {
             const classId = clean(result?.classId || result?.id);
             resolve(classId || null);
@@ -1490,6 +1537,14 @@
         return;
       }
       if (!items.length) {
+        if (!canCreateClassFromTemplateInTransfer()) {
+          await deps.uiAlert?.(
+            'No compatible rolling one-on-one classes were found for this teacher, and create class is not available in your current organization context.',
+            'Transfer',
+            { icon: 'info' }
+          );
+          return;
+        }
         const proceed = typeof deps.uiConfirm === 'function'
           ? await deps.uiConfirm(
             'No compatible rolling one-on-one classes were found for this teacher. Create a class from template?',

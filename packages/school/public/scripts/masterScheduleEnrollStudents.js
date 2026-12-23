@@ -1778,6 +1778,58 @@
       return { openedStaging: true };
     }
 
+    async function postRollingEnrollmentPreflight(classId, enginePayload) {
+      const cid = clean(classId);
+      if (!cid) return null;
+      const res = await fetch(`/school/classes/api/${encodeURIComponent(cid)}/rolling-enrollment/preflight`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'X-AJAX-Request': 'true'
+        },
+        body: JSON.stringify(enginePayload || {})
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || clean(data.status).toLowerCase() !== 'success') {
+        throw new Error(clean(data.message) || 'Enrollment preflight failed.');
+      }
+      return data.data || null;
+    }
+
+    async function confirmEnrollmentPreflightWarnings(preflight) {
+      const warnings = Array.isArray(preflight?.warnings) ? preflight.warnings : [];
+      if (!warnings.length) return true;
+      const lines = warnings.map((row) => clean(row?.message)).filter(Boolean);
+      if (!lines.length) return true;
+      const message = ['Please confirm before continuing:', ...lines].join('\n');
+      if (typeof deps.uiConfirm === 'function') {
+        return deps.uiConfirm(message, 'Enrollment warnings', {
+          icon: 'warning',
+          confirmText: 'Continue',
+          confirmClass: 'btn-warning'
+        });
+      }
+      if (typeof global.confirm === 'function') return global.confirm(message);
+      return true;
+    }
+
+    async function ensureEnrollmentPreflightAllowsExecute(classId, enginePayload, { silent = false } = {}) {
+      const preflight = await postRollingEnrollmentPreflight(classId, enginePayload);
+      if (!preflight) return false;
+      if (!preflight.ok) {
+        const blockerMsg = (Array.isArray(preflight.blockers) ? preflight.blockers : [])
+          .map((row) => clean(row?.message))
+          .filter(Boolean)
+          .join('\n') || 'Enrollment cannot proceed until the listed issues are resolved.';
+        if (!silent) await deps.uiAlert?.(blockerMsg, 'Cannot enroll yet', { icon: 'warning' });
+        return false;
+      }
+      if (!silent && !await confirmEnrollmentPreflightWarnings(preflight)) return false;
+      return true;
+    }
+
     async function runEnrollmentForRow(index, options = {}) {
       const silent = options.silent === true;
       const skipRender = options.skipRender === true;
@@ -1843,6 +1895,14 @@
         const actionStateId = resolveScheduleEnrollActionStateId(payload);
         const executePayload = { ...payload };
         if (actionStateId && !executePayload.actionStateId) executePayload.actionStateId = actionStateId;
+        if (!await ensureEnrollmentPreflightAllowsExecute(flowState.prepare.classId, executePayload, { silent })) {
+          row._enrollmentInFlight = false;
+          if (!silent) {
+            syncEnrollAllButton();
+            if (!skipRender) renderQueueModal();
+          }
+          return { ok: false, message: 'Enrollment preflight blocked or cancelled.' };
+        }
         const res = await fetch(`/school/classes/api/${encodeURIComponent(flowState.prepare.classId)}/rolling-enrollment/execute`, {
           method: 'POST',
           credentials: 'same-origin',

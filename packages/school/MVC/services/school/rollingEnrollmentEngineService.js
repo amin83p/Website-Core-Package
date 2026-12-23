@@ -12,6 +12,8 @@ const classSessionCapacityService = require('./classSessionCapacityService');
 const classEnrollmentPeriodModel = require('../../models/school/classEnrollmentPeriodModel');
 const classEnrollmentPlanningService = require('./classEnrollmentPlanningService');
 const studentClaimNumberService = require('./studentClaimNumberService');
+const classEnrollmentPeriodService = require('./classEnrollmentPeriodService');
+const classEnrollmentReadService = require('./classEnrollmentReadService');
 const { requireCoreModule } = require('./schoolCoreContracts');
 const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 
@@ -253,6 +255,7 @@ function buildEnrollmentPayloadForStudent(classData, normalized, student, studen
   return {
     orgId: classData.orgId,
     classId: classData.id,
+    classRow: classData,
     studentId: studentEntry.studentId || student.id,
     startDate: normalized.startDate,
     endDate: normalized.endDate,
@@ -351,7 +354,7 @@ async function augmentEnrollmentPayloadForSessionCapacity({
   return enrollmentPayload;
 }
 
-async function commitSessionsBeforeEnrollment({
+async function evaluateCommitSessionConflicts({
   classData,
   normalized,
   reqUser,
@@ -374,7 +377,48 @@ async function commitSessionsBeforeEnrollment({
     if (conflictResult.hasConflicts) {
       throw new Error(sessionConflictDetectionService.buildConflictBlockingMessage(conflictResult.allConflicts));
     }
+    return;
+  }
 
+  const batchSpec = normalized?.pendingGapBatch;
+  if (!batchSpec) return;
+
+  const preview = await rollingEnrollmentSessionAlignmentService.previewGapBatchSessions({
+    classData,
+    batchSpec,
+    reqUser
+  });
+  const proposedSessions = preview.proposedSessions || [];
+  if (!proposedSessions.length) return;
+
+  const resolvedTeacher = rollingEnrollmentSessionAlignmentService.resolveDefaultTeacherFromClass(classData, batchSpec);
+  const conflictResult = await sessionConflictDetectionService.evaluateEnrollmentGapBatchConflicts({
+    classData,
+    proposedSessions,
+    teacherId: resolvedTeacher.teacherId,
+    enrollingStudentId: enrollingStudentId || normalized?.students?.[0]?.studentId || '',
+    reqUser
+  });
+  if (conflictResult.hasConflicts) {
+    throw new Error(sessionConflictDetectionService.buildConflictBlockingMessage(conflictResult.allConflicts));
+  }
+}
+
+async function commitSessionsBeforeEnrollment({
+  classData,
+  normalized,
+  reqUser,
+  enrollingStudentId = ''
+} = {}) {
+  await evaluateCommitSessionConflicts({
+    classData,
+    normalized,
+    reqUser,
+    enrollingStudentId
+  });
+
+  const sessionsToCreate = Array.isArray(normalized?.sessionsToCreate) ? normalized.sessionsToCreate : [];
+  if (sessionsToCreate.length) {
     const appendResult = await rollingEnrollmentSessionAlignmentService.commitStagedSessions({
       classData,
       sessionsToAdd: sessionsToCreate,
@@ -415,18 +459,6 @@ async function commitSessionsBeforeEnrollment({
       cycleExtended: false,
       classData
     };
-  }
-
-  const resolvedTeacher = rollingEnrollmentSessionAlignmentService.resolveDefaultTeacherFromClass(classData, batchSpec);
-  const conflictResult = await sessionConflictDetectionService.evaluateEnrollmentGapBatchConflicts({
-    classData,
-    proposedSessions,
-    teacherId: resolvedTeacher.teacherId,
-    enrollingStudentId: enrollingStudentId || normalized?.students?.[0]?.studentId || '',
-    reqUser
-  });
-  if (conflictResult.hasConflicts) {
-    throw new Error(sessionConflictDetectionService.buildConflictBlockingMessage(conflictResult.allConflicts));
   }
 
   const appendResult = await rollingEnrollmentSessionAlignmentService.commitGapBatchSessions({
@@ -565,10 +597,10 @@ async function refreshTargetSessionEnrollmentProgress({ classData, period, reqUs
   });
 }
 
-async function assertEnrollmentAlignmentForCreate(classData, normalized, reqUser) {
+async function assertEnrollmentAlignmentForCreate(classData, normalized, reqUser, { includePendingSessions = false } = {}) {
   const payload = await buildAlignmentPayload(
     classData,
-    buildAlignmentBodyFromRequest(normalized, { includeSessionsToCreate: false }),
+    buildAlignmentBodyFromRequest(normalized, { includeSessionsToCreate: includePendingSessions }),
     reqUser
   );
   return rollingEnrollmentSessionAlignmentService.assertEnrollmentSessionAlignmentForCreate({
@@ -576,6 +608,164 @@ async function assertEnrollmentAlignmentForCreate(classData, normalized, reqUser
     payload,
     plannedNaSessionIds: normalized.plannedNotApplicableSessionIds
   });
+}
+
+async function resolveProgramRegistrationDate(programRegistrationId, reqUser) {
+  const id = toPublicId(programRegistrationId);
+  if (!id) return '';
+  const reg = await schoolDataService.getDataById('studentProgramRegistrations', id, reqUser).catch(() => null);
+  return String(reg?.registrationDate || '').trim();
+}
+
+/**
+ * Read-only validation for rolling enrollment before sessions are committed or periods created.
+ */
+async function preflightRollingEnrollmentExecute({
+  classData,
+  reqUser,
+  normalized,
+  hooks = {}
+} = {}) {
+  if (!classData?.id) throw new Error('classData is required.');
+  if (!normalized?.students?.length) throw new Error('At least one student is required.');
+
+  const blockers = [];
+  const warnings = [];
+  const resolved = [];
+  const includePendingSessions = (Array.isArray(normalized.sessionsToCreate) && normalized.sessionsToCreate.length > 0)
+    || Boolean(normalized.pendingGapBatch);
+
+  try {
+    await evaluateCommitSessionConflicts({
+      classData,
+      normalized,
+      reqUser,
+      enrollingStudentId: normalized.students[0]?.studentId || ''
+    });
+  } catch (error) {
+    blockers.push({
+      code: 'session_conflict',
+      message: String(error?.message || error || 'Session scheduling conflicts blocked enrollment.')
+    });
+  }
+
+  for (const studentEntry of normalized.students) {
+    const studentId = studentEntry.studentId;
+    try {
+      const student = await schoolDataService.getDataById('students', studentId, reqUser);
+      if (!student) throw new Error('Student not found.');
+      if (!idsEqual(student?.orgId, classData?.orgId)) {
+        throw new Error('Student organization does not match the class organization.');
+      }
+
+      let resolution = {
+        programId: studentEntry.programId,
+        termId: studentEntry.termId,
+        programRegistrationId: studentEntry.programRegistrationId
+      };
+      if (hooks.applyResolution) {
+        resolution = await hooks.applyResolution(student, studentEntry, resolution) || resolution;
+      }
+
+      const programRegistrationId = toPublicId(
+        resolution.programRegistrationId || studentEntry.programRegistrationId || ''
+      );
+      const registrationDate = await resolveProgramRegistrationDate(programRegistrationId, reqUser);
+      resolved.push({
+        studentId,
+        programId: toPublicId(resolution.programId || studentEntry.programId || ''),
+        termId: toPublicId(resolution.termId || studentEntry.termId || ''),
+        programRegistrationId,
+        registrationDate
+      });
+
+      const programId = toPublicId(resolution.programId || studentEntry.programId || '');
+      const termId = toPublicId(resolution.termId || studentEntry.termId || '');
+      const isPlanningEnrollment = normalized.planningMode === true
+        || classEnrollmentPlanningService.isPlanningStatus(normalized.status);
+
+      if (!isPlanningEnrollment && hooks.assertPrerequisites) {
+        await hooks.assertPrerequisites(student, programId, termId, normalized.startDate);
+      }
+
+      if (!isPlanningEnrollment) {
+        await assertEnrollmentAlignmentForCreate(classData, normalized, reqUser, { includePendingSessions });
+      }
+
+      if (!normalized.applyPlanningPeriodId) {
+        const claimFields = await studentClaimNumberService.resolveEnrollmentClaimFieldsForStudent(
+          studentId,
+          {
+            claimNumberId: studentEntry.claimNumberId || normalized.claimNumberId,
+            claimNumber: studentEntry.claimNumber || normalized.claimNumber
+          },
+          reqUser
+        );
+        const enrollmentPayload = await augmentEnrollmentPayloadForSessionCapacity({
+          classData,
+          normalized,
+          studentEntry,
+          enrollmentPayload: {
+            ...buildEnrollmentPayloadForStudent(
+              classData,
+              normalized,
+              student,
+              studentEntry,
+              resolution
+            ),
+            ...claimFields
+          },
+          reqUser
+        });
+        const createOptions = classEnrollmentPlanningService.shouldSkipEnrollmentGuards({
+          status: enrollmentPayload?.status || normalized?.status,
+          mode: 'create'
+        })
+          ? { skipEnrollmentGuards: true, skipCyclePolicyCheck: true }
+          : {};
+        await classEnrollmentPeriodService.assertCanCreateEnrollmentPeriod(
+          enrollmentPayload,
+          reqUser,
+          createOptions
+        );
+      }
+
+      const activeExisting = await classEnrollmentReadService.hasActiveEnrollmentForStudentInClass({
+        classId: classData.id,
+        studentId,
+        classItem: classData,
+        reqUser,
+        activeOrgId: classData?.orgId || reqUser?.activeOrgId || '',
+        referenceDate: normalized.startDate
+      });
+      if (activeExisting?.exists) {
+        const row = activeExisting.row || {};
+        const periodId = toPublicId(row?.id || row?.enrollmentId || '');
+        const start = String(row?.startDate || '').trim();
+        const end = String(row?.endDate || '').trim();
+        warnings.push({
+          code: 'existing_enrollment',
+          studentId,
+          message: 'This student already has an active class enrollment for this class.'
+            + (periodId ? ` (period ${periodId}` + (start ? `, ${start}${end ? ` → ${end}` : ''}` : '') + ')' : '.'),
+          details: { periodId, startDate: start, endDate: end, status: String(row?.status || '').trim() }
+        });
+      }
+    } catch (error) {
+      blockers.push({
+        code: 'student_preflight',
+        studentId,
+        message: String(error?.message || error || 'Enrollment preflight failed for this student.')
+      });
+    }
+  }
+
+  return {
+    ok: blockers.length === 0,
+    blockers,
+    warnings,
+    resolved
+  };
 }
 
 async function enrollStudentNoCharge({
@@ -821,6 +1011,20 @@ async function execute({
   );
   const billingMode = normalizeClassBillingMode(classData?.billingMode);
 
+  const preflight = await preflightRollingEnrollmentExecute({
+    classData,
+    reqUser,
+    normalized,
+    hooks
+  });
+  if (!preflight.ok) {
+    const message = preflight.blockers.map((row) => String(row?.message || '').trim()).filter(Boolean).join(' | ')
+      || 'Enrollment preflight failed.';
+    const err = new Error(message);
+    err.preflight = preflight;
+    throw err;
+  }
+
   const firstStudentId = normalized.students[0]?.studentId || '';
   let sessionCommit = await commitSessionsBeforeEnrollment({
     classData,
@@ -961,7 +1165,9 @@ module.exports = {
   normalizeEnrollmentEngineRequest,
   buildAlignmentPayload,
   buildAlignmentBodyFromRequest,
+  evaluateCommitSessionConflicts,
   commitSessionsBeforeEnrollment,
   assertEnrollmentAlignmentForCreate,
+  preflightRollingEnrollmentExecute,
   execute
 };

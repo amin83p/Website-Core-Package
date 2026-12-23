@@ -1403,14 +1403,17 @@
           programQualifiedTeachers[idx][key] = value;
           syncProgramQualifiedTeachersHiddenState();
         };
-        wrap.querySelector('.pqt-from').addEventListener('change', function (e) { setValue('effectiveFrom', e.target.value); });
-        wrap.querySelector('.pqt-to').addEventListener('change', function (e) { setValue('effectiveTo', e.target.value); });
-        wrap.querySelector('.pqt-notes').addEventListener('input', function (e) { setValue('notes', e.target.value); });
-        wrap.querySelector('.pqt-pick-teacher').addEventListener('click', function () {
-          programQualifiedPickerTargetIndex = idx;
-          openProgramQualifiedTeacherPicker();
-        });
-        wrap.querySelector('.pqt-remove').addEventListener('click', function () {
+        wrap.querySelector('.pqt-from')?.addEventListener('change', function (e) { setValue('effectiveFrom', e.target.value); });
+        wrap.querySelector('.pqt-to')?.addEventListener('change', function (e) { setValue('effectiveTo', e.target.value); });
+        wrap.querySelector('.pqt-notes')?.addEventListener('input', function (e) { setValue('notes', e.target.value); });
+        const pickTeacherBtn = wrap.querySelector('.pqt-pick-teacher');
+        if (pickTeacherBtn) {
+          pickTeacherBtn.addEventListener('click', function () {
+            programQualifiedPickerTargetIndex = idx;
+            openProgramQualifiedTeacherPicker();
+          });
+        }
+        wrap.querySelector('.pqt-remove')?.addEventListener('click', function () {
           programQualifiedTeachers.splice(idx, 1);
           renderProgramQualifiedTeachers();
         });

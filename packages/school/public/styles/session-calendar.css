@@ -708,6 +708,26 @@ body.is-schedule-draft-moving [data-event-type="schedule_draft"][data-session-id
   background: rgba(253, 126, 20, 0.14);
 }
 
+.session-enrollment-block.is-session-delete-preview,
+.session-day-card.is-session-delete-preview {
+  border-color: #dc3545;
+  border-style: solid;
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(220, 53, 69, 0.14),
+    rgba(220, 53, 69, 0.14) 6px,
+    rgba(255, 255, 255, 0.92) 6px,
+    rgba(255, 255, 255, 0.92) 12px
+  );
+}
+
+.session-enrollment-block.is-session-delete-preview .session-block-status,
+.session-day-card.is-session-delete-preview .session-block-status-inline {
+  color: #842029;
+  background: #f8d7da;
+  border: 1px solid #f1aeb5;
+}
+
 .session-enrollment-block .session-block-status {
   font-size: 0.58rem;
   font-weight: 700;
@@ -3081,6 +3101,12 @@ button.schedule-session-context-status-chip-toggle.is-picker-open.is-drop-up .sc
   border-radius: 0.375rem;
   padding: 0.75rem 1rem;
   background: rgba(var(--bs-danger-rgb), 0.04);
+  max-height: 10rem;
+  overflow-y: auto;
+}
+
+#sessionEnrollmentCalendarModal.session-enrollment-delete-review-active .session-enrollment-calendar-host {
+  min-height: 280px;
 }
 
 .session-enrollment-delete-review-footer {

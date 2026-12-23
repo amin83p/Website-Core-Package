@@ -21,6 +21,7 @@
     const canDeleteClassSessions = cfg.canDeleteClassSessions === true;
     const canOpenRollingEnrollment = cfg.canOpenRollingEnrollment === true;
     const canAssignSessionReports = cfg.canAssignSessionReports === true;
+    const canCreateClassFromTemplate = cfg.canCreateClassFromTemplate === true;
     const initialScheduleRoles = Array.isArray(cfg.initialScheduleRoles) ? cfg.initialScheduleRoles : [];
     const initialDefaultRole = String(cfg.initialDefaultRole || '');
     const initialLockedPersonId = String(cfg.initialLockedPersonId || '');
@@ -2125,6 +2126,7 @@
         fetchWithScheduleTimeout, SCHEDULE_COMMIT_STAGED_API, countAllPendingDraftSessions,
         clearScheduleDraftBackup, getScheduleEventsForPerson, focusScheduleTimelineOnFirstStagedSession,
         promptNavigateToPartialModalWeek,
+        canCreateClassFromTemplate,
         canDragCreateSessions, isScheduleOnScreenManageEnabled, SCHEDULE_DRAGGABLE_BLOCK_SELECTOR, getEventTitle,
         formatScheduleClockRange, timeToMinutes, calculatePosition, normalizeSessionStatus,
         sessionStatusMetaMap, getStatusMeta, activeSchedulePerson, refreshScheduleActiveView,
@@ -2175,7 +2177,8 @@
             if (typeof global.MasterScheduleEnrollStudents?.openPendingEnrollmentManageModal === 'function') {
                 global.MasterScheduleEnrollStudents.openPendingEnrollmentManageModal(classId);
             }
-        }
+        },
+        openSessionEnrollmentCalendar: (options) => openSessionEnrollmentCalendar(options)
       };
       const stagingExports = global.MasterScheduleViewerStaging.install(stagingDeps);
       if (stagingExports && typeof stagingExports === 'object') {
@@ -5175,6 +5178,32 @@
         });
     }
 
+    function renderBulkSessionDeleteSummaryHtml(plan) {
+        const deletable = Array.isArray(plan?.deletable) ? plan.deletable : [];
+        const blocked = Array.isArray(plan?.blocked) ? plan.blocked : [];
+        const deletableCount = deletable.length;
+        const blockedCount = blocked.length;
+        const intro = deletableCount
+            ? '<p class="text-danger small mb-2">Deleted sessions cannot be undone. Review highlighted sessions in the week or list view.</p>'
+            : '<p class="text-muted small mb-2">No sessions can be deleted.</p>';
+        const summary = deletableCount
+            ? `<p class="small mb-2"><strong>${deletableCount}</strong> session${deletableCount === 1 ? '' : 's'} will be deleted.</p>`
+            : '';
+        const blockedHtml = blockedCount
+            ? '<div class="small fw-semibold text-uppercase text-muted mb-2">Cannot be deleted</div>'
+                + blocked.map((row) => {
+                    const blockers = Array.isArray(row.blockers) ? row.blockers : [];
+                    const blockerList = blockers.map((blocker) => {
+                        const detail = blocker.detail ? ` <span class="text-muted">(${escapeHtml(blocker.detail)})</span>` : '';
+                        return `<li>${escapeHtml(blocker.label || blocker.code || 'Blocked')}${detail}</li>`;
+                    }).join('');
+                    const datePart = row.date ? ` <span class="text-muted small">(${escapeHtml(row.date)})</span>` : '';
+                    return `<div class="border rounded p-2 mb-2 bg-light-subtle"><div class="fw-semibold mb-1">${escapeHtml(row.label || row.sessionId || 'Session')}${datePart}</div><ul class="small mb-0">${blockerList}</ul></div>`;
+                }).join('')
+            : '';
+        return intro + summary + blockedHtml;
+    }
+
     function renderBulkSessionDeletePreviewHtml(plan) {
         const deletable = Array.isArray(plan?.deletable) ? plan.deletable : [];
         const blocked = Array.isArray(plan?.blocked) ? plan.blocked : [];
@@ -5218,6 +5247,132 @@
         });
     }
 
+    function buildBulkDeleteReviewCalendarEvents(plan, payload) {
+        const classId = String(payload?.classId || '').trim();
+        const deletable = Array.isArray(plan?.deletable) ? plan.deletable : [];
+        return deletable.map((row) => ({
+            classId,
+            sessionId: String(row.sessionId || '').trim(),
+            date: String(row.date || row.sessionDate || '').trim(),
+            start: String(row.startTime || row.start || '').trim(),
+            end: String(row.endTime || row.end || '').trim(),
+            title: String(row.label || row.classTitle || 'Session').trim(),
+            teacherName: String(row.teacherName || '').trim(),
+            isSessionDeletePreview: true,
+            selectable: false
+        })).filter((row) => row.sessionId);
+    }
+
+    function bulkDeleteReviewDateBounds(events = []) {
+        const dates = events.map((row) => String(row.date || '').trim()).filter(Boolean).sort();
+        return { startDate: dates[0] || '', endDate: dates.at(-1) || dates[0] || '' };
+    }
+
+    async function executeBulkSessionDeleteApply(payload, actionStateId, { modalEl = null, bodyEl = null, confirmBtn = null } = {}) {
+        if (!actionStateId) {
+            if (typeof uiAlert === 'function') await uiAlert('Delete token is missing. Close this dialog and try again.', 'Delete Failed', { icon: 'error' });
+            return { ok: false };
+        }
+        if (confirmBtn) confirmBtn.disabled = true;
+        let loadingToken = typeof window.showLoading === 'function'
+            ? window.showLoading({ title: 'Deleting Sessions', note: 'Removing selected sessions...', operation: 'Delete sessions' })
+            : null;
+        try {
+            const deleteRes = await fetch(SCHEDULE_BULK_DELETE_SESSIONS_API, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-AJAX-Request': 'true',
+                    Accept: 'application/json'
+                },
+                credentials: 'same-origin',
+                body: JSON.stringify({ ...payload, actionStateId })
+            });
+            const deletePayload = await deleteRes.json().catch(() => ({}));
+            if (!deleteRes.ok || deletePayload.status !== 'success') {
+                const err = new Error(deletePayload.message || 'Unable to delete selected sessions.');
+                err.html = /<[^>]+>/.test(String(deletePayload.message || ''));
+                throw err;
+            }
+            const result = deletePayload.data || {};
+            removeDeletedSessionsFromSelection(result.deleted || []);
+            const person = activeSchedulePerson();
+            if (person?.id) {
+                removeSavedClassSessionsFromState(person.id, payload.classId, result.deleted || []);
+                await acknowledgeLocalScheduleMutation(person);
+                refreshScheduleActiveView();
+            }
+            if (modalEl) hideScheduleBootstrapModal(modalEl);
+            const summaryMessage = String(deletePayload.message || 'Selected sessions deleted.');
+            const blocked = Array.isArray(result.blocked) ? result.blocked : [];
+            if (typeof uiAlert === 'function') {
+                const alertIcon = blocked.length ? 'warning' : 'success';
+                const alertTitle = blocked.length ? 'Sessions Partially Deleted' : 'Sessions Deleted';
+                await uiAlert(summaryMessage, alertTitle, { icon: alertIcon });
+            }
+            if (blocked.length && bodyEl && modalEl) {
+                const blockedPlan = { deletable: [], blocked };
+                bodyEl.innerHTML = renderBulkSessionDeletePreviewHtml(blockedPlan);
+                if (confirmBtn) {
+                    confirmBtn.classList.add('d-none');
+                    confirmBtn.disabled = true;
+                }
+                showScheduleBootstrapModal(modalEl);
+            } else {
+                refreshScheduleActiveView();
+            }
+            return { ok: true, blocked };
+        } catch (error) {
+            if (typeof uiAlert === 'function') {
+                await uiAlert(
+                    error.message || 'Unable to delete selected sessions.',
+                    'Delete Failed',
+                    { icon: 'error', html: error.html === true }
+                );
+            }
+            if (confirmBtn) confirmBtn.disabled = false;
+            return { ok: false, error };
+        } finally {
+            if (loadingToken && typeof window.hideLoading === 'function') window.hideLoading(loadingToken);
+        }
+    }
+
+    async function openScheduleBulkSessionDeleteCalendarReview(payload, plan, actionStateId) {
+        const calendarApi = global.SessionEnrollmentCalendarModal;
+        if (typeof calendarApi?.open !== 'function' || !document.getElementById('sessionEnrollmentCalendarModal')) {
+            return false;
+        }
+        const events = buildBulkDeleteReviewCalendarEvents(plan, payload);
+        if (!events.length) return false;
+        const bounds = bulkDeleteReviewDateBounds(events);
+        const deletableCount = events.length;
+        const blockedCount = Array.isArray(plan?.blocked) ? plan.blocked.length : 0;
+        try {
+            await openSessionEnrollmentCalendar({
+                mode: 'scheduleReview',
+                reviewKind: 'delete',
+                classId: payload.classId,
+                classLabel: String(plan?.classTitle || payload.classId || '').trim(),
+                startDate: bounds.startDate,
+                endDate: bounds.endDate,
+                existingEvents: events,
+                deleteReviewPanelHtml: renderBulkSessionDeleteSummaryHtml(plan),
+                deleteCanConfirm: deletableCount > 0,
+                onSessionDeleteConfirm: async () => {
+                    const applied = await executeBulkSessionDeleteApply(payload, actionStateId);
+                    if (applied.ok) {
+                        document.getElementById('sessionEnrollmentCalendarModal')
+                            ?.querySelector?.('[data-bs-dismiss="modal"]')
+                            ?.click?.();
+                    }
+                }
+            });
+            return true;
+        } catch (_) {
+            return false;
+        }
+    }
+
     async function openScheduleBulkSessionDeleteModal(options = {}) {
         if (!canDeleteClassSessions) return;
         const payload = options.payload || buildSelectedSavedSessionDeletePayload();
@@ -5231,13 +5386,6 @@
         const confirmBtn = document.getElementById('btn_scheduleBulkSessionDeleteConfirm');
         if (!modalEl || !bodyEl || !confirmBtn) return;
 
-        bodyEl.innerHTML = '<div class="p-4 text-center text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Checking selected sessions...</div>';
-        confirmBtn.classList.add('d-none');
-        confirmBtn.disabled = true;
-        confirmBtn.onclick = null;
-
-        showScheduleBootstrapModal(modalEl);
-
         const selectedCount = Array.isArray(payload.sessions) ? payload.sessions.length : 0;
         let previewLoadingToken = null;
         if (typeof window.showLoading === 'function') {
@@ -5247,7 +5395,6 @@
                 operation: 'Preview'
             });
         }
-        let previewPayload = null;
         let actionStateId = '';
         try {
             const res = await fetch(SCHEDULE_BULK_DELETE_SESSIONS_PREVIEW_API, {
@@ -5260,88 +5407,33 @@
                 credentials: 'same-origin',
                 body: JSON.stringify(payload)
             });
-            previewPayload = await res.json().catch(() => ({}));
+            const previewPayload = await res.json().catch(() => ({}));
             if (!res.ok || previewPayload.status !== 'success') {
                 throw new Error(previewPayload.message || 'Unable to preview session delete.');
             }
             actionStateId = String(previewPayload.actionStateId || '').trim();
             const plan = previewPayload.data || {};
-            bodyEl.innerHTML = renderBulkSessionDeletePreviewHtml(plan);
             const deletableCount = Array.isArray(plan.deletable) ? plan.deletable.length : 0;
+            const openedCalendar = await openScheduleBulkSessionDeleteCalendarReview(payload, plan, actionStateId);
+            if (openedCalendar) return;
+
+            bodyEl.innerHTML = renderBulkSessionDeletePreviewHtml(plan);
+            confirmBtn.classList.add('d-none');
+            confirmBtn.disabled = true;
+            confirmBtn.onclick = null;
+            showScheduleBootstrapModal(modalEl);
             if (deletableCount > 0) {
                 confirmBtn.classList.remove('d-none');
                 confirmBtn.innerHTML = `<i class="bi bi-trash me-1"></i>Delete ${deletableCount} session${deletableCount === 1 ? '' : 's'}`;
                 confirmBtn.disabled = false;
                 confirmBtn.onclick = async () => {
-                    if (!actionStateId) {
-                        if (typeof uiAlert === 'function') await uiAlert('Delete token is missing. Close this dialog and try again.', 'Delete Failed', { icon: 'error' });
-                        return;
-                    }
-                    confirmBtn.disabled = true;
-                    let loadingToken = typeof window.showLoading === 'function'
-                        ? window.showLoading({ title: 'Deleting Sessions', note: 'Removing selected sessions...', operation: 'Delete sessions' })
-                        : null;
-                    try {
-                        const deleteRes = await fetch(SCHEDULE_BULK_DELETE_SESSIONS_API, {
-                            method: 'POST',
-                            headers: {
-                                'Content-Type': 'application/json',
-                                'X-AJAX-Request': 'true',
-                                Accept: 'application/json'
-                            },
-                            credentials: 'same-origin',
-                            body: JSON.stringify({ ...payload, actionStateId })
-                        });
-                        const deletePayload = await deleteRes.json().catch(() => ({}));
-                        if (!deleteRes.ok || deletePayload.status !== 'success') {
-                            const err = new Error(deletePayload.message || 'Unable to delete selected sessions.');
-                            err.html = /<[^>]+>/.test(String(deletePayload.message || ''));
-                            throw err;
-                        }
-                        const result = deletePayload.data || {};
-                        removeDeletedSessionsFromSelection(result.deleted || []);
-                        const person = activeSchedulePerson();
-                        if (person?.id) {
-                            removeSavedClassSessionsFromState(person.id, payload.classId, result.deleted || []);
-                            await acknowledgeLocalScheduleMutation(person);
-                            refreshScheduleActiveView();
-                        }
-                        hideScheduleBootstrapModal(modalEl);
-                        const summaryMessage = String(deletePayload.message || 'Selected sessions deleted.');
-                        const blocked = Array.isArray(result.blocked) ? result.blocked : [];
-                        if (typeof uiAlert === 'function') {
-                            const alertIcon = blocked.length ? 'warning' : 'success';
-                            const alertTitle = blocked.length ? 'Sessions Partially Deleted' : 'Sessions Deleted';
-                            await uiAlert(summaryMessage, alertTitle, { icon: alertIcon });
-                        }
-                        if (blocked.length) {
-                            const blockedPlan = {
-                                deletable: [],
-                                blocked
-                            };
-                            bodyEl.innerHTML = renderBulkSessionDeletePreviewHtml(blockedPlan);
-                            confirmBtn.classList.add('d-none');
-                            confirmBtn.disabled = true;
-                            showScheduleBootstrapModal(modalEl);
-                        } else {
-                            refreshScheduleActiveView();
-                        }
-                    } catch (error) {
-                        if (typeof uiAlert === 'function') {
-                            await uiAlert(
-                                error.message || 'Unable to delete selected sessions.',
-                                'Delete Failed',
-                                { icon: 'error', html: error.html === true }
-                            );
-                        }
-                        confirmBtn.disabled = false;
-                    } finally {
-                        if (loadingToken && typeof window.hideLoading === 'function') window.hideLoading(loadingToken);
-                    }
+                    await executeBulkSessionDeleteApply(payload, actionStateId, { modalEl, bodyEl, confirmBtn });
                 };
             }
         } catch (error) {
             bodyEl.innerHTML = `<div class="alert alert-danger mb-0">${escapeHtml(error.message || 'Unable to preview session delete.')}</div>`;
+            confirmBtn.classList.add('d-none');
+            showScheduleBootstrapModal(modalEl);
         } finally {
             if (previewLoadingToken != null && typeof window.hideLoading === 'function') {
                 window.hideLoading(previewLoadingToken);
@@ -10604,6 +10696,7 @@ if (canLoadAllSchedules) {
             sessionEnrollmentStageModal: global.SessionEnrollmentStageModal,
             canDeleteClassSessions,
             renderBulkSessionDeletePreviewHtml,
+            renderBulkSessionDeleteSummaryHtml,
             openScheduleClassPickerForCallback: openScheduleClassPickerForEnroll,
             openSessionEnrollmentCalendar
         });

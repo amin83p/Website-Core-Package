@@ -197,6 +197,9 @@
           });
         }
       });
+      if (modalEl && global.SchoolModalStack?.raiseAboveOpenModals) {
+        global.SchoolModalStack.raiseAboveOpenModals(modalEl);
+      }
     });
   }
 

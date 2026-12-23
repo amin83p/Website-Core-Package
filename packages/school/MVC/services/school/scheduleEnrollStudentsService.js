@@ -10,6 +10,7 @@ const rollingEnrollmentFunderService = require('./rollingEnrollmentFunderService
 const schoolPersonAccessService = require('./schoolPersonAccessService');
 const programRegistrationApplyService = require('./programRegistrationApplyService');
 const registrationIntegrityService = require('./registrationIntegrityService');
+const classCycleEnrollmentPolicyService = require('./classCycleEnrollmentPolicyService');
 const programRegistrationController = require('../../controllers/school/programRegistrationController');
 const enrollmentSessionMarksService = require('./enrollmentSessionMarksService');
 const sessionStatusPolicyService = require('./sessionStatusPolicyService');
@@ -895,6 +896,169 @@ function remapPendingEnrollmentSessionIds(entry, remappedSessionIds = []) {
   };
 }
 
+function normalizePendingStagedSessionsList(raw = []) {
+  return rollingEnrollmentSessionAlignmentService.parsePendingStagedSessions({
+    pendingStagedSessions: raw
+  });
+}
+
+function pendingEntrySelectedSessionIdSet(entry = {}) {
+  return new Set(
+    (Array.isArray(entry?.selectedSessionIds) ? entry.selectedSessionIds : [])
+      .map((id) => toPublicId(id))
+      .filter(Boolean)
+  );
+}
+
+function stagedSessionsForPendingEntry(entry = {}, pendingStagedSessions = []) {
+  const staged = normalizePendingStagedSessionsList(pendingStagedSessions);
+  if (!staged.length) return [];
+  const idSet = pendingEntrySelectedSessionIdSet(entry);
+  if (!idSet.size) return staged;
+  const scheduleHints = pendingEntrySelectedSessions(entry);
+  const byId = new Map();
+  staged.forEach((row) => {
+    const sid = toPublicId(row?.sessionId || row?.id);
+    if (sid) byId.set(sid, row);
+  });
+  const picked = [];
+  const used = new Set();
+  idSet.forEach((id) => {
+    const row = byId.get(id);
+    if (row) {
+      picked.push(row);
+      used.add(id);
+    }
+  });
+  if (picked.length >= idSet.size) return picked;
+  scheduleHints.forEach((hint) => {
+    const key = sessionScheduleMatchKey(hint);
+    const match = staged.find((row) => !used.has(toPublicId(row?.sessionId || row?.id))
+      && sessionScheduleMatchKey(row) === key);
+    if (!match) return;
+    const sid = toPublicId(match?.sessionId || match?.id);
+    if (sid) used.add(sid);
+    picked.push(match);
+  });
+  return picked.length ? picked : staged;
+}
+
+function mapRowToSessionsToCreate(row = {}) {
+  return {
+    date: normalizeDateOnly(row?.date),
+    startTime: String(row?.startTime || row?.start || '').trim(),
+    endTime: String(row?.endTime || row?.end || '').trim(),
+    sessionId: toPublicId(row?.sessionId || row?.id) || ''
+  };
+}
+
+function buildSessionsToCreateForPendingEntry(entry = {}, pendingStagedSessions = []) {
+  const staged = stagedSessionsForPendingEntry(entry, pendingStagedSessions);
+  const selectedHints = pendingEntrySelectedSessions(entry);
+  if (!staged.length && selectedHints.length) {
+    return selectedHints
+      .map((row) => mapRowToSessionsToCreate({
+        date: row.date,
+        startTime: row.start,
+        endTime: row.end,
+        sessionId: row.sessionId
+      }))
+      .filter((row) => row.date && row.startTime && row.endTime);
+  }
+  return staged
+    .map((row) => mapRowToSessionsToCreate(row))
+    .filter((row) => row.date && row.startTime && row.endTime);
+}
+
+function buildEngineRawRequestFromPendingEntry(classId, entry = {}, { pendingStagedSessions = [] } = {}) {
+  const studentId = pendingEntryStudentId(entry);
+  const sessionsToCreate = buildSessionsToCreateForPendingEntry(entry, pendingStagedSessions);
+  const students = Array.isArray(entry?.students) && entry.students.length
+    ? entry.students
+    : [{ studentId, ...(entry.studentEntry || {}) }];
+  const raw = {
+    classId: toPublicId(classId),
+    ...entry,
+    studentId,
+    students,
+    enrollmentSource: String(entry?.enrollmentSource || 'master_schedule').trim(),
+    extendCycleEndDate: false,
+    skipClassCycleUpdate: true,
+    pendingStagedSessions: []
+  };
+  if (sessionsToCreate.length) {
+    raw.sessionsToCreate = sessionsToCreate;
+  }
+  return raw;
+}
+
+async function resolveSessionsForPendingEntryValidation(classData, entry, reqUser, pendingStagedSessions = []) {
+  const persisted = await resolvePersistedSessionsForPendingEntry(classData, entry, reqUser);
+  if (persisted.remappedSessionIds.length) {
+    return { ...persisted, sessionSource: 'persisted' };
+  }
+  const staged = stagedSessionsForPendingEntry(entry, pendingStagedSessions);
+  if (!staged.length) return persisted;
+  const virtualSessions = staged.map((row) => ({
+    sessionId: toPublicId(row?.sessionId || row?.id),
+    date: normalizeDateOnly(row?.date),
+    startTime: String(row?.startTime || row?.start || '').trim(),
+    endTime: String(row?.endTime || row?.end || '').trim(),
+    status: 'scheduled'
+  }));
+  return {
+    sessions: persisted.sessions,
+    resolvedSessions: virtualSessions,
+    remappedSessionIds: virtualSessions.map((row) => row.sessionId).filter(Boolean),
+    sessionSource: 'staged'
+  };
+}
+
+function buildProgramRegistrationCycleIssuePayload(classData, registration, entry, firstSessionDate) {
+  const cycle = classCycleEnrollmentPolicyService.normalizeCycleWindow(classData);
+  const regDate = normalizeDateOnly(registration?.registrationDate);
+  const enrollmentStartDate = normalizeDateOnly(entry?.startDate || entry?.firstSessionDate || firstSessionDate);
+  const classLabel = String(classData?.title || classData?.className || classData?.name || classData?.id || '').trim();
+  let violation = 'outside_cycle';
+  let conflictSummary = 'Program registration date does not fit this class cycle window.';
+  if (cycle.cycleEndDate && regDate && regDate > cycle.cycleEndDate) {
+    violation = 'registration_after_cycle_end';
+    conflictSummary = `Program registration date (${regDate}) is after the class cycle end (${cycle.cycleEndDate}).`;
+  } else if (cycle.cycleStartDate && regDate && regDate < cycle.cycleStartDate) {
+    violation = 'registration_before_cycle_start';
+    conflictSummary = `Program registration date (${regDate}) is before the class cycle start (${cycle.cycleStartDate}).`;
+  }
+  const requiredActions = [
+    violation === 'registration_after_cycle_end'
+      ? `Set the program registration date to on or before the class cycle end (${cycle.cycleEndDate || 'cycle end'}), or extend the class cycle to include ${regDate || 'that date'}.`
+      : 'Align the program registration date with this class cycle window.',
+    firstSessionDate
+      ? `Enrollment and sessions must respect the cycle; the first selected session is ${firstSessionDate}.`
+      : 'Link staged sessions to this enrollment so dates can be validated.',
+    'Update program registration (or class cycle) in the student/class records, then re-open Enroll Students, refresh the draft, and retry Save staged work.'
+  ];
+  return {
+    message: conflictSummary,
+    remediation: requiredActions[0],
+    details: {
+      violation,
+      studentLabel: pendingEntryStudentLabel(entry),
+      classLabel,
+      classId: toPublicId(classData?.id),
+      programLabel: String(registration?.label || registration?.programId || '').trim(),
+      programId: toPublicId(registration?.programId),
+      programRegistrationId: toPublicId(registration?.registrationId),
+      registrationDate: regDate,
+      registrationStatus: String(registration?.status || 'registered').trim(),
+      classCycleStartDate: cycle.cycleStartDate || '',
+      classCycleEndDate: cycle.cycleEndDate || '',
+      enrollmentStartDate,
+      firstSelectedSessionDate: normalizeDateOnly(firstSessionDate)
+    },
+    requiredActions
+  };
+}
+
 async function validatePendingEnrollmentsProgramRegistration({
   classData,
   pendingEnrollments,
@@ -909,7 +1073,10 @@ async function validatePendingEnrollmentsProgramRegistration({
     const studentId = pendingEntryStudentId(entry);
     if (!studentId) continue;
     const studentLabel = pendingEntryStudentLabel(entry);
-    const firstSessionDate = await resolveFirstSessionDateForPendingEntry(classData, entry, reqUser);
+    let firstSessionDate = await resolveFirstSessionDateForPendingEntry(classData, entry, reqUser);
+    if (!firstSessionDate) {
+      firstSessionDate = resolveFirstSessionDateFromEntryFallback(entry);
+    }
     if (!firstSessionDate) {
       issues.push({
         studentId,
@@ -952,13 +1119,43 @@ async function validatePendingEnrollmentsProgramRegistration({
       });
       continue;
     }
+    if (registration.registrationDate
+      && !classCycleEnrollmentPolicyService.isProgramRegistrationDateWithinCycle(classData, registration.registrationDate)) {
+      const cycleIssue = buildProgramRegistrationCycleIssuePayload(classData, registration, entry, firstSessionDate);
+      issues.push({
+        studentId,
+        studentLabel,
+        code: 'program_registration_outside_cycle',
+        message: cycleIssue.message,
+        remediation: cycleIssue.remediation,
+        details: cycleIssue.details,
+        requiredActions: cycleIssue.requiredActions
+      });
+      continue;
+    }
     if (registration.registrationDate && firstSessionDate && registration.registrationDate > firstSessionDate) {
+      const cycle = classCycleEnrollmentPolicyService.normalizeCycleWindow(classData);
       issues.push({
         studentId,
         studentLabel,
         code: 'registration_date_after_session',
-        message: `Program registration date (${registration.registrationDate}) is after the first selected session (${firstSessionDate}) for ${studentLabel}.`,
-        remediation: 'Correct the program registration date so it is on or before the first session date, then retry.'
+        message: `Program registration date (${registration.registrationDate}) is after the first selected session (${firstSessionDate}).`,
+        remediation: 'Set the program registration date on or before the first session date, then retry.',
+        details: {
+          violation: 'registration_after_first_session',
+          programLabel: String(registration.label || registration.programId || '').trim(),
+          programRegistrationId: toPublicId(registration.registrationId),
+          registrationDate: registration.registrationDate,
+          registrationStatus: String(registration.status || 'registered').trim(),
+          firstSelectedSessionDate: firstSessionDate,
+          classCycleStartDate: cycle.cycleStartDate || '',
+          classCycleEndDate: cycle.cycleEndDate || '',
+          enrollmentStartDate: normalizeDateOnly(entry?.startDate || entry?.firstSessionDate)
+        },
+        requiredActions: [
+          `Change the program registration date to ${firstSessionDate} or earlier.`,
+          'Retry Save staged work after updating program registration in Enroll Students or the student record.'
+        ]
       });
     }
   }
@@ -970,7 +1167,8 @@ async function validatePendingEnrollmentsClassEnrollment({
   classData,
   pendingEnrollments,
   reqUser,
-  accessContext
+  accessContext,
+  pendingStagedSessions = []
 }) {
   const rollingEnrollmentEngineService = require('./rollingEnrollmentEngineService');
   const issues = [];
@@ -981,7 +1179,12 @@ async function validatePendingEnrollmentsClassEnrollment({
     if (!studentId) continue;
     const studentLabel = pendingEntryStudentLabel(entry);
     try {
-      const resolved = await resolvePersistedSessionsForPendingEntry(classData, entry, reqUser);
+      const resolved = await resolveSessionsForPendingEntryValidation(
+        classData,
+        entry,
+        reqUser,
+        pendingStagedSessions
+      );
       const remappedEntry = remapPendingEnrollmentSessionIds(entry, resolved.remappedSessionIds);
       if (!resolved.remappedSessionIds.length) {
         issues.push({
@@ -993,14 +1196,21 @@ async function validatePendingEnrollmentsClassEnrollment({
         });
         continue;
       }
+      const sessionsToCreate = buildSessionsToCreateForPendingEntry(entry, pendingStagedSessions);
       const rawRequest = {
         classId,
         ...remappedEntry,
         studentId,
-        pendingStagedSessions: []
+        pendingStagedSessions: [],
+        ...(sessionsToCreate.length ? { sessionsToCreate } : {})
       };
       const normalized = rollingEnrollmentEngineService.normalizeEnrollmentEngineRequest(rawRequest, classData);
-      await rollingEnrollmentEngineService.assertEnrollmentAlignmentForCreate(classData, normalized, reqUser);
+      await rollingEnrollmentEngineService.assertEnrollmentAlignmentForCreate(
+        classData,
+        normalized,
+        reqUser,
+        sessionsToCreate.length ? { includePendingSessions: true } : {}
+      );
 
       const capSessions = resolved.resolvedSessions
         .map((row) => ({
@@ -1012,10 +1222,15 @@ async function validatePendingEnrollmentsClassEnrollment({
         }))
         .filter((row) => row.sessionId && row.date);
       if (capSessions.length) {
+        const occupancySessionMode = resolved.sessionSource === 'staged'
+          || buildSessionsToCreateForPendingEntry(entry, pendingStagedSessions).length > 0
+          ? 'staged'
+          : '';
         const capResult = await checkOneOnOneSessionOccupancy({
           classData,
           sessions: capSessions,
-          reqUser
+          reqUser,
+          sessionMode: occupancySessionMode
         });
         if (capResult?.blocked) {
           const conflict = (capResult.conflicts || [])[0];
@@ -1031,12 +1246,27 @@ async function validatePendingEnrollmentsClassEnrollment({
         }
       }
     } catch (error) {
+      const sessionNotFound = /session not found/i.test(String(error?.message || ''));
       issues.push({
         studentId,
         studentLabel,
-        code: 'enrollment_validation',
-        message: error.message || `Class enrollment check failed for ${studentLabel}.`,
-        remediation: 'Review enrollment dates, session targets, and class rules in Enroll Students, update the draft, then retry saving.'
+        code: sessionNotFound ? 'staged_session_lookup' : 'enrollment_validation',
+        message: sessionNotFound
+          ? 'One or more selected sessions are still drafts and could not be loaded from the saved class schedule.'
+          : (error.message || `Class enrollment check failed for ${studentLabel}.`),
+        remediation: sessionNotFound
+          ? 'Keep staged sessions selected with this enrollment and retry Save staged work so sessions commit after validation.'
+          : 'Review enrollment dates, session targets, and class rules in Enroll Students, update the draft, then retry saving.',
+        details: sessionNotFound ? {
+          violation: 'staged_session_not_persisted',
+          firstSelectedSessionDate: resolveFirstSessionDateFromEntryFallback(entry),
+          enrollmentStartDate: normalizeDateOnly(entry?.startDate || entry?.firstSessionDate),
+          selectedSessionCount: (Array.isArray(entry?.selectedSessionIds) ? entry.selectedSessionIds : []).length
+        } : undefined,
+        requiredActions: sessionNotFound ? [
+          'Confirm staged sessions for this class are still on the timeline and selected for save.',
+          'Retry Save staged work; sessions are committed only after all checks pass.'
+        ] : undefined
       });
     }
   }
@@ -1044,11 +1274,75 @@ async function validatePendingEnrollmentsClassEnrollment({
   return issues.length ? { ok: false, issues } : { ok: true, issues: [] };
 }
 
+async function validatePendingEnrollmentsRollingPreflight({
+  classData,
+  pendingEnrollments,
+  reqUser,
+  hooks = {},
+  pendingStagedSessions = []
+}) {
+  const rollingEnrollmentEngineService = require('./rollingEnrollmentEngineService');
+  const issues = [];
+  const warnings = [];
+  const classId = toPublicId(classData?.id);
+
+  for (const entry of Array.isArray(pendingEnrollments) ? pendingEnrollments : []) {
+    const studentId = pendingEntryStudentId(entry);
+    if (!studentId) continue;
+    const studentLabel = pendingEntryStudentLabel(entry);
+    try {
+      const rawRequest = buildEngineRawRequestFromPendingEntry(classId, entry, { pendingStagedSessions });
+      const normalized = rollingEnrollmentEngineService.normalizeEnrollmentEngineRequest(rawRequest, classData);
+      const preflight = await rollingEnrollmentEngineService.preflightRollingEnrollmentExecute({
+        classData,
+        reqUser,
+        normalized,
+        hooks
+      });
+      if (!preflight.ok) {
+        (preflight.blockers || []).forEach((row) => {
+          issues.push({
+            studentId,
+            studentLabel,
+            code: String(row?.code || 'preflight_blocker').trim(),
+            message: String(row?.message || 'Enrollment preflight failed.').trim(),
+            remediation: 'Fix the reported issue in Enroll Students or program registration, update the draft, then retry saving.'
+          });
+        });
+        continue;
+      }
+      (preflight.warnings || []).forEach((row) => {
+        warnings.push({
+          studentId: row?.studentId || studentId,
+          studentLabel,
+          code: String(row?.code || 'preflight_warning').trim(),
+          message: String(row?.message || '').trim(),
+          details: row?.details
+        });
+      });
+    } catch (error) {
+      issues.push({
+        studentId,
+        studentLabel,
+        code: 'preflight',
+        message: error.message || `Enrollment preflight failed for ${studentLabel}.`,
+        remediation: 'Review enrollment dates, program registration, and class rules, then retry saving.'
+      });
+    }
+  }
+
+  return issues.length
+    ? { ok: false, issues, warnings }
+    : { ok: true, issues: [], warnings };
+}
+
 async function validatePendingEnrollmentsForCommit({
   classData,
   pendingEnrollments,
   reqUser,
-  accessContext
+  accessContext,
+  hooks = {},
+  pendingStagedSessions = []
 }) {
   const programResult = await validatePendingEnrollmentsProgramRegistration({
     classData,
@@ -1063,12 +1357,23 @@ async function validatePendingEnrollmentsForCommit({
     classData,
     pendingEnrollments,
     reqUser,
-    accessContext
+    accessContext,
+    pendingStagedSessions
   });
   if (!enrollmentResult.ok) {
     return { ok: false, step: 'classEnrollment', issues: enrollmentResult.issues };
   }
-  return { ok: true, issues: [] };
+  const preflightResult = await validatePendingEnrollmentsRollingPreflight({
+    classData,
+    pendingEnrollments,
+    reqUser,
+    hooks,
+    pendingStagedSessions
+  });
+  if (!preflightResult.ok) {
+    return { ok: false, step: 'preflight', issues: preflightResult.issues, warnings: preflightResult.warnings };
+  }
+  return { ok: true, issues: [], warnings: preflightResult.warnings || [] };
 }
 
 async function executePendingEnrollmentsForCommit({
@@ -1162,6 +1467,10 @@ module.exports = {
   resolvePersistedSessionsForPendingEntry,
   validatePendingEnrollmentsProgramRegistration,
   validatePendingEnrollmentsClassEnrollment,
+  validatePendingEnrollmentsRollingPreflight,
   validatePendingEnrollmentsForCommit,
-  executePendingEnrollmentsForCommit
+  executePendingEnrollmentsForCommit,
+  buildEngineRawRequestFromPendingEntry,
+  buildSessionsToCreateForPendingEntry,
+  stagedSessionsForPendingEntry
 };

@@ -142,6 +142,39 @@
     return badges;
   }
 
+  function deliverySortRank(parsed) {
+    const delivery = (Array.isArray(parsed?.badges) ? parsed.badges : [])
+      .find((badge) => String(badge?.kind || '').toLowerCase() === 'delivery');
+    if (!delivery) return 2;
+    const code = normalizeToken(delivery.code);
+    if (code === 'I') return 0;
+    if (code === 'O' || code === 'OL') return 1;
+    return 2;
+  }
+
+  function periodSortRank(parsed) {
+    const period = (Array.isArray(parsed?.badges) ? parsed.badges : [])
+      .find((badge) => String(badge?.kind || '').toLowerCase() === 'period');
+    if (!period) return 3;
+    const code = normalizeToken(period.code);
+    if (code === 'AM') return 0;
+    if (code === 'PM') return 1;
+    if (code === 'EVENING') return 2;
+    return 3;
+  }
+
+  function compareScheduleClassPickerItems(a, b) {
+    const titleA = String(a?.title || a?.id || '');
+    const titleB = String(b?.title || b?.id || '');
+    const parsedA = parseScheduleClassPickerTitle(titleA);
+    const parsedB = parseScheduleClassPickerTitle(titleB);
+    const deliveryDelta = deliverySortRank(parsedA) - deliverySortRank(parsedB);
+    if (deliveryDelta !== 0) return deliveryDelta;
+    const periodDelta = periodSortRank(parsedA) - periodSortRank(parsedB);
+    if (periodDelta !== 0) return periodDelta;
+    return titleA.localeCompare(titleB, undefined, { sensitivity: 'base' });
+  }
+
   function buildClassPickerItemView(item, options = {}) {
     const rawTitle = String(item?.title || item?.id || '').trim();
     const parsed = parseScheduleClassPickerTitle(rawTitle);
@@ -175,6 +208,9 @@
     parseScheduleClassPickerTitle,
     renderPickerBadgesHtml,
     buildClassPickerItemView,
-    badgeCssClass
+    badgeCssClass,
+    compareScheduleClassPickerItems,
+    deliverySortRank,
+    periodSortRank
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -3124,6 +3124,33 @@ function buildRollingEnrollmentEngineHooks(req, classData) {
   return hooks;
 }
 
+async function postRollingEnrollmentPreflight(req, res) {
+  try {
+    const classId = toPublicId(req.params?.classId || req.body?.classId || '');
+    if (!classId) throw new Error('classId is required.');
+    const { classData } = await getClassByIdWithOrgCheck(classId, req.user, buildRouteAccessContext(req));
+    assertRollingWorkflowEnabledForClass(req, classData);
+
+    const normalized = rollingEnrollmentEngineService.normalizeEnrollmentEngineRequest(
+      { ...req.body, classId },
+      classData
+    );
+    const data = await rollingEnrollmentEngineService.preflightRollingEnrollmentExecute({
+      classData,
+      reqUser: req.user,
+      normalized,
+      hooks: buildRollingEnrollmentEngineHooks(req, classData)
+    });
+    return res.json({
+      status: 'success',
+      message: data.ok ? 'Rolling enrollment preflight passed.' : 'Rolling enrollment preflight found issues.',
+      data
+    });
+  } catch (error) {
+    return res.status(400).json({ status: 'error', message: error.message || 'Unable to preflight rolling enrollment.' });
+  }
+}
+
 async function postExecuteRollingEnrollment(req, res) {
   try {
     const classId = toPublicId(req.params?.classId || req.body?.classId || '');
@@ -6329,6 +6356,7 @@ module.exports = {
   postRollingEnrollmentPrerequisites,
   postRollingEnrollmentConflicts,
   postEnrollmentSessionPicker,
+  postRollingEnrollmentPreflight,
   postExecuteRollingEnrollment,
   postPreviewBatchSessions,
   postEnrollmentGapConflictReview,

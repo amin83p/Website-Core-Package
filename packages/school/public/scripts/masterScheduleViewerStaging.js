@@ -18,6 +18,19 @@
         let scheduleClassPickerFlowOptions = null;
         let stagingPersonOverride = null;
 
+        function classCreateFromTemplateIsReady() {
+            return deps.canCreateClassFromTemplate === true
+                && typeof global.ClassCreateFromTemplateModal?.open === 'function'
+                && Boolean(document.getElementById('classCreateFromTemplateModal'));
+        }
+
+        function createClassFromTemplateUnavailableMessage() {
+            if (deps.canCreateClassFromTemplate !== true) {
+                return 'Create class is not available in your current organization. Switch out of System/Global mode to a valid organization, or pick an existing class.';
+            }
+            return 'Create class from template is not available on this page. Refresh the schedule page and try again.';
+        }
+
         function resolveStagingActivePerson() {
             if (stagingPersonOverride?.id) return stagingPersonOverride;
             return deps.activeSchedulePerson();
@@ -531,18 +544,24 @@
             return requiredProgramId ? { requiredProgramId } : {};
         }
 
+        function compareScheduleClassPickerByTitle(a, b) {
+            const compareFn = global.ScheduleClassPickerTitleDisplay?.compareScheduleClassPickerItems;
+            if (typeof compareFn === 'function') return compareFn(a, b);
+            return String(a?.title || a?.id || '').localeCompare(String(b?.title || b?.id || ''), undefined, { sensitivity: 'base' });
+        }
+
         function sortScheduleClassPickerItemsForDisplay(items, pickerRenderOptions = {}) {
             const required = String(pickerRenderOptions.requiredProgramId || '').trim();
             const list = Array.isArray(items) ? items.slice() : [];
             if (!required) {
-                list.sort((a, b) => String(a?.title || a?.id || '').localeCompare(String(b?.title || b?.id || ''), undefined, { sensitivity: 'base' }));
+                list.sort(compareScheduleClassPickerByTitle);
                 return list;
             }
             return list.sort((a, b) => {
                 const aOk = classPickerItemHasRequiredProgram(a, required);
                 const bOk = classPickerItemHasRequiredProgram(b, required);
                 if (aOk !== bOk) return aOk ? -1 : 1;
-                return String(a?.title || a?.id || '').localeCompare(String(b?.title || b?.id || ''), undefined, { sensitivity: 'base' });
+                return compareScheduleClassPickerByTitle(a, b);
             });
         }
 
@@ -793,7 +812,8 @@
             };
             bindScheduleClassPickerList();
             const createBtn = document.getElementById('btn_scheduleClassPickerCreateClass');
-            if (createBtn) createBtn.classList.toggle('d-none', options.allowCreateClass !== true);
+            const showCreateClass = options.allowCreateClass === true;
+            if (createBtn) createBtn.classList.toggle('d-none', !showCreateClass);
             const listEl = document.getElementById('scheduleClassPickerList');
             const emptyEl = document.getElementById('scheduleClassPickerEmpty');
             const searchEl = document.getElementById('scheduleClassPickerSearch');
@@ -855,9 +875,9 @@
                 return;
             }
             const modalApi = global.ClassCreateFromTemplateModal;
-            if (!modalApi || typeof modalApi.open !== 'function') {
+            if (!classCreateFromTemplateIsReady() || !modalApi || typeof modalApi.open !== 'function') {
                 if (typeof deps.uiAlert === 'function') {
-                    deps.uiAlert('Create class from template is not available.', flowLabel, { icon: 'warning' });
+                    deps.uiAlert(createClassFromTemplateUnavailableMessage(), flowLabel, { icon: 'warning' });
                 }
                 return;
             }
@@ -900,15 +920,19 @@
             const listEl = document.getElementById('scheduleClassPickerList');
             const emptyEl = document.getElementById('scheduleClassPickerEmpty');
             try {
-                const items = await loadScheduleClassPickerItemsForPerson(teacherPersonId, opts);
+                const items = sortScheduleClassPickerItemsForDisplay(
+                    await loadScheduleClassPickerItemsForPerson(teacherPersonId, opts),
+                    scheduleClassPickerRenderOptionsFromFlow(opts)
+                );
                 scheduleStageClassPickerItems = items;
+                const pickerRenderOptions = scheduleClassPickerRenderOptionsFromFlow(opts);
                 if (listEl) {
                     if (!items.length) {
                         listEl.innerHTML = '';
                         emptyEl?.classList.remove('d-none');
                     } else {
                         emptyEl?.classList.add('d-none');
-                        listEl.innerHTML = items.map((item) => renderScheduleClassPickerItem(item)).join('');
+                        listEl.innerHTML = items.map((item) => renderScheduleClassPickerItem(item, pickerRenderOptions)).join('');
                     }
                 }
                 showScheduleClassPickerModal();
@@ -980,14 +1004,17 @@
                     : 'Choose a class to stage sessions for.';
             }
             try {
-                const items = await fetchInstructorClassesForPerson(person.id);
+                const items = sortScheduleClassPickerItemsForDisplay(
+                    await fetchInstructorClassesForPerson(person.id),
+                    {}
+                );
                 scheduleStageClassPickerItems = items;
                 if (!items.length) {
                     listEl.innerHTML = '';
                     if (emptyEl) emptyEl.classList.remove('d-none');
                 } else {
                     if (emptyEl) emptyEl.classList.add('d-none');
-                    listEl.innerHTML = items.map((item) => renderScheduleClassPickerItem(item)).join('');
+                    listEl.innerHTML = items.map((item) => renderScheduleClassPickerItem(item, {})).join('');
                 }
                 showScheduleClassPickerModal();
             } catch (err) {
@@ -1862,6 +1889,7 @@
                         registrationMode: ctx?.registrationMode || ''
                     });
                 });
+                items = sortScheduleClassPickerItemsForDisplay(items, {});
                 scheduleStageClassPickerItems = items;
                 if (!items.length) {
                     listEl.innerHTML = '';
@@ -2110,6 +2138,7 @@
                         registrationMode: ctx?.registrationMode || ''
                     });
                 });
+                items = sortScheduleClassPickerItemsForDisplay(items, {});
                 scheduleStageClassPickerItems = items;
                 if (!items.length) {
                     listEl.innerHTML = '';
@@ -3409,16 +3438,29 @@
             applyBulkDraftSessionTimes(selectedEvents, values, scheduleDraftBulkEditSource);
         }
     
-        async function promptDeleteSelectedDraftSessions(source = 'timeline') {
-            const selectedIds = Array.from(deps.getActiveDraftSelectionSet());
-            if (!selectedIds.length) return;
-            const ok = await deps.uiConfirm(`Delete ${selectedIds.length} selected staged session(s)?`, 'Delete All', {
-                icon: 'warning',
-                cancelText: 'Cancel',
-                confirmText: 'Delete',
-                confirmClass: 'btn-danger btn-md'
-            });
-            if (!ok) return;
+        function buildStagedDeleteReviewEvents(selectedIds) {
+            const person = deps.activeSchedulePerson();
+            const drafts = person?.id
+                ? (deps.scheduleState.draftEventsByPersonId?.[person.id] || [])
+                : [];
+            const idSet = new Set(selectedIds.map((id) => String(id || '').trim()).filter(Boolean));
+            return drafts
+                .filter((ev) => idSet.has(String(ev?.sessionId || ev?.id || '').trim()))
+                .map((ev) => ({
+                    classId: String(ev.classId || '').trim(),
+                    sessionId: String(ev.sessionId || ev.id || '').trim(),
+                    date: String(ev.date || '').trim(),
+                    start: String(ev.start || ev.startTime || '').trim(),
+                    end: String(ev.end || ev.endTime || '').trim(),
+                    title: String(ev.classTitle || ev.title || ev.classLabel || 'Staged session').trim(),
+                    isStaged: true,
+                    isSessionDeletePreview: true,
+                    selectable: false
+                }))
+                .filter((row) => row.sessionId && row.classId);
+        }
+
+        function applyStagedSessionDeletes(selectedIds, source) {
             if (source === 'partialModal' && window.SessionEnrollmentCalendarModal?.deleteSelectedStagedSessions) {
                 window.SessionEnrollmentCalendarModal.deleteSelectedStagedSessions(selectedIds);
                 const person = deps.activeSchedulePerson();
@@ -3449,6 +3491,49 @@
             });
             deps.refreshScheduleActiveView();
             syncPartialModalFromTimelineDrafts();
+        }
+
+        async function openStagedDeleteCalendarReview(selectedIds, source) {
+            if (typeof deps.openSessionEnrollmentCalendar !== 'function') return false;
+            const events = buildStagedDeleteReviewEvents(selectedIds);
+            if (!events.length) return false;
+            const classId = events[0].classId;
+            const dates = events.map((row) => row.date).filter(Boolean).sort();
+            const count = events.length;
+            try {
+                await deps.openSessionEnrollmentCalendar({
+                    mode: 'scheduleReview',
+                    reviewKind: 'delete',
+                    classId,
+                    classLabel: String(events[0]?.title || 'Staged sessions').trim(),
+                    startDate: dates[0] || '',
+                    endDate: dates.at(-1) || dates[0] || '',
+                    existingEvents: events,
+                    deleteReviewPanelHtml: `<p class="small mb-0">${deps.escapeHtml(String(count))} staged session${count === 1 ? '' : 's'} will be removed from this schedule.</p>`,
+                    deleteCanConfirm: true,
+                    onSessionDeleteConfirm: () => {
+                        applyStagedSessionDeletes(selectedIds, source);
+                    }
+                });
+                return true;
+            } catch (_) {
+                return false;
+            }
+        }
+
+        async function promptDeleteSelectedDraftSessions(source = 'timeline') {
+            const selectedIds = Array.from(deps.getActiveDraftSelectionSet());
+            if (!selectedIds.length) return;
+            const openedReview = await openStagedDeleteCalendarReview(selectedIds, source);
+            if (openedReview) return;
+            const ok = await deps.uiConfirm(`Delete ${selectedIds.length} selected staged session(s)?`, 'Delete All', {
+                icon: 'warning',
+                cancelText: 'Cancel',
+                confirmText: 'Delete',
+                confirmClass: 'btn-danger btn-md'
+            });
+            if (!ok) return;
+            applyStagedSessionDeletes(selectedIds, source);
         }
     
         function bindScheduleDraftSessionContextMenu() {

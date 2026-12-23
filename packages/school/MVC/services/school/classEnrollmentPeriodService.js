@@ -190,9 +190,10 @@ async function evaluateReentryRules({
   };
 }
 
-async function createPeriod(input = {}, requestingUser = null, options = {}) {
-  const classRow = await getClassOrThrow(input.classId, options);
-  const actor = resolveActor(requestingUser);
+async function assertCanCreateEnrollmentPeriod(input = {}, requestingUser = null, options = {}) {
+  const classRow = input.classRow && input.classRow.id
+    ? input.classRow
+    : await getClassOrThrow(input.classId, options);
   const orgId = toPublicId(input.orgId || classRow.orgId);
   if (!orgId) throw new Error('orgId is required.');
   if (!idsEqual(orgId, classRow?.orgId)) {
@@ -205,7 +206,6 @@ async function createPeriod(input = {}, requestingUser = null, options = {}) {
   const endDate = normalizeDateOnly(input.endDate);
   if (endDate && endDate < startDate) throw new Error('endDate cannot be before startDate.');
   const requestedStatus = normalizeStatus(input.status, 'active');
-  const sessionCap = classEnrollmentSessionApplicabilityService.sanitizeSessionCapFields(input);
 
   const skipEnrollmentGuards = options.skipEnrollmentGuards === true
     || input.skipEnrollmentGuards === true
@@ -236,8 +236,8 @@ async function createPeriod(input = {}, requestingUser = null, options = {}) {
     }
   }
 
-  let overlapCheck = { hasOverlap: false, overlaps: [] };
-  let reentryCheck = { ok: true, violations: [] };
+  let overlapCheck = null;
+  let reentryCheck = null;
   if (!skipEnrollmentGuards) {
     overlapCheck = await checkOverlap({
       classId: classRow.id,
@@ -259,6 +259,27 @@ async function createPeriod(input = {}, requestingUser = null, options = {}) {
     }, options);
     if (!reentryCheck.ok) throw new Error(reentryCheck.violations.join(' '));
   }
+  return { overlapCheck, reentryCheck };
+}
+
+async function createPeriod(input = {}, requestingUser = null, options = {}) {
+  const classRow = await getClassOrThrow(input.classId, options);
+  const actor = resolveActor(requestingUser);
+  const orgId = toPublicId(input.orgId || classRow.orgId);
+  if (!orgId) throw new Error('orgId is required.');
+  if (!idsEqual(orgId, classRow?.orgId)) {
+    throw new Error('orgId does not match the class organization.');
+  }
+
+  const studentId = toPublicId(input.studentId);
+  if (!studentId) throw new Error('studentId is required.');
+  const startDate = requireDateOnly(input.startDate, 'startDate');
+  const endDate = normalizeDateOnly(input.endDate);
+  if (endDate && endDate < startDate) throw new Error('endDate cannot be before startDate.');
+  const requestedStatus = normalizeStatus(input.status, 'active');
+  const sessionCap = classEnrollmentSessionApplicabilityService.sanitizeSessionCapFields(input);
+
+  const guardResult = await assertCanCreateEnrollmentPeriod({ ...input, classRow }, requestingUser, options);
 
   const existingRows = await listStudentClassPeriods(classRow.id, studentId, options);
   const maxSequenceNo = existingRows.reduce((max, row) => {
@@ -364,8 +385,8 @@ async function createPeriod(input = {}, requestingUser = null, options = {}) {
 
   return {
     period: created,
-    overlapCheck,
-    reentryCheck
+    overlapCheck: guardResult?.overlapCheck ?? null,
+    reentryCheck: guardResult?.reentryCheck ?? null
   };
 }
 
@@ -677,6 +698,7 @@ function __resetDependenciesForTest() {
 
 module.exports = {
   createPeriod,
+  assertCanCreateEnrollmentPeriod,
   closePeriod,
   reopenViaNewPeriod,
   updatePeriod,

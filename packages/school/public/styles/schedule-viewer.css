@@ -3204,8 +3204,8 @@ body.modal-open #scheduleContainer .schedule-admin-week-rail-inner {
 }
 
 .schedule-class-picker-dialog {
-    width: min(560px, calc(100vw - 2rem));
-    max-width: 560px;
+    width: min(960px, calc(100vw - 2rem));
+    max-width: min(960px, calc(100vw - 2rem));
 }
 .schedule-class-picker-content {
     border: 1px solid #dce9ff;
@@ -3220,7 +3220,7 @@ body.modal-open #scheduleContainer .schedule-admin-week-rail-inner {
 }
 .schedule-class-picker-body {
     padding: 0 1.25rem 1.15rem;
-    max-height: min(62vh, 520px);
+    max-height: min(85vh, 820px);
     overflow-y: auto;
 }
 .schedule-class-picker-search-wrap {
@@ -3246,9 +3246,17 @@ body.modal-open #scheduleContainer .schedule-admin-week-rail-inner {
     box-shadow: 0 0 0 0.2rem rgba(13, 110, 253, 0.12);
 }
 .schedule-class-picker-list {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.55rem;
+}
+.schedule-class-picker-item--all {
+    grid-column: 1 / -1;
+}
+@media (max-width: 639px) {
+    .schedule-class-picker-list {
+        grid-template-columns: 1fr;
+    }
 }
 .schedule-class-picker-item {
     display: flex;

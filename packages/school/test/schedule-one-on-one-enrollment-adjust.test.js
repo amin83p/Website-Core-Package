@@ -651,6 +651,9 @@ test('schedule reviews share Week and List cards and preserve each entry pointâ€
       if (url.startsWith('/school/holidays/api/range')) return { ok: true, json: async () => ({ holidays: [] }) };
       const body = JSON.parse(options.body);
       requests.push({ url, body });
+      if (body.sessionId === 'FAIL') {
+        return { ok: false, json: async () => ({ status: 'error', message: 'Could not resolve the student for this one-on-one session.' }) };
+      }
       const sessions = body.sessionId === 'EMPTY' ? [] : rows;
       return { ok: true, json: async () => ({ status: 'success', data: {
         studentLabel: 'Sample Student', classTitle: 'One-on-one English', classId: body.classId,
@@ -746,6 +749,13 @@ test('schedule reviews share Week and List cards and preserve each entry pointâ€
   assert.equal(viewButton.disabled, true);
   assert.match(elements.scheduleOneOnOneAdjustScopeSummary.innerHTML, /Sessions in plan<\/dt><dd[^>]*>0/);
   assert.deepEqual(alerts, []);
+
+  window.openOneOnOneEnrollmentAdjustForSession({ classId: 'CLASS3', sessionId: 'FAIL' });
+  await flushEvents();
+  assert.equal(scheduleModal.classList.contains('show'), false);
+  assert.match(alerts.at(-1), /Could not resolve the student/);
+  assert.doesNotMatch(elements.scheduleOneOnOneAdjustScopeSummary.innerHTML, /Sample Student/);
+  assert.equal(elements.scheduleOneOnOneAdjustScopePanel.classList.contains('d-none'), true);
 
   modalFor(scheduleModal).hide();
   window.SessionEnrollmentCalendarModal.open({
