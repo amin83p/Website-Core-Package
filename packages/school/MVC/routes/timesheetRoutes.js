@@ -2,7 +2,10 @@ const express = require('express');
 const multer = require('multer');
 const router = express.Router();
 const ctrl = require('../controllers/school/timesheetController');
-const { requireMyTimesheetLegacyDeleteAccess } = require('./timesheetImportRouteGuards');
+const {
+  requireMyTimesheetLegacyDeleteAccess,
+  requireTimesheetDraftDeleteAccess
+} = require('./timesheetImportRouteGuards');
 const {
   requireAuth,
   requireAccess,
@@ -173,6 +176,18 @@ router.post('/editor/:periodId/reset',
   requireAccessAny([SECTIONS.SCHOOL_TIMESHEETS, SECTIONS.SCHOOL_TIMESHEET_MANAGEMENT], OPERATIONS.UPDATE),
   trackActionState(SECTIONS.SCHOOL_TIMESHEETS, OPERATIONS.UPDATE, timesheetEditorMutationActionState),
   ctrl.resetTimesheet);
+
+router.get('/editor/:periodId/delete-preview',
+  requireAccessAny([SECTIONS.SCHOOL_TIMESHEETS, SECTIONS.SCHOOL_TIMESHEET_MANAGEMENT], OPERATIONS.UPDATE),
+  requireTimesheetDraftDeleteAccess,
+  trackActionState(SECTIONS.SCHOOL_TIMESHEETS, OPERATIONS.UPDATE, { requireToken: false, keepActive: true }),
+  ctrl.getDraftTimesheetDeletePreview);
+
+router.delete('/editor/:periodId',
+  requireAccessAny([SECTIONS.SCHOOL_TIMESHEETS, SECTIONS.SCHOOL_TIMESHEET_MANAGEMENT], OPERATIONS.UPDATE),
+  requireTimesheetDraftDeleteAccess,
+  trackActionState(SECTIONS.SCHOOL_TIMESHEETS, OPERATIONS.UPDATE, timesheetEditorMutationActionState),
+  ctrl.deleteDraftTimesheet);
 
 router.post('/editor/:periodId/save',
   requireAccessAny([SECTIONS.SCHOOL_TIMESHEETS, SECTIONS.SCHOOL_TIMESHEET_MANAGEMENT], OPERATIONS.UPDATE),

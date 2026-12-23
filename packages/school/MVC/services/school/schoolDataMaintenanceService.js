@@ -26,6 +26,8 @@ const {
   DELETE_STRATEGIES
 } = require('../../config/schoolDataMaintenanceCatalog');
 const sessionManagementService = require('./sessionManagementService');
+const schoolDependencyService = require('./schoolDependencyService');
+const timesheetLegacyImportService = require('./timesheetLegacyImportService');
 
 const MAINTENANCE_LIST_SCOPE = Object.freeze({ canViewAll: true });
 const CLASS_SESSION_ID_SEPARATOR = '::';
@@ -603,6 +605,20 @@ async function maintenanceDeleteRow(entityType, id, orgId, reqUser, catalogEntry
   if (entry.deleteStrategy === DELETE_STRATEGIES.MAINTENANCE_PURGE) {
     if (typeof repository.maintenancePurgeById !== 'function') {
       throw new Error(`Maintenance purge is not supported for ${entityType}.`);
+    }
+    if (entityType === 'timesheets' && reqUser) {
+      const timesheet = await schoolDataService.getDataById('timesheets', id, reqUser, options).catch(() => null);
+      if (timesheet) {
+        try {
+          await timesheetLegacyImportService.runTimesheetDeleteSideEffects({
+            timesheet,
+            orgId,
+            reqUser
+          });
+        } catch (error) {
+          console.warn(`Timesheet maintenance purge side effects skipped for ${id}: ${error.message}`);
+        }
+      }
     }
     return repository.maintenancePurgeById(id, options);
   }

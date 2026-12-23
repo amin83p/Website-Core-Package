@@ -341,6 +341,51 @@ test('academic ledger mixed maintenance delete purges any status in org', async 
     else delete require.cache[resolved];
   });
 });
+test('deleteSelectedRows runs timesheet activity cleanup before maintenance purge', async () => {
+  const servicePath = require.resolve('../packages/school/MVC/services/school/schoolDataMaintenanceService');
+  const originals = new Map();
+  const timesheet = { id: 'TS-877668', orgId: 'ORG-1', status: 'submitted' };
+  const sideEffectCalls = [];
+  const purgeCalls = [];
+
+  setRequireStub('../packages/school/MVC/repositories/school', {
+    timesheets: {
+      maintenancePurgeById: async (id) => {
+        purgeCalls.push(id);
+        return timesheet;
+      }
+    }
+  }, originals);
+  setRequireStub('../packages/school/MVC/services/school/schoolDataService', {
+    getDataById: async (type, id) => (type === 'timesheets' && id === 'TS-877668' ? timesheet : null)
+  }, originals);
+  setRequireStub('../packages/school/MVC/services/school/timesheetLegacyImportService', {
+    runTimesheetDeleteSideEffects: async (args) => {
+      sideEffectCalls.push(args?.timesheet?.id);
+      return { revertedMaterialization: true, unlockedSources: true };
+    }
+  }, originals);
+
+  delete require.cache[servicePath];
+  const service = require('../packages/school/MVC/services/school/schoolDataMaintenanceService');
+  const result = await service.deleteSelectedRows({
+    entityType: 'timesheets',
+    orgId: 'ORG-1',
+    ids: ['TS-877668'],
+    reqUser: { activeOrgId: 'ORG-1' }
+  });
+
+  assert.equal(result.summary.success, 1);
+  assert.deepEqual(sideEffectCalls, ['TS-877668']);
+  assert.deepEqual(purgeCalls, ['TS-877668']);
+
+  delete require.cache[servicePath];
+  originals.forEach((original, resolved) => {
+    if (original) require.cache[resolved] = original;
+    else delete require.cache[resolved];
+  });
+});
+
 test('deleteSelectedRows uses purge strategy for students', async () => {
   const servicePath = require.resolve('../packages/school/MVC/services/school/schoolDataMaintenanceService');
   const repoPath = require.resolve('../packages/school/MVC/repositories/school');

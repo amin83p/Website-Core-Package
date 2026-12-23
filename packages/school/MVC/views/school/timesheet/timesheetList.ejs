@@ -133,10 +133,15 @@
             (typeof canDeleteMyTimesheetLegacyImport !== 'undefined' && canDeleteMyTimesheetLegacyImport)
             || (typeof canImportMyTimesheets !== 'undefined' && canImportMyTimesheets)
           );
+          const canDeleteThisDraftTimesheet = (typeof canDeleteDraftTimesheet !== 'undefined' && canDeleteDraftTimesheet)
+            && p.timesheetId
+            && String(p.tsStatus || '').toLowerCase() === 'draft'
+            && !p.managerApproved;
           const showThreeDotActionsMenu = p.tsStatus === 'submitted'
             || p.eligibilityPhase === 'deadline_passed'
             || canImportThisPeriod
-            || canDeleteImportedTimesheet;
+            || canDeleteImportedTimesheet
+            || canDeleteThisDraftTimesheet;
         %>
         <tr data-period-id="<%= p.id %>" data-ts-status="<%= p.tsStatus %>" data-can-open="<%= canOpenFromMenu ? '1' : '0' %>">
           <td class="ps-4 fw-bold text-dark"><i class="bi bi-calendar-range me-2 text-muted"></i><%= p.name %></td>
@@ -186,6 +191,11 @@
                       <% if (canDeleteImportedTimesheet) { %>
                       <button type="button" class="btn btn-outline-danger btn-sm mt-1" data-my-delete-import-period="<%= p.id %>" data-my-delete-import-name="<%= p.name %>" data-my-delete-import-file="<%= p.legacyImportFileName || 'imported file' %>">
                         <i class="bi bi-trash me-2"></i>Delete imported file
+                      </button>
+                      <% } %>
+                      <% if (canDeleteThisDraftTimesheet) { %>
+                      <button type="button" class="btn btn-outline-danger btn-sm mt-1" data-my-delete-draft-period="<%= p.id %>" data-my-delete-draft-name="<%= p.name %>">
+                        <i class="bi bi-trash me-2"></i>Delete draft timesheet
                       </button>
                       <% } %>
                     </div>
@@ -271,6 +281,7 @@
 <%- include('partials/tablePages-end') %>
 <%- include('partials/modal_GenericPicker') %>
 
+<script src="/scripts/timesheetDraftDeletePreview.js"></script>
 <script>
 function filterTimesheets() {
     const year = document.getElementById('topYearFilter').value;
@@ -386,6 +397,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         row.querySelector('[data-my-delete-import-period]')?.remove();
+        row.querySelector('[data-my-delete-draft-period]')?.remove();
 
         const menu = row.querySelector('.row-actions-menu');
         const wrap = row.querySelector('.row-actions-wrap');
@@ -471,6 +483,65 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    async function deleteMyDraftTimesheet(periodId, periodName) {
+        const targetPeriodId = String(periodId || '').trim();
+        if (!targetPeriodId || myLegacyDeleteInProgress) return;
+        const filterTeacherId = document.getElementById('filter_teacherId') ? String(document.getElementById('filter_teacherId').value || '').trim() : '';
+        const pageTeacherId = '<%= targetTeacherId || "" %>';
+        const resolvedTeacherId = filterTeacherId || pageTeacherId;
+
+        myLegacyDeleteInProgress = true;
+        const previewToken = beginLegacyDeleteLoading();
+        try {
+            if (!window.TimesheetDraftDeletePreview?.confirmDraftTimesheetDelete) {
+                throw new Error('Delete preview is unavailable. Refresh the page and try again.');
+            }
+            const confirmed = await window.TimesheetDraftDeletePreview.confirmDraftTimesheetDelete({
+                periodId: targetPeriodId,
+                teacherId: resolvedTeacherId,
+                actionStateId,
+                escapeHtml
+            });
+            if (!confirmed) return;
+        } catch (error) {
+            await showMessage({ title: 'Delete Error', icon: 'error', message: escapeHtml(error.message || String(error)) });
+            return;
+        } finally {
+            endLegacyDeleteLoading(previewToken);
+            myLegacyDeleteInProgress = false;
+        }
+
+        myLegacyDeleteInProgress = true;
+        const loadingToken = beginLegacyDeleteLoading();
+        try {
+            const params = new URLSearchParams();
+            if (resolvedTeacherId) params.set('teacherId', resolvedTeacherId);
+            if (actionStateId) params.set('actionStateId', actionStateId);
+            const res = await fetch('/school/timesheets/editor/' + encodeURIComponent(targetPeriodId) + (params.toString() ? '?' + params.toString() : ''), {
+                method: 'DELETE',
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-AJAX-Request': 'true' },
+                body: JSON.stringify({ actionStateId })
+            });
+            const payload = await res.json();
+            if (!res.ok || payload.status !== 'success') {
+                throw new Error(payload.message || 'Delete request failed.');
+            }
+            applyActionStateFromResult(payload);
+            applyMyTimesheetRowAfterLegacyDelete(targetPeriodId, payload);
+            await showMessage({
+                title: 'Draft Timesheet Deleted',
+                icon: 'success',
+                message: escapeHtml(payload.message || 'The draft timesheet was deleted.'),
+                buttons: [{ text: 'OK', class: 'btn-primary' }]
+            });
+        } catch (error) {
+            await showMessage({ title: 'Delete Error', icon: 'error', message: escapeHtml(error.message || String(error)) });
+        } finally {
+            myLegacyDeleteInProgress = false;
+            endLegacyDeleteLoading(loadingToken);
+        }
+    }
+
     document.addEventListener('click', (event) => {
         const deleteBtn = event.target.closest('[data-my-delete-import-period]');
         if (deleteBtn) {
@@ -478,6 +549,15 @@ document.addEventListener('DOMContentLoaded', () => {
             void deleteMyLegacyImport(
                 deleteBtn.getAttribute('data-my-delete-import-period'),
                 deleteBtn.getAttribute('data-my-delete-import-name') || ''
+            );
+            return;
+        }
+        const deleteDraftBtn = event.target.closest('[data-my-delete-draft-period]');
+        if (deleteDraftBtn) {
+            event.preventDefault();
+            void deleteMyDraftTimesheet(
+                deleteDraftBtn.getAttribute('data-my-delete-draft-period'),
+                deleteDraftBtn.getAttribute('data-my-delete-draft-name') || ''
             );
         }
     });

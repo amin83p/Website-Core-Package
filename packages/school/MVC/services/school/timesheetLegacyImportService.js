@@ -62,13 +62,33 @@ async function purgeImportedTimesheetRecord(timesheetId, reqUser, options = {}) 
     period = await dataService.getDataById('timesheetPeriods', targetPeriodId, reqUser);
   }
 
-  if (!options.skipStatHolidayCleanup && targetOrgId && targetPersonId && period) {
+  const purgeHasLegacyMeta = Boolean(timesheet?.legacyImport)
+    || (timesheet && listActiveLegacyImportEntries(timesheet).length > 0);
+  if (!options.skipStatHolidayCleanup && !purgeHasLegacyMeta && targetOrgId && targetPersonId && period) {
     await cleanupStatHolidayForTimesheetTarget({
       orgId: targetOrgId,
       personId: targetPersonId,
       period,
       reqUser
     });
+  }
+
+  if (timesheet && reqUser && options.skipActivitySideEffects !== true) {
+    try {
+      await runTimesheetDeleteSideEffects({
+        timesheet,
+        orgId: targetOrgId,
+        reqUser
+      });
+    } catch (error) {
+      console.warn(`Timesheet purge side effects skipped for ${normalizedId}: ${error.message}`);
+    }
+  } else if (timesheet && reqUser) {
+    try {
+      await schoolDependencyService.unlockSourcesForTimesheet(timesheet, reqUser);
+    } catch (error) {
+      console.warn(`Timesheet purge unlock skipped for ${normalizedId}: ${error.message}`);
+    }
   }
 
   await schoolRepositories.timesheets.maintenancePurgeById(normalizedId, {
@@ -197,13 +217,11 @@ async function removeLegacyImportRowsFromActivity({ activityId, timesheet, legac
   activityService.getActivityEntries(activity).forEach((entry) => {
     const assignees = Array.isArray(entry.assignees) ? entry.assignees : [];
     const keptAssignees = assignees.filter((assignee) => {
-      const fromTimesheet = idsEqual(assignee?.materializedFromTimesheetId, timesheetId);
-      const fromLegacyEntry = legacySessionIds.has(cleanId(assignee?.materializedFromTimesheetEntryId));
-      if (fromTimesheet && fromLegacyEntry) {
-        removedAssignees += 1;
-        return false;
-      }
-      return true;
+      if (!idsEqual(assignee?.materializedFromTimesheetId, timesheetId)) return true;
+      const fromLegacyEntry = cleanId(assignee?.materializedFromTimesheetEntryId);
+      if (legacySessionIds.size && !legacySessionIds.has(fromLegacyEntry)) return true;
+      removedAssignees += 1;
+      return false;
     });
     if (keptAssignees.length !== assignees.length && !keptAssignees.length) {
       removedEntries += 1;
@@ -587,8 +605,7 @@ async function purgeLegacyImportSideEffects({
     }
   }
 
-  const activityId = cleanId(timesheet?.legacyImport?.activityId)
-    || cleanId(legacyEntries[0]?.activityId);
+  const targetPersonId = cleanId(personId) || cleanId(timesheet?.teacherId);
   let importWorkSessionCleanup = null;
   importWorkSessionCleanup = await cleanupImportWorkSessionsOnDelete({
     timesheet,
@@ -599,13 +616,43 @@ async function purgeLegacyImportSideEffects({
   });
   const statHolidayCleanup = await cleanupStatHolidayOnImportDelete({
     orgId,
-    personId: cleanId(personId) || cleanId(timesheet?.teacherId),
+    personId: targetPersonId,
     period,
     reqUser
   });
-  const activityCleanup = activityId && legacyEntries.length
-    ? await removeLegacyImportRowsFromActivity({ activityId, timesheet, legacyEntries, reqUser })
-    : null;
+  const activityIds = new Set();
+  const primaryActivityId = cleanId(timesheet?.legacyImport?.activityId);
+  if (primaryActivityId) activityIds.add(primaryActivityId);
+  legacyEntries.forEach((entry) => {
+    const token = cleanId(entry?.activityId);
+    if (token) activityIds.add(token);
+  });
+  collectImportWorkSessionTargets(timesheet, targetPersonId).forEach((target) => {
+    const token = cleanId(target?.activityId);
+    if (token) activityIds.add(token);
+  });
+  let activityCleanup = { removedAssignees: 0, removedEntries: 0, activities: 0 };
+  for (const activityId of activityIds) {
+    const scopedLegacyEntries = legacyEntries.filter((entry) => {
+      const entryActivityId = cleanId(entry?.activityId);
+      return !entryActivityId || entryActivityId === activityId;
+    });
+    // eslint-disable-next-line no-await-in-loop
+    const rowCleanup = await removeLegacyImportRowsFromActivity({
+      activityId,
+      timesheet,
+      legacyEntries: scopedLegacyEntries.length ? scopedLegacyEntries : legacyEntries,
+      reqUser
+    });
+    if ((rowCleanup?.removedAssignees || 0) > 0 || (rowCleanup?.removedEntries || 0) > 0) {
+      activityCleanup = {
+        removedAssignees: activityCleanup.removedAssignees + (rowCleanup.removedAssignees || 0),
+        removedEntries: activityCleanup.removedEntries + (rowCleanup.removedEntries || 0),
+        activities: activityCleanup.activities + 1
+      };
+    }
+  }
+  if (!activityCleanup.activities) activityCleanup = null;
 
   return {
     revertedMaterialization,
@@ -614,6 +661,42 @@ async function purgeLegacyImportSideEffects({
     importWorkSessionCleanup,
     statHolidayCleanup
   };
+}
+
+async function runTimesheetDeleteSideEffects({ timesheet, orgId = '', reqUser } = {}) {
+  if (!timesheet || !reqUser) return null;
+  const timesheetId = cleanId(timesheet?.id);
+  if (!timesheetId) return null;
+  const hasLegacyMeta = Boolean(timesheet?.legacyImport) || listActiveLegacyImportEntries(timesheet).length > 0;
+  if (hasLegacyMeta) {
+    let period = null;
+    const periodId = cleanId(timesheet?.periodId);
+    if (periodId) {
+      period = await dataService.getDataById('timesheetPeriods', periodId, reqUser);
+    }
+    return purgeLegacyImportSideEffects({
+      timesheet,
+      orgId: cleanId(orgId) || cleanId(timesheet?.orgId),
+      personId: cleanId(timesheet?.teacherId),
+      period,
+      reqUser
+    });
+  }
+  let revertedMaterialization = false;
+  let unlockedSources = false;
+  try {
+    await timesheetManualMaterializationService.revertMaterializedRecordsForTimesheet({ timesheetId, reqUser });
+    revertedMaterialization = true;
+  } catch (error) {
+    console.warn(`Timesheet delete materialization revert skipped for ${timesheetId}: ${error.message}`);
+  }
+  try {
+    await schoolDependencyService.unlockSourcesForTimesheet(timesheet, reqUser);
+    unlockedSources = true;
+  } catch (error) {
+    console.warn(`Timesheet delete unlock skipped for ${timesheetId}: ${error.message}`);
+  }
+  return { revertedMaterialization, unlockedSources };
 }
 
 function buildTimesheetPayloadAfterLegacyDelete(timesheet, nextEntries) {
@@ -1188,7 +1271,8 @@ async function deleteLegacyImport({
         personId: cleanId(personId) || cleanId(timesheet?.teacherId),
         periodId: targetPeriodId,
         period,
-        skipStatHolidayCleanup: true
+        skipStatHolidayCleanup: true,
+        skipActivitySideEffects: true
       });
     }
     return {
@@ -1417,6 +1501,7 @@ module.exports = {
   isLegacyImportEntry,
   isActivityFirstLegacyImport,
   purgeImportedTimesheetRecord,
+  runTimesheetDeleteSideEffects,
   cleanupStatHolidayForTimesheetTarget,
   resolveImportOutcomeStatus,
   rollbackAppliedLegacyImports,

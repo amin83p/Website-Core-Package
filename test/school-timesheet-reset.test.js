@@ -40,7 +40,7 @@ test('timesheet controller reset action allows author or authorized administrato
     assert.match(source, /authorized timesheet administrator can reset draft timesheets/);
     assert.match(source, /hasTimesheetManagementAuthority/);
     assert.match(source, /isTimesheetSectionAdmin/);
-    assert.match(source, /maintenancePurgeById/);
+    assert.match(source, /purgeImportedTimesheetRecord/);
     assert.match(source, /preserveLateSubmission/);
     assert.match(source, /canResetTimesheet/);
     assert.doesNotMatch(source, /Only the timesheet author can reset their own draft timesheet/);

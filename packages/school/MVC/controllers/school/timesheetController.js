@@ -798,6 +798,107 @@ function isManagerApproved(timesheet) {
         && Number(normalized?.managerReview?.reviewVersion || 0) === Number(normalized?.reviewVersion || 0);
 }
 
+function formatManualApprovalLabelForPreview(status = '') {
+    const token = String(status || '').trim().toLowerCase();
+    if (token === 'approved') return 'Approved';
+    if (token === 'rejected') return 'Rejected';
+    if (token === 'pending_approval') return 'Pending approval';
+    if (token === 'unpaid') return 'Unpaid';
+    if (!token) return 'Draft';
+    return token.replace(/_/g, ' ');
+}
+
+function resolveManualRowLabelForPreview(entry = {}) {
+    return String(
+        entry?.activityName
+        || entry?.className
+        || entry?.description
+        || 'Manual entry'
+    ).trim() || 'Manual entry';
+}
+
+function resolveManualRowKindForPreview(entry = {}) {
+    if (String(entry?.activityId || '').trim()) return 'Activity';
+    if (String(entry?.classId || '').trim()) return 'Class';
+    return 'Manual';
+}
+
+function buildDraftTimesheetDeletePreview({ timesheet, period, teacherName = '' } = {}) {
+    const entries = Array.isArray(timesheet?.entries) ? timesheet.entries : [];
+    const activeEntries = entries.filter((entry) => entry && entry.isDeleted !== true);
+    const manualRows = activeEntries
+        .filter((entry) => entry.isManual === true)
+        .map((entry, index) => {
+            const hours = Number(parseFloat(entry?.requestedHours ?? entry?.durationHours ?? entry?.hours) || 0);
+            const startTime = String(entry?.startTime || '').trim();
+            const endTime = String(entry?.endTime || '').trim();
+            const timeRange = [startTime, endTime].filter(Boolean).join(' – ');
+            return {
+                rowNumber: index + 1,
+                date: String(entry?.date || '').trim() || '—',
+                label: resolveManualRowLabelForPreview(entry),
+                kind: resolveManualRowKindForPreview(entry),
+                hours: hours.toFixed(2),
+                approvalStatus: formatManualApprovalLabelForPreview(entry?.approvalStatus),
+                paid: entry?.activityPaid === true,
+                comment: String(entry?.comment || '').trim(),
+                timeRange,
+                linkedToActivity: Boolean(String(entry?.activityId || '').trim()),
+                materializedOnActivity: Boolean(entry?.materializedAt || entry?.materializedSessionId)
+            };
+        });
+    const warnings = [];
+    if (manualRows.some((row) => row.materializedOnActivity)) {
+        warnings.push('Manual rows already linked to activity work sessions will be removed from those sessions.');
+    }
+    if (timesheet?.legacyImport?.importedAt) {
+        warnings.push('Imported Excel rows and any linked import work sessions will also be cleared.');
+    }
+    if (activeEntries.some((entry) => entry.isManual !== true)) {
+        warnings.push('Auto-pulled class and enrollment sessions on this timesheet will not be deleted from the school schedule—they will simply no longer appear on this timesheet.');
+    }
+    return {
+        periodId: String(period?.id || timesheet?.periodId || '').trim(),
+        periodName: String(period?.name || period?.id || '').trim(),
+        periodRange: [period?.startDate, period?.endDate].filter(Boolean).join(' to '),
+        teacherName: String(teacherName || '').trim(),
+        timesheetId: String(timesheet?.id || '').trim(),
+        status: 'draft',
+        totalHours: Number(parseFloat(timesheet?.totalHours) || 0).toFixed(2),
+        manualRowCount: manualRows.length,
+        autoRowCount: activeEntries.filter((entry) => entry.isManual !== true).length,
+        hasLegacyImport: Boolean(timesheet?.legacyImport?.importedAt),
+        legacyImportFileName: String(timesheet?.legacyImport?.sourceFileName || '').trim(),
+        manualRows,
+        warnings
+    };
+}
+
+function assertDraftTimesheetDeletable(timesheet, period) {
+    if (!timesheet?.id) {
+        const error = new Error('No saved timesheet to delete.');
+        error.statusCode = 404;
+        throw error;
+    }
+    if (String(period?.status || '').toLowerCase() === 'processed') {
+        throw new Error('<b>Security Error</b><br>This period has been processed by payroll and is locked.');
+    }
+    const normalized = normalizeTimesheetLifecycle(timesheet);
+    const status = String(normalized?.status || 'draft').toLowerCase();
+    if (status === 'processed') {
+        throw new Error('Processed timesheets cannot be deleted.');
+    }
+    if (status === 'submitted') {
+        throw new Error('Submitted timesheets cannot be deleted. Return them for revision or use payroll workflows instead.');
+    }
+    if (isManagerApproved(normalized)) {
+        throw new Error('Manager-approved timesheets cannot be deleted.');
+    }
+    if (status !== 'draft') {
+        throw new Error('Only draft timesheets can be deleted.');
+    }
+}
+
 function resetManagerReview(reviewVersion = 0) {
     return { status: 'pending', reviewVersion: Math.max(0, Number(reviewVersion || 0)) };
 }
@@ -871,22 +972,55 @@ function restoreRevertedManualEntryIds(entries = [], revertSummary = {}) {
     });
 }
 
-function collectRemovedTimesheetEntryRefs(priorEntries = [], nextEntries = []) {
+function isActiveTimesheetEntryRow(entry) {
+    return Boolean(entry && entry.isDeleted !== true && String(entry?.sessionId || '').trim());
+}
+
+function collectRemovedActiveTimesheetEntries(priorEntries = [], nextEntries = []) {
     const nextActiveSessionIds = new Set(
         (Array.isArray(nextEntries) ? nextEntries : [])
-            .filter((entry) => entry && entry.isDeleted !== true)
-            .map((entry) => String(entry?.sessionId || '').trim())
-            .filter(Boolean)
+            .filter(isActiveTimesheetEntryRow)
+            .map((entry) => String(entry.sessionId).trim())
     );
-    return schoolDependencyService.dedupeSourceRefs(
-        (Array.isArray(priorEntries) ? priorEntries : [])
-            .filter((entry) => {
-                if (!entry || entry.isDeleted === true) return false;
-                const sessionId = String(entry?.sessionId || '').trim();
-                return sessionId && !nextActiveSessionIds.has(sessionId);
-            })
-            .flatMap((entry) => schoolDependencyService.collectRefsFromEntry(entry))
-    );
+    return (Array.isArray(priorEntries) ? priorEntries : [])
+        .filter((entry) => {
+            if (!isActiveTimesheetEntryRow(entry)) return false;
+            const sessionId = String(entry.sessionId).trim();
+            return !nextActiveSessionIds.has(sessionId);
+        });
+}
+
+function collectRemovedTimesheetEntryRefs(priorEntries = [], nextEntries = []) {
+  return schoolDependencyService.dedupeSourceRefs(
+    collectRemovedActiveTimesheetEntries(priorEntries, nextEntries)
+      .flatMap((entry) => schoolDependencyService.collectRefsFromEntry(entry))
+  );
+}
+
+async function revertRemovedManualActivityRows({
+    timesheetId,
+    priorEntries = [],
+    nextEntries = [],
+    reqUser
+} = {}) {
+    const token = String(timesheetId || '').trim();
+    if (!token) return { revertedRows: 0 };
+    let revertedRows = 0;
+    for (const entry of collectRemovedActiveTimesheetEntries(priorEntries, nextEntries)) {
+        const activityId = String(entry?.activityId || '').trim();
+        if (!activityId || entry.isManual !== true) continue;
+        if (!manualRowWasActivityMaterialized(entry) && !String(entry.activityEntryId || '').trim()) continue;
+        // eslint-disable-next-line no-await-in-loop
+        const outcome = await timesheetManualMaterializationService.revertMaterializedActivityManualEntry({
+            timesheetId: token,
+            timesheetEntryId: String(entry.sessionId || '').trim(),
+            activityId,
+            activityEntryId: String(entry.activityEntryId || '').trim(),
+            reqUser
+        });
+        if (outcome?.reverted) revertedRows += 1;
+    }
+    return { revertedRows };
 }
 
 function appendReviewHistory(timesheet, entry) {
@@ -1646,10 +1780,11 @@ async function compileTimesheetExcelImportsForScope(req, res, scope) {
 exports.showTimesheetManagement = async (req, res) => {
     try {
         const activeOrgId = getActiveOrgIdOrThrow(req.user);
-        const [canPrintManagedTimesheets, canAllowLateSubmission, importFlags] = await Promise.all([
+        const [canPrintManagedTimesheets, canAllowLateSubmission, importFlags, canDeleteDraftTimesheet] = await Promise.all([
             hasTimesheetManagementAuthority(req.user, OPERATIONS.EXPORT),
             hasTimesheetManagementAuthority(req.user, OPERATIONS.UPDATE),
-            loadTimesheetImportPageFlags(activeOrgId)
+            loadTimesheetImportPageFlags(activeOrgId),
+            schoolAdminAccessService.canFamilyAAdminDeleteDraftTimesheetAsync(req.user)
         ]);
         const canImportTimesheets = importFlags.canImportInTimesheetManagement
             && await hasTimesheetManagementAuthority(req.user, OPERATIONS.UPDATE);
@@ -1665,6 +1800,7 @@ exports.showTimesheetManagement = async (req, res) => {
             canPrintManagedTimesheets,
             canAllowLateSubmission,
             canImportTimesheets,
+            canDeleteDraftTimesheet,
             user: req.user,
             actionStateId: req.actionStateId
         });
@@ -2053,10 +2189,11 @@ exports.getTimesheetManagementRoster = async (req, res) => {
         if (!period) throw new Error('Timesheet period not found.');
         assertPeriodOrgAccess(period, activeOrgId, req.user);
 
-        const [eligiblePeople, allTimesheets, importPolicy] = await Promise.all([
+        const [eligiblePeople, allTimesheets, importPolicy, canDeleteDraftTimesheet] = await Promise.all([
             loadTimesheetEligiblePeople(activeOrgId, req.user),
             dataService.fetchAllData('timesheets', { periodId__eq: periodId, orgId__eq: activeOrgId }, req.user, dataService.buildRouteAccessContext(req)),
-            timesheetImportPolicyModel.getPolicyForOrg(activeOrgId)
+            timesheetImportPolicyModel.getPolicyForOrg(activeOrgId),
+            schoolAdminAccessService.canFamilyAAdminDeleteDraftTimesheetAsync(req.user)
         ]);
         const orphanSessionCounts = await timesheetImportWorkSessionBuilderService.countOrphanImportWorkSessionsByPerson({
             orgId: activeOrgId,
@@ -2124,7 +2261,13 @@ exports.getTimesheetManagementRoster = async (req, res) => {
                 legacyImportFileName: String(timesheet?.legacyImport?.sourceFileName || '').trim(),
                 orphanImportWorkSessionCount: Number(orphanSessionCounts.get(personRow.personId) || 0),
                 hasOrphanImportWorkSessions: Number(orphanSessionCounts.get(personRow.personId) || 0) > 0,
-                openUrl: `/school/timesheets/editor/${encodeURIComponent(periodId)}?teacherId=${encodeURIComponent(personRow.personId)}`
+                openUrl: `/school/timesheets/editor/${encodeURIComponent(periodId)}?teacherId=${encodeURIComponent(personRow.personId)}`,
+                canDeleteDraftTimesheet: Boolean(
+                    canDeleteDraftTimesheet
+                    && timesheet?.id
+                    && status === 'draft'
+                    && !isManagerApproved(timesheet)
+                )
             };
         }).filter((row) => {
             if (!requestedTimesheetStatus) return true;
@@ -2493,7 +2636,10 @@ exports.listMyTimesheets = async (req, res) => {
             !idsEqual(teacherContext.targetTeacherId, teacherContext.currentTeacherId);
         const importFlags = await loadTimesheetImportPageFlags(activeOrgId);
         const canImportMyTimesheets = importFlags.canImportInMyTimesheets;
-        const canDeleteMyTimesheetLegacyImport = await isTimesheetSectionAdmin(req.user, OPERATIONS.DELETE);
+        const [canDeleteMyTimesheetLegacyImport, canDeleteDraftTimesheet] = await Promise.all([
+            isTimesheetSectionAdmin(req.user, OPERATIONS.DELETE),
+            schoolAdminAccessService.canFamilyAAdminDeleteDraftTimesheetAsync(req.user)
+        ]);
         const importedPeriodCountInYear = mappedPeriods.filter((row) => row.hasLegacyImport === true).length;
         const canDeleteAllImportedTimesheets = Boolean(
             (canDeleteMyTimesheetLegacyImport || canImportMyTimesheets)
@@ -2520,6 +2666,7 @@ exports.listMyTimesheets = async (req, res) => {
             selectedTeacherName: teacherContext.selectedTeacherName,
             canImportMyTimesheets,
             canDeleteMyTimesheetLegacyImport,
+            canDeleteDraftTimesheet,
             importedPeriodCountInYear,
             canDeleteAllImportedTimesheets,
             includeModal: true,
@@ -3177,6 +3324,121 @@ exports.resetTimesheet = async (req, res) => {
     } catch (error) {
         if (guardKey) idempotencyGuardService.failGuard(guardKey);
         return res.status(400).json({ status: 'error', message: error.message });
+    }
+};
+
+exports.getDraftTimesheetDeletePreview = async (req, res) => {
+    try {
+        const { periodId } = req.params;
+        const activeOrgId = getActiveOrgIdOrThrow(req.user);
+        if (!await schoolAdminAccessService.canFamilyAAdminDeleteDraftTimesheetAsync(req.user)) {
+            throw new Error('Family A timesheet administrator access is required to delete draft timesheets.');
+        }
+
+        const teacherContext = await resolveTargetTeacherContext(req, {
+            requireTeacher: true,
+            operationId: OPERATIONS.UPDATE,
+            managementOperationId: OPERATIONS.UPDATE
+        });
+
+        const period = await dataService.getDataById('timesheetPeriods', periodId, req.user);
+        if (!period) throw new Error('Period not found.');
+        assertPeriodOrgAccess(period, activeOrgId, req.user);
+
+        const existing = normalizeTimesheetLifecycle(
+            await dataService.getTimesheetByPeriodAndTeacher(periodId, teacherContext.targetTeacherId, req.user)
+        );
+        assertDraftTimesheetDeletable(existing, period);
+
+        const preview = buildDraftTimesheetDeletePreview({
+            timesheet: existing,
+            period,
+            teacherName: teacherContext.selectedTeacherName || ''
+        });
+
+        return res.json({
+            status: 'success',
+            data: preview
+        });
+    } catch (error) {
+        const statusCode = Number(error?.statusCode) || 400;
+        return res.status(statusCode).json({ status: 'error', message: error.message });
+    }
+};
+
+exports.deleteDraftTimesheet = async (req, res) => {
+    let guardKey = '';
+    try {
+        const { periodId } = req.params;
+        const activeOrgId = getActiveOrgIdOrThrow(req.user);
+        if (!await schoolAdminAccessService.canFamilyAAdminDeleteDraftTimesheetAsync(req.user)) {
+            throw new Error('Family A timesheet administrator access is required to delete draft timesheets.');
+        }
+
+        const teacherContext = await resolveTargetTeacherContext(req, {
+            requireTeacher: true,
+            operationId: OPERATIONS.UPDATE,
+            managementOperationId: OPERATIONS.UPDATE
+        });
+
+        guardKey = idempotencyGuardService.createGuardKey([
+            'timesheet_delete_draft',
+            String(activeOrgId || '').trim(),
+            String(periodId || '').trim(),
+            String(teacherContext?.targetTeacherId || '').trim()
+        ]);
+        const guardResult = idempotencyGuardService.beginGuard({
+            key: guardKey,
+            runningTtlMs: 120000,
+            replayTtlMs: 15000
+        });
+        if (sendGuardedResponse(req, res, guardResult, 'Timesheet delete is already in progress. Please wait.')) return;
+
+        const period = await dataService.getDataById('timesheetPeriods', periodId, req.user);
+        if (!period) throw new Error('Period not found.');
+        assertPeriodOrgAccess(period, activeOrgId, req.user);
+
+        const existing = normalizeTimesheetLifecycle(
+            await dataService.getTimesheetByPeriodAndTeacher(periodId, teacherContext.targetTeacherId, req.user)
+        );
+        assertDraftTimesheetDeletable(existing, period);
+
+        const orgId = existing.orgId || period.orgId || activeOrgId;
+        const teacherId = String(teacherContext.targetTeacherId);
+
+        await timesheetLegacyImportService.purgeImportedTimesheetRecord(existing.id, req.user, {
+            timesheet: existing,
+            orgId,
+            personId: teacherId,
+            periodId: String(periodId),
+            period
+        });
+        try {
+            await taskService.resolveTimesheetTask(existing, req.user, {
+                note: 'Draft timesheet deleted by administrator.',
+                action: 'timesheet_deleted'
+            });
+        } catch (error) {
+            console.warn(`School task sync skipped after timesheet delete ${existing?.id || ''}: ${error.message}`);
+        }
+
+        const payloadOut = {
+            status: 'success',
+            message: 'Draft timesheet deleted. Manual rows and linked activity entries were cleared.',
+            tsStatus: 'not_started',
+            totalHours: 0,
+            hasLegacyImport: false,
+            timesheetId: '',
+            periodId: String(periodId),
+            teacherId,
+            actionStateId: req.actionStateId || null
+        };
+        idempotencyGuardService.completeGuard(guardKey, payloadOut);
+        return res.json(payloadOut);
+    } catch (error) {
+        if (guardKey) idempotencyGuardService.failGuard(guardKey);
+        const statusCode = Number(error?.statusCode) || 400;
+        return res.status(statusCode).json({ status: 'error', message: error.message });
     }
 };
 
@@ -3920,7 +4182,7 @@ exports.saveTimesheet = async (req, res) => {
 
         let entriesForSave = manualEntriesForSave;
         if (reviewerEdit && isManagerApproved(existing)) {
-            const preserveEntryIds = [...timesheetManualMaterializationService.collectPreservedMaterializedManualEntryIds(existing.entries)];
+            const preserveEntryIds = [...timesheetManualMaterializationService.collectPreservedMaterializedManualEntryIds(manualEntriesForSave)];
             const revertSummary = await timesheetManualMaterializationService.revertMaterializedRecordsForTimesheet({
                 timesheetId: existing.id,
                 reqUser: req.user,
@@ -4226,7 +4488,7 @@ exports.saveTimesheet = async (req, res) => {
             saved = await dataService.addData('timesheets', payload, req.user);
         }
 
-        if (nextStatus === 'draft' && existing?.id) {
+        if ((nextStatus === 'draft' || reviewerEdit) && existing?.id) {
             const savedRow = saved && typeof saved === 'object' ? saved : { ...payload, id: existing.id };
             const removedRefs = collectRemovedTimesheetEntryRefs(existingEntriesList, entriesForSave);
             const reconcileRefs = schoolDependencyService.dedupeSourceRefs([
@@ -4240,26 +4502,12 @@ exports.saveTimesheet = async (req, res) => {
                     reqUser: req.user
                 });
             }
-            const removedEntries = existingEntriesList.filter((entry) => {
-                if (!entry || entry.isDeleted === true) return false;
-                const sessionId = String(entry?.sessionId || '').trim();
-                if (!sessionId) return false;
-                return !entriesForSave.some((row) => (
-                    row && row.isDeleted !== true && String(row?.sessionId || '').trim() === sessionId
-                ));
+            await revertRemovedManualActivityRows({
+                timesheetId: existing.id,
+                priorEntries: existingEntriesList,
+                nextEntries: entriesForSave,
+                reqUser: req.user
             });
-            for (const entry of removedEntries) {
-                const activityId = String(entry?.activityId || '').trim();
-                if (!activityId || entry.isManual !== true) continue;
-                // eslint-disable-next-line no-await-in-loop
-                await timesheetManualMaterializationService.revertMaterializedActivityManualEntry({
-                    timesheetId: existing.id,
-                    timesheetEntryId: String(entry.sessionId || '').trim(),
-                    activityId,
-                    activityEntryId: String(entry.activityEntryId || '').trim(),
-                    reqUser: req.user
-                });
-            }
         }
 
         if (nextStatus === 'submitted') {

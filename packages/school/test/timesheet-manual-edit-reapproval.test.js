@@ -27,3 +27,13 @@ test('author save preserves materialized activity entry id for approved individu
   assert.match(controllerSource, /resolveManualRowActivityEntryId/);
   assert.match(controllerSource, /carryMaterializedManualFields/);
 });
+
+test('reviewer save preserves materialized rows from save payload not stale existing entries', () => {
+  const saveBlock = controllerSource.slice(
+    controllerSource.indexOf('exports.saveTimesheet'),
+    controllerSource.indexOf('exports.validateManualTimesheetRow')
+  );
+  assert.match(saveBlock, /collectPreservedMaterializedManualEntryIds\(manualEntriesForSave\)/);
+  assert.match(saveBlock, /revertRemovedManualActivityRows/);
+  assert.match(saveBlock, /\(nextStatus === 'draft' \|\| reviewerEdit\)/);
+});

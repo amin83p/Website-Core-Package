@@ -61,6 +61,53 @@ function isTasksAdminViewer(user) {
   return isAdminForRequest(user, SECTIONS.SCHOOL_TASKS, OPERATIONS.READ_ALL);
 }
 
+async function isFamilyAViewerForSectionAsync(user, sectionId) {
+  if (!user || !sectionId) return false;
+  const orgId = user?.activeOrgId;
+
+  const readAllAuthority = await adminAuthorityService.resolveAdminAuthorityAsync({
+    user,
+    sectionId,
+    operationId: OPERATIONS.READ_ALL,
+    orgId,
+    section: { id: sectionId, category: 'SCHOOL' }
+  });
+  if (isFamilyABypassAdminAuthority(readAllAuthority)) {
+    return true;
+  }
+
+  const operationIds = [OPERATIONS.READ_ALL, OPERATIONS.READ, OPERATIONS.UPDATE, OPERATIONS.DELETE];
+  for (const operationId of operationIds) {
+    const evaluation = await accessService.evaluateAccess({
+      user,
+      sectionId,
+      operationId,
+      orgId,
+      ipAddress: ''
+    });
+    if (!evaluation?.allowed) continue;
+    const { adminFamily } = await resolveOperationAdminAccess(evaluation);
+    if (adminFamily === 'A') return true;
+  }
+  return false;
+}
+
+async function isTimesheetsFamilyAViewerAsync(user) {
+  return isFamilyAViewerForSectionAsync(user, SECTIONS.SCHOOL_TIMESHEETS);
+}
+
+async function isTimesheetManagementFamilyAViewerAsync(user) {
+  return isFamilyAViewerForSectionAsync(user, SECTIONS.SCHOOL_TIMESHEET_MANAGEMENT);
+}
+
+async function canFamilyAAdminDeleteDraftTimesheetAsync(user) {
+  const [timesheetsFamilyA, managementFamilyA] = await Promise.all([
+    isTimesheetsFamilyAViewerAsync(user),
+    isTimesheetManagementFamilyAViewerAsync(user)
+  ]);
+  return timesheetsFamilyA || managementFamilyA;
+}
+
 async function isTasksFamilyAViewerAsync(user) {
   if (!user) return false;
   const orgId = user?.activeOrgId;
@@ -418,6 +465,9 @@ module.exports = {
   isAdminForRequestAsync,
   isTasksAdminViewer,
   isTasksFamilyAViewerAsync,
+  isTimesheetsFamilyAViewerAsync,
+  isTimesheetManagementFamilyAViewerAsync,
+  canFamilyAAdminDeleteDraftTimesheetAsync,
   isNotificationCenterAdminViewer,
   isTaskRoutingAdminViewer,
   isStudentCaseRoutingAdminViewer,

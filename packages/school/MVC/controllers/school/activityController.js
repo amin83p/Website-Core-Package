@@ -121,19 +121,31 @@ exports.showCreateForm = async (req, res) => {
 exports.showEditForm = async (req, res) => {
   try {
     const orgId = getActiveOrgIdOrThrow(req.user);
-    const activity = await activityService.getActivity(req.params.id, req.user, schoolDataService.buildRouteAccessContext(req));
+    let activity = await activityService.getActivity(req.params.id, req.user, schoolDataService.buildRouteAccessContext(req));
     if (!activity) throw new Error('School activity not found.');
     assertOrgAccess(activity, orgId);
+    const accessContext = schoolDataService.buildRouteAccessContext(req);
+    let orphanTimesheetLockedWorkSessions = await activityService.listOrphanActivityTimesheetLocks({
+      activity,
+      reqUser: req.user,
+      orgId
+    });
+    if (orphanTimesheetLockedWorkSessions.length) {
+      const healed = await activityService.forceUnlockActivityWorkSessionTimesheetLocks({
+        activityId: activity.id,
+        unlockAll: true,
+        note: 'Automatic cleanup: linked timesheet no longer exists.',
+        reqUser: req.user,
+        accessContext
+      });
+      if (healed.changed) {
+        activity = healed.activity
+          || await activityService.getActivity(req.params.id, req.user, accessContext);
+        orphanTimesheetLockedWorkSessions = [];
+      }
+    }
     const lookups = await loadFormLookups(req);
     const canForceUnlockTimesheetLocks = adminAuthorityService.isSuperAdmin(req.user);
-    let orphanTimesheetLockedWorkSessions = [];
-    if (canForceUnlockTimesheetLocks) {
-      orphanTimesheetLockedWorkSessions = await activityService.listOrphanActivityTimesheetLocks({
-        activity,
-        reqUser: req.user,
-        orgId
-      });
-    }
     const assigneeLockDisplays = await activityService.buildActivityAssigneeLockDisplays(activity, req.user);
     res.render('school/activity/activityForm', {
       title: 'Edit School Activity',
