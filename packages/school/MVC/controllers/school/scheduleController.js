@@ -7,7 +7,7 @@ const { requireCoreModule } = require('../../services/school/schoolCoreContracts
 const { canCreateOrgScopedItem } = requireCoreModule('MVC/utils/orgContextUtils');
 const accessService = requireCoreModule('MVC/services/security/index');
 const { SECTIONS, OPERATIONS } = require('../../../config/accessConstants');
-const { idsEqual } = requireCoreModule('MVC/utils/idAdapter');
+const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 const { resolveOrgTodayFromRequest, resolveOrgTodayFromContext } = requireCoreModule('MVC/utils/timezoneUtils');
 const schoolDataService = require('../../services/school/schoolDataService'); 
 const schoolRepositories = require('../../repositories/school');
@@ -3979,14 +3979,39 @@ function isActiveClassForSchedulePicker(classRow = {}) {
     return status === 'active';
 }
 
+function formatScheduleClassAllowedProgramLabel(programId, programTerms = []) {
+    const pid = toPublicId(programId);
+    if (!pid) return '';
+    const matches = (Array.isArray(programTerms) ? programTerms : [])
+        .filter((row) => idsEqual(row?.programId, pid));
+    if (!matches.length) return '';
+    const name = String(matches[0]?.programName || '').trim();
+    if (!name) return '';
+    const termNames = [...new Set(matches
+        .map((row) => String(row?.termName || '').trim())
+        .filter(Boolean))];
+    if (!termNames.length) return `${name} — Any term`;
+    if (termNames.length === 1) return `${name} — ${termNames[0]}`;
+    return name;
+}
+
 function buildScheduleClassPickerItem(classRow = {}, departmentCodeById = new Map()) {
     const programTerms = Array.isArray(classRow?.allowedProgramTerms) ? classRow.allowedProgramTerms : [];
     const programTerm = programTerms[0] || null;
     const allowedProgramIds = [];
+    const allowedProgramLabels = [];
     programTerms.forEach((row) => {
-        const programId = normalizeId(row?.programId);
-        if (programId && !allowedProgramIds.includes(programId)) allowedProgramIds.push(programId);
+        const programId = toPublicId(row?.programId);
+        if (programId && !allowedProgramIds.some((id) => idsEqual(id, programId))) {
+            allowedProgramIds.push(programId);
+            const label = formatScheduleClassAllowedProgramLabel(programId, programTerms);
+            if (label) allowedProgramLabels.push(label);
+        }
     });
+    const allowedProgramTermsForPicker = programTerms.map((row) => ({
+        programId: toPublicId(row?.programId),
+        termId: toPublicId(row?.termId)
+    })).filter((row) => row.programId);
     const subject = Array.isArray(classRow?.curriculum?.subjects) ? classRow.curriculum.subjects[0] : null;
     const termLabel = [programTerm?.termCode, programTerm?.termName].filter(Boolean).join(' - ');
     const lifecycle = buildClassLifecycleSnapshot(classRow);
@@ -3997,6 +4022,8 @@ function buildScheduleClassPickerItem(classRow = {}, departmentCodeById = new Ma
         status: String(classRow?.status || '').trim(),
         programName: String(programTerm?.programName || '').trim(),
         allowedProgramIds,
+        allowedProgramLabels,
+        allowedProgramTerms: allowedProgramTermsForPicker,
         termLabel: String(termLabel || '').trim(),
         departmentCode: timesheetSessionStudentLabelService.resolveDepartmentCode(classRow, departmentCodeById),
         departmentName: String(classRow?.deliveryDepartmentName || '').trim(),

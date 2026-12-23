@@ -532,16 +532,47 @@
             </button>`;
         }
 
-        function classPickerItemHasRequiredProgram(item, requiredProgramId) {
-            const required = String(requiredProgramId || '').trim();
-            if (!required) return true;
+        function toPickerPublicId(value) {
+            if (value === null || value === undefined) return '';
+            if (typeof value === 'object') {
+                if (value.id != null) return toPickerPublicId(value.id);
+                if (value._id != null) return toPickerPublicId(value._id);
+            }
+            return String(value).trim();
+        }
+
+        function pickerIdsEqual(left, right) {
+            const a = toPickerPublicId(left);
+            const b = toPickerPublicId(right);
+            return Boolean(a && b && a === b);
+        }
+
+        function classPickerItemHasRequiredProgram(item, requiredProgramId, requiredTermId) {
+            const programId = toPickerPublicId(requiredProgramId);
+            if (!programId) return true;
+            const terms = Array.isArray(item?.allowedProgramTerms) ? item.allowedProgramTerms : [];
             const ids = Array.isArray(item?.allowedProgramIds) ? item.allowedProgramIds : [];
-            return ids.some((id) => String(id || '').trim() === required);
+            if (!terms.length && !ids.length) return true;
+
+            if (terms.length) {
+                const matches = terms.filter((row) => pickerIdsEqual(row?.programId, programId));
+                if (!matches.length) return false;
+                const termId = toPickerPublicId(requiredTermId);
+                if (!termId) return true;
+                const requiringTerm = matches.filter((row) => toPickerPublicId(row?.termId));
+                if (!requiringTerm.length) return true;
+                return requiringTerm.some((row) => pickerIdsEqual(row?.termId, termId))
+                    || matches.some((row) => !toPickerPublicId(row?.termId));
+            }
+
+            return ids.some((id) => pickerIdsEqual(id, programId));
         }
 
         function scheduleClassPickerRenderOptionsFromFlow(options = {}) {
             const requiredProgramId = String(options.requiredProgramId || '').trim();
-            return requiredProgramId ? { requiredProgramId } : {};
+            const requiredTermId = String(options.requiredTermId || '').trim();
+            if (!requiredProgramId) return {};
+            return { requiredProgramId, requiredTermId };
         }
 
         function compareScheduleClassPickerByTitle(a, b) {
@@ -557,9 +588,10 @@
                 list.sort(compareScheduleClassPickerByTitle);
                 return list;
             }
+            const requiredTermId = String(pickerRenderOptions.requiredTermId || '').trim();
             return list.sort((a, b) => {
-                const aOk = classPickerItemHasRequiredProgram(a, required);
-                const bOk = classPickerItemHasRequiredProgram(b, required);
+                const aOk = classPickerItemHasRequiredProgram(a, required, requiredTermId);
+                const bOk = classPickerItemHasRequiredProgram(b, required, requiredTermId);
                 if (aOk !== bOk) return aOk ? -1 : 1;
                 return compareScheduleClassPickerByTitle(a, b);
             });
@@ -567,7 +599,8 @@
 
         function buildClassPickerPresentation(item, pickerRenderOptions = {}) {
             const requiredProgramId = String(pickerRenderOptions.requiredProgramId || '').trim();
-            const selectable = classPickerItemHasRequiredProgram(item, requiredProgramId);
+            const requiredTermId = String(pickerRenderOptions.requiredTermId || '').trim();
+            const selectable = classPickerItemHasRequiredProgram(item, requiredProgramId, requiredTermId);
             const titleApi = global.ScheduleClassPickerTitleDisplay;
             if (titleApi && typeof titleApi.buildClassPickerItemView === 'function') {
                 return {
@@ -704,13 +737,19 @@
                 }
                 const classId = String(item.getAttribute('data-class-id') || '').trim();
                 const picked = scheduleStageClassPickerItems.find((row) => String(row?.id || '').trim() === classId);
+                const classLabel = String(item.getAttribute('data-class-title') || picked?.title || '').trim();
                 scheduleStageClassContext = {
+                    id: classId,
                     classId,
-                    classLabel: String(item.getAttribute('data-class-title') || picked?.title || '').trim(),
+                    title: classLabel,
+                    classLabel,
                     lifecycle: picked?.lifecycle || {},
                     cycleEndDate: String(picked?.cycleEndDate || picked?.lifecycle?.cycleEndDate || '').trim(),
                     cycleStartDate: String(picked?.cycleStartDate || picked?.lifecycle?.cycleStartDate || '').trim(),
-                    registrationMode: String(picked?.registrationMode || picked?.lifecycle?.registrationMode || '').trim()
+                    registrationMode: String(picked?.registrationMode || picked?.lifecycle?.registrationMode || '').trim(),
+                    allowedProgramIds: Array.isArray(picked?.allowedProgramIds) ? picked.allowedProgramIds : [],
+                    allowedProgramLabels: Array.isArray(picked?.allowedProgramLabels) ? picked.allowedProgramLabels : [],
+                    programName: String(picked?.programName || '').trim()
                 };
                 if (typeof scheduleClassPickerPickHandler === 'function') {
                     const handler = scheduleClassPickerPickHandler;
@@ -769,8 +808,9 @@
             }
             if (options.onlyShowProgramCompatible === true) {
                 const requiredProgramId = String(options.requiredProgramId || '').trim();
+                const requiredTermId = String(options.requiredTermId || '').trim();
                 if (requiredProgramId) {
-                    items = items.filter((item) => classPickerItemHasRequiredProgram(item, requiredProgramId));
+                    items = items.filter((item) => classPickerItemHasRequiredProgram(item, requiredProgramId, requiredTermId));
                 } else {
                     items = items.filter((item) => {
                         const ids = Array.isArray(item?.allowedProgramIds) ? item.allowedProgramIds : [];
@@ -837,8 +877,9 @@
                             : 'Choose a class to enroll students.'));
             }
             try {
+                const loadedItems = await loadScheduleClassPickerItemsForPerson(person.id, options);
                 const items = sortScheduleClassPickerItemsForDisplay(
-                    await loadScheduleClassPickerItemsForPerson(person.id, options),
+                    loadedItems,
                     scheduleClassPickerRenderOptionsFromFlow(options)
                 );
                 const pickerRenderOptions = scheduleClassPickerRenderOptionsFromFlow(options);
@@ -854,6 +895,10 @@
             } catch (err) {
                 scheduleClassPickerPickHandler = null;
                 scheduleClassPickerFlowOptions = null;
+                if (listEl) {
+                    listEl.innerHTML = '';
+                    if (emptyEl) emptyEl.classList.remove('d-none');
+                }
                 if (typeof deps.uiAlert === 'function') {
                     deps.uiAlert(err.message || 'Unable to load classes.', flowLabel, { icon: 'error' });
                 }

@@ -115,6 +115,8 @@ test('class picker supports teacher availability enroll overrides', () => {
   assert.match(staging, /requiredProgramId/);
   assert.match(read('packages/school/MVC/controllers/school/scheduleController.js'), /allowedProgramIds/);
   assert.match(staging, /schedule-class-picker-item--disabled/);
+  assert.match(staging, /allowedProgramTerms/);
+  assert.match(staging, /pickerIdsEqual/);
   assert.match(staging, /requireLoadedSchedule/);
   assert.match(staging, /allowCreateClass/);
   assert.match(staging, /openTeacherAvailabilityStagedReview/);

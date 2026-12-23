@@ -2014,7 +2014,41 @@ async function resolveRollingEnrollmentProgramFromStudentRegistrations(req, clas
       && !classCycleEnrollmentPolicyService.isProgramRegistrationDateWithinCycle(classData, explicitReg.registrationDate)) {
       throw new Error('The selected program registration date falls outside this class cycle window.');
     }
-    throw new Error('The selected program registration does not match an allowed program on this class, or the required term registration is missing.');
+    const allowedLabels = [];
+    const allowedLabelKeys = new Set();
+    (Array.isArray(classData?.allowedProgramTerms) ? classData.allowedProgramTerms : []).forEach((row) => {
+      const pid = toPublicId(row?.programId);
+      if (!pid || allowedLabelKeys.has(pid)) return;
+      allowedLabelKeys.add(pid);
+      const name = String(row?.programName || '').trim();
+      if (!name) return;
+      const termName = String(row?.termName || '').trim();
+      const termId = toPublicId(row?.termId);
+      allowedLabels.push(termId && termName ? `${name} — ${termName}` : `${name} — Any term`);
+    });
+    const linkedProgramId = toPublicId(explicitReg?.programId);
+    let linkedProgramLabel = '';
+    if (linkedProgramId) {
+      const linkedRow = (Array.isArray(classData?.allowedProgramTerms) ? classData.allowedProgramTerms : [])
+        .find((row) => idsEqual(row?.programId, linkedProgramId));
+      linkedProgramLabel = String(linkedRow?.programName || '').trim();
+    }
+    const requiredTerms = choices
+      .filter((c) => toPublicId(c.termId))
+      .map((c) => `${c.label || c.programId} (term required)`);
+    const parts = [
+      'Rolling enrollment could not link this move to an approved student program registration on the target class.',
+      linkedProgramId
+        ? `The enrollment is tied to a program registration for ${linkedProgramLabel || 'another program'}, which is not usable on this class for this transfer.`
+        : 'The enrollment’s linked program registration could not be matched.',
+      allowedLabels.length
+        ? `This class allows: ${allowedLabels.join('; ')}.`
+        : 'This class has no allowed programs configured.',
+      requiredTerms.length
+        ? `A term registration is required for: ${requiredTerms.join('; ')}. Open Rolling Enrollment for the target class, register the student in the required program and term, then try the transfer again.`
+        : 'Ensure the student has an approved program registration for one of the class’s allowed programs (within the class cycle), then try again.'
+    ];
+    throw new Error(parts.join(' '));
   }
 
   if (!candidates.length) {

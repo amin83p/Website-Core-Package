@@ -19,10 +19,15 @@
       transferPreview: null,
       transferPreviewStale: true,
       transferPreviewBusy: false,
+      transferApplyBusy: false,
+      transferApplyLoadingToken: null,
       teacherPersonId: '',
       teacherLabel: '',
       targetClassId: '',
       targetClassTitle: '',
+      targetClassAllowedProgramIds: [],
+      targetClassAllowedProgramLabels: [],
+      targetClassProgramName: '',
       deletePreview: null,
       deleteApplyBusy: false
     };
@@ -157,6 +162,93 @@
       if (typeof deps.showMessageModal === 'function') return deps.showMessageModal.bind(deps);
       if (typeof g.showMessageModal === 'function') return g.showMessageModal.bind(g);
       return null;
+    }
+
+    function transferPickerProgramId(scope) {
+      return clean(scope?.transferClassPickerProgramId || scope?.enrollmentProgramId);
+    }
+
+    function programLabelFromScope(scope, labelField, idField) {
+      const label = clean(scope?.[labelField]);
+      if (label) return label;
+      return 'Unknown program';
+    }
+
+    function formatProgramLabelList(labels = []) {
+      const list = (Array.isArray(labels) ? labels : []).map((row) => clean(row)).filter(Boolean);
+      return list.length ? list.join('; ') : '';
+    }
+
+    function targetClassAllowedProgramDisplay() {
+      const fromLabels = formatProgramLabelList(state.targetClassAllowedProgramLabels);
+      if (fromLabels) return fromLabels;
+      const name = clean(state.targetClassProgramName);
+      if (name) return `${name} — Any term`;
+      const fromScope = formatProgramLabelList(state.scope?.sourceClassAllowedProgramLabels);
+      return fromScope || '—';
+    }
+
+    function buildTransferApplyErrorMarkup(error, scope) {
+      const msg = clean(error?.message);
+      if (!msg) return '';
+      const isProgramReg = /program registration/i.test(msg) && /(match|term|rolling enrollment)/i.test(msg);
+      if (!isProgramReg) {
+        return transferFeedbackRowHtml('danger', msg);
+      }
+      const student = escapeHtml(scope?.studentLabel || 'Student');
+      const onRecordProgram = escapeHtml(programLabelFromScope(scope, 'enrollmentProgramLabel', 'enrollmentProgramId'));
+      const operationalProgram = escapeHtml(
+        clean(scope?.transferClassPickerProgramLabel)
+          || programLabelFromScope(scope, 'enrollmentProgramLabel', 'enrollmentProgramId')
+      );
+      const sourceClassPrograms = escapeHtml(formatProgramLabelList(scope?.sourceClassAllowedProgramLabels) || '—');
+      const targetClass = escapeHtml(state.targetClassTitle || state.targetClassId || 'Target class');
+      const targetPrograms = escapeHtml(targetClassAllowedProgramDisplay());
+      const linkedReg = escapeHtml(
+        onRecordProgram !== 'Unknown program'
+          ? `Yes — linked to ${onRecordProgram}`
+          : 'No linked program on the enrollment record'
+      );
+      const matchProgramName = escapeHtml(operationalProgram);
+      return `<div class="schedule-one-on-one-adjust-transfer-apply-error">
+        ${transferFeedbackRowHtml('danger', msg)}
+        <p class="small text-muted mb-2 mt-3"><strong>Why this appears</strong> — Transfer closes the enrollment on the source class and opens a new one on the target class. The system must confirm the student has an <em>approved program registration</em> (and term registration when the class requires it) that matches the target class’s allowed programs.</p>
+        <table class="table table-sm table-bordered mb-2 schedule-one-on-one-adjust-transfer-apply-error-table">
+          <tbody>
+            <tr><th scope="row">Student</th><td>${student}</td></tr>
+            <tr><th scope="row">Program on enrollment record</th><td>${onRecordProgram}</td></tr>
+            <tr><th scope="row">Program used for class matching</th><td>${operationalProgram}</td></tr>
+            <tr><th scope="row">Source class allowed programs</th><td>${sourceClassPrograms}</td></tr>
+            <tr><th scope="row">Target class</th><td>${targetClass}</td></tr>
+            <tr><th scope="row">Allowed programs on target</th><td>${targetPrograms}</td></tr>
+            <tr><th scope="row">Linked program registration</th><td>${linkedReg}</td></tr>
+          </tbody>
+        </table>
+        <p class="small mb-0"><strong>What to do</strong> — In <strong>Rolling Enrollment</strong> on <em>${targetClass}</em>, register ${student} in <strong>${matchProgramName}</strong> (or another program listed under allowed programs on the target). If the enrollment still shows ${onRecordProgram} but the class uses ${operationalProgram}, update registrations so they match, then preview transfer again.</p>
+      </div>`;
+    }
+
+    async function showTransferApplyErrorModal(error, scope) {
+      const showModal = messageModalApi();
+      const markup = buildTransferApplyErrorMarkup(error, scope);
+      if (!markup) {
+        await deps.uiAlert?.(error?.message || 'Unable to apply transfer.', 'Transfer', { icon: 'warning' });
+        return;
+      }
+      if (!showModal) {
+        await deps.uiAlert?.(error?.message || 'Unable to apply transfer.', 'Transfer', { icon: 'warning' });
+        return;
+      }
+      await showModal({
+        title: 'Transfer could not be completed',
+        message: `<div class="schedule-one-on-one-adjust-transfer-feedback message-modal-transfer-feedback">${markup}</div>`,
+        html: true,
+        icon: 'error',
+        size: 'lg',
+        buttons: [{ text: 'OK', class: 'btn-primary' }]
+      });
+      await waitForNextPaint();
+      syncScheduleModalUiAfterMessageModal();
     }
 
     async function showTransferPreviewOutcomeModal(preview = {}) {
@@ -314,6 +406,43 @@
       syncShiftPreviewLoadingUi();
     }
 
+    function setTransferModalBusy(busy) {
+      const modalEl = qs('scheduleOneOnOneEnrollmentAdjustModal');
+      if (!modalEl) return;
+      modalEl.querySelectorAll('[data-bs-dismiss="modal"], .btn-close').forEach((el) => {
+        el.toggleAttribute('disabled', busy);
+      });
+    }
+
+    function beginTransferApplyLoading() {
+      const api = loadingApi();
+      state.transferApplyLoadingToken = null;
+      if (api.show) {
+        state.transferApplyLoadingToken = api.show({
+          title: 'Applying transfer',
+          note: 'Moving sessions and enrollment to the target class…',
+          operation: 'Apply transfer',
+          progress: 12
+        });
+      }
+      setTransferModalBusy(true);
+      return state.transferApplyLoadingToken;
+    }
+
+    function bumpTransferApplyLoading(progress, note, operation) {
+      const api = loadingApi();
+      if (state.transferApplyLoadingToken && api.update) {
+        api.update({ progress, note, operation });
+      }
+    }
+
+    function endTransferApplyLoading() {
+      const api = loadingApi();
+      if (state.transferApplyLoadingToken && api.hide) api.hide(state.transferApplyLoadingToken);
+      state.transferApplyLoadingToken = null;
+      setTransferModalBusy(false);
+    }
+
     function syncShiftPreviewLoadingUi() {
       const busy = state.shiftPreviewBusy && state.mode === 'shift' && !state.shiftApplyBusy;
       const loading = qs('scheduleOneOnOneAdjustShiftPreviewLoading');
@@ -377,7 +506,8 @@
       if (transferApplyBtn) {
         const ready = state.transferPreview?.canContinue && !state.transferPreviewStale
           && state.transferPreview?.previewHash;
-        transferApplyBtn.disabled = !ready || state.transferPreviewBusy;
+        transferApplyBtn.disabled = !ready || state.transferPreviewBusy || state.transferApplyBusy;
+        transferApplyBtn.textContent = state.transferApplyBusy ? 'Applying…' : 'Apply transfer';
       }
       syncTransferPreviewLoadingUi();
     }
@@ -1208,6 +1338,9 @@
       state.teacherLabel = '';
       state.targetClassId = '';
       state.targetClassTitle = '';
+      state.targetClassAllowedProgramIds = [];
+      state.targetClassAllowedProgramLabels = [];
+      state.targetClassProgramName = '';
       const teacherLabel = qs('scheduleOneOnOneAdjustTeacherLabel');
       const classLabel = qs('scheduleOneOnOneAdjustTargetClassLabel');
       if (teacherLabel) teacherLabel.textContent = 'No teacher selected';
@@ -1454,9 +1587,13 @@
         && Boolean(document.getElementById('classCreateFromTemplateModal'));
     }
 
+    function transferPickerTermId(scope) {
+      return clean(scope?.transferClassPickerTermId || scope?.enrollmentTermId);
+    }
+
     function transferClassMatchesEnrollmentProgram(classItem, scope) {
       const allowed = Array.isArray(classItem?.allowedProgramIds) ? classItem.allowedProgramIds : [];
-      const programId = clean(scope?.enrollmentProgramId);
+      const programId = transferPickerProgramId(scope);
       if (!allowed.length) return true;
       if (!programId) return false;
       return allowed.some((id) => clean(id) === programId);
@@ -1499,13 +1636,25 @@
       const pickClass = (item) => {
         state.targetClassId = clean(item?.id);
         state.targetClassTitle = clean(item?.title || item?.label || state.targetClassId);
+        state.targetClassAllowedProgramIds = Array.isArray(item?.allowedProgramIds)
+          ? item.allowedProgramIds.map((id) => clean(id)).filter(Boolean)
+          : [];
+        state.targetClassAllowedProgramLabels = Array.isArray(item?.allowedProgramLabels)
+          ? item.allowedProgramLabels.map((label) => clean(label)).filter(Boolean)
+          : [];
+        if (!state.targetClassAllowedProgramLabels.length) {
+          const name = clean(item?.programName);
+          if (name) state.targetClassAllowedProgramLabels = [`${name} — Any term`];
+        }
+        state.targetClassProgramName = clean(item?.programName);
         const labelEl = qs('scheduleOneOnOneAdjustTargetClassLabel');
         if (labelEl) labelEl.textContent = state.targetClassTitle || 'Class selected';
         state.transferPreviewStale = true;
         syncFooter();
       };
       const scope = state.scope;
-      const requiredProgramId = clean(scope?.enrollmentProgramId);
+      const requiredProgramId = transferPickerProgramId(scope);
+      const requiredTermId = transferPickerTermId(scope);
       const sourceClassId = clean(scope?.classId);
       const subtitle = requiredProgramId
         ? 'Rolling one-on-one classes for this teacher that include this enrollment’s program.'
@@ -1522,10 +1671,16 @@
           oneOnOneOnly: true,
           excludeClassIds: sourceClassId ? [sourceClassId] : [],
           requiredProgramId,
-          onlyShowProgramCompatible: true,
+          requiredTermId,
           allowCreateClass: true,
           subtitle,
-          onClassPicked: (picked) => pickClass({ id: picked?.classId, title: picked?.classLabel })
+          onClassPicked: (picked) => pickClass({
+            id: picked?.id || picked?.classId,
+            title: picked?.title || picked?.classLabel,
+            allowedProgramIds: picked?.allowedProgramIds,
+            allowedProgramLabels: picked?.allowedProgramLabels,
+            programName: picked?.programName
+          })
         });
         return;
       }
@@ -1716,16 +1871,21 @@
 
     async function applyTransfer() {
       const preview = state.transferPreview;
-      if (!preview?.previewHash || state.transferPreviewStale) return;
-      const applyBtn = qs('btn_scheduleOneOnOneAdjustTransferApply');
-      if (applyBtn) applyBtn.disabled = true;
+      const scope = state.scope;
+      if (!preview?.previewHash || state.transferPreviewStale || state.transferApplyBusy) return;
+      state.transferApplyBusy = true;
+      beginTransferApplyLoading();
+      syncFooter();
+      let successMessage = null;
       try {
+        bumpTransferApplyLoading(28, 'Validating transfer with the server…', 'Apply transfer');
         const applyRes = await postJson('/school/schedules/api/one-on-one-enrollment/transfer/apply', {
           ...transferPreviewBody(),
           previewHash: preview.previewHash
         });
-        deps.hideBootstrapModal?.(qs('scheduleOneOnOneEnrollmentAdjustModal'));
+        bumpTransferApplyLoading(55, 'Sessions and enrollment updated. Refreshing schedule…', 'Update schedule');
         const applyData = applyRes?.data || {};
+        deps.hideBootstrapModal?.(qs('scheduleOneOnOneEnrollmentAdjustModal'));
         if (typeof deps.applyScheduleSessionChangesInView === 'function') {
           await deps.applyScheduleSessionChangesInView({
             removed: applyData.removedSessions || [],
@@ -1735,11 +1895,21 @@
         } else {
           deps.refreshScheduleViewWithHolidays?.();
         }
-        await deps.uiAlert?.('Enrollment and sessions were transferred.', 'Transfer', { icon: 'success' });
+        bumpTransferApplyLoading(100, 'Complete', 'Complete');
+        successMessage = 'Enrollment and sessions were transferred.';
       } catch (error) {
-        await deps.uiAlert?.(error.message || 'Unable to apply transfer.', 'Transfer', { icon: 'warning' });
+        state.transferPreviewStale = true;
+        renderTransferPreviewFeedback({
+          blockers: [{ message: error.message || 'Unable to apply transfer.' }]
+        });
+        await showTransferApplyErrorModal(error, scope);
       } finally {
+        state.transferApplyBusy = false;
+        endTransferApplyLoading();
         syncFooter();
+      }
+      if (successMessage) {
+        await deps.uiAlert?.(successMessage, 'Transfer', { icon: 'success' });
       }
     }
 

@@ -638,10 +638,40 @@ function classifyMoveEnrollments({
   return rows;
 }
 
-function classAllowsEnrollmentProgram(period = {}, targetClass = {}) {
+function collectClassAllowedProgramIds(classRow = {}) {
+  const rows = Array.isArray(classRow?.allowedProgramTerms) ? classRow.allowedProgramTerms : [];
+  const ids = [];
+  rows.forEach((row) => {
+    const programId = toPublicId(row?.programId);
+    if (!programId) return;
+    if (!ids.some((id) => idsEqual(id, programId))) ids.push(programId);
+  });
+  return ids;
+}
+
+function resolveEffectiveEnrollmentProgramForTargetClass(period = {}, sourceClass = {}) {
+  const enrollmentProgramId = toPublicId(period?.programId);
+  const sourceAllowed = collectClassAllowedProgramIds(sourceClass);
+  if (!enrollmentProgramId) {
+    return sourceAllowed.length === 1 ? sourceAllowed[0] : '';
+  }
+  if (!sourceAllowed.length) return enrollmentProgramId;
+  if (sourceAllowed.some((id) => idsEqual(id, enrollmentProgramId))) return enrollmentProgramId;
+  if (sourceAllowed.length === 1) return sourceAllowed[0];
+  return enrollmentProgramId;
+}
+
+function classAllowsEnrollmentProgram(period = {}, targetClass = {}, options = {}) {
   const allowed = Array.isArray(targetClass?.allowedProgramTerms) ? targetClass.allowedProgramTerms : [];
   if (!allowed.length) return [];
-  const programId = toPublicId(period?.programId);
+  const sourceClass = options?.sourceClass;
+  const effectiveProgramId = sourceClass
+    ? resolveEffectiveEnrollmentProgramForTargetClass(period, sourceClass)
+    : toPublicId(period?.programId);
+  const periodForCheck = effectiveProgramId && !idsEqual(effectiveProgramId, period?.programId)
+    ? { ...period, programId: effectiveProgramId }
+    : period;
+  const programId = toPublicId(periodForCheck?.programId);
   if (!programId) {
     return [{
       code: 'PROGRAM_REQUIRED',
@@ -655,7 +685,7 @@ function classAllowsEnrollmentProgram(period = {}, targetClass = {}) {
       message: 'This enrollment\'s program is not allowed on the target class.'
     }];
   }
-  const termId = toPublicId(period?.termId);
+  const termId = toPublicId(periodForCheck?.termId);
   if (!termId) return [];
   const requiringTerm = matches.filter((row) => toPublicId(row?.termId));
   if (!requiringTerm.length) return [];
@@ -683,8 +713,36 @@ function annotateEnrollmentBlockers(blockers = [], row = {}) {
   });
 }
 
-function buildScheduleMoveEnrollmentPayload(row, period, targetClass) {
+function resolveMoveTargetTermForProgram(targetClass = {}, programId = '', fallbackTermId = '') {
+  const rows = (Array.isArray(targetClass?.allowedProgramTerms) ? targetClass.allowedProgramTerms : [])
+    .filter((entry) => idsEqual(entry?.programId, programId));
+  const requiringTerm = rows.filter((entry) => toPublicId(entry?.termId));
+  const fallback = toPublicId(fallbackTermId);
+  if (!requiringTerm.length) return fallback;
+  if (fallback && requiringTerm.some((entry) => idsEqual(entry?.termId, fallback))) return fallback;
+  return toPublicId(requiringTerm[0]?.termId) || fallback;
+}
+
+function resolveMoveTargetEnrollmentProgramFields(period = {}, sourceClass = {}, targetClass = {}) {
+  const storedProgramId = toPublicId(period?.programId);
+  const programId = resolveEffectiveEnrollmentProgramForTargetClass(period, sourceClass) || storedProgramId;
+  const termId = resolveMoveTargetTermForProgram(targetClass, programId, period?.termId);
+  let programRegistrationId = toPublicId(period?.programRegistrationId);
+  if (programRegistrationId && programId && !idsEqual(programId, storedProgramId)) {
+    programRegistrationId = '';
+  }
+  return { programId, termId, programRegistrationId };
+}
+
+function buildScheduleMoveEnrollmentPayload(row, period, targetClass, sourceClass = null) {
   const targetCapacity = dependencies.classSessionCapacityService.resolveClassMaxCapacity(targetClass);
+  const programFields = sourceClass
+    ? resolveMoveTargetEnrollmentProgramFields(period, sourceClass, targetClass)
+    : {
+      programId: toPublicId(period?.programId),
+      termId: toPublicId(period?.termId),
+      programRegistrationId: toPublicId(period?.programRegistrationId)
+    };
   return {
     close: {
       effectiveDate: row.closeDate,
@@ -705,9 +763,9 @@ function buildScheduleMoveEnrollmentPayload(row, period, targetClass) {
       claimNumber: period.claimNumber || '',
       claimNumberId: period.claimNumberId || '',
       sessionCountPolicy: period.sessionCountPolicy,
-      programId: period.programId,
-      termId: period.termId,
-      programRegistrationId: period.programRegistrationId,
+      programId: programFields.programId,
+      termId: programFields.termId,
+      programRegistrationId: programFields.programRegistrationId,
       sessionCapacityType: targetCapacity === 1 ? 'one_on_one' : (period.sessionCapacityType || 'group'),
       notes: period.notes || ''
     }
@@ -808,7 +866,9 @@ async function previewScheduleMoveEnrollments({
     if (!period) continue;
 
     if (row.action === 'reassign') {
-      const rawBlockers = classAllowsEnrollmentProgram(period, context.targetClass);
+      const rawBlockers = classAllowsEnrollmentProgram(period, context.targetClass, {
+        sourceClass: context.sourceClass
+      });
       const blockers = annotateEnrollmentBlockers(rawBlockers, row);
       const canApply = blockers.length === 0;
       if (!canApply) enrollmentBlockers.push(...blockers);
@@ -823,7 +883,7 @@ async function previewScheduleMoveEnrollments({
       continue;
     }
 
-    const payload = buildScheduleMoveEnrollmentPayload(row, period, context.targetClass);
+    const payload = buildScheduleMoveEnrollmentPayload(row, period, context.targetClass, context.sourceClass);
     const movePreview = await enrollmentMove.previewMoveEnrollment({
       sourcePeriodId: period.id,
       payload,
@@ -1298,6 +1358,7 @@ async function applyEnrollmentRow({
   row,
   period,
   targetClass,
+  sourceClass = null,
   reqUser,
   orgId,
   engineHooks,
@@ -1306,7 +1367,9 @@ async function applyEnrollmentRow({
 } = {}) {
   const targetCapacity = dependencies.classSessionCapacityService.resolveClassMaxCapacity(targetClass);
   if (row.action === 'reassign') {
-    const programBlockers = classAllowsEnrollmentProgram(period, targetClass);
+    const programBlockers = classAllowsEnrollmentProgram(period, targetClass, {
+      sourceClass: sourceClass || undefined
+    });
     if (programBlockers.length) {
       throw new Error(programBlockers[0].message || 'Enrollment cannot be moved to the target class.');
     }
@@ -1317,7 +1380,7 @@ async function applyEnrollmentRow({
     if (targetCapacity === 1) patch.sessionCapacityType = 'one_on_one';
     return dependencies.schoolRepositories.classEnrollmentPeriods.update(period.id, patch, { allowClassChange: true });
   }
-  const payload = buildScheduleMoveEnrollmentPayload(row, period, targetClass);
+  const payload = buildScheduleMoveEnrollmentPayload(row, period, targetClass, sourceClass);
   const enrollmentMove = resolveEnrollmentMoveService();
   const moveOptions = { accessContext };
   if (scheduleMoveContext?.prefilledSessionTransferPlan) {
@@ -1545,6 +1608,7 @@ async function applyMoveSessions({
         row,
         period,
         targetClass: context.targetClass,
+        sourceClass: context.sourceClass,
         reqUser,
         orgId,
         engineHooks: hooks,
@@ -1647,6 +1711,9 @@ module.exports = {
   buildScheduleMoveEnrollmentPayload,
   buildScheduleMoveContext,
   classAllowsEnrollmentProgram,
+  collectClassAllowedProgramIds,
+  resolveEffectiveEnrollmentProgramForTargetClass,
+  resolveMoveTargetEnrollmentProgramFields,
   previewScheduleMoveEnrollments,
   computeTargetSessionsAfterPlans,
   resolveEnrollmentMoveService,

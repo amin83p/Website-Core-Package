@@ -76,6 +76,48 @@ function sessionEnd(session = {}) {
   return String(session?.endTime || session?.end || '').trim();
 }
 
+function programLabelFromClassAllowedTerms(programId, classData = {}) {
+  const pid = toPublicId(programId);
+  if (!pid) return '';
+  const rows = Array.isArray(classData?.allowedProgramTerms) ? classData.allowedProgramTerms : [];
+  const matches = rows.filter((row) => idsEqual(row?.programId, pid));
+  if (!matches.length) return '';
+  const name = String(matches[0]?.programName || '').trim();
+  if (!name) return '';
+  const termNames = [...new Set(matches.map((row) => String(row?.termName || '').trim()).filter(Boolean))];
+  if (!termNames.length) return `${name} — Any term`;
+  if (termNames.length === 1) return `${name} — ${termNames[0]}`;
+  return name;
+}
+
+function collectSourceClassAllowedProgramLabels(classData = {}) {
+  const rows = Array.isArray(classData?.allowedProgramTerms) ? classData.allowedProgramTerms : [];
+  const labels = [];
+  const seen = new Set();
+  rows.forEach((row) => {
+    const pid = toPublicId(row?.programId);
+    if (!pid || seen.has(pid)) return;
+    seen.add(pid);
+    const label = programLabelFromClassAllowedTerms(pid, classData);
+    if (label) labels.push(label);
+  });
+  return labels;
+}
+
+async function resolveEnrollmentProgramDisplayLabel(programId, classData, reqUser, accessContext) {
+  const fromClass = programLabelFromClassAllowedTerms(programId, classData);
+  if (fromClass) return fromClass;
+  const pid = toPublicId(programId);
+  if (!pid) return 'not set';
+  try {
+    const program = await dependencies.schoolDataService.getDataById('programs', pid, reqUser, accessContext);
+    const name = String(program?.name || program?.title || program?.programName || '').trim();
+    return name || 'Unknown program';
+  } catch (_) {
+    return 'Unknown program';
+  }
+}
+
 function buildPreviewHash(payload) {
   return crypto.createHash('sha256').update(JSON.stringify(payload)).digest('hex');
 }
@@ -306,6 +348,26 @@ async function describeEnrollment(ctx, { studentId, studentPersonId, period }, {
     }
   }
 
+  const transferClassPickerProgramId = scheduleMoveSessionsService.resolveEffectiveEnrollmentProgramForTargetClass(
+    period,
+    ctx.classData
+  ) || toPublicId(period?.programId);
+  const enrollmentProgramLabel = await resolveEnrollmentProgramDisplayLabel(
+    period?.programId,
+    ctx.classData,
+    reqUser,
+    accessContext
+  );
+  const transferClassPickerProgramLabel = idsEqual(transferClassPickerProgramId, period?.programId)
+    ? enrollmentProgramLabel
+    : await resolveEnrollmentProgramDisplayLabel(
+      transferClassPickerProgramId,
+      ctx.classData,
+      reqUser,
+      accessContext
+    );
+  const sourceClassAllowedProgramLabels = collectSourceClassAllowedProgramLabels(ctx.classData);
+
   return {
     classId: toPublicId(ctx.classData.id),
     classTitle: String(ctx.classData?.title || ctx.classData.id || '').trim(),
@@ -318,7 +380,12 @@ async function describeEnrollment(ctx, { studentId, studentPersonId, period }, {
     studentLabel: await studentDisplayLabel(ctx, studentId, studentPersonId, reqUser, accessContext),
     periodId: toPublicId(period.id),
     enrollmentProgramId: toPublicId(period?.programId),
+    enrollmentProgramLabel,
+    transferClassPickerProgramId,
+    transferClassPickerProgramLabel,
+    sourceClassAllowedProgramLabels,
     enrollmentTermId: toPublicId(period?.termId),
+    transferClassPickerTermId: toPublicId(period?.termId),
     enrollmentStatus: String(period?.status || '').trim(),
     enrollmentStartDate: scope.enrollmentStartDate,
     enrollmentEndDate: scope.enrollmentEndDate,
