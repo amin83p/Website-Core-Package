@@ -7,11 +7,19 @@ const {
   PERIOD_CADENCES
 } = require('./timesheetPeriodScheduleService');
 
+function normalizeDateOnly(value) {
+  const token = String(value || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(token)) return token;
+  const parsed = Date.parse(token);
+  if (!Number.isFinite(parsed)) return '';
+  return new Date(parsed).toISOString().slice(0, 10);
+}
+
 function periodRangeKey(row = {}) {
   return [
     String(row.orgId || '').trim(),
-    String(row.startDate || '').trim(),
-    String(row.endDate || '').trim()
+    normalizeDateOnly(row.startDate),
+    normalizeDateOnly(row.endDate)
   ].join('|');
 }
 
@@ -28,7 +36,7 @@ function hasMatchingRange(existingRows = [], candidate = {}) {
 }
 
 async function loadExistingOrgPeriods(orgId, reqUser) {
-  const rows = await schoolDataService.fetchData(
+  const rows = await schoolDataService.fetchAllData(
     'timesheetPeriods',
     { orgId__eq: orgId },
     reqUser
@@ -97,6 +105,7 @@ async function generateYearPeriods({
 
 module.exports = {
   PERIOD_CADENCES,
+  normalizeDateOnly,
   periodRangeKey,
   hasMatchingRange,
   generateYearPeriods

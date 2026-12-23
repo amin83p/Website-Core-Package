@@ -2247,12 +2247,27 @@ function formatRollingEnrollmentSaveErrorResponse(error) {
   };
 }
 
+function parseAttendanceScopedSessionIdsFromSource(source = {}) {
+  const attendableSessionIds = rollingEnrollmentSessionAlignmentService.sanitizePlannedNaSessionIds(
+    source?.unmarkSessionIds || source?.attendableSessionIds || []
+  );
+  const excludedSessionIds = rollingEnrollmentSessionAlignmentService.sanitizePlannedNaSessionIds(
+    source?.plannedNotApplicableSessionIds
+    || source?.plannedNaSessionIds
+    || source?.excludedSessionIds
+    || []
+  );
+  return { attendableSessionIds, excludedSessionIds };
+}
+
 async function detectRollingEnrollmentScheduleConflicts(req, classData, student, {
   startDate = '',
   endDate = '',
   workspaceSessions = null,
   extraSessions = [],
-  excludeClassIds = []
+  excludeClassIds = [],
+  attendableSessionIds = [],
+  excludedSessionIds = []
 } = {}) {
   const normalizedStart = String(startDate || '').trim();
   const normalizedEnd = String(endDate || '').trim();
@@ -2274,10 +2289,19 @@ async function detectRollingEnrollmentScheduleConflicts(req, classData, student,
     sessions,
     Array.isArray(extraSessions) ? extraSessions : []
   );
-  const filteredSessions = rollingEnrollmentWorkspaceService.filterSessionsInEnrollmentWindow(
+  let filteredSessions = rollingEnrollmentWorkspaceService.filterSessionsInEnrollmentWindow(
     mergedSessions,
     normalizedStart,
     normalizedEnd
+  );
+  filteredSessions = rollingEnrollmentSessionAlignmentService.filterSessionsForStudentAttendanceConflict(
+    filteredSessions,
+    {
+      startDate: normalizedStart,
+      endDate: normalizedEnd,
+      attendableSessionIds,
+      excludedSessionIds
+    }
   );
   if (!filteredSessions.length) return empty;
 
@@ -2401,7 +2425,9 @@ async function buildRollingEnrollmentEligibilityPayload(req, classData, student,
   startDate = '',
   endDate = '',
   programRegistrationId = '',
-  workspaceSessions = null
+  workspaceSessions = null,
+  attendableSessionIds = [],
+  excludedSessionIds = []
 } = {}) {
   const effectiveStart = String(startDate || '').trim() || resolveOrgTodayFromRequest(req);
   let merged;
@@ -2450,7 +2476,9 @@ async function buildRollingEnrollmentEligibilityPayload(req, classData, student,
       startDate: normalizedStart,
       endDate: normalizedEnd,
       workspaceSessions: workspaceSessions,
-      extraSessions: []
+      extraSessions: [],
+      attendableSessionIds,
+      excludedSessionIds
     });
     if (conflictSlice.hasConflicts) {
       if (!Array.isArray(prereqPreview.issues)) prereqPreview.issues = [];
@@ -2601,10 +2629,12 @@ async function previewRollingEnrollmentEligibility(req, res) {
       throw new Error('Student organization does not match the class organization.');
     }
 
+    const attendanceScope = parseAttendanceScopedSessionIdsFromSource(req.query || {});
     const payload = await buildRollingEnrollmentEligibilityPayload(req, classData, student, {
       startDate,
       endDate: String(req.query.endDate || '').trim(),
-      programRegistrationId: req.query.programRegistrationId
+      programRegistrationId: req.query.programRegistrationId,
+      ...attendanceScope
     });
     return res.json(payload);
   } catch (error) {
@@ -2633,11 +2663,13 @@ async function postRollingEnrollmentWorkspace(req, res) {
       studentId,
       reqUser: req.user
     });
+    const attendanceScope = parseAttendanceScopedSessionIdsFromSource(req.body || req.query || {});
     const eligibility = await buildRollingEnrollmentEligibilityPayload(req, classData, student, {
       startDate: String(req.body?.startDate || req.query?.startDate || '').trim(),
       endDate: String(req.body?.endDate || req.query?.endDate || '').trim(),
       programRegistrationId: req.body?.programRegistrationId || req.query?.programRegistrationId,
-      workspaceSessions: workspace.sessions
+      workspaceSessions: workspace.sessions,
+      ...attendanceScope
     });
     workspace.eligibility = eligibility;
     workspace.studentId = studentId;
@@ -2700,11 +2732,13 @@ async function postRollingEnrollmentConflicts(req, res) {
 
     const workspaceSessions = Array.isArray(req.body?.persistedSessions) ? req.body.persistedSessions : null;
     const extraSessions = rollingEnrollmentSessionAlignmentService.parsePendingStagedSessions(req.body);
+    const attendanceScope = parseAttendanceScopedSessionIdsFromSource(req.body || {});
     const conflictSlice = await detectRollingEnrollmentScheduleConflicts(req, classData, student, {
       startDate: String(req.body?.startDate || '').trim(),
       endDate: String(req.body?.endDate || '').trim(),
       workspaceSessions,
-      extraSessions
+      extraSessions,
+      ...attendanceScope
     });
     return res.json({
       status: 'success',
@@ -4533,11 +4567,13 @@ async function approvePlanningEnrollmentPeriod(req, res) {
     }
 
     try {
+      const attendanceScope = parseAttendanceScopedSessionIdsFromSource(period || {});
       const conflictSlice = await detectRollingEnrollmentScheduleConflicts(req, classData, student, {
         startDate,
         endDate,
         workspaceSessions: null,
-        extraSessions: []
+        extraSessions: [],
+        ...attendanceScope
       });
       if (conflictSlice.hasConflicts) {
         issues.push(conflictSlice.message || 'Scheduling conflicts detected.');

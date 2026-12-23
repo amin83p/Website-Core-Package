@@ -86,10 +86,10 @@ test('generateYearPeriods skips duplicate date ranges and creates only missing r
   ];
   const createdRows = [];
 
-  const originalFetch = schoolDataService.fetchData;
+  const originalFetchAll = schoolDataService.fetchAllData;
   const originalAdd = schoolDataService.addData;
 
-  schoolDataService.fetchData = async (entityType, query) => {
+  schoolDataService.fetchAllData = async (entityType, query) => {
     assert.equal(entityType, 'timesheetPeriods');
     assert.equal(query.orgId__eq, '900000');
     return existing.slice();
@@ -117,7 +117,44 @@ test('generateYearPeriods skips duplicate date ranges and creates only missing r
     assert.equal(createdRows.some((row) => row.startDate === '2026-01-01' && row.endDate === '2026-01-15'), false);
     assert.equal(createdRows.some((row) => row.startDate === '2026-01-16' && row.endDate === '2026-01-31'), true);
   } finally {
-    schoolDataService.fetchData = originalFetch;
+    schoolDataService.fetchAllData = originalFetchAll;
+    schoolDataService.addData = originalAdd;
+  }
+});
+
+test('generateYearPeriods skips existing rows when stored dates use ISO datetimes', async () => {
+  const existing = [
+    {
+      id: 'TSP_EXISTING',
+      orgId: '900000',
+      startDate: '2026-01-01T00:00:00.000Z',
+      endDate: '2026-01-15T23:59:59.999Z'
+    }
+  ];
+  const createdRows = [];
+  const originalFetchAll = schoolDataService.fetchAllData;
+  const originalAdd = schoolDataService.addData;
+
+  schoolDataService.fetchAllData = async () => existing.slice();
+  schoolDataService.addData = async (entityType, payload) => {
+    createdRows.push(payload);
+    const saved = { ...payload };
+    existing.push(saved);
+    return saved;
+  };
+
+  try {
+    const summary = await generationService.generateYearPeriods({
+      orgId: '900000',
+      year: 2026,
+      cadence: scheduleService.PERIOD_CADENCES.SEMI_MONTHLY,
+      reqUser: { activeOrgId: '900000' }
+    });
+
+    assert.equal(summary.skippedCount, 1);
+    assert.equal(createdRows.some((row) => row.startDate === '2026-01-01' && row.endDate === '2026-01-15'), false);
+  } finally {
+    schoolDataService.fetchAllData = originalFetchAll;
     schoolDataService.addData = originalAdd;
   }
 });

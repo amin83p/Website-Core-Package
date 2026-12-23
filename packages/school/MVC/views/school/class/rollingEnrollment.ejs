@@ -3064,9 +3064,9 @@
           <table class="table table-sm table-bordered mb-0">
             <thead class="table-light">
               <tr>
-                <th>Date</th>
-                <th>Conflict Class</th>
-                <th>Time</th>
+                <th style="min-width:7rem">Date</th>
+                <th style="min-width:8rem">Your new session</th>
+                <th>Conflicts with</th>
               </tr>
             </thead>
             <tbody id="studentConflictTbody">
@@ -4046,20 +4046,48 @@
     return text.includes('scheduling conflicts detected with the student\'s existing schedule');
   }
 
+  function formatStudentScheduleConflictPreviewHtml(conflicts) {
+  const rows = Array.isArray(conflicts) ? conflicts : [];
+  if (!rows.length) return '';
+  const cards = rows.slice(0, 3).map(function (row) {
+    const date = htmlEscape(String(row?.date || '').trim());
+    const proposed = htmlEscape(String(row?.proposedTime || '').trim() || '—');
+    const existingClass = htmlEscape(String(row?.conflictClass || 'Another session').trim());
+    const existingTime = htmlEscape(String(row?.existTime || '').trim());
+    const existing = existingTime ? (existingClass + ' <span class="text-muted">(' + existingTime + ')</span>') : existingClass;
+    return (
+      '<div class="border rounded-3 p-2 bg-danger-subtle border-danger-subtle mb-2">'
+      + '<div class="d-flex flex-wrap gap-2 align-items-baseline small">'
+      + '<span class="badge text-bg-danger">' + date + '</span>'
+      + '<span><span class="text-muted">New:</span> <strong>' + proposed + '</strong></span>'
+      + '</div>'
+      + '<div class="small mt-1"><span class="text-muted">Overlaps:</span> ' + existing + '</div>'
+      + '</div>'
+    );
+  }).join('');
+  const more = rows.length > 3
+    ? '<div class="small text-muted">+' + String(rows.length - 3) + ' more conflict(s). Open details for the full list.</div>'
+    : '';
+  return cards + more;
+  }
+
   function renderStudentConflictHtml(message) {
-    const issue = formatRichServerMessageHtml(message || 'Scheduling conflicts detected with the student\'s existing schedule.');
     const conflicts = lastRollingEligibility?.prerequisite?.conflicts || [];
     const choiceText = conflicts.length === 1
-      ? '1 session conflict detected.'
-      : conflicts.length + ' session conflicts detected.';
+      ? '1 attendable session conflicts with something already on the schedule.'
+      : conflicts.length + ' attendable sessions conflict with the existing schedule.';
+    const preview = formatStudentScheduleConflictPreviewHtml(conflicts);
     return (
-      '<div class="text-danger small mt-1">' + issue + '</div>' +
-      '<div class="d-flex flex-wrap align-items-center gap-2 mt-1">' +
-        '<button type="button" class="btn btn-sm btn-danger" id="btn_openStudentConflictModal">' +
-          '<i class="bi bi-calendar-x me-1"></i>View Conflicts' +
-        '</button>' +
-        '<span class="small text-muted">' + htmlEscape(choiceText) + '</span>' +
-      '</div>'
+      '<div class="alert alert-danger border small py-2 px-3 mt-1 mb-0">'
+      + '<div class="fw-semibold mb-1"><i class="bi bi-calendar-x me-1"></i>Schedule conflict</div>'
+      + '<div class="mb-2">Only sessions the student is expected to attend are checked. N/A sessions are ignored.</div>'
+      + preview
+      + '<div class="d-flex flex-wrap align-items-center gap-2 mt-2 mb-0">'
+      + '<button type="button" class="btn btn-sm btn-danger" id="btn_openStudentConflictModal">'
+      + '<i class="bi bi-list-ul me-1"></i>View all conflicts</button>'
+      + '<span class="small text-muted">' + htmlEscape(choiceText) + '</span>'
+      + '</div>'
+      + '</div>'
     );
   }
 
@@ -4599,11 +4627,17 @@
       tbody.innerHTML = '<tr><td colspan="3" class="text-center text-muted">No conflicts found.</td></tr>';
     } else {
       tbody.innerHTML = conflicts.map(function(c) {
-        return '<tr>' +
-          '<td>' + htmlEscape(c.date || '') + '</td>' +
-          '<td>' + htmlEscape(c.conflictClass || '') + '</td>' +
-          '<td>' + htmlEscape(c.existTime || '') + '</td>' +
-          '</tr>';
+        const proposed = htmlEscape(String(c.proposedTime || '').trim() || '—');
+        const existingClass = htmlEscape(String(c.conflictClass || 'Another session').trim());
+        const existingTime = htmlEscape(String(c.existTime || '').trim());
+        const existingCell = existingTime
+          ? '<span class="fw-semibold">' + existingClass + '</span><div class="small text-muted">' + existingTime + '</div>'
+          : existingClass;
+        return '<tr class="table-danger">'
+          + '<td class="align-middle fw-semibold">' + htmlEscape(c.date || '') + '</td>'
+          + '<td class="align-middle"><span class="badge text-bg-primary">' + proposed + '</span></td>'
+          + '<td class="align-middle">' + existingCell + '</td>'
+          + '</tr>';
       }).join('');
     }
     
@@ -4829,6 +4863,12 @@
       };
       if (rollingEnrollmentWorkspace?.sessions) {
         body.persistedSessions = rollingEnrollmentWorkspace.sessions;
+      }
+      if (pendingUnmarkSessionIds.length) {
+        body.unmarkSessionIds = filterSelectableUnmarkSessionIds(pendingUnmarkSessionIds);
+      } else if (lastAlignmentResult) {
+        const autoUnmark = filterSelectableUnmarkSessionIds(computeAutoUnmarkSessionIds(lastAlignmentResult));
+        if (autoUnmark.length) body.unmarkSessionIds = autoUnmark;
       }
       const result = await requestJson(
         `/school/classes/api/${encodeURIComponent(classId)}/rolling-enrollment-conflicts`,
@@ -8185,7 +8225,14 @@
     if (!rows.length) return false;
     let msg = `<b>Found ${rows.length} scheduling conflict(s)!</b><br><br><ul class="text-start mb-0">`;
     rows.slice(0, 5).forEach((c) => {
-      msg += `<li><b>${htmlEscape(c.date || '')}</b>: ${htmlEscape(c.teacherName || '')} overlaps <i>${htmlEscape(c.conflictClass || '')}</i> (${htmlEscape(c.existTime || '')})</li>`;
+      const proposed = htmlEscape(String(c.proposedTime || '').trim() || '—');
+      const existing = htmlEscape(String(c.conflictClass || 'Another session').trim());
+      const existTime = htmlEscape(String(c.existTime || '').trim());
+      msg += `<li class="mb-2"><span class="badge text-bg-danger me-1">${htmlEscape(c.date || '')}</span> `
+        + `<span class="text-muted">New</span> <strong>${proposed}</strong> `
+        + `<span class="text-muted">overlaps</span> <em>${existing}</em>`
+        + (existTime ? ` <span class="text-muted">(${existTime})</span>` : '')
+        + '</li>';
     });
     if (rows.length > 5) msg += `<li>...and ${rows.length - 5} more.</li>`;
     msg += '</ul><br>Resolve conflicts before staging sessions or enrolling.';

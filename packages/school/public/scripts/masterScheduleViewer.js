@@ -130,7 +130,15 @@
         document.getElementById('sch_endDate').value = end.toISOString().split('T')[0];
     };
 
+    function isScheduleToolbarDateFieldFocused() {
+        const active = document.activeElement;
+        if (!active) return false;
+        const id = String(active.id || '').trim();
+        return id === 'sch_startDate' || id === 'sch_endDate';
+    }
+
     function setDateRangeFromIso(startDate, endDate) {
+        if (isScheduleToolbarDateFieldFocused()) return;
         const startEl = document.getElementById('sch_startDate');
         const endEl = document.getElementById('sch_endDate');
         const prevKey = scheduleHolidayRangeKey(startEl?.value || '', endEl?.value || '');
@@ -299,6 +307,7 @@
     }
 
     function syncResponsiveAdminScheduleRange() {
+        if (isScheduleToolbarDateFieldFocused()) return false;
         if (!canSelectAnyPerson) return false;
         const mode = normalizedScheduleViewMode();
         if (mode !== 'verticalTimeline' && mode !== 'timeline') return false;
@@ -7105,6 +7114,44 @@
         };
     }
 
+    function normalizeScheduleToolbarDateIso(value) {
+        return scheduleCalendarCore?.normalizeDateOnly?.(value) || String(value || '').trim();
+    }
+
+    function isScheduleToolbarDateFieldValid(value) {
+        const raw = String(value || '').trim();
+        if (!raw) return false;
+        const normalized = normalizeScheduleToolbarDateIso(raw);
+        if (!normalized) return false;
+        const parsed = new Date(`${normalized}T12:00:00`);
+        return !Number.isNaN(parsed.getTime());
+    }
+
+    function validateScheduleToolbarDateFields() {
+        const startEl = document.getElementById('sch_startDate');
+        const endEl = document.getElementById('sch_endDate');
+        const issues = [];
+        if (!isScheduleToolbarDateFieldValid(startEl?.value)) {
+            issues.push('Enter a valid start date.');
+        }
+        if (!isScheduleToolbarDateFieldValid(endEl?.value)) {
+            issues.push('Enter a valid end date.');
+        }
+        return { ok: issues.length === 0, issues };
+    }
+
+    async function ensureScheduleToolbarDatesValidForLoad(title = 'Load schedule') {
+        const result = validateScheduleToolbarDateFields();
+        if (result.ok) return true;
+        await uiAlert(result.issues.join(' '), title, { icon: 'info' });
+        return false;
+    }
+
+    function handleScheduleToolbarDateFieldChange() {
+        updateScheduleDateRangeSaveButtonState();
+        if (validateScheduleToolbarDateFields().ok) queueScheduleWorkspaceAutoPersist();
+    }
+
     function applyScheduleDateRange(startDate, endDate) {
         const startEl = document.getElementById('sch_startDate');
         const endEl = document.getElementById('sch_endDate');
@@ -9239,8 +9286,11 @@
         if (!person) return false;
         const silent = options.silent === true;
         const showProgressModal = options.showProgressModal === true;
+        const loadTitle = scheduleState.persons.length > 1 && options.loadAllContext === true
+            ? 'Load all schedules'
+            : 'Load schedule';
+        if (!(await ensureScheduleToolbarDatesValidForLoad(loadTitle))) return false;
         const range = getScheduleRange();
-        if (!range.startDate || !range.endDate) { await uiAlert('Please select a start and end date.', 'Load schedule', { icon: 'info' }); return false; }
         const role = person.id === scheduleState.activePersonId ? String(selectedScheduleRole() || person.selectedRole || '').trim() : String(person.selectedRole || '').trim();
         person.selectedRole = role;
         scheduleState.loadingPersonId = person.id;
@@ -9382,9 +9432,10 @@
     async function loadAllSchedulePeople() {
         if (scheduleState.persons.length <= 1) return;
         if (!(await confirmDiscardPendingDraftsIfNeeded('Load all selected schedules'))) return;
+        if (!(await ensureScheduleToolbarDatesValidForLoad('Load all schedules'))) return;
         for (const person of scheduleState.persons) {
             // eslint-disable-next-line no-await-in-loop
-            await loadSchedulePerson(person);
+            await loadSchedulePerson(person, { loadAllContext: true });
         }
     }
 
@@ -9546,18 +9597,8 @@ if (canLoadAllSchedules) {
         refreshScheduleActiveView();
     });
 
-    document.getElementById('sch_startDate')?.addEventListener('change', () => {
-        resetScheduleActiveClassFilter();
-        clearLoadedSchedules();
-        queueScheduleWorkspaceAutoPersist();
-        refreshScheduleViewWithHolidays();
-    });
-    document.getElementById('sch_endDate')?.addEventListener('change', () => {
-        resetScheduleActiveClassFilter();
-        clearLoadedSchedules();
-        queueScheduleWorkspaceAutoPersist();
-        refreshScheduleViewWithHolidays();
-    });
+    document.getElementById('sch_startDate')?.addEventListener('change', handleScheduleToolbarDateFieldChange);
+    document.getElementById('sch_endDate')?.addEventListener('change', handleScheduleToolbarDateFieldChange);
 
     document.getElementById('btn_saveScheduleDateRange')?.addEventListener('click', () => {
         void handleScheduleDateRangeSaveButtonClick();

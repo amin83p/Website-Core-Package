@@ -37,11 +37,16 @@ const timesheetPrintService = require('../../services/school/timesheetPrintServi
 const deadlineReconciliationService = require('../../services/school/timesheetDeadlineReconciliationService');
 const timesheetPeriodEligibilityService = require('../../services/school/timesheetPeriodEligibilityService');
 const { compileTimesheetExcelFiles } = require('../../services/school/timesheetExcel/timesheetExcelCompilerService');
-const { filterPeriodsForYear, resolvePeriodStartYearToken } = require('../../services/school/timesheetExcel/timesheetPeriodMatchService');
+const {
+    collectAvailablePeriodYears,
+    filterPeriodsForYear,
+    resolvePeriodStartYearToken
+} = require('../../services/school/timesheetExcel/timesheetPeriodMatchService');
 const timesheetImportPolicyModel = require('../../models/school/timesheetImportPolicyModel');
 const timesheetImportPolicyService = require('../../services/school/timesheetImportPolicyService');
 const timesheetLegacyImportService = require('../../services/school/timesheetLegacyImportService');
 const timesheetPeriodNavigationService = require('../../services/school/timesheetPeriodNavigationService');
+const { stripPaginationFromQuery } = require('../../services/school/schoolPaginationUtils');
 const timesheetImportWorkSessionBuilderService = require('../../services/school/timesheetImportWorkSessionBuilderService');
 const timesheetLegacyImportExecutionService = require('../../services/school/timesheetLegacyImportExecutionService');
 const schoolRepositories = require('../../repositories/school');
@@ -1349,7 +1354,8 @@ function sortIncompleteSessions(rows = []) {
 
 async function loadTimesheetManagementPeriods(req, query = {}) {
     const activeOrgId = getActiveOrgIdOrThrow(req.user);
-    const allPeriods = await dataService.fetchData('timesheetPeriods', { ...query, orgId__eq: activeOrgId }, req.user);
+    const periodFetchQuery = { ...stripPaginationFromQuery(query), orgId__eq: activeOrgId };
+    const allPeriods = await dataService.fetchAllData('timesheetPeriods', periodFetchQuery, req.user);
     return (Array.isArray(allPeriods) ? allPeriods : [])
         .filter((row) => idsEqual(row?.orgId, activeOrgId))
         .sort((a, b) => String(b?.startDate || '').localeCompare(String(a?.startDate || '')));
@@ -1580,7 +1586,7 @@ async function compileTimesheetExcelImportsForScope(req, res, scope) {
 
     const allPeriods = scope === timesheetLegacyImportService.IMPORT_SCOPES.MANAGEMENT
         ? await loadTimesheetManagementPeriods(req, {})
-        : await dataService.fetchData('timesheetPeriods', { orgId__eq: activeOrgId }, req.user);
+        : await dataService.fetchAllData('timesheetPeriods', { orgId__eq: activeOrgId }, req.user);
     const periods = filterPeriodsForYear(allPeriods, year);
     const files = uploadedFiles.map((file) => ({
         originalname: file.originalname,
@@ -2429,12 +2435,11 @@ exports.listMyTimesheets = async (req, res) => {
         delete query.orgId;
         delete query.orgId__eq;
 
-        const allPeriods = await dataService.fetchData('timesheetPeriods', { ...query, orgId__eq: activeOrgId }, req.user);
-        const fallbackYear = Number(resolveOrgYearFromRequest(req));
-        const availableYears = [...new Set(allPeriods.map((p) => {
-            if (!p.startDate) return fallbackYear;
-            return Number(resolvePeriodStartYearToken(p, fallbackYear));
-        }))].sort((a, b) => b - a);
+        const periodFetchQuery = { ...stripPaginationFromQuery(query), orgId__eq: activeOrgId };
+        const allPeriods = await dataService.fetchAllData('timesheetPeriods', periodFetchQuery, req.user);
+        const fallbackYear = String(resolveOrgYearFromRequest(req) || resolveOrgTodayFromRequest(req).slice(0, 4));
+        const availableYears = collectAvailablePeriodYears(allPeriods, fallbackYear)
+            .map((year) => Number(year));
 
         const teacherContext = await resolveTargetTeacherContext(req, { requireTeacher: false, operationId: OPERATIONS.READ_ALL });
         const eligibilityOptions = await buildPeriodEligibilityOptions(req, teacherContext);
@@ -2452,9 +2457,10 @@ exports.listMyTimesheets = async (req, res) => {
             ? allTimesheets.filter((t) => idsEqual(t.teacherId, teacherContext.targetTeacherId)).map(normalizeTimesheetLifecycle)
             : [];
 
-        let mappedPeriods = allPeriods
-            .filter((p) => idsEqual(p?.orgId, activeOrgId))
-            .filter((p) => resolvePeriodStartYearToken(p, fallbackYear) === selectedYear.toString())
+        let mappedPeriods = filterPeriodsForYear(
+            allPeriods.filter((p) => idsEqual(p?.orgId, activeOrgId)),
+            String(selectedYear)
+        )
             .map((p) => {
                 const ts = targetTimesheets.find((t) => idsEqual(t.periodId, p.id));
                 const orgId = String(p.orgId || '').trim();

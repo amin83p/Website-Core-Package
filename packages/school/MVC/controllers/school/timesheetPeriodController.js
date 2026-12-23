@@ -2,6 +2,11 @@
 const dataService = require('../../services/school/schoolDataService');
 const idempotencyGuardService = require('../../services/school/idempotencyGuardService');
 const timesheetPeriodGenerationService = require('../../services/school/timesheetPeriodGenerationService');
+const {
+    collectAvailablePeriodYears,
+    filterPeriodsForYear
+} = require('../../services/school/timesheetExcel/timesheetPeriodMatchService');
+const { stripPaginationFromQuery } = require('../../services/school/schoolPaginationUtils');
 const { PERIOD_CADENCES, CADENCE_LABELS } = require('../../services/school/timesheetPeriodScheduleService');
 const { requireCoreModule } = require('../../services/school/schoolCoreContracts');
 const paginate = requireCoreModule('MVC/utils/paginationHelper');
@@ -69,14 +74,6 @@ function sendGuardedResponse(req, res, guardResult, duplicateMessage, duplicateS
     return false;
 }
 
-function resolvePeriodStartYearToken(period, fallbackYear) {
-    const startDateToken = String(period?.startDate || '').trim();
-    if (/^\d{4}-\d{2}-\d{2}$/.test(startDateToken)) return startDateToken.slice(0, 4);
-    const parsedMs = Date.parse(startDateToken);
-    if (Number.isFinite(parsedMs)) return String(new Date(parsedMs).getUTCFullYear());
-    return String(fallbackYear || '');
-}
-
 exports.listTimesheetPeriods = async (req, res) => {
     try {
         let query = await buildDataServiceQuery(req.query);
@@ -87,19 +84,17 @@ exports.listTimesheetPeriods = async (req, res) => {
         const selectedYear = query.year || resolveOrgTodayFromRequest(req).slice(0, 4);
         delete query.year;
 
-        const allPeriods = await dataService.fetchData('timesheetPeriods', query, req.user);
-        const fallbackYear = Number(resolveOrgYearFromRequest(req));
-        const availableYears = [...new Set(allPeriods.map((period) => {
-            if (!period?.startDate) return fallbackYear;
-            return Number(resolvePeriodStartYearToken(period, fallbackYear));
-        }))].sort((a, b) => b - a);
+        const periodFetchQuery = stripPaginationFromQuery(query);
+        const allPeriods = await dataService.fetchAllData('timesheetPeriods', periodFetchQuery, req.user);
+        const fallbackYear = String(resolveOrgYearFromRequest(req) || resolveOrgTodayFromRequest(req).slice(0, 4));
+        const availableYears = collectAvailablePeriodYears(allPeriods, fallbackYear)
+            .map((year) => Number(year));
         if (!availableYears.some((year) => String(year) === String(selectedYear))) {
             availableYears.unshift(Number(selectedYear));
             availableYears.sort((a, b) => b - a);
         }
 
-        const yearPeriods = allPeriods
-            .filter((period) => resolvePeriodStartYearToken(period, fallbackYear) === selectedYear.toString())
+        const yearPeriods = filterPeriodsForYear(allPeriods, String(selectedYear))
             .sort((a, b) => new Date(b.startDate) - new Date(a.startDate));
 
         const searchableFields = await inferSearchableFields(yearPeriods, { exclude: ['audit'] });

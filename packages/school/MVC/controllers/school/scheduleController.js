@@ -2883,6 +2883,7 @@ async function buildEventsForPersonAndRange({
                 rollingApplicability
             });
             const hasExpectedEnrollment = expectedPersonIds.size > 0;
+            const viewerExpectedOnSession = expectedPersonIds.has(normalizeId(normalizedPersonId));
             const classMaxCapacity = classSessionCapacityService.resolveClassMaxCapacity(classDef);
             const classIsOneOnOne = classMaxCapacity === 1;
             const soloStudentResolved = resolveSoloStudentForSession(classDef, sessionDate);
@@ -3036,6 +3037,7 @@ async function buildEventsForPersonAndRange({
                 eventType: 'class_session',
                 detailsUrl,
                 hasExpectedEnrollment,
+                viewerExpectedOnSession,
                 classMaxCapacity,
                 isOneOnOneClass: classIsOneOnOne,
                 soloStudentId: soloStudentForName?.soloStudentId || '',

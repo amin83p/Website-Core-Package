@@ -6,7 +6,12 @@ const ExcelJS = require('exceljs');
 
 const equilibriumParser = require('../MVC/services/school/timesheetExcel/parsers/equilibriumTimesheetParser');
 const { parseFilenamePeriod } = require('../MVC/services/school/timesheetExcel/timesheetExcelCellUtils');
-const { matchTimesheetPeriod, filterPeriodsForYear, resolvePeriodStartYearToken } = require('../MVC/services/school/timesheetExcel/timesheetPeriodMatchService');
+const {
+  collectAvailablePeriodYears,
+  matchTimesheetPeriod,
+  filterPeriodsForYear,
+  resolvePeriodStartYearToken
+} = require('../MVC/services/school/timesheetExcel/timesheetPeriodMatchService');
 const { compileTimesheetExcelFiles, sortCompileResultsByPeriod } = require('../MVC/services/school/timesheetExcel/timesheetExcelCompilerService');
 const timesheetController = require('../MVC/controllers/school/timesheetController');
 const timesheetRoutes = require('../MVC/routes/timesheetRoutes');
@@ -165,6 +170,15 @@ test('compileTimesheetExcelFiles includes detailed partial period warnings', asy
   assert.equal(result.status, 'ok');
   assert.equal(result.matchStatus, 'exact');
   assert.equal(result.warnings.length, 0);
+});
+
+test('collectAvailablePeriodYears includes every calendar year a period spans', () => {
+  const periods = [
+    { id: 'A', startDate: '2025-12-15', endDate: '2026-01-15' },
+    { id: 'B', startDate: '2026-12-16', endDate: '2027-01-15' },
+    { id: 'C', startDate: '2027-06-01', endDate: '2027-06-15' }
+  ];
+  assert.deepEqual(collectAvailablePeriodYears(periods), ['2027', '2026', '2025']);
 });
 
 test('filterPeriodsForYear limits periods to selected year', () => {

@@ -1024,6 +1024,35 @@ function filterSessionsInEnrollmentWindow(sessions = [], startDate = '', endDate
   });
 }
 
+function filterSessionsForStudentAttendanceConflict(sessions = [], {
+  startDate = '',
+  endDate = '',
+  attendableSessionIds = [],
+  excludedSessionIds = []
+} = {}) {
+  const attendSet = new Set(sanitizePlannedNaSessionIds(attendableSessionIds));
+  const explicitExcluded = new Set(sanitizePlannedNaSessionIds(excludedSessionIds));
+  let excludedSet = explicitExcluded;
+  if (!excludedSet.size && attendSet.size > 0) {
+    computeOneOnOneExcludedSessionIds({
+      sessions,
+      startDate,
+      endDate,
+      activeSessionIds: [...attendSet]
+    }).forEach((sessionId) => excludedSet.add(sessionId));
+  }
+  if (!attendSet.size && !excludedSet.size) {
+    return Array.isArray(sessions) ? sessions.slice() : [];
+  }
+  return (Array.isArray(sessions) ? sessions : []).filter((session) => {
+    const sessionId = getSessionId(session);
+    if (!sessionId) return false;
+    if (excludedSet.has(sessionId)) return false;
+    if (attendSet.size > 0) return attendSet.has(sessionId);
+    return true;
+  });
+}
+
 function computeOneOnOneExcludedSessionIds({
   sessions = [],
   startDate = '',
@@ -1603,6 +1632,7 @@ module.exports = {
   reconcileOneOnOneSiblingSessionMarks,
   removePersonFromExcludedSessionRosters,
   filterSessionsInEnrollmentWindow,
+  filterSessionsForStudentAttendanceConflict,
   computeOneOnOneExcludedSessionIds,
   purgePersonFromEnrollmentWindowRosters,
   sanitizePlannedNaSessionIds,

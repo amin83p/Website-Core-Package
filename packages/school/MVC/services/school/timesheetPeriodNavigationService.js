@@ -1,16 +1,14 @@
 'use strict';
 
-const { resolvePeriodStartYearToken } = require('./timesheetExcel/timesheetPeriodMatchService');
+const { filterPeriodsForYear } = require('./timesheetExcel/timesheetPeriodMatchService');
 
 function cleanId(value) {
   return String(value ?? '').trim();
 }
 
-function filterPeriodsForNavigationYear(periods = [], year = '', fallbackYear = '') {
+function filterPeriodsForNavigationYear(periods = [], year = '') {
   const yearToken = String(year || '').trim();
-  return (Array.isArray(periods) ? periods : [])
-    .filter((row) => resolvePeriodStartYearToken(row, fallbackYear || yearToken) === yearToken)
-    .sort((a, b) => String(a?.startDate || '').localeCompare(String(b?.startDate || '')));
+  return filterPeriodsForYear(periods, yearToken);
 }
 
 function resolveAdjacentPeriods({
@@ -19,7 +17,7 @@ function resolveAdjacentPeriods({
   year = '',
   fallbackYear = ''
 } = {}) {
-  const yearPeriods = filterPeriodsForNavigationYear(periods, year, fallbackYear);
+  const yearPeriods = filterPeriodsForNavigationYear(periods, year);
   const currentId = cleanId(currentPeriodId);
   const currentIndex = yearPeriods.findIndex((row) => cleanId(row?.id) === currentId);
   if (currentIndex < 0) {

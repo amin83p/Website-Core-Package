@@ -799,6 +799,17 @@ async function detectStudentScheduleConflicts({
         const eventEnd = normalizeClockTime(event?.end || event?.endTime);
         if (eventDate !== date || !clockWindowsOverlap(startTime, endTime, eventStart, eventEnd)) return;
 
+        if (String(event?.eventType || '').trim() === 'class_session') {
+          if (event?.viewerExpectedOnSession === false) return;
+          const entryPersonId = toPublicId(entry?.personId);
+          if (
+            event?.viewerExpectedOnSession === undefined
+            && event?.hasExpectedEnrollment === false
+            && entryPersonId
+            && idsEqual(event?.soloStudentPersonId, entryPersonId)
+          ) return;
+        }
+
         const eventClassId = toPublicId(event?.classId || event?.sourceClassId || '');
         if (normalizedClassId && eventClassId && idsEqual(eventClassId, normalizedClassId)) return;
         if (eventClassId && excludedClassIds.some((excludedId) => idsEqual(eventClassId, excludedId))) return;
@@ -807,6 +818,7 @@ async function detectStudentScheduleConflicts({
         conflicts.push({
           sessionIndex,
           date,
+          proposedTime: `${startTime} - ${endTime}`,
           teacherName: entry.name || entry.personId,
           conflictClass: label,
           existTime: `${eventStart} - ${eventEnd}`,
@@ -958,13 +970,21 @@ async function evaluateMasterScheduleStagedSessionConflicts({
   };
 }
 
+function formatScheduleConflictSummaryLine(conflict = {}) {
+  const date = normalizeDateOnlyValue(conflict?.date);
+  const proposedTime = String(conflict?.proposedTime || '').trim();
+  const existTime = String(conflict?.existTime || '').trim();
+  const conflictClass = String(conflict?.conflictClass || 'another session').trim();
+  const proposedLabel = proposedTime ? `New session ${proposedTime}` : 'New session';
+  const existingLabel = existTime ? `${conflictClass} (${existTime})` : conflictClass;
+  return date ? `${date}: ${proposedLabel} conflicts with ${existingLabel}` : `${proposedLabel} conflicts with ${existingLabel}`;
+}
+
 function buildConflictBlockingMessage(conflicts = []) {
   if (!Array.isArray(conflicts) || !conflicts.length) return '';
-  const lines = conflicts.slice(0, 5).map((c) =>
-    `${c.date}: ${c.teacherName} overlaps ${c.conflictClass} (${c.existTime})`
-  );
+  const lines = conflicts.slice(0, 5).map((row) => formatScheduleConflictSummaryLine(row));
   const suffix = conflicts.length > 5 ? ` (+${conflicts.length - 5} more)` : '';
-  return `Scheduling conflicts detected. Resolve the session overlaps before saving. ${lines.join(' | ')}${suffix}`;
+  return `Scheduling conflicts detected. Resolve the overlaps before saving. ${lines.join(' | ')}${suffix}`;
 }
 
 const TEACHER_CONFLICT_TYPES = new Set([
@@ -1095,6 +1115,7 @@ module.exports = {
   resolveDeliveryPersonDisplayName,
   buildEnrollmentGapConflictReview,
   buildConflictBlockingMessage,
+  formatScheduleConflictSummaryLine,
   buildTeacherIdentityLookup,
   resolveTeacherPersonId,
   resolveSessionTeacherId,

@@ -404,6 +404,20 @@ test('resolveDefaultTeacherFromClass keeps the instructor name when primaryTeach
   assert.equal(teacher.teacherName, 'Ella');
 });
 
+test('filterSessionsForStudentAttendanceConflict keeps only attendable session ids', () => {
+  const sessions = [
+    { sessionId: 'MON', date: '2026-01-05', startTime: '09:00', endTime: '12:00' },
+    { sessionId: 'TUE', date: '2026-01-06', startTime: '09:00', endTime: '12:00' },
+    { sessionId: 'FRI', date: '2026-01-09', startTime: '09:00', endTime: '12:00' }
+  ];
+  const filtered = alignmentService.filterSessionsForStudentAttendanceConflict(sessions, {
+    startDate: '2026-01-01',
+    endDate: '2026-01-31',
+    attendableSessionIds: ['MON', 'FRI']
+  });
+  assert.deepEqual(filtered.map((row) => row.sessionId), ['MON', 'FRI']);
+});
+
 test('applyCanonicalTeacherNames uses the preferred person name and fills a missing teacher', () => {
   const { applyCanonicalTeacherNames } = require('../MVC/services/school/schoolPersonAccessService');
   const classData = {

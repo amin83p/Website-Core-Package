@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 
 const schoolDataService = require('../MVC/services/school/schoolDataService');
 const schoolDependencyService = require('../MVC/services/school/schoolDependencyService');
+const activityEntryIdService = require('../MVC/services/school/activityEntryIdService');
 const activityService = require('../MVC/services/school/activityService');
 
 test('collectTimesheetSourceRefs attributes activity entry refs to the submitting teacher', () => {
@@ -135,6 +136,90 @@ test('entryHasTimesheetLockedAssignee detects locked assignee rows', () => {
   const entry = buildLockedEntryFixture();
   assert.equal(activityService.entryHasTimesheetLockedAssignee(entry), true);
   assert.deepEqual([...activityService.getEntryLockedAssigneeIds(entry)], ['TEACHER/A']);
+});
+
+test('mergeMissingLockedAssignees restores timesheet-locked rows dropped from payload', () => {
+  const existingEntry = {
+    entryId: 'ENT-705736-0013',
+    legacyEntryId: 'ENTRY-13',
+    title: 'Orientation',
+    assignees: [{
+      personId: '760360',
+      personName: 'Alex Morgan',
+      locked: true,
+      lockReason: 'timesheet_approved'
+    }]
+  };
+  const nextData = {
+    entries: [{
+      entryId: 'ENT-705736-0013',
+      legacyEntryId: 'ENTRY-13',
+      title: 'Orientation',
+      assignees: []
+    }]
+  };
+  const merged = activityService.mergeMissingLockedAssignees({ entries: [existingEntry] }, nextData);
+  assert.equal(merged.entries[0].assignees.length, 1);
+  assert.equal(merged.entries[0].assignees[0].personId, '760360');
+  assert.doesNotThrow(() => activityService.enforceActivityLockRules(
+    { entries: [existingEntry] },
+    merged
+  ));
+});
+
+test('enforceActivityLockRules names locked assignee and work session in removal error', () => {
+  const existingEntry = {
+    entryId: 'ENT-705736-0013',
+    legacyEntryId: 'ENTRY-13',
+    title: 'Orientation',
+    assignees: [{
+      personId: '760360',
+      personName: 'Alex Morgan',
+      locked: true,
+      lockReason: 'timesheet_approved'
+    }]
+  };
+  const nextData = {
+    entries: [{
+      entryId: 'ENT-705736-0013',
+      legacyEntryId: 'ENTRY-13',
+      title: 'Orientation',
+      assignees: []
+    }]
+  };
+  assert.throws(
+    () => activityService.enforceActivityLockRules({ entries: [existingEntry] }, nextData),
+  (error) => error.message.includes('Alex Morgan') && error.message.includes('Orientation')
+  );
+});
+
+test('enforceActivityLockRules allows noop save when legacy ENTRY ids migrate to ENT ids', () => {
+  const activityId = '705736';
+  const existingEntry = {
+    entryId: 'ENTRY-10',
+    date: '2026-01-15',
+    startTime: '09:00',
+    endTime: '10:00',
+    durationHours: 1,
+    status: 'posted',
+    locked: true,
+    lockReason: 'timesheet_approved',
+    lockedTimesheetId: 'TS-1',
+    assignees: [{
+      personId: 'TEACHER/A',
+      status: 'attended',
+      locked: true,
+      lockReason: 'timesheet_approved',
+      lockedTimesheetId: 'TS-1'
+    }]
+  };
+  const ensured = activityEntryIdService.ensureActivityEntryIds(activityId, [existingEntry]);
+  assert.ok(ensured.reassigned > 0);
+  assert.equal(ensured.entries[0].legacyEntryId, 'ENTRY-10');
+  assert.doesNotThrow(() => activityService.enforceActivityLockRules(
+    { entries: [existingEntry] },
+    { entries: ensured.entries }
+  ));
 });
 
 test('enforceActivityLockRules allows title location and notes when assignee is locked', () => {

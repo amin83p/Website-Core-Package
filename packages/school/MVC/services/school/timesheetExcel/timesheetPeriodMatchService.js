@@ -2,7 +2,10 @@
 
 function normalizeDate(value) {
   const token = String(value || '').trim();
-  return /^\d{4}-\d{2}-\d{2}$/.test(token) ? token : '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(token)) return token;
+  const parsed = Date.parse(token);
+  if (!Number.isFinite(parsed)) return '';
+  return new Date(parsed).toISOString().slice(0, 10);
 }
 
 function periodOverlaps(sourceStart, sourceEnd, periodStart, periodEnd) {
@@ -109,6 +112,33 @@ function buildPartialMatchNote({ kind, excelStart, excelEnd, period }) {
   return { matchNote, matchDetails };
 }
 
+function collectYearsTouchedByPeriod(period, fallbackYear = '') {
+  const startDate = normalizeDate(period?.startDate);
+  const endDate = normalizeDate(period?.endDate);
+  if (!startDate || !endDate) {
+    const token = resolvePeriodStartYearToken(period, fallbackYear);
+    return /^\d{4}$/.test(token) ? [token] : [];
+  }
+  const startYear = Number(startDate.slice(0, 4));
+  const endYear = Number(endDate.slice(0, 4));
+  if (!Number.isFinite(startYear) || !Number.isFinite(endYear)) return [];
+  const years = [];
+  for (let year = startYear; year <= endYear; year += 1) {
+    years.push(String(year));
+  }
+  return years;
+}
+
+function collectAvailablePeriodYears(periods = [], fallbackYear = '') {
+  const years = new Set();
+  (Array.isArray(periods) ? periods : []).forEach((period) => {
+    collectYearsTouchedByPeriod(period, fallbackYear).forEach((year) => {
+      years.add(year);
+    });
+  });
+  return [...years].sort((a, b) => Number(b) - Number(a));
+}
+
 function filterPeriodsForYear(periods = [], year) {
   const yearToken = String(year || '').trim();
   if (!/^\d{4}$/.test(yearToken)) return [];
@@ -210,6 +240,8 @@ function shapeMatchedPeriod(period, matchStatus, matchNote) {
 }
 
 module.exports = {
+  collectAvailablePeriodYears,
+  collectYearsTouchedByPeriod,
   filterPeriodsForYear,
   matchTimesheetPeriod,
   resolvePeriodStartYearToken

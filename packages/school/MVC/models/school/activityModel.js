@@ -484,7 +484,10 @@ async function updateActivity(id, payload) {
       });
     };
     const mergedEntries = (Array.isArray(sanitized.entries) ? sanitized.entries : []).map((entry) => {
-      const prior = existingEntries.get(String(entry.entryId));
+      let prior = existingEntries.get(String(entry.entryId));
+      if (!prior && entry.legacyEntryId) {
+        prior = existingEntries.get(String(entry.legacyEntryId));
+      }
       if (!prior) return entry;
       const assignees = mergeAssigneeLocks(entry.assignees, prior.assignees);
       if (prior.locked !== true) return { ...entry, assignees };

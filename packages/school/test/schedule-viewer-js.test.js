@@ -49,6 +49,23 @@ test('masterScheduleViewer.js reads bootstrap config and avoids inline secrets',
   assert.match(core, /MasterScheduleViewerStaging\.install/);
 });
 
+test('master schedule validates toolbar dates on load', () => {
+  const core = read('public/scripts/masterScheduleViewer.js');
+  assert.match(core, /validateScheduleToolbarDateFields/);
+  assert.match(core, /ensureScheduleToolbarDatesValidForLoad/);
+  assert.match(core, /loadSchedulePerson[\s\S]*ensureScheduleToolbarDatesValidForLoad/);
+  assert.match(core, /loadAllSchedulePeople[\s\S]*ensureScheduleToolbarDatesValidForLoad/);
+  assert.match(core, /handleScheduleToolbarDateFieldChange/);
+  assert.match(core, /isScheduleToolbarDateFieldFocused/);
+  assert.match(core, /sch_startDate[\s\S]*change[\s\S]*handleScheduleToolbarDateFieldChange/);
+  const changeHandler = core.slice(
+    core.indexOf('function handleScheduleToolbarDateFieldChange'),
+    core.indexOf('function applyScheduleDateRange')
+  );
+  assert.doesNotMatch(changeHandler, /refreshScheduleActiveView/);
+  assert.doesNotMatch(changeHandler, /clearLoadedSchedules/);
+});
+
 test('masterScheduleViewerStaging.js exports install hook', () => {
   const staging = read('public/scripts/masterScheduleViewerStaging.js');
   assert.match(staging, /MasterScheduleViewerStaging/);

@@ -1945,15 +1945,39 @@
       return true;
     }
 
+    function buildEnrollmentPreflightBlockerHtml(preflight) {
+      const blockers = Array.isArray(preflight?.blockers) ? preflight.blockers : [];
+      if (!blockers.length) {
+        return 'Enrollment cannot proceed until the listed issues are resolved.';
+      }
+      const rows = blockers.map((row) => {
+        const message = clean(row?.message);
+        if (!message) return '';
+        const code = clean(row?.code).toLowerCase();
+        if (code === 'session_conflict') {
+          return (
+            `<li class="mb-2"><span class="badge text-bg-danger me-1">Schedule</span> `
+            + `${escapeHtml(message)}</li>`
+          );
+        }
+        return `<li class="mb-2">${escapeHtml(message)}</li>`;
+      }).filter(Boolean);
+      return (
+        '<div class="text-start">'
+        + '<p class="mb-2">Enrollment checks only sessions the student is expected to attend (N/A sessions are ignored when you have selected attendable sessions).</p>'
+        + `<ul class="mb-0 ps-3">${rows.join('')}</ul>`
+        + '</div>'
+      );
+    }
+
     async function ensureEnrollmentPreflightAllowsExecute(classId, enginePayload, { silent = false } = {}) {
       const preflight = await postRollingEnrollmentPreflight(classId, enginePayload);
       if (!preflight) return false;
       if (!preflight.ok) {
-        const blockerMsg = (Array.isArray(preflight.blockers) ? preflight.blockers : [])
-          .map((row) => clean(row?.message))
-          .filter(Boolean)
-          .join('\n') || 'Enrollment cannot proceed until the listed issues are resolved.';
-        if (!silent) await deps.uiAlert?.(blockerMsg, 'Cannot enroll yet', { icon: 'warning' });
+        const blockerHtml = buildEnrollmentPreflightBlockerHtml(preflight);
+        if (!silent) {
+          await deps.uiAlert?.(blockerHtml, 'Cannot enroll yet', { icon: 'warning', html: true, size: 'lg' });
+        }
         return false;
       }
       if (!silent && !await confirmEnrollmentPreflightWarnings(preflight)) return false;

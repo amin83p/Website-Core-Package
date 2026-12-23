@@ -694,12 +694,24 @@ document.addEventListener('DOMContentLoaded', function () {
     return new Set(fallback);
   }
 
+  function getActivityScopeLockedAssigneeSet() {
+    const locked = new Set();
+    entries.forEach(function (entry) {
+      (Array.isArray(entry?.assignees) ? entry.assignees : []).forEach(function (assignee) {
+        const personId = String(assignee?.personId || '').trim();
+        if (personId && isAssigneeTimesheetLocked(assignee)) locked.add(personId);
+      });
+    });
+    return locked;
+  }
+
   function getActivityLevelEffectiveAllowedSet() {
     const excludedSet = new Set(normalizePersonIdList(activityExcludedPersonIds));
+    const lockedAssigneeIds = Array.from(getActivityScopeLockedAssigneeSet());
     if (getVisibilityScopeValue() === 'individual') {
       const allowedSource = normalizePersonIdList(activityAllowedPersonIds);
       const fallbackIds = allowedSource.length ? [] : Array.from(getActivityScopeAssigneeFallbackSet());
-      return new Set([].concat(allowedSource, fallbackIds).filter(function (personId) {
+      return new Set([].concat(allowedSource, fallbackIds, lockedAssigneeIds).filter(function (personId) {
         return personId && !excludedSet.has(personId);
       }));
     }
@@ -1221,6 +1233,7 @@ document.addEventListener('DOMContentLoaded', function () {
       entry.assignees = (Array.isArray(entry.assignees) ? entry.assignees : []).filter(function (assignee) {
         const personId = String(assignee?.personId || '').trim();
         if (!personId || excludedSet.has(personId)) return false;
+        if (isAssigneeTimesheetLocked(assignee)) return true;
         return isPersonAllowedByScope(personId, entryIndex);
       });
     });
@@ -2403,7 +2416,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
     entries.forEach(function (entry, entryIndex) {
       entry.assignees = (Array.isArray(entry.assignees) ? entry.assignees : []).filter(function (assignee) {
-        return isPersonAllowedByScope(assignee?.personId, entryIndex);
+        return isAssigneeTimesheetLocked(assignee) || isPersonAllowedByScope(assignee?.personId, entryIndex);
       });
       entry.excludedPersonIds = normalizePersonIdList(entry.excludedPersonIds || []).filter(function (personId) {
         return getActivityLevelEffectiveAllowedSet().has(personId);

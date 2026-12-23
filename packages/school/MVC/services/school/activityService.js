@@ -663,6 +663,66 @@ async function getActivity(id, reqUser, accessContext = {}) {
   return enrichActivityAttendeeNames(enrichActivity(activity, lookups), reqUser);
 }
 
+function buildActivityEntryIdPresenceSet(entries = []) {
+  const ids = new Set();
+  (Array.isArray(entries) ? entries : []).forEach((entry) => {
+    const entryId = normalizeId(entry?.entryId);
+    if (entryId) ids.add(entryId);
+    const legacyEntryId = normalizeId(entry?.legacyEntryId);
+    if (legacyEntryId) ids.add(legacyEntryId);
+  });
+  return ids;
+}
+
+function resolveExistingActivityEntry(existingEntries, nextEntry) {
+  if (!existingEntries || !nextEntry) return null;
+  const entryId = normalizeId(nextEntry.entryId);
+  if (entryId && existingEntries.has(entryId)) {
+    return existingEntries.get(entryId);
+  }
+  const legacyEntryId = normalizeId(nextEntry.legacyEntryId);
+  if (legacyEntryId && existingEntries.has(legacyEntryId)) {
+    return existingEntries.get(legacyEntryId);
+  }
+  return null;
+}
+
+function formatWorkSessionLabel(entry = {}, prior = {}) {
+  const title = String(entry?.title || prior?.title || '').trim();
+  if (title) return `"${title}"`;
+  const legacyId = normalizeId(entry?.legacyEntryId || prior?.legacyEntryId);
+  if (legacyId) return legacyId;
+  return normalizeId(entry?.entryId || prior?.entryId) || 'this work session';
+}
+
+function formatAssigneeLockLabel(personId, assigneeRow = {}) {
+  const name = String(assigneeRow?.personName || assigneeRow?.displayName || '').trim();
+  if (name && normalizeId(name) !== normalizeId(personId)) return name;
+  if (name) return name;
+  return 'An assigned person';
+}
+
+function mergeMissingLockedAssignees(existing = {}, nextData = {}) {
+  const existingEntries = new Map(
+    (Array.isArray(existing.entries) ? existing.entries : []).map((entry) => [normalizeId(entry.entryId), entry])
+  );
+  const entries = (Array.isArray(nextData.entries) ? nextData.entries : []).map((entry) => {
+    const prior = resolveExistingActivityEntry(existingEntries, entry);
+    if (!prior) return entry;
+    const nextAssignees = normalizeActivityAssigneeRows(entry.assignees);
+    const nextByPerson = new Map(nextAssignees.map((row) => [normalizeId(row.personId), row]));
+    const merged = [...nextAssignees];
+    normalizeActivityAssigneeRows(prior.assignees).forEach((priorRow) => {
+      if (!isAssigneeTimesheetLocked(priorRow)) return;
+      const personId = normalizeId(priorRow.personId);
+      if (!personId || nextByPerson.has(personId)) return;
+      merged.push({ ...priorRow });
+    });
+    return { ...entry, assignees: merged };
+  });
+  return { ...nextData, entries };
+}
+
 function preserveActivityLockMetadata(existing = {}, nextData = {}) {
   const existingEntries = new Map(
     (Array.isArray(existing.entries) ? existing.entries : []).map((entry) => [normalizeId(entry.entryId), entry])
@@ -687,7 +747,7 @@ function preserveActivityLockMetadata(existing = {}, nextData = {}) {
     });
   };
   const entries = (Array.isArray(nextData.entries) ? nextData.entries : []).map((entry) => {
-    const prior = existingEntries.get(normalizeId(entry.entryId));
+    const prior = resolveExistingActivityEntry(existingEntries, entry);
     if (!prior) return entry;
     const assignees = mergeAssigneeLocks(entry.assignees, prior.assignees);
     if (!schoolDependencyService.isActivityEntryTimesheetLocked(prior)) {
@@ -728,13 +788,13 @@ function enforceActivityLockRules(existing = {}, nextData = {}) {
   const existingEntries = new Map(
     (Array.isArray(existing.entries) ? existing.entries : []).map((entry) => [normalizeId(entry.entryId), entry])
   );
-  const nextIds = new Set((Array.isArray(nextData.entries) ? nextData.entries : []).map((entry) => normalizeId(entry.entryId)));
+  const nextIds = buildActivityEntryIdPresenceSet(nextData.entries);
   for (const [entryId, prior] of existingEntries.entries()) {
     if (nextIds.has(entryId)) continue;
     const entryLocked = schoolDependencyService.isActivityEntryTimesheetLocked(prior)
       && String(prior.lockReason || '') === 'timesheet_approved';
     if (entryLocked || entryHasTimesheetLockedAssignee(prior)) {
-      throw new Error(`Work session ${entryId} is locked by an approved timesheet and cannot be removed.`);
+      throw new Error(`Work session ${formatWorkSessionLabel({}, prior)} is locked by an approved timesheet and cannot be removed.`);
     }
   }
   const parentFields = ['title', 'categoryId', 'departmentId', 'paid', 'visibilityScope', 'allowedPersonIds', 'excludedPersonIds', 'status'];
@@ -755,7 +815,7 @@ function enforceActivityLockRules(existing = {}, nextData = {}) {
     });
   }
   (Array.isArray(nextData.entries) ? nextData.entries : []).forEach((entry) => {
-    const prior = existingEntries.get(normalizeId(entry.entryId));
+    const prior = resolveExistingActivityEntry(existingEntries, entry);
     if (!prior) return;
     const structuralFields = ['date', 'startTime', 'endTime', 'durationHours', 'status'];
     const structuralChanged = structuralFields.some((field) => String(prior[field] ?? '') !== String(entry[field] ?? ''));
@@ -793,14 +853,15 @@ function enforceActivityLockRules(existing = {}, nextData = {}) {
     if (!hasLockedAssignee && !entryTimesheetLocked) return;
 
     if (structuralChanged) {
-      throw new Error(`Work session ${entry.entryId} is locked by an approved timesheet and cannot be modified.`);
+      throw new Error(`Work session ${formatWorkSessionLabel(entry, prior)} is locked by an approved timesheet and cannot be modified.`);
     }
 
     const lockedAssigneeIds = getEntryLockedAssigneeIds(prior);
     const nextPersonIds = new Set(nextAssignees.map((row) => normalizeId(row.personId)).filter(Boolean));
     for (const lockedId of lockedAssigneeIds) {
       if (!nextPersonIds.has(lockedId)) {
-        throw new Error(`Assignee ${lockedId} is locked by an approved timesheet and cannot be removed from work session ${entry.entryId}.`);
+        const priorRow = priorAssignees.find((row) => normalizeId(row.personId) === lockedId) || {};
+        throw new Error(`${formatAssigneeLockLabel(lockedId, priorRow)} is locked by an approved timesheet and cannot be removed from work session ${formatWorkSessionLabel(entry, prior)}.`);
       }
     }
   });
@@ -865,9 +926,15 @@ async function saveActivity(payload = {}, reqUser) {
     if (invalidAssignees.length) {
       throw new Error('Assigned people include unknown school identities. Please refresh and reselect.');
     }
-    const blockedAssignees = assignees.filter((assignee) => !effectiveEntryAllowedSet.has(assignee.personId));
+    const blockedAssignees = assignees.filter((assignee) => {
+      if (isAssigneeTimesheetLocked(assignee)) return false;
+      return !effectiveEntryAllowedSet.has(assignee.personId);
+    });
     if (blockedAssignees.length) {
-      const blockedName = blockedAssignees[0]?.personName || blockedAssignees[0]?.personId || 'Selected person';
+      const blockedName = formatAssigneeLockLabel(
+        blockedAssignees[0]?.personId,
+        blockedAssignees[0]
+      );
       throw new Error(`Assigned person "${blockedName}" is excluded from this activity scope/session.`);
     }
     return {
@@ -880,7 +947,7 @@ async function saveActivity(payload = {}, reqUser) {
   const totalDurationHours = Number(validatedEntries.reduce((sum, entry) => {
     return sum + (Number(entry.durationHours) || 0);
   }, 0).toFixed(2));
-  const normalizedData = {
+  let normalizedData = {
     ...normalized,
     allowedPersonIds: persistedAllowedPersonIds,
     excludedPersonIds: [...activityExcludedSet],
@@ -905,6 +972,7 @@ async function saveActivity(payload = {}, reqUser) {
   if (payload.id) {
     const existing = await schoolDataService.getDataById('activities', payload.id, reqUser);
     if (existing) {
+      normalizedData = mergeMissingLockedAssignees(existing, normalizedData);
       enforceScopePersonRules(existing, normalizedData);
       enforceActivityLockRules(existing, normalizedData);
       const lockedData = preserveActivityLockMetadata(existing, normalizedData);
@@ -1658,6 +1726,7 @@ module.exports = {
   dedupeStatHolidayActivitySessionsForPerson,
   isAssigneeEligibleForTimesheet,
   enforceActivityLockRules,
+  mergeMissingLockedAssignees,
   listOrphanActivityTimesheetLocks,
   forceUnlockActivityWorkSessionTimesheetLocks,
   buildAssigneeLockDisplayKey,
