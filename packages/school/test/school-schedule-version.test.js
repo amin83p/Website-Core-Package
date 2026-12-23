@@ -72,6 +72,17 @@ test('personSchedule wires smart schedule polling without auto-reload on fingerp
   assert.match(source, /localMutationGraceUntil/);
   const patchBlock = source.slice(source.indexOf('function patchScheduleEventInState'), source.indexOf('function buildSavedClassSessionStateKey'));
   assert.doesNotMatch(patchBlock, /remoteUpdatePending\s*=\s*true/);
+
+  assert.match(source, /function isScheduleRemoteUpdatePromptBlocked/);
+  assert.match(source, /function buildScheduleVersionQuery\(person\)[\s\S]*?getSchedulePersonFetchRange/);
+  const versionQueryFn = source.match(/function buildScheduleVersionQuery\(person\)\s*\{[\s\S]*?\n    \}/);
+  assert.ok(versionQueryFn, 'buildScheduleVersionQuery should be defined');
+  assert.doesNotMatch(versionQueryFn[0], /const range = getScheduleRange\(\)/);
+  assert.match(pollFn[0], /isScheduleRemoteUpdatePromptBlocked/);
+  const promptFn = source.match(/async function promptScheduleRemoteUpdateIfNeeded\(\)\s*\{[\s\S]*?\n    \}/);
+  assert.ok(promptFn, 'promptScheduleRemoteUpdateIfNeeded should be defined');
+  assert.match(promptFn[0], /isScheduleRemoteUpdatePromptBlocked/);
+  assert.match(source, /hidden\.bs\.modal[\s\S]*?promptScheduleRemoteUpdateIfNeeded/);
 });
 
 test('personSchedule uses window.showMessageModal for uiAlert and uiConfirm without native confirm', () => {

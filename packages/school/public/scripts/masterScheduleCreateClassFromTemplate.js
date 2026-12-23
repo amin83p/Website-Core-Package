@@ -51,33 +51,42 @@
       return token ? token.charAt(0).toUpperCase() + token.slice(1) : '';
     }
 
+    function buildClassPickerPresentation(item) {
+      const titleApi = global.ScheduleClassPickerTitleDisplay;
+      if (titleApi && typeof titleApi.buildClassPickerItemView === 'function') {
+        return titleApi.buildClassPickerItemView(item, { escapeHtml });
+      }
+      const rawTitle = clean(item.title || item.id);
+      return {
+        rawTitle,
+        displayTitle: rawTitle,
+        badgesHtml: '',
+        searchText: [item.title, item.code, item.id, item.programName, item.termLabel, item.departmentName]
+          .map((value) => clean(value))
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+      };
+    }
+
     function renderScheduleClassPickerItem(item) {
-      const title = escapeHtml(item.title || item.id);
-      const code = clean(item.code);
+      const view = buildClassPickerPresentation(item);
+      const titleAttr = escapeHtml(view.rawTitle || item.title || item.id);
+      const displayTitle = escapeHtml(view.displayTitle || view.rawTitle || item.id);
       const program = clean(item.programName);
       const term = clean(item.termLabel);
       const dept = clean(item.departmentName);
-      const mode = formatScheduleClassPickerMode(item.registrationMode);
       const metaBits = [program, term, dept].filter(Boolean);
       const metaLine = metaBits.join(' · ');
-      const searchBits = [item.title, item.code, item.id, program, term, dept, mode]
-        .map((value) => clean(value))
-        .filter(Boolean);
-      const chips = [];
-      if (code) chips.push(`<span class="schedule-class-picker-chip">${escapeHtml(code)}</span>`);
-      if (mode) chips.push(`<span class="schedule-class-picker-chip">${escapeHtml(mode)}</span>`);
       return `<button type="button" class="schedule-class-picker-item" role="option"
         data-class-id="${escapeHtml(item.id)}"
-        data-class-title="${title}"
-        data-search="${escapeHtml(searchBits.join(' ').toLowerCase())}">
+        data-class-title="${titleAttr}"
+        data-search="${escapeHtml(view.searchText)}">
         <span class="schedule-class-picker-item-icon" aria-hidden="true"><i class="bi bi-easel-fill"></i></span>
         <span class="schedule-class-picker-item-main">
-          <span class="schedule-class-picker-item-title d-block">${title}</span>
+          <span class="schedule-class-picker-item-title d-block">${displayTitle}</span>
           ${metaLine ? `<span class="schedule-class-picker-item-meta d-block">${escapeHtml(metaLine)}</span>` : ''}
-          <span class="schedule-class-picker-item-foot">
-            ${chips.join('')}
-            <span class="schedule-class-picker-id">#${escapeHtml(item.id)}</span>
-          </span>
+          ${view.badgesHtml ? `<div class="schedule-class-picker-item-foot">${view.badgesHtml}</div>` : ''}
         </span>
         <i class="bi bi-chevron-right schedule-class-picker-item-chevron" aria-hidden="true"></i>
       </button>`;

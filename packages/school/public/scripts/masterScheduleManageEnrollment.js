@@ -71,10 +71,15 @@
       return [...ids][0];
     }
 
-    function buildRollingEnrollmentEmbedUrl(classId) {
+    function buildRollingEnrollmentEmbedUrl(classId, options) {
       const id = clean(classId);
       if (!id) return '';
-      return `/school/classes/${encodeURIComponent(id)}/rolling-enrollment?${EMBED_QUERY}`;
+      const opts = options && typeof options === 'object' ? options : {};
+      let query = EMBED_QUERY;
+      if (opts.autoNewEnrollment === true) {
+        query += '&autoNewEnrollment=1';
+      }
+      return `/school/classes/${encodeURIComponent(id)}/rolling-enrollment?${query}`;
     }
 
     function setEmbedLoadingVisible(visible) {
@@ -90,18 +95,23 @@
       frame.removeAttribute('src');
     }
 
-    function openRollingEnrollmentEmbed(classId, title) {
-      const url = buildRollingEnrollmentEmbedUrl(classId);
+    function openRollingEnrollmentEmbed(classId, title, options) {
+      const opts = options && typeof options === 'object' ? options : {};
+      const url = buildRollingEnrollmentEmbedUrl(classId, opts);
       const modalEl = qs('scheduleRollingEnrollmentEmbedModal');
       const frame = qs('scheduleRollingEnrollmentEmbedFrame');
       const titleEl = qs('scheduleRollingEnrollmentEmbedModalLabel');
       if (!url || !modalEl || !frame) return Promise.resolve();
 
       if (titleEl) {
-        titleEl.textContent = clean(title) || 'Rolling enrollment';
+        const defaultTitle = opts.autoNewEnrollment === true ? 'Enroll Student' : 'Rolling enrollment';
+        titleEl.textContent = clean(title) || defaultTitle;
       }
 
-      const loadingToken = showLoading('Opening rolling enrollment…');
+      const loadingNote = opts.autoNewEnrollment === true
+        ? 'Opening new enrollment…'
+        : 'Opening rolling enrollment…';
+      const loadingToken = showLoading(loadingNote);
       setEmbedLoadingVisible(true);
       clearEmbedFrame();
 
@@ -195,6 +205,10 @@
 
     bindOnce();
     deps.bindManageEnrollmentRail?.(openManageFlow);
+
+    global.openMasterScheduleRollingEnrollmentEmbed = (classId, embedTitle, embedOptions) => {
+      return openRollingEnrollmentEmbed(classId, embedTitle, embedOptions);
+    };
   }
 
   global.installMasterScheduleManageEnrollment = installMasterScheduleManageEnrollment;

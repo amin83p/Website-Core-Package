@@ -546,41 +546,56 @@
             });
         }
 
+        function buildClassPickerPresentation(item, pickerRenderOptions = {}) {
+            const requiredProgramId = String(pickerRenderOptions.requiredProgramId || '').trim();
+            const selectable = classPickerItemHasRequiredProgram(item, requiredProgramId);
+            const titleApi = global.ScheduleClassPickerTitleDisplay;
+            if (titleApi && typeof titleApi.buildClassPickerItemView === 'function') {
+                return {
+                    selectable,
+                    view: titleApi.buildClassPickerItemView(item, {
+                        escapeHtml: deps.escapeHtml,
+                        warnProgramMismatch: !selectable && Boolean(requiredProgramId)
+                    })
+                };
+            }
+            const rawTitle = String(item.title || item.id || '').trim();
+            return {
+                selectable,
+                view: {
+                    rawTitle,
+                    displayTitle: rawTitle,
+                    badgesHtml: '',
+                    searchText: [item.title, item.code, item.id, item.programName, item.termLabel, item.departmentName]
+                        .map((value) => String(value || '').trim())
+                        .filter(Boolean)
+                        .join(' ')
+                        .toLowerCase()
+                }
+            };
+        }
+
         function renderScheduleClassPickerItem(item, pickerRenderOptions = {}) {
-            const title = deps.escapeHtml(item.title || item.id);
-            const code = String(item.code || '').trim();
+            const { selectable, view } = buildClassPickerPresentation(item, pickerRenderOptions);
+            const titleAttr = deps.escapeHtml(view.rawTitle || item.title || item.id);
+            const displayTitle = deps.escapeHtml(view.displayTitle || view.rawTitle || item.id);
             const program = String(item.programName || '').trim();
             const term = String(item.termLabel || '').trim();
             const dept = String(item.departmentName || '').trim();
-            const mode = formatScheduleClassPickerMode(item.registrationMode);
-            const requiredProgramId = String(pickerRenderOptions.requiredProgramId || '').trim();
-            const selectable = classPickerItemHasRequiredProgram(item, requiredProgramId);
             const metaBits = [program, term, dept].filter(Boolean);
             const metaLine = metaBits.join(' · ');
-            const searchBits = [item.title, item.code, item.id, program, term, dept, mode]
-                .map((value) => String(value || '').trim())
-                .filter(Boolean);
-            const chips = [];
-            if (code) chips.push(`<span class="schedule-class-picker-chip">${deps.escapeHtml(code)}</span>`);
-            if (mode) chips.push(`<span class="schedule-class-picker-chip">${deps.escapeHtml(mode)}</span>`);
-            if (!selectable && requiredProgramId) {
-                chips.push('<span class="schedule-class-picker-chip schedule-class-picker-chip--muted">Program not on class</span>');
-            }
             const disabledClass = selectable ? '' : ' schedule-class-picker-item--disabled';
             const disabledAttrs = selectable ? '' : ' disabled aria-disabled="true" data-selectable="0"';
             return `<button type="button" class="schedule-class-picker-item${disabledClass}" role="option"
               data-class-id="${deps.escapeHtml(item.id)}"
-              data-class-title="${title}"
+              data-class-title="${titleAttr}"
               data-selectable="${selectable ? '1' : '0'}"
-              data-search="${deps.escapeHtml(searchBits.join(' ').toLowerCase())}"${disabledAttrs}>
+              data-search="${deps.escapeHtml(view.searchText)}"${disabledAttrs}>
               <span class="schedule-class-picker-item-icon" aria-hidden="true"><i class="bi bi-easel-fill"></i></span>
               <span class="schedule-class-picker-item-main">
-                <span class="schedule-class-picker-item-title d-block">${title}</span>
+                <span class="schedule-class-picker-item-title d-block">${displayTitle}</span>
                 ${metaLine ? `<span class="schedule-class-picker-item-meta d-block">${deps.escapeHtml(metaLine)}</span>` : ''}
-                <span class="schedule-class-picker-item-foot">
-                  ${chips.join('')}
-                  <span class="schedule-class-picker-id">#${deps.escapeHtml(item.id)}</span>
-                </span>
+                ${view.badgesHtml ? `<div class="schedule-class-picker-item-foot">${view.badgesHtml}</div>` : ''}
               </span>
               <i class="bi bi-chevron-right schedule-class-picker-item-chevron" aria-hidden="true"></i>
             </button>`;

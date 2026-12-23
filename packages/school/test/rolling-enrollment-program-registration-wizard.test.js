@@ -67,14 +67,31 @@ test('wizard allows no-fee warning previews to continue to draft creation', () =
   assert.match(preview, /The academic registration will still be recorded/);
 });
 
-test('new enrollment student field supports type-to-search via generic picker', () => {
-  assert.match(viewSource, /id="inp_studentLabel"[^>]*placeholder="Type at least 2 characters to search students\.\.\."/);
+test('new enrollment student field uses inline directory search; picker opens from icon only', () => {
+  assert.match(viewSource, /id="inp_studentLabel"[^>]*placeholder="Type at least 3 characters to search by name or ID\.\.\."/);
   assert.doesNotMatch(viewSource, /id="inp_studentLabel"[^>]*readonly/);
-  assert.match(viewSource, /function clearSelectedStudentForSearch\(\)/);
-  assert.match(viewSource, /function isGenericPickerOpen\(\)/);
+  assert.match(viewSource, /id="rollEnrollStudentSuggestList"/);
+  assert.match(viewSource, /studentDirectoryTypeahead\.js/);
+  assert.match(viewSource, /function applyEnrollmentStudentSelection\(/);
+  assert.match(viewSource, /initRollEnrollStudentTypeahead/);
   assert.match(viewSource, /function pickStudent\(initialSearchTerm = ''\)/);
-  assert.match(viewSource, /initialSearchTerm: term/);
-  assert.match(viewSource, /if \(isGenericPickerOpen\(\)\) return/);
-  assert.match(viewSource, /clearSelectedStudentForSearch\(\)/);
-  assert.match(viewSource, /addEnrollmentModalEl\?\.addEventListener\('shown\.bs\.modal'/);
+  assert.match(viewSource, /qs\('btn_pickStudent'\).*pickStudent/);
+  assert.doesNotMatch(viewSource, /pickStudent\(value\)/);
+  assert.match(viewSource, /StudentDirectoryTypeahead\.bind/);
+});
+
+test('group enrollment student field opens picker only (no typing)', () => {
+  assert.match(viewSource, /id="grp_studentLabel"[^>]*readonly/);
+  assert.match(viewSource, /Click to choose a student/);
+  assert.match(viewSource, /openGroupStudentPickerFromField/);
+  assert.match(viewSource, /grp_studentLabel.*addEventListener\('click'/);
+  assert.match(viewSource, /grp_studentLabel.*addEventListener\('focus'/);
+  assert.doesNotMatch(viewSource, /grp_studentLabel.*addEventListener\('input'/);
+});
+
+test('embedded schedule can deep-link into New Enrollment Period wizard', () => {
+  assert.match(viewSource, /function maybeOpenNewEnrollmentFromQueryParams/);
+  assert.match(viewSource, /autoNewEnrollment/);
+  assert.match(viewSource, /maybeOpenNewEnrollmentFromQueryParams\(\)/);
+  assert.match(viewSource, /openAddEnrollmentModal\(\)/);
 });

@@ -128,6 +128,45 @@
   #addEnrollmentPeriodModal .enroll-cap-hints-row .form-text {
     line-height: 1.35;
   }
+  #addEnrollmentPeriodModal .roll-enroll-student-search-wrap {
+    position: relative;
+  }
+  #addEnrollmentPeriodModal .roll-enroll-student-suggest-list {
+    position: absolute;
+    z-index: 30;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    max-height: 280px;
+    overflow: auto;
+    margin: 0;
+    padding: 0.35rem 0;
+    list-style: none;
+    border: 1px solid rgba(15, 23, 42, 0.12);
+    border-radius: 0.65rem;
+    background: #ffffff;
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.12);
+  }
+  #addEnrollmentPeriodModal .roll-enroll-student-suggest-list:empty {
+    display: none;
+  }
+  #addEnrollmentPeriodModal .roll-enroll-student-suggest-item {
+    display: block;
+    width: 100%;
+    border: 0;
+    background: transparent;
+    text-align: left;
+    padding: 0.55rem 0.85rem;
+    color: #0f172a;
+    cursor: pointer;
+  }
+  #addEnrollmentPeriodModal .roll-enroll-student-suggest-item:hover,
+  #addEnrollmentPeriodModal .roll-enroll-student-suggest-item.is-active {
+    background: rgba(2, 132, 199, 0.1);
+  }
+  #groupEnrollmentModal .roll-enroll-student-picker-field {
+    cursor: pointer;
+  }
   #addEnrollmentPeriodModal .gap-step-notice {
     display: inline-flex;
     align-items: center;
@@ -1296,12 +1335,13 @@
 
         <div id="enrollWizardStepForm">
           <input type="hidden" id="inp_studentId">
-          <div class="mb-2">
-            <label class="form-label">Student *</label>
+          <div class="mb-2 roll-enroll-student-search-wrap" data-student-directory-typeahead-wrap>
+            <label class="form-label" for="inp_studentLabel">Student *</label>
             <div class="input-group">
-              <input type="text" id="inp_studentLabel" class="form-control bg-white" placeholder="Type at least 2 characters to search students..." autocomplete="off">
-              <button type="button" class="btn btn-outline-primary" id="btn_pickStudent"><i class="bi bi-person-vcard"></i></button>
+              <input type="text" id="inp_studentLabel" class="form-control bg-white" placeholder="Type at least 3 characters to search by name or ID..." autocomplete="off" spellcheck="false" aria-autocomplete="list" aria-controls="rollEnrollStudentSuggestList" aria-expanded="false">
+              <button type="button" class="btn btn-outline-primary" id="btn_pickStudent" aria-label="Open student picker"><i class="bi bi-person-vcard"></i></button>
             </div>
+            <ul id="rollEnrollStudentSuggestList" class="roll-enroll-student-suggest-list" role="listbox" aria-label="Student search results"></ul>
           </div>
           <div class="mb-2" id="wrap_enrollmentRegistration">
             <label class="form-label" id="lbl_enrollmentRegistration">Program registration</label>
@@ -1633,7 +1673,7 @@
           <div class="mb-2">
             <label class="form-label" for="grp_studentLabel">Student *</label>
             <div class="input-group">
-              <input type="text" id="grp_studentLabel" class="form-control bg-white" placeholder="Type at least 2 characters to search students..." autocomplete="off">
+              <input type="text" id="grp_studentLabel" class="form-control bg-white roll-enroll-student-picker-field" placeholder="Click to choose a student..." autocomplete="off" readonly aria-readonly="true">
               <button type="button" class="btn btn-outline-primary" id="btn_pickGroupEntryStudent" aria-label="Pick student"><i class="bi bi-person-vcard"></i></button>
             </div>
           </div>
@@ -3011,6 +3051,7 @@
 <script src="/scripts/programRegistrationProgramPicker.js"></script>
 <script src="/scripts/programRegistrationShortcutClient.js"></script>
 <script src="/scripts/studentClaimNumbersManager.js"></script>
+<script src="/scripts/studentDirectoryTypeahead.js"></script>
 <div class="modal fade" id="studentConflictModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-lg modal-dialog-scrollable">
     <div class="modal-content">
@@ -3255,6 +3296,7 @@
   let draftReviewMode = 'create';
   let lastRollingEligibility = null;
   let rollingEnrollmentWorkspace = null;
+  let rollEnrollStudentTypeahead = null;
   let lastAlignmentResult = null;
   let pendingPlannedNaSessionIds = [];
   let pendingUnmarkSessionIds = [];
@@ -10829,8 +10871,40 @@
     return Boolean(modal && modal.classList.contains('show'));
   }
 
+  function clearRollEnrollStudentSuggestList() {
+    rollEnrollStudentTypeahead?.clearList?.();
+  }
+
+  function listElHasRollEnrollSuggestions() {
+    return Boolean(qs('rollEnrollStudentSuggestList')?.querySelector('.roll-enroll-student-suggest-item'));
+  }
+
+  function buildEnrollmentStudentLabelFromItem(item) {
+    const id = String(item?.id || '').trim();
+    const firstName = String(item?.firstName || item?.name?.first || '').trim();
+    const lastName = String(item?.lastName || item?.name?.last || '').trim();
+    let personName = [firstName, lastName].filter(Boolean).join(' ').trim();
+    if (!personName && typeof item?.name === 'string') {
+      personName = String(item.name || '').trim();
+    }
+    const studentNum = String(item?.studentNumber || item?.customStudentId || '').trim();
+    return studentNum ? `${personName} (${studentNum})` : (personName || id);
+  }
+
+  function applyEnrollmentStudentSelection(item) {
+    const id = String(item?.id || '').trim();
+    if (!id) return;
+    clearRollEnrollStudentSuggestList();
+    if (qs('inp_studentId')) qs('inp_studentId').value = id;
+    if (qs('inp_studentLabel')) qs('inp_studentLabel').value = buildEnrollmentStudentLabelFromItem(item);
+    refreshClaimNumberSelect('inp_claimNumber', id, '');
+    loadRollingEnrollmentWorkspace(id);
+    qs('inp_startDate')?.focus();
+  }
+
   function clearSelectedStudentForSearch() {
     if (qs('inp_studentId')) qs('inp_studentId').value = '';
+    clearRollEnrollStudentSuggestList();
     populateClaimNumberSelectOptions(qs('inp_claimNumber'), [], '');
     pendingEnrollmentCapSnapshot = null;
     lastRollingEligibility = null;
@@ -10839,12 +10913,27 @@
     updateSessionCountHint(null);
   }
 
+  function initRollEnrollStudentTypeahead() {
+    if (rollEnrollStudentTypeahead) return;
+    if (!window.StudentDirectoryTypeahead || typeof window.StudentDirectoryTypeahead.bind !== 'function') return;
+    const inputEl = qs('inp_studentLabel');
+    const listEl = qs('rollEnrollStudentSuggestList');
+    if (!inputEl || !listEl) return;
+    rollEnrollStudentTypeahead = window.StudentDirectoryTypeahead.bind({
+      inputEl,
+      listEl,
+      minChars: window.StudentDirectoryTypeahead.DEFAULT_MIN_CHARS || 3,
+      onPick: (row) => applyEnrollmentStudentSelection(row)
+    });
+  }
+
   function pickStudent(initialSearchTerm = '') {
     if (!window.GenericPicker || !window.GenericPickerPresets) {
       showMsg('Picker Unavailable', 'warning', 'Student picker is not loaded on this page.');
       return;
     }
     if (isGenericPickerOpen()) return;
+    clearRollEnrollStudentSuggestList();
     const term = String(initialSearchTerm || '').trim();
     GenericPicker.open(GenericPickerPresets.student({
       title: 'Select Student',
@@ -10856,23 +10945,20 @@
       onSelect: (selected) => {
         const item = Array.isArray(selected) ? selected[0] : selected;
         if (!item) return;
-        const id = String(item?.id || '').trim();
-        const firstName = String(item?.firstName || item?.name?.first || '').trim();
-        const lastName = String(item?.lastName || item?.name?.last || '').trim();
-        const personName = [firstName, lastName].filter(Boolean).join(' ').trim() || String(item?.name || '').trim();
-        const studentNum = String(item?.studentNumber || '').trim();
-        qs('inp_studentId').value = id;
-        qs('inp_studentLabel').value = studentNum ? `${personName} (${studentNum})` : (personName || id);
-        refreshClaimNumberSelect('inp_claimNumber', id, '');
-        loadRollingEnrollmentWorkspace(id);
-        qs('inp_startDate')?.focus();
+        applyEnrollmentStudentSelection(item);
       }
     }));
+  }
+
+  function openGroupStudentPickerFromField() {
+    if (isGenericPickerOpen()) return;
+    pickGroupEntryStudent(qs('grp_studentLabel')?.value || '');
   }
 
   function clearEntryDraft() {
     if (qs('inp_studentId')) qs('inp_studentId').value = '';
     if (qs('inp_studentLabel')) qs('inp_studentLabel').value = '';
+    clearRollEnrollStudentSuggestList();
     qs('inp_startDate').value = '';
     qs('inp_endDate').value = '';
     qs('inp_status').value = 'active';
@@ -13563,6 +13649,25 @@
   }
 
   let onHoldDeepLinkHandled = false;
+  let newEnrollmentDeepLinkHandled = false;
+
+  function maybeOpenNewEnrollmentFromQueryParams() {
+    if (newEnrollmentDeepLinkHandled) return;
+    try {
+      const params = new URLSearchParams(window.location.search || '');
+      if (String(params.get('autoNewEnrollment') || '').trim() !== '1') return;
+      const scheduleEmbed = String(params.get('scheduleEmbed') || '').trim() === '1';
+      const smEmbed = String(params.get('smEmbed') || '').trim() === '1';
+      if (!scheduleEmbed && !smEmbed) return;
+      newEnrollmentDeepLinkHandled = true;
+      const run = () => { void openAddEnrollmentModal(); };
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(run);
+      } else {
+        setTimeout(run, 0);
+      }
+    } catch (_) { /* ignore */ }
+  }
 
   function maybeOpenOnHoldFromQueryParams() {
     if (onHoldDeepLinkHandled) return;
@@ -14258,45 +14363,35 @@
     renderClassMoveContextDates();
   });
   classMoveWizardModalEl?.addEventListener('hidden.bs.modal', resetClassMoveWizard);
-  qs('btn_pickGroupEntryStudent')?.addEventListener('click', () => pickGroupEntryStudent(qs('grp_studentLabel')?.value || ''));
+  qs('btn_pickGroupEntryStudent')?.addEventListener('click', () => openGroupStudentPickerFromField());
   qs('btn_addGroupEnrollmentEntry')?.addEventListener('click', addGroupEnrollmentEntry);
   qs('btn_completeGroupEnrollment')?.addEventListener('click', runGroupEnrollment);
   qs('btn_groupRetryAllFailed')?.addEventListener('click', retryAllFailedGroupEnrollments);
-  qs('grp_studentLabel')?.addEventListener('input', (event) => {
-    if (isGenericPickerOpen()) return;
-    const input = event.target;
-    const value = String(input?.value || '').trim();
-    if (String(qs('grp_studentId')?.value || '').trim()) {
-      clearGroupEnrollmentEntryStudent();
-    }
-    if (value.length >= 2) {
-      pickGroupEntryStudent(value);
-    }
-  });
+  qs('grp_studentLabel')?.addEventListener('click', () => openGroupStudentPickerFromField());
+  qs('grp_studentLabel')?.addEventListener('focus', () => openGroupStudentPickerFromField());
   qs('grp_targetSessionCount')?.addEventListener('input', () => applyEnrollmentCapMutualExclusion('grp_targetSessionCount'));
   qs('grp_targetHours')?.addEventListener('input', () => applyEnrollmentCapMutualExclusion('grp_targetHours'));
+  initRollEnrollStudentTypeahead();
   addEnrollmentModalEl?.addEventListener('shown.bs.modal', () => {
+    initRollEnrollStudentTypeahead();
     qs('inp_studentLabel')?.focus();
   });
   qs('btn_pickStudent')?.addEventListener('click', () => pickStudent(qs('inp_studentLabel')?.value || ''));
   qs('inp_studentLabel')?.addEventListener('input', (event) => {
     if (isGenericPickerOpen()) return;
-    const input = event.target;
-    const value = String(input?.value || '').trim();
     if (String(qs('inp_studentId')?.value || '').trim()) {
       clearSelectedStudentForSearch();
-    }
-    if (value.length >= 2) {
-      pickStudent(value);
     }
   });
   qs('inp_studentLabel')?.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
+    if (listElHasRollEnrollSuggestions()) return;
     if (String(qs('inp_studentId')?.value || '').trim()) return;
     const input = event.target;
     if (!String(input?.value || '').trim()) return;
     event.preventDefault();
     input.value = '';
+    clearRollEnrollStudentSuggestList();
   });
   qs('btn_addPeriod')?.addEventListener('click', addPeriod);
   qs('btn_enrollWizardBack')?.addEventListener('click', goEnrollmentWizardBack);
@@ -14410,6 +14505,7 @@
     }
   });
   addEnrollmentModalEl?.addEventListener('hidden.bs.modal', () => {
+    clearRollEnrollStudentSuggestList();
     if (enrollWizardStep === 'addSessions' || pendingStagedSessions.length) captureGapFormDraft();
     syncRollingModalLayer();
   });
@@ -14663,5 +14759,6 @@
   } catch (_) { /* ignore */ }
   renderRows();
   maybeOpenOnHoldFromQueryParams();
+  maybeOpenNewEnrollmentFromQueryParams();
 })();
 </script>

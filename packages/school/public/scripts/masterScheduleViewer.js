@@ -730,6 +730,20 @@
         return cap === 1;
     }
 
+    function scheduleEventIsRollingGroupClassSession(event) {
+        if (!isClassSessionScheduleEvent(event) || event?.isDraft === true) return false;
+        if (scheduleEventIsRollingOneOnOneClassSession(event)) return false;
+        if (scheduleEventShowsOneOnOneStudentName(event)) return false;
+        const cap = resolveScheduleEventClassMaxCapacity(event);
+        if (cap === 1) return false;
+        const classId = String(event?.classId || '').trim();
+        if (!classId) return false;
+        const match = (scheduleState.activeClasses || []).find((row) => String(row?.id || '').trim() === classId);
+        const mode = String(match?.registrationMode || match?.lifecycle?.registrationMode || '').trim().toLowerCase();
+        if (mode && mode !== 'rolling') return false;
+        return true;
+    }
+
     function appendOneOnOneStudentToCardTitle(baseTitle, event) {
         if (!scheduleEventShowsOneOnOneStudentName(event)) return String(baseTitle || '').trim();
         const studentName = resolveScheduleSoloStudentDisplayName(event);
@@ -3846,6 +3860,7 @@
             document.getElementById('btn_scheduleSessionContextDelete')?.classList.add('d-none');
             document.getElementById('btn_scheduleSessionContextAttendance')?.classList.add('d-none');
             document.getElementById('btn_scheduleSessionContextEnrollment')?.classList.add('d-none');
+            document.getElementById('btn_scheduleSessionContextEnrollStudent')?.classList.add('d-none');
             document.getElementById('btn_scheduleSessionContextOneOnOneAdjust')?.classList.add('d-none');
             document.getElementById('btn_scheduleSessionContextAssignReport')?.classList.add('d-none');
             document.getElementById('btn_scheduleSessionContextOpenSession')?.classList.add('d-none');
@@ -3890,6 +3905,10 @@
             document.getElementById('btn_scheduleSessionContextDelete')?.classList.toggle('d-none', !showDelete);
             document.getElementById('btn_scheduleSessionContextAttendance')?.classList.toggle('d-none', !isClass);
             document.getElementById('btn_scheduleSessionContextEnrollment')?.classList.toggle('d-none', !isClass);
+            const showEnrollStudent = canOpenRollingEnrollment
+                && canSelectAnyPerson
+                && scheduleEventIsRollingGroupClassSession(event);
+            document.getElementById('btn_scheduleSessionContextEnrollStudent')?.classList.toggle('d-none', !showEnrollStudent);
             const showOneOnOneAdjust = canSelectAnyPerson && scheduleEventIsRollingOneOnOneClassSession(event);
             document.getElementById('btn_scheduleSessionContextOneOnOneAdjust')?.classList.toggle('d-none', !showOneOnOneAdjust);
             const showAssignReport = canAssignSessionReports && isClass && event?.isDraft !== true;
@@ -4348,6 +4367,27 @@
             const event = scheduleSessionContextEvent;
             hideScheduleSessionContextMenu();
             if (event) await openScheduleSessionEnrollmentModal(event);
+        });
+        document.getElementById('btn_scheduleSessionContextEnrollStudent')?.addEventListener('click', async (clickEvent) => {
+            clickEvent.preventDefault();
+            const event = scheduleSessionContextEvent;
+            hideScheduleSessionContextMenu();
+            if (!event) return;
+            const classId = String(event?.classId || '').trim();
+            if (!classId) return;
+            const classTitle = String(event?.classTitle || event?.title || event?.classLabel || '').trim();
+            const openEmbed = typeof global.openMasterScheduleRollingEnrollmentEmbed === 'function'
+                ? global.openMasterScheduleRollingEnrollmentEmbed
+                : null;
+            if (!openEmbed) {
+                await uiAlert('Enrollment is unavailable.', 'Enroll Student', { icon: 'warning' });
+                return;
+            }
+            try {
+                await openEmbed(classId, classTitle || 'Enroll Student', { autoNewEnrollment: true });
+            } catch (error) {
+                await uiAlert(error.message || 'Unable to open enrollment.', 'Enroll Student', { icon: 'warning' });
+            }
         });
         document.getElementById('btn_scheduleSessionContextOneOnOneAdjust')?.addEventListener('click', (clickEvent) => {
             clickEvent.preventDefault();
@@ -6490,6 +6530,16 @@
         return false;
     }
 
+    function isScheduleRemoteUpdatePromptBlocked() {
+        if (isScheduleDraftWorkActive()) return true;
+        if (scheduleState.remoteUpdateModalOpen) return true;
+        if (scheduleState.loadingPersonId) return true;
+        if (document.querySelector('.modal.show')) return true;
+        const loadingEl = document.getElementById('globalLoadingModal');
+        if (loadingEl?.classList.contains('is-visible')) return true;
+        return false;
+    }
+
     function clearRemoteUpdatePending() {
         scheduleState.remoteUpdatePending = false;
         scheduleState.remoteUpdateFingerprint = '';
@@ -6506,7 +6556,7 @@
             scheduleState.localMutationGraceUntil = Date.now() + 15000;
             return;
         }
-        const range = getScheduleRange();
+        const range = getSchedulePersonFetchRange();
         if (!range.startDate || !range.endDate) return;
         try {
             const params = buildScheduleVersionQuery(person);
@@ -6544,11 +6594,9 @@
         if (!person || !scheduleState.loadedPersonIds.has(person.id)) return;
         if (!scheduleState.remoteUpdatePending) return;
         if (!isScheduleAutoChangeDetectorEnabled()) return;
-        if (isScheduleDraftWorkActive()) return;
         if (scheduleState.remoteUpdateModalDismissed) return;
-        if (scheduleState.remoteUpdateModalOpen) return;
         if (document.visibilityState !== 'visible') return;
-        if (scheduleState.loadingPersonId) return;
+        if (isScheduleRemoteUpdatePromptBlocked()) return;
 
         scheduleState.remoteUpdateModalOpen = true;
         try {
@@ -6600,7 +6648,7 @@
     }
 
     function buildScheduleVersionQuery(person) {
-        const range = getScheduleRange();
+        const range = getSchedulePersonFetchRange();
         const role = person.id === scheduleState.activePersonId
             ? String(selectedScheduleRole() || person.selectedRole || '').trim()
             : String(person.selectedRole || '').trim();
@@ -6631,12 +6679,11 @@
     async function pollScheduleVersionForActivePerson() {
         if (document.visibilityState !== 'visible') return;
         if (scheduleState.schedulePollInFlight) return;
-        if (scheduleState.loadingPersonId) return;
-        if (isScheduleStageModalOpen()) return;
         if (!isScheduleAutoChangeDetectorEnabled()) return;
+        if (isScheduleRemoteUpdatePromptBlocked()) return;
         const person = activeSchedulePerson();
         if (!person) return;
-        const range = getScheduleRange();
+        const range = getSchedulePersonFetchRange();
         if (!range.startDate || !range.endDate) return;
         if (!scheduleState.loadedPersonIds.has(person.id)) return;
         if (scheduleState.errorByPersonId[person.id]) return;
@@ -6666,6 +6713,7 @@
                 scheduleState.scheduleFingerprintByPersonId[person.id] = nextFingerprint;
                 return;
             }
+            if (isScheduleRemoteUpdatePromptBlocked()) return;
             markRemoteUpdatePending(nextFingerprint);
         } catch (error) {
             console.warn('Schedule version poll failed', error);
@@ -10201,6 +10249,13 @@ if (canLoadAllSchedules) {
         }
     });
     window.addEventListener('beforeunload', stopScheduleAutoRefresh);
+
+    document.addEventListener('hidden.bs.modal', () => {
+        if (!scheduleState.remoteUpdatePending || scheduleState.remoteUpdateModalDismissed) return;
+        if (!isScheduleAutoChangeDetectorEnabled()) return;
+        if (isScheduleRemoteUpdatePromptBlocked()) return;
+        void promptScheduleRemoteUpdateIfNeeded();
+    });
 
     // --- 3. Deep Link / Saved Workspace Auto-Loader ---
     async function initializeScheduleViewer() {

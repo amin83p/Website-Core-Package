@@ -563,6 +563,9 @@ test('admin schedule bundle includes one-on-one adjust assets', () => {
   assert.match(scripts, /masterScheduleOneOnOneEnrollmentAdjust\.js/);
   assert.match(viewer, /installMasterScheduleOneOnOneEnrollmentAdjust/);
   assert.match(viewer, /scheduleEventIsRollingOneOnOneClassSession/);
+  assert.match(view, /btn_scheduleSessionContextEnrollStudent/);
+  assert.match(view, /<span>Enroll Student<\/span>/);
+  assert.match(viewer, /scheduleEventIsRollingGroupClassSession/);
 });
 
 test('schedule reviews share Week and List cards and preserve each entry point’s actions', async () => {
