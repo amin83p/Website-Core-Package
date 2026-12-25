@@ -113,7 +113,6 @@ function sanitizeAttendee(input = {}, activityPaid = false, durationHours = 0, e
   if (!personId) throw new Error('Attendee person is required.');
   if (!ATTENDANCE_STATUSES.has(status)) throw new Error('Invalid attendee status.');
   const paid = input.paid === undefined ? Boolean(activityPaid) : (input.paid === true || input.paid === 'true' || input.paid === 'on');
-  const paidHours = cleanHours(input.paidHours === undefined || input.paidHours === '' ? durationHours : input.paidHours);
   const completionStatusRaw = cleanString(input.completionStatus || 'pending', { max: 40, allowEmpty: true }).toLowerCase() || 'pending';
   const completionStatus = COMPLETION_STATUSES.has(completionStatusRaw) ? completionStatusRaw : 'pending';
   const locked = input.locked === true || input.locked === 'true';
@@ -132,7 +131,6 @@ function sanitizeAttendee(input = {}, activityPaid = false, durationHours = 0, e
     role,
     status,
     paid,
-    paidHours,
     notes: cleanString(input.notes, { max: 500, allowEmpty: true }),
     completionStatus,
     completedAt,
@@ -150,19 +148,13 @@ function sanitizeAttendee(input = {}, activityPaid = false, durationHours = 0, e
   };
   const inputStart = cleanTime(input.startTime, { allowEmpty: true });
   const inputEnd = cleanTime(input.endTime, { allowEmpty: true });
-  const timed = activityAssigneeTimingService.applyAssigneeTiming(
-    { ...base, startTime: inputStart, endTime: inputEnd },
-    entry,
-    {
-      paidHours,
-      startTime: inputStart || undefined,
-      endTime: inputEnd || undefined
-    }
-  );
-  const result = { ...base };
-  if (timed.startTime) result.startTime = timed.startTime;
-  if (timed.endTime) result.endTime = timed.endTime;
-  return result;
+  const row = { ...base, startTime: inputStart || entry.startTime, endTime: inputEnd || entry.endTime };
+  if (locked) {
+    return { ...row, paidHours: cleanHours(input.paidHours ?? durationHours),
+      ...(input.paidHoursMode && { paidHoursMode: input.paidHoursMode }),
+      ...(input.manualPaidHours != null && { manualPaidHours: input.manualPaidHours }) };
+  }
+  return activityAssigneeTimingService.applyWorkSessionPay(row, entry, input);
 }
 
 function parseJsonArray(value, fieldName = 'value') {
@@ -266,7 +258,8 @@ function sanitizeActivityEntry(input = {}, context = {}) {
   const startTime = cleanTime(input.startTime);
   const endTime = cleanTime(input.endTime);
   const derivedDuration = calculateDurationHours(startTime, endTime);
-  const durationHours = cleanHours(input.durationHours || derivedDuration, { allowZero: false });
+  if (input.durationHours) cleanHours(input.durationHours);
+  const durationHours = cleanHours(derivedDuration, { allowZero: false });
   const status = cleanString(input.status || 'posted', { max: 30, allowEmpty: true }).toLowerCase() || 'posted';
   if (!ACTIVITY_STATUSES.has(status)) throw new Error('Invalid activity session status.');
   const assigneesSource = Array.isArray(input.assignees)
@@ -451,12 +444,21 @@ async function addActivity(payload) {
   });
 }
 
-async function updateActivity(id, payload) {
+async function updateActivity(id, payload, options = {}) {
   return queueWrite(async () => {
     const rows = await getAllActivities();
     const index = rows.findIndex((row) => String(row.id) === String(id));
     if (index < 0) throw new Error('School activity not found.');
     const existing = rows[index];
+    if (options.expectedCurrentFields) {
+      require('../../utils/schoolWriteExpectation').assertSchoolWriteExpectation(existing, options.expectedCurrentFields);
+    }
+    if (options.repairWorkSessionLocks) {
+      const repaired = { ...existing, entries: payload.entries, locked: payload.locked, updatedAt: new Date().toISOString() };
+      rows[index] = repaired;
+      await fs.writeFile(dataPath, JSON.stringify(rows, null, 2));
+      return repaired;
+    }
     const sanitized = sanitizeActivityPayload({ ...payload, orgId: existing.orgId || payload.orgId });
     const existingEntries = new Map((Array.isArray(existing.entries) ? existing.entries : [])
       .filter((entry) => entry && typeof entry === 'object')

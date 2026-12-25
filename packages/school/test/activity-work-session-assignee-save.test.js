@@ -10,6 +10,18 @@ const workSessionAccessService = require('../MVC/services/school/workSessionAcce
 const schoolDependencyService = require('../MVC/services/school/schoolDependencyService');
 const schoolDataService = require('../MVC/services/school/schoolDataService');
 
+test.beforeEach((t) => {
+  t.mock.method(require('../MVC/repositories/school').activities, 'readWorkSessionLocks',
+    async () => ({ timesheets: [], periodById: new Map() }));
+  t.mock.method(workSessionAccessService, 'resolveWorkSessionAccessBundle', async () => ({
+    read: workSessionAccessService.buildReadCapabilitiesForScope('DEPARTMENT'),
+    readAll: workSessionAccessService.buildReadAllCapabilitiesForScope('DEPARTMENT'),
+    create: workSessionAccessService.buildCreateCapabilitiesForScope('DEPARTMENT'),
+    delete: workSessionAccessService.buildDeleteCapabilitiesForScope('DEPARTMENT'),
+    update: await workSessionAccessService.resolveUpdateCapabilities()
+  }));
+});
+
 function buildActivityFixture() {
   const priorEntry = {
     entryId: 'ENT-ACT-1-0001',
@@ -109,7 +121,7 @@ test('saveAssigneeRow updates paid hours without timing permission', async () =>
   }
 });
 
-test('saveAssigneeRow rejects paid hours above assignee span', async () => {
+test('saveAssigneeRow allows an override above the assignee span without extending the shift', async () => {
   const activity = buildActivityFixture();
   let stored = { ...activity };
 
@@ -146,8 +158,7 @@ test('saveAssigneeRow rejects paid hours above assignee span', async () => {
   };
 
   try {
-    await assert.rejects(
-      () => activityWorkSessionService.saveAssigneeRow({
+    await activityWorkSessionService.saveAssigneeRow({
         activityId: 'ACT_1',
         entryId: 'ENT-ACT-1-0001',
         personId: 'TEACHER_1',
@@ -158,9 +169,11 @@ test('saveAssigneeRow rejects paid hours above assignee span', async () => {
           status: 'attended'
         },
         accessContext: {}
-      }),
-      /Paid hours cannot exceed/
-    );
+    });
+    const saved = stored.entries[0].assignees[0];
+    assert.equal(saved.paidHours, 6);
+    assert.equal(saved.paidHoursMode, 'manual');
+    assert.deepEqual([saved.startTime, saved.endTime], ['09:00', '13:00']);
   } finally {
     activityService.getActivity = originalGetActivity;
     schoolDependencyService.repairActivityEntryTimesheetLocksIfNeeded = originalRepair;

@@ -110,25 +110,32 @@ async function detectWorkSessionAssigneeScheduleConflicts({
   const personIds = [...new Set(rows.map((row) => toPublicId(row?.personId)).filter(Boolean))];
   if (!personIds.length) return [];
 
-  const personDisplayMap = await schoolPersonAccessService.buildPersonByIdMap({ reqUser, personIds });
+  const accessContext = { scheduleListCache: { assignments: new Map(), templates: new Map() } };
+  const [personDisplayMap, statusMap] = await Promise.all([
+    schoolPersonAccessService.buildPersonByIdMap({ reqUser, personIds, namesOnly: true }),
+    require('./sessionStatusPolicyService').getStatusMap(orgId, { includeInactive: true }),
+    require('./schedulePersonIndexCacheService').ensureScheduleIndexCache(accessContext)
+  ]);
   const scheduleController = resolveScheduleController();
   const conflicts = [];
 
-  for (let index = 0; index < personIds.length; index += 1) {
-    const personId = personIds[index];
+  async function checkPerson(personId) {
+    const matches = [];
     const personName = schoolPersonAccessService.formatPersonName(personDisplayMap.get(personId), personId);
     const assigneeRow = rows.find((row) => idsEqual(row?.personId, personId)) || { personId };
     const timing = activityAssigneeTimingService.resolveAssigneeTiming({ assignee: assigneeRow, entry: entryStub });
     const assigneeStart = normalizeClockTime(timing?.startTime);
     const assigneeEnd = normalizeClockTime(timing?.endTime);
-    if (!assigneeStart || !assigneeEnd) continue;
+    if (!assigneeStart || !assigneeEnd) return matches;
 
-    // eslint-disable-next-line no-await-in-loop
     const scheduleResult = await scheduleController.buildEventsForPersonAndRange({
       personId,
       startDate: sessionDate,
       endDate: sessionDate,
       reqUser,
+      accessContext,
+      statusMap,
+      skipEnrichment: true,
       activeOrgId: orgId
     });
     const events = Array.isArray(scheduleResult?.events) ? scheduleResult.events : [];
@@ -137,7 +144,7 @@ async function detectWorkSessionAssigneeScheduleConflicts({
       const window = resolveEventWindow(event);
       if (window.date !== sessionDate) return;
       if (!clockWindowsOverlap(assigneeStart, assigneeEnd, window.start, window.end)) return;
-      conflicts.push({
+      matches.push({
         personId,
         date: sessionDate,
         teacherName: personName,
@@ -146,8 +153,14 @@ async function detectWorkSessionAssigneeScheduleConflicts({
         conflictType: String(event?.eventType || event?.targetType || 'schedule').trim() || 'schedule'
       });
     });
+    return matches;
   }
 
+  // Bound concurrent schedule reads and keep the original assignee order.
+  for (let i = 0; i < personIds.length; i += 3) {
+    const batch = await Promise.all(personIds.slice(i, i + 3).map(checkPerson));
+    conflicts.push(...batch.flat());
+  }
   return sessionConflictDetectionService.dedupeSessionConflictRows(conflicts);
 }
 

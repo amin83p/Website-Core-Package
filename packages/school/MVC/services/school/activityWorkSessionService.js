@@ -1,6 +1,7 @@
 const schoolDataService = require('./schoolDataService');
 const schoolRecordAccessService = require('./schoolRecordAccessService');
 const activityService = require('./activityService');
+const identityLookup = require('./schoolIdentityLookupService');
 const activityAssigneeTimingService = require('./activityAssigneeTimingService');
 const schoolDependencyService = require('./schoolDependencyService');
 const schoolAdminAccessService = require('./schoolAdminAccessService');
@@ -86,27 +87,11 @@ function canManageAllActivityWorkSessions(reqUser, operationId = OPERATIONS.UPDA
 
 function isAssigneeRowEditable({ entry, assignee, capabilities, targetPersonId, scopedPersonId }) {
   if (!assignee || activityService.isWorkSessionAssigneeLocked(entry || {}, assignee)) return false;
-  const isSelf = scopedPersonId && idsEqual(assignee.personId, targetPersonId || scopedPersonId);
+  if (targetPersonId && !idsEqual(assignee.personId, targetPersonId)) return false;
+  const isSelf = Boolean(scopedPersonId && idsEqual(assignee.personId, scopedPersonId));
   return workSessionAccessService.canEditAssigneeRow(capabilities || {}, {
     isSelf,
     locked: false
-  });
-}
-
-async function assertAssigneeNotLockedBySubmittedTimesheet({
-  activity,
-  entry,
-  personId,
-  reqUser,
-  capabilities = {}
-} = {}) {
-  if (capabilities.isBypassAdmin || capabilities.canEditAnyAssigneeRow) return;
-  await schoolDependencyService.assertActivityAssigneeNotReferencedBySubmittedTimesheet({
-    orgId: normalizeId(activity?.orgId || reqUser?.activeOrgId || reqUser?.orgId),
-    activityId: normalizeId(activity?.id),
-    entryId: normalizeId(entry?.entryId || entry?.id),
-    personId: normalizeId(personId),
-    reqUser
   });
 }
 
@@ -120,10 +105,9 @@ function entryMatchesId(row = {}, entryId = '') {
     || idsEqual(row.legacyEntryId, token);
 }
 
-function findEntry(activity = {}, entryId = '') {
+function findEntry(activity = {}, entryId = '', entries = activityService.getActivityEntries(activity)) {
   const token = normalizeId(entryId);
   if (!token) return null;
-  const entries = activityService.getActivityEntries(activity);
   let found = entries.find((row) => entryMatchesId(row, token));
   if (found) return found;
   const legacyIndex = token.match(/^ENTRY-(\d+)$/i);
@@ -165,12 +149,6 @@ function resolveEntryAfterActivitySave(savedActivity = {}, entryId = '', priorEn
     }
   }
   return { entry: null, entryId: normalizeId(entryId) };
-}
-
-function findAssignee(entry = {}, personId = '') {
-  const token = normalizeId(personId);
-  return normalizeAssigneeRows(entry.assignees)
-    .find((row) => idsEqual(row.personId, token)) || null;
 }
 
 function assertCanViewWorkSession(activity, entry, reqUser, accessContext = {}, accessBundle = {}) {
@@ -245,6 +223,8 @@ function enrichAssigneeRow(activity, assignee, {
   const lockDisplay = lockDisplays && lockDisplays[lockKey] ? lockDisplays[lockKey] : null;
   return {
     ...assignee,
+    paidHoursMode: activityAssigneeTimingService.paidHoursMode(assignee, entry),
+    paidHours: assignee.paidHours ?? activityAssigneeTimingService.scheduledHours(assignee, entry),
     locked,
     editable,
     isSelf,
@@ -292,8 +272,6 @@ function mapEntryToSessionSummary(activity, entry, index, { access, currentEntry
     endTime: entry.endTime || '',
     durationHours: Number(entry.durationHours || 0),
     location: entry.location || activity.location || '',
-    notes: entry.notes || '',
-    assignees,
     assigneeNames: assignees.map((row) => row.personName).filter(Boolean).join(', '),
     assigneeCount: assignees.length,
     readyCount,
@@ -311,38 +289,93 @@ function listAccessiblePostedEntries(activity, access) {
     .filter((entry) => isEntryAccessible(activity, entry, access));
 }
 
-async function getWorkSessionsOverview(activityId, reqUser, accessContext = {}) {
-  const activity = await activityService.getActivity(activityId, reqUser, accessContext);
-  if (!activity) throw new Error('School activity not found.');
-  if (normalizeStatus(activity.status) === 'cancelled') {
-    throw new Error('This activity has been cancelled.');
-  }
-  if (normalizeStatus(activity.status) !== 'posted') {
-    throw new Error('This activity is not posted.');
-  }
-  const access = schoolRecordAccessService.resolveAccessFromUser(reqUser, accessContext);
-  const scopedPersonId = normalizeId(access.personId || reqUser?.personId);
-  const hasLockedAssignees = activityService.activityHasLockedAssigneeRows(activity);
-  const accessBundle = await workSessionAccessService.resolveWorkSessionAccessBundle(reqUser, accessContext, {
-    hasLockedAssignees
+async function loadWorkSession(activityId, requestedEntryId, reqUser, accessContext, { picker = false } = {}) {
+  const raw = await activityService.getActivity(activityId, reqUser, accessContext, { raw: true });
+  if (!raw || !idsEqual(raw.orgId, reqUser?.activeOrgId || reqUser?.orgId)) throw new Error('School activity not found.');
+  const activity = activityService.normalizeActivityRecord(raw);
+  const entry = requestedEntryId ? findEntry(activity, requestedEntryId, activity.entries) : null;
+  if (requestedEntryId && !entry) throw new Error('Work session not found.');
+  const before = entry ? workSessionAccessService.entryHasLockedAssignees(entry) : activityService.activityHasLockedAssigneeRows(activity);
+  let accessBundle = await workSessionAccessService.resolveWorkSessionAccessBundle(reqUser, accessContext, {
+    hasLockedAssignees: before
   });
-  if (!accessBundle.read?.canOpenPage) {
-    throw new Error('You do not have permission to open Manage Work Session.');
+  const scope = schoolRecordAccessService.resolveAccessFromUser(reqUser, accessContext);
+  const access = { ...scope, personId: scope.personId || reqUser.personId };
+  if (entry) {
+    assertCanViewWorkSession(activity, entry, reqUser, accessContext, accessBundle);
+  } else {
+    if (normalizeStatus(activity.status) !== 'posted') throw new Error('This activity is not posted.');
+    if (!accessBundle.read?.canOpenPage || !accessBundle.readAll?.canViewAnyData) {
+      throw new Error('You do not have permission to view work sessions.');
+    }
+    if (!visiblePostedEntries(activity, access, accessBundle).length) {
+      throw new Error('No accessible posted work sessions found for this activity.');
+    }
   }
-  if (!accessBundle.readAll?.canViewAnyData) {
-    throw new Error('You do not have permission to view work sessions.');
+  if (picker) {
+    workSessionAccessService.assertCanAddAssignees({ createCapabilities: accessBundle.create });
+    return { activity, entry };
   }
+  const snapshot = await schoolDependencyService.reconcileWorkSessionLocks({
+    raw, activity, entryId: entry?.entryId, reqUser
+  });
+  const current = entry && activity.entries.find((row) => row.entryId === entry.entryId);
+  const hasLockedAssignees = current ? workSessionAccessService.entryHasLockedAssignees(current)
+    : activityService.activityHasLockedAssigneeRows(activity);
+  if (before !== hasLockedAssignees) {
+    const update = await workSessionAccessService.resolveUpdateCapabilities(reqUser, accessContext, { hasLockedAssignees });
+    accessBundle = { ...accessBundle, update };
+  }
+  return { activity, entry: current, access, accessBundle, snapshot, hasLockedAssignees };
+}
+
+function visiblePostedEntries(activity, access, bundle) {
+  return activity.entries.filter((row) => normalizeStatus(row.status, 'posted') === 'posted'
+    && isEntryAccessible(activity, row, access)
+    && (!bundle.readAll.requiresAssigneeEntryFilter || row.assignees.some((a) => idsEqual(a.personId, access.personId))));
+}
+
+async function personNames(rows, reqUser) {
+  const personIds = [...new Set(rows.map((row) => normalizeId(row.personId)).filter(Boolean))];
+  if (!personIds.length) return new Map();
+  const result = await identityLookup.listSchoolPersons({ reqUser, personIds });
+  return new Map((result.allRows || result.rows || []).map((p) => [normalizeId(p.personId || p.id), p]));
+}
+
+function namedRow(row, names) {
+  const person = names.get(normalizeId(row.personId));
+  return person ? { ...row, personName: activityService.formatPersonName(person, row.personName) } : row;
+}
+
+function publicActivity({ id, orgId, title, paid, location, notes, categoryName, departmentName, evaluationType, status }) {
+  return { id, orgId, title, paid, location, notes, categoryName, departmentName, evaluationType, status };
+}
+
+async function getWorkSessionsOverview(activityId, reqUser, accessContext = {}) {
+  const { activity, access, accessBundle, hasLockedAssignees } =
+    await loadWorkSession(activityId, null, reqUser, accessContext);
+  const scopedPersonId = normalizeId(access.personId || reqUser?.personId);
   const capabilities = accessBundle.update;
-  const postedEntries = listAccessiblePostedEntries(activity, access);
-  if (!postedEntries.length) {
-    throw new Error('No accessible posted work sessions found for this activity.');
-  }
+  const postedEntries = visiblePostedEntries(activity, access, accessBundle);
   const evaluationType = activityService.normalizeEvaluationType(activity.evaluationType);
-  const sessions = postedEntries.map((entry, index) => mapEntryToSessionSummary(activity, entry, index, { access }));
+  const visible = postedEntries.map((entry) => ({
+    ...entry, assignees: entry.assignees.filter((row) => accessBundle.readAll.canViewAllAssignees
+      || idsEqual(row.personId, scopedPersonId))
+  }));
+  const [names, category, department] = await Promise.all([
+    personNames(visible.flatMap((row) => row.assignees), reqUser),
+    !activity.categoryName && activity.categoryId && schoolDataService.getDataById('activityCategories', activity.categoryId, reqUser),
+    !activity.departmentName && activity.departmentId && schoolDataService.getDataById('departments', activity.departmentId, reqUser)
+  ]);
+  activity.categoryName ||= category?.name || activity.categoryId;
+  activity.departmentName ||= department?.name || department?.code || activity.departmentId;
+  const sessions = visible.map((entry, index) => mapEntryToSessionSummary(activity, {
+    ...entry, assignees: entry.assignees.map((row) => namedRow(row, names))
+  }, index, { access }));
   const canManageAll = capabilities.canManageAssigneeRoster
     && (capabilities.canEditSessionMetadataFull || capabilities.canEditSessionMetadataPartial);
   return {
-    activity,
+    activity: publicActivity(activity),
     sessions,
     evaluationType,
     evaluationTypeLabel: evaluationType === 'completion' ? 'Completion evaluation' : 'Attendance evaluation',
@@ -351,7 +384,7 @@ async function getWorkSessionsOverview(activityId, reqUser, accessContext = {}) 
     access: accessBundle,
     scopedPersonId,
     overviewUrl: buildOverviewManageUrl(activity.id),
-    evaluationTypeLocked: activityService.activityHasLockedAssigneeRows(activity)
+    evaluationTypeLocked: hasLockedAssignees
   };
 }
 
@@ -359,8 +392,7 @@ function buildSessionSummaryFromContext(context = {}, accessContext = {}, reqUse
   const activity = context.activity || {};
   const entry = context.entry || {};
   const access = schoolRecordAccessService.resolveAccessFromUser(reqUser, accessContext);
-  const entries = listAccessiblePostedEntries(activity, access);
-  const index = entries.findIndex((row) => idsEqual(row.entryId, entry.entryId));
+  const index = (context.siblingSessions || []).findIndex((row) => row.isCurrent);
   return mapEntryToSessionSummary(activity, entry, index >= 0 ? index : 0, {
     access,
     currentEntryId: entry.entryId
@@ -377,9 +409,12 @@ function buildMutationPayload(context, accessContext, reqUser) {
   };
 }
 
-function buildSiblingSessions(activity, access, currentEntryId) {
-  return listAccessiblePostedEntries(activity, access)
-    .map((entry, index) => mapEntryToSessionSummary(activity, entry, index, { access, currentEntryId }));
+function buildSiblingSessions(activity, access, currentEntryId, bundle) {
+  return visiblePostedEntries(activity, access, bundle).map((entry) => ({
+    entryId: entry.entryId,
+    manageUrl: buildSessionManageUrl(activity.id, entry.entryId),
+    isCurrent: idsEqual(entry.entryId, currentEntryId)
+  }));
 }
 
 function mapEligibleAssigneePickerRow(row = {}) {
@@ -403,7 +438,8 @@ function mapEligibleAssigneePickerRow(row = {}) {
 
 async function buildEligibleAssigneePersons(activity = {}, entry = {}, reqUser = {}) {
   const orgId = normalizeId(activity.orgId || reqUser?.activeOrgId || reqUser?.orgId);
-  const eligiblePersons = await activityService.getEligiblePersons({ orgId, reqUser, q: '' });
+  const personIds = activity.visibilityScope === 'individual' ? activity.allowedPersonIds : undefined;
+  const eligiblePersons = await activityService.getEligiblePersons({ orgId, reqUser, personIds });
   const eligiblePersonIds = [...new Set((Array.isArray(eligiblePersons) ? eligiblePersons : [])
     .map((row) => normalizeId(row?.personId || row?.id))
     .filter(Boolean))];
@@ -416,23 +452,15 @@ async function buildEligibleAssigneePersons(activity = {}, entry = {}, reqUser =
     .sort((a, b) => String(a.displayName || a.personId).localeCompare(String(b.displayName || b.personId)));
 }
 
-async function getWorkSessionContext(activityId, entryId, reqUser, accessContext = {}) {
-  const activity = await activityService.getActivity(activityId, reqUser, accessContext);
-  if (!activity) throw new Error('School activity not found.');
-  let entry = findEntry(activity, entryId);
-  if (!entry) throw new Error('Work session not found.');
-  entry = await schoolDependencyService.repairActivityEntryTimesheetLocksIfNeeded({
-    activity,
-    entry,
-    reqUser
-  });
-  const access = schoolRecordAccessService.resolveAccessFromUser(reqUser, accessContext);
-  const hasLockedAssignees = workSessionAccessService.entryHasLockedAssignees(entry);
-  const accessBundle = await workSessionAccessService.resolveWorkSessionAccessBundle(reqUser, accessContext, {
-    hasLockedAssignees
-  });
+async function getEligibleAssignees(activityId, entryId, reqUser, accessContext = {}) {
+  const { activity, entry } = await loadWorkSession(activityId, entryId, reqUser, accessContext, { picker: true });
+  return buildEligibleAssigneePersons(activity, entry, reqUser);
+}
+
+async function getWorkSessionContext(activityId, entryId, reqUser, accessContext = {}, { mutation = false } = {}) {
+  const { activity, entry, access, accessBundle, hasLockedAssignees, snapshot } =
+    await loadWorkSession(activityId, entryId, reqUser, accessContext);
   const capabilities = accessBundle.update;
-  assertCanViewWorkSession(activity, entry, reqUser, accessContext, accessBundle);
   const evaluationType = activityService.normalizeEvaluationType(activity.evaluationType);
   const scopedPersonId = normalizeId(access.personId || reqUser?.personId);
   const readAllCaps = accessBundle.readAll;
@@ -449,18 +477,25 @@ async function getWorkSessionContext(activityId, entryId, reqUser, accessContext
   const canViewSessionMetadata = canEditWorkSessionMetadata || Boolean(readAllCaps.canViewSessionDetailsReadOnly);
   const canAddAssignees = Boolean(createCaps.canAddAssignees);
   const canRemoveAssignees = Boolean(deleteCaps.canRemoveAssignees);
-  const canEditAssigneeTiming = capabilities.canEditAnyAssigneeRow || capabilities.canEditOwnAssigneeTiming;
-  const eligibleAssigneePersons = await buildEligibleAssigneePersons(activity, entry, reqUser);
+  const visible = entry.assignees.filter((row) => canViewAllAssignees || idsEqual(row.personId, scopedPersonId));
+  const personIds = [...new Set(visible.map((a) => a.personId))];
+  const namesPromise = mutation ? Promise.resolve(new Map()) : personNames(visible, reqUser);
+  const [names, eligibleAssigneePersons, assigneeLockDisplays] = await Promise.all([
+    namesPromise,
+    mutation ? [] : activityService.getEligiblePersons({ orgId: activity.orgId, reqUser, personIds, names: namesPromise }),
+    mutation ? {} : activityService.buildActivityAssigneeLockDisplays({
+      ...activity, entries: [{ ...entry, assignees: visible }]
+    }, reqUser, snapshot)
+  ]);
   const eligibleRolesByPersonId = new Map(
     eligibleAssigneePersons.map((row) => [
       normalizeId(row.personId),
       normalizeRoleList(row.roles || row.matchedRole || row.role, row.matchedRole || 'participant')
     ]).filter(([personId]) => Boolean(personId))
   );
-  const assigneeLockDisplays = await activityService.buildActivityAssigneeLockDisplays(activity, reqUser);
-  const assignees = normalizeAssigneeRows(entry.assignees)
+  const assignees = visible
     .map((assignee) => {
-      const enriched = enrichAssigneeRow(activity, assignee, {
+      const enriched = enrichAssigneeRow(activity, namedRow(assignee, names), {
         entry,
         scopedPersonId,
         lockDisplays: assigneeLockDisplays,
@@ -475,13 +510,14 @@ async function getWorkSessionContext(activityId, entryId, reqUser, accessContext
       return { ...enriched, ...mergedRoles };
     })
     .filter((assignee) => canViewAllAssignees || assignee.isSelf);
-  const siblingSessions = buildSiblingSessions(activity, access, entryId);
+  const siblingSessions = mutation ? [] : buildSiblingSessions(activity, access, entry.entryId, accessBundle);
   const visibilityScope = activityService.normalizeActivityVisibilityScope(
     activity.visibilityScope || activity.calendarScope || activity.scope
   );
   return {
-    activity,
-    entry: { ...entry, assignees, title: buildEntryDisplayTitle(entry, siblingSessions.findIndex((row) => row.isCurrent)) },
+    ...(mutation ? { snapshot } : {}),
+    activity: mutation ? activity : publicActivity(activity),
+    entry: { ...entry, excludedPersonIds: undefined, assignees, title: buildEntryDisplayTitle(entry, Math.max(0, siblingSessions.findIndex((row) => row.isCurrent))) },
     evaluationType,
     evaluationTypeLabel: evaluationType === 'completion' ? 'Completion evaluation' : 'Attendance evaluation',
     canManageAll,
@@ -493,7 +529,7 @@ async function getWorkSessionContext(activityId, entryId, reqUser, accessContext
     canEditWorkSessionMetadata,
     canEditSessionMetadataFull: capabilities.canEditSessionMetadataFull,
     canEditSessionMetadataPartial: capabilities.canEditSessionMetadataPartial,
-    canEditAssigneeTiming,
+    canEditAssigneeTiming: assignees.some((row) => row.canEditTiming),
     capabilities,
     access: accessBundle,
     scopedPersonId,
@@ -501,7 +537,6 @@ async function getWorkSessionContext(activityId, entryId, reqUser, accessContext
     evaluationTypeLocked: activityService.activityHasLockedAssigneeRows(activity),
     siblingSessions,
     overviewUrl: buildOverviewManageUrl(activity.id),
-    eligibleAssigneePersons,
     visibilityScope
   };
 }
@@ -562,12 +597,6 @@ function normalizeAdminAssigneeRow(
     completedByValue = prior.completedBy || '';
   }
   const isPaid = parseBoolean(row.paid, prior.paid !== false);
-  const parsedPaidHours = row.paidHours === undefined || row.paidHours === ''
-    ? Number(prior.paidHours ?? durationHours ?? 0)
-    : Number(row.paidHours);
-  const safeRowPaidHours = isPaid
-    ? activityAssigneeTimingService.normalizePaidHours(parsedPaidHours, prior.paidHours ?? durationHours)
-    : 0;
   const base = {
     ...prior,
     personId,
@@ -576,7 +605,6 @@ function normalizeAdminAssigneeRow(
     role,
     status,
     paid: isPaid,
-    paidHours: safeRowPaidHours,
     notes: cleanText(row.notes === undefined ? prior.notes : row.notes, { max: 500 }),
     completionStatus,
     completedAt,
@@ -592,15 +620,18 @@ function normalizeAdminAssigneeRow(
     priorSessionStartTime: timingContext.priorSessionStartTime,
     newSessionStartTime: timingContext.newSessionStartTime
   });
+  const ownTimes = idsEqual(personId, reqUser.personId)
+    ? activityAssigneeTimingService.protectedAssigneeTimes(
+      prior, priorByPerson.has(personId) ? timingContext.priorEntry : entry, row
+    )
+    : null;
   const inputStart = activityAssigneeTimingService.normalizeClockTime(row.startTime);
   const inputEnd = activityAssigneeTimingService.normalizeClockTime(row.endTime);
-  const timed = activityAssigneeTimingService.applyAssigneeTiming(base, entry, {
-    startTime: inputStart || nextStart,
-    endTime: inputEnd || undefined,
-    paidHours: safeRowPaidHours
-  });
-  activityAssigneeTimingService.assertAssigneeTimingRules({ assignee: timed, entry });
-  return timed;
+  return activityAssigneeTimingService.applyWorkSessionPay({
+    ...base,
+    startTime: ownTimes?.startTime || inputStart || nextStart,
+    endTime: ownTimes?.endTime || inputEnd || prior.endTime || entry.endTime
+  }, entry, row, prior, timingContext.priorEntry);
 }
 
 function normalizeAdminAssigneeRows(
@@ -629,20 +660,15 @@ function normalizeAdminAssigneeRows(
 }
 
 async function saveWorkSessionMetadata({
+  compact = false,
   activityId,
   entryId,
   reqUser,
   input = {},
   accessContext = {}
 } = {}) {
-  const activity = await activityService.getActivity(activityId, reqUser, accessContext);
-  if (!activity) throw new Error('School activity not found.');
-  const priorEntry = findEntry(activity, entryId);
-  if (!priorEntry) throw new Error('Work session not found.');
-  const hasLockedAssignees = workSessionAccessService.entryHasLockedAssignees(priorEntry);
-  const accessBundle = await workSessionAccessService.resolveWorkSessionAccessBundle(reqUser, accessContext, {
-    hasLockedAssignees
-  });
+  const { activity, entry: priorEntry, accessBundle, snapshot } =
+    await loadWorkSession(activityId, entryId, reqUser, accessContext);
   const capabilities = accessBundle.update;
   if (!capabilities.canEditSessionMetadataFull && !capabilities.canEditSessionMetadataPartial) {
     throw new Error('You cannot edit this work session.');
@@ -675,6 +701,7 @@ async function saveWorkSessionMetadata({
     evaluationType,
     reqUser,
     {
+      priorEntry,
       priorSessionStartTime,
       newSessionStartTime: startTime,
       sessionEndTime: endTime
@@ -725,8 +752,8 @@ async function saveWorkSessionMetadata({
     status,
     forceConflicts: input.forceConflicts
   });
-  const entries = activityService.getActivityEntries(activity).map((row) => {
-    if (!entryMatchesId(row, entryId)) return row;
+  const entries = activity.entries.map((row) => {
+    if (!entryMatchesId(row, priorEntry.entryId)) return row;
     return {
       ...row,
       title: cleanText(input.title === undefined ? row.title : input.title, { max: 180 }),
@@ -745,31 +772,90 @@ async function saveWorkSessionMetadata({
     id: normalizeId(activityId),
     entries,
     attendees: activityService.flattenActivityAssignees(entries)
-  }, reqUser);
+  }, reqUser, workSessionWriteOptions(activity, snapshot));
   const resolved = resolveEntryAfterActivitySave(savedActivity || {}, entryId, priorEntry);
   if (!resolved.entry) throw new Error('Work session not found.');
+  if (compact) return compactResult(activity, resolved.entryId);
   const nextContext = await getWorkSessionContext(activityId, resolved.entryId, reqUser, accessContext);
   return buildMutationPayload(nextContext, accessContext, reqUser);
 }
 
-async function persistAssigneeUpdate(activityId, entryId, personId, updater, reqUser) {
-  const activity = await schoolDataService.getDataById('activities', normalizeId(activityId), reqUser);
-  if (!activity) throw new Error('School activity not found.');
-  const entries = activityService.getActivityEntries(activity).map((entry) => {
-    if (!idsEqual(entry.entryId, entryId)) return entry;
-    const assignees = normalizeAssigneeRows(entry.assignees)
-      .map((assignee) => {
-        if (!idsEqual(assignee.personId, personId)) return assignee;
-        return updater(assignee);
-      });
-    return { ...entry, assignees };
+function compactResult(activity, entryId) {
+  return {
+    context: { activity: { id: activity.id, orgId: activity.orgId } },
+    manageUrl: buildSessionManageUrl(activity.id, entryId)
+  };
+}
+
+function workSessionWriteOptions(activity, snapshot) {
+  return {
+    backendMode: snapshot.backendMode,
+    expectedCurrentFields: {
+      entries: snapshot.persistedEntries, orgId: activity.orgId, status: activity.status,
+      audit: snapshot.current.audit, updatedAt: snapshot.current.updatedAt, locked: snapshot.current.locked
+    }
+  };
+}
+
+// Validate the entire batch against one authorized, freshly reconciled session.
+async function mutateAssignees({ activityId, entryId, reqUser, input = {}, personId,
+  accessContext = {}, compact = false }, prepare) {
+  const context = await getWorkSessionContext(activityId, entryId, reqUser, accessContext, { mutation: true });
+  assertContextCanMutate(context, reqUser, accessContext);
+  const { activity, entry, snapshot } = context;
+  const changes = input.rows === undefined
+    ? [{ ...input, personId: personId || input.personId || context.scopedPersonId }]
+    : parseJsonArray(input.rows, 'Assignee updates');
+  if (!changes.length || changes.length > entry.assignees.length) throw new Error('Invalid assignee count.');
+  const byPerson = new Map(entry.assignees.map((row) => [normalizeId(row.personId), row]));
+  const updates = new Map();
+  for (const row of changes) {
+    const id = normalizeId(row?.personId);
+    if (!id || updates.has(id)) throw new Error('Missing or duplicate assignee.');
+    if (snapshot.lockMapByEntryId.get(entry.entryId)?.has(id)) {
+      throw new Error('This work session assignee is locked by a submitted timesheet.');
+    }
+    const assignee = byPerson.get(id);
+    if (!assignee) throw new Error('Assignee not found on this work session.');
+    const apply = prepare({ context, input: row, assignee, reqUser });
+    const isSelf = idsEqual(id, context.scopedPersonId);
+    const times = isSelf ? activityAssigneeTimingService.protectedAssigneeTimes(assignee, entry, row) : {};
+    workSessionAccessService.assertAssigneeFieldChanges({
+      capabilities: context.capabilities,
+      assignee,
+      prior: { ...assignee, ...times },
+      isSelf,
+      input: row,
+      evaluationType: context.evaluationType
+    });
+    // A status-only editor may echo a displayed zero. Never treat that as a new override.
+    const payInput = assignee.canEditPaidHours ? row : {};
+    updates.set(id, (prior) => {
+      const next = apply({ ...prior, ...times });
+      if (assignee.canEditPayable && row.paid !== undefined) next.paid = parseBoolean(row.paid, prior.paid !== false);
+      return activityAssigneeTimingService.applyWorkSessionPay(next, entry, payInput, prior);
+    });
+  }
+  const entries = activity.entries.map((item) => {
+    if (!idsEqual(item.entryId, entry.entryId)) return item;
+    const assignees = item.assignees.map((row) => {
+      const update = updates.get(normalizeId(row.personId));
+      return update ? update(row) : row;
+    });
+    return { ...item, assignees };
   });
-  const attendees = activityService.flattenActivityAssignees(entries);
-  return schoolDataService.updateData('activities', normalizeId(activityId), {
-    ...activity,
-    entries,
-    attendees
-  }, reqUser);
+  const rawEntries = activityService.parseJsonArray(snapshot.persistedEntries);
+  const persisted = entries.map((item, i) => {
+    if (!rawEntries[i]) return item;
+    if (!idsEqual(item.entryId, entry.entryId)) return rawEntries[i];
+    return { ...rawEntries[i], assignees: item.assignees };
+  });
+  await schoolDataService.updateData('activities', activityId, {
+    ...(snapshot.backendMode === 'json' ? activity : {}), entries: persisted, attendees: activityService.flattenActivityAssignees(entries)
+  }, reqUser, workSessionWriteOptions(activity, snapshot));
+  if (compact) return compactResult(activity, entry.entryId);
+  const next = await getWorkSessionContext(activityId, entry.entryId, reqUser, accessContext);
+  return buildMutationPayload(next, accessContext, reqUser);
 }
 
 function assertContextCanMutate(context, reqUser, accessContext) {
@@ -782,47 +868,24 @@ function assertContextCanMutate(context, reqUser, accessContext) {
   });
 }
 
-async function saveAssigneeRow({
-  activityId,
-  entryId,
-  personId,
-  reqUser,
-  input = {},
-  accessContext = {}
-} = {}) {
-  const context = await getWorkSessionContext(activityId, entryId, reqUser, accessContext);
-  assertContextCanMutate(context, reqUser, accessContext);
+function saveAssigneeRow(options) {
+  return mutateAssignees(options, prepareSaveAssigneeRow);
+}
+
+function prepareSaveAssigneeRow({ context, input, assignee }) {
   const capabilities = context.capabilities || {};
-  const targetPersonId = normalizeId(personId || input.personId || context.scopedPersonId);
-  const priorAssignee = findAssignee(context.entry, targetPersonId);
-  const assignee = priorAssignee;
-  if (!assignee) throw new Error('Assignee not found on this work session.');
   const scopedPersonId = normalizeId(context.scopedPersonId);
   const isSelf = scopedPersonId && idsEqual(assignee.personId, scopedPersonId);
   if (!isAssigneeRowEditable({
     entry: context.entry,
     assignee,
     capabilities,
-    targetPersonId,
+    targetPersonId: assignee.personId,
     scopedPersonId
   })) {
     throw new Error('You cannot edit this assignee row.');
   }
-  await assertAssigneeNotLockedBySubmittedTimesheet({
-    activity: context.activity,
-    entry: context.entry,
-    personId: targetPersonId,
-    reqUser,
-    capabilities
-  });
-  const durationHours = Number(context.entry.durationHours || 0);
   const evaluationType = context.evaluationType;
-  let paid = input.paid === undefined
-    ? assignee.paid !== false
-    : (input.paid === true || input.paid === 'true' || input.paid === 'on');
-  const paidHours = input.paidHours === undefined || input.paidHours === ''
-    ? Number(assignee.paidHours || durationHours || 0)
-    : Number(input.paidHours);
   const notes = input.notes === undefined ? (assignee.notes || '') : String(input.notes || '').trim();
   let status = normalizeStatus(assignee.status, 'attended');
   if (evaluationType === 'attendance') {
@@ -830,27 +893,10 @@ async function saveAssigneeRow({
     if (!['attended', 'absent', 'excused'].includes(status)) {
       throw new Error('Invalid attendance status.');
     }
-    if (status === 'absent') {
-      paid = false;
-    }
   } else if (input.status !== undefined && normalizeStatus(input.status) !== normalizeStatus(assignee.status)) {
     throw new Error('Attendance cannot be changed on completion-type activities. Use Mark complete instead.');
   }
-  let safePaidHours = paid
-    ? (Number.isFinite(paidHours)
-      ? Number(paidHours.toFixed(2))
-      : Number(assignee.paidHours || durationHours || 0))
-    : 0;
-  const canEditTiming = capabilities.canEditAnyAssigneeRow
-    || (isSelf && capabilities.canEditOwnAssigneeTiming);
-  workSessionAccessService.assertAssigneeFieldChanges({
-    capabilities,
-    assignee,
-    prior: priorAssignee,
-    isSelf,
-    input,
-    evaluationType
-  });
+  const canEditTiming = !isSelf && capabilities.canEditAnyAssigneeRow;
   let inputStartTime;
   let inputEndTime;
   if (canEditTiming) {
@@ -861,72 +907,34 @@ async function saveAssigneeRow({
       ? undefined
       : normalizeClockTime(input.endTime, 'Assignee end time');
   }
-  const sessionEntry = findEntry(context.activity, entryId) || context.entry;
-  await persistAssigneeUpdate(activityId, entryId, targetPersonId, (row) => {
-    const next = {
-      ...row,
-      status,
-      paid,
-      paidHours: paid ? safePaidHours : 0,
-      notes: notes.slice(0, 500)
-    };
-    const timed = activityAssigneeTimingService.applyAssigneeTiming(next, sessionEntry, {
-      startTime: inputStartTime,
-      endTime: inputEndTime,
-      paidHours: paid ? safePaidHours : 0
-    });
-    if (paid && status === 'attended') {
-      const resolvedTiming = activityAssigneeTimingService.resolveAssigneeTiming({ assignee: timed, entry: sessionEntry });
-      const spanHours = activityAssigneeTimingService.hoursBetweenClockTimes(
-        resolvedTiming.startTime,
-        resolvedTiming.endTime
-      );
-      if (spanHours > 0 && Number(timed.paidHours || 0) > spanHours) {
-        timed.paidHours = spanHours;
-      }
-    }
-    activityAssigneeTimingService.assertAssigneeTimingRules({ assignee: timed, entry: sessionEntry });
-    return timed;
-  }, reqUser);
-  const nextContext = await getWorkSessionContext(activityId, entryId, reqUser, accessContext);
-  return buildMutationPayload(nextContext, accessContext, reqUser);
+  return (row) => ({
+    ...row,
+    status,
+    startTime: inputStartTime || row.startTime,
+    endTime: inputEndTime || row.endTime,
+    notes: notes.slice(0, 500)
+  });
 }
 
-async function completeAssignee({
-  activityId,
-  entryId,
-  personId,
-  reqUser,
-  input = {},
-  accessContext = {}
-} = {}) {
-  const context = await getWorkSessionContext(activityId, entryId, reqUser, accessContext);
-  assertContextCanMutate(context, reqUser, accessContext);
+function completeAssignee(options) {
+  return mutateAssignees(options, prepareCompleteAssignee);
+}
+
+function prepareCompleteAssignee({ context, input, assignee, reqUser }) {
   if (context.evaluationType !== 'completion') {
     throw new Error('Completion is only available for completion-type activities.');
   }
   const capabilities = context.capabilities || {};
-  const targetPersonId = normalizeId(personId || input.personId || context.scopedPersonId);
-  const assignee = findAssignee(context.entry, targetPersonId);
-  if (!assignee) throw new Error('Assignee not found on this work session.');
   const scopedPersonId = normalizeId(context.scopedPersonId);
   if (!isAssigneeRowEditable({
     entry: context.entry,
     assignee,
     capabilities,
-    targetPersonId,
+    targetPersonId: assignee.personId,
     scopedPersonId
   })) {
     throw new Error('You cannot complete this assignee row.');
   }
-  await assertAssigneeNotLockedBySubmittedTimesheet({
-    activity: context.activity,
-    entry: context.entry,
-    personId: targetPersonId,
-    reqUser,
-    capabilities
-  });
-  const durationHours = Number(context.entry.durationHours || 0);
   const paid = assignee.paid !== false || context.activity.paid === true;
   let status = normalizeStatus(input.status || assignee.status, '');
   if (paid) {
@@ -934,91 +942,46 @@ async function completeAssignee({
   } else if (!status) {
     status = normalizeStatus(assignee.status, 'attended');
   }
-  const paidHours = input.paidHours === undefined || input.paidHours === ''
-    ? Number(assignee.paidHours || durationHours || 0)
-    : Number(input.paidHours);
   const notes = input.notes === undefined ? (assignee.notes || '') : String(input.notes || '').trim();
   const completedBy = toPublicId(reqUser?.personId || reqUser?.id);
   const completedAt = new Date().toISOString();
-  const safePaidHours = Number.isFinite(paidHours)
-    ? Number(paidHours.toFixed(2))
-    : Number(assignee.paidHours || durationHours || 0);
-  await persistAssigneeUpdate(activityId, entryId, targetPersonId, (row) => {
-    const next = {
-      ...row,
-      status,
-      paid: row.paid !== false,
-      paidHours: safePaidHours,
-      notes: notes.slice(0, 500),
-      completionStatus: 'completed',
-      completedAt,
-      completedBy
-    };
-    return activityAssigneeTimingService.applyAssigneeTiming(next, context.entry, {
-      paidHours: safePaidHours
-    });
-  }, reqUser);
-  const nextContext = await getWorkSessionContext(activityId, entryId, reqUser, accessContext);
-  return buildMutationPayload(nextContext, accessContext, reqUser);
+  return (row) => ({
+    ...row,
+    status,
+    notes: notes.slice(0, 500),
+    completionStatus: 'completed',
+    completedAt,
+    completedBy
+  });
 }
 
-async function resetAssigneeCompletion({
-  activityId,
-  entryId,
-  personId,
-  reqUser,
-  input = {},
-  accessContext = {}
-} = {}) {
-  const context = await getWorkSessionContext(activityId, entryId, reqUser, accessContext);
-  assertContextCanMutate(context, reqUser, accessContext);
+function resetAssigneeCompletion(options) {
+  return mutateAssignees(options, prepareResetAssigneeCompletion);
+}
+
+function prepareResetAssigneeCompletion({ context, input, assignee }) {
   if (context.evaluationType !== 'completion') {
     throw new Error('Pending completion is only available for completion-type activities.');
   }
   const capabilities = context.capabilities || {};
-  const targetPersonId = normalizeId(personId || input.personId || context.scopedPersonId);
-  const assignee = findAssignee(context.entry, targetPersonId);
-  if (!assignee) throw new Error('Assignee not found on this work session.');
   const scopedPersonId = normalizeId(context.scopedPersonId);
   if (!isAssigneeRowEditable({
     entry: context.entry,
     assignee,
     capabilities,
-    targetPersonId,
+    targetPersonId: assignee.personId,
     scopedPersonId
   })) {
     throw new Error('You cannot update this assignee row.');
   }
-  await assertAssigneeNotLockedBySubmittedTimesheet({
-    activity: context.activity,
-    entry: context.entry,
-    personId: targetPersonId,
-    reqUser,
-    capabilities
-  });
-  const durationHours = Number(context.entry.durationHours || 0);
-  const paidHours = input.paidHours === undefined || input.paidHours === ''
-    ? Number(assignee.paidHours || durationHours || 0)
-    : Number(input.paidHours);
   const notes = input.notes === undefined ? (assignee.notes || '') : String(input.notes || '').trim();
-  const safePaidHours = Number.isFinite(paidHours)
-    ? Number(paidHours.toFixed(2))
-    : Number(assignee.paidHours || durationHours || 0);
-  await persistAssigneeUpdate(activityId, entryId, targetPersonId, (row) => {
-    const next = {
-      ...row,
-      paidHours: safePaidHours,
-      notes: notes.slice(0, 500),
-      completionStatus: 'pending',
-      completedAt: '',
-      completedBy: ''
-    };
-    return activityAssigneeTimingService.applyAssigneeTiming(next, context.entry, {
-      paidHours: safePaidHours
-    });
-  }, reqUser);
-  const nextContext = await getWorkSessionContext(activityId, entryId, reqUser, accessContext);
-  return buildMutationPayload(nextContext, accessContext, reqUser);
+  return (row) => ({
+    ...row,
+    notes: notes.slice(0, 500),
+    completionStatus: 'pending',
+    completedAt: '',
+    completedBy: ''
+  });
 }
 
 function countAccessiblePostedSessions(activity = {}, access = {}) {
@@ -1060,7 +1023,7 @@ async function resolveWorkSessionManageTargetForRequest({
   reqUser,
   accessContext = {}
 } = {}) {
-  const activity = await activityService.getActivity(activityId, reqUser, accessContext);
+  const activity = await activityService.getActivity(activityId, reqUser, accessContext, { raw: true });
   if (!activity) throw new Error('School activity not found.');
   const access = schoolRecordAccessService.resolveAccessFromUser(reqUser, accessContext);
   return resolveWorkSessionManageTarget({ activity, entryId, access });
@@ -1070,6 +1033,7 @@ module.exports = {
   assertCanManageWorkSession,
   getWorkSessionsOverview,
   getWorkSessionContext,
+  getEligibleAssignees,
   saveWorkSessionMetadata,
   saveAssigneeRow,
   completeAssignee,
@@ -1084,6 +1048,7 @@ module.exports = {
   resolveWorkSessionManageTargetForRequest,
   listAccessiblePostedEntries,
   enrichAssigneeRow,
+  buildAssigneeCompletionLabel,
   buildEntryDisplayTitle,
   canManageAllActivityWorkSessions,
   resolveEntryAfterActivitySave,

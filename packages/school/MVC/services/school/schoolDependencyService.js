@@ -31,6 +31,8 @@ function meetsMinTimesheetStatus(status, minStatus = GUARD_MIN_STATUS) {
 function parseActivitySessionId(sessionId) {
   const token = normalizeId(sessionId);
   if (!token.startsWith('act-')) return null;
+  const scoped = token.match(/^act-(.+?)-(ENT-.+?-\d{4,}|ENTRY-\d+)-(.+)$/);
+  if (scoped) return { activityId: scoped[1], activityEntryId: scoped[2], personId: scoped[3] };
   const body = token.slice(4);
   const entryMarker = body.indexOf('-ENTRY');
   if (entryMarker < 0) return null;
@@ -46,6 +48,8 @@ function parseActivitySessionId(sessionId) {
 }
 
 function parseMaterializedManualActivitySessionId(sessionId) {
+  const scoped = parseActivitySessionId(sessionId);
+  if (scoped) return scoped;
   const token = normalizeId(sessionId);
   if (!token.startsWith('act-')) return null;
   const parts = token.slice(4).split('-').filter(Boolean);
@@ -506,12 +510,114 @@ function dedupeActivityEntryRefsFromSourceRefs(refs = []) {
   return out;
 }
 
+// Keep lock data local to this read. Never reuse it for another request or after a save.
+async function loadActivityLockSnapshot(activity, reqUser) {
+  const { getActiveDataBackendMode, isDataBackendRecoveryModeActive } =
+    requireCoreModule('MVC/infrastructure/runtime/dataBackendRuntime');
+  const backendMode = getActiveDataBackendMode();
+  if (isDataBackendRecoveryModeActive()) throw new Error('Timesheet storage is unavailable. Please retry.');
+  const orgId = normalizeId(activity.orgId);
+  if (!orgId || !idsEqual(orgId, reqUser?.activeOrgId || reqUser?.orgId)) {
+    throw new Error('School activity not found.');
+  }
+  const activityId = normalizeId(activity.id);
+  const lockedIds = new Set();
+  for (const entry of activity.entries) {
+    if (entry.lockedTimesheetId) lockedIds.add(normalizeId(entry.lockedTimesheetId));
+    for (const row of entry.assignees) {
+      if (row.lockedTimesheetId) lockedIds.add(normalizeId(row.lockedTimesheetId));
+    }
+  }
+  const { timesheets, periodById } = await require('../../repositories/school').activities.readWorkSessionLocks({
+    activityId, orgId, lockedIds: [...lockedIds], backendMode
+  });
+  const timesheetById = new Map();
+  const lockMapByEntryId = new Map();
+  const aliases = new Map();
+  const entryIds = new Set(activity.entries.map((entry) => entry.entryId));
+  const entryIdsService = require('./activityEntryIdService');
+  for (const entry of activity.entries) {
+    const parsed = entryIdsService.parseEntryId(entry.entryId);
+    if (parsed && idsEqual(parsed.activityId, activityId)) aliases.set('ENTRY-' + parsed.sequence, entry.entryId);
+  }
+  for (const entry of activity.entries) {
+    if (entry.legacyEntryId) aliases.set(normalizeId(entry.legacyEntryId), entry.entryId);
+  }
+  for (const sheet of timesheets) {
+    const id = normalizeId(sheet.id);
+    timesheetById.set(id, sheet);
+    if (!meetsMinTimesheetStatus(sheet.status, 'submitted')) continue;
+    for (const ref of collectTimesheetSourceRefs(sheet)) {
+      if (ref.type !== 'activity' || !idsEqual(ref.activityId, activityId) || !ref.activityEntryId || !ref.personId) continue;
+      const entryId = entryIds.has(ref.activityEntryId) ? ref.activityEntryId : aliases.get(ref.activityEntryId) || ref.activityEntryId;
+      if (!lockMapByEntryId.has(entryId)) lockMapByEntryId.set(entryId, new Map());
+      lockMapByEntryId.get(entryId).set(ref.personId, id);
+    }
+  }
+  return { backendMode, timesheetById, periodById, lockMapByEntryId };
+}
+
+const LOCK_FIELDS = ['locked', 'lockedAt', 'lockedBy', 'lockedTimesheetId', 'lockReason'];
+function copyLockState(original, synced) {
+  const next = { ...original };
+  for (const field of LOCK_FIELDS) {
+    if (synced[field] === undefined) delete next[field];
+    else next[field] = synced[field];
+  }
+  return next;
+}
+
+// Reinforce all rows, but only release stale locks on the entry actually opened.
+async function reconcileWorkSessionLocks({ raw, activity, entryId, reqUser }) {
+  const snapshot = await loadActivityLockSnapshot(activity, reqUser);
+  const originals = require('./activityService').parseJsonArray(raw.entries);
+  const persisted = originals.slice();
+  let changed = false;
+  for (const [index, entry] of activity.entries.entries()) {
+    const selected = idsEqual(entry.entryId, entryId);
+    if (!selected && !entry.assignees.length && !isActivityEntryTimesheetLocked(entry)) continue;
+    const result = await syncActivityEntryTimesheetLocksFromSubmittedRefs({
+      activity, entry, reqUser, allowUnlock: selected, snapshot
+    });
+    if (!result.changed) continue;
+    changed = true;
+    activity.entries[index] = result.entry;
+    // Preserve raw fields (including import metadata) that are absent from display rows.
+    const original = originals[index] || entry;
+    const next = copyLockState(original, result.entry);
+    const byPerson = new Map(result.entry.assignees.map((row) => [normalizeId(row.personId), row]));
+    const rows = Array.isArray(original.assignees) ? original.assignees : entry.assignees;
+    next.assignees = rows.map((row) => {
+      const synced = byPerson.get(normalizeId(row?.personId || row?.id));
+      return synced ? copyLockState(row, synced) : row;
+    });
+    persisted[index] = next;
+  }
+  if (changed) {
+    activity.locked = activity.entries.some((row) => isActivityEntryTimesheetLocked(row)
+      || row.assignees.some(isAssigneeTimesheetLocked));
+    const repaired = await schoolDataService.updateData('activities', activity.id, {
+      entries: persisted, locked: activity.locked
+    }, reqUser, {
+      backendMode: snapshot.backendMode,
+      repairWorkSessionLocks: true,
+      expectedCurrentFields: { entries: raw.entries, orgId: raw.orgId, status: raw.status, locked: raw.locked }
+    });
+    snapshot.current = repaired || { ...raw, entries: persisted, locked: activity.locked };
+  } else {
+    snapshot.current = raw;
+  }
+  snapshot.persistedEntries = snapshot.current.entries;
+  return snapshot;
+}
+
 async function syncActivityEntryTimesheetLocksFromSubmittedRefs({
   activity,
   entry,
   reqUser,
   minStatus = 'submitted',
-  allowUnlock = true
+  allowUnlock = true,
+  snapshot = null
 } = {}) {
   const entryId = normalizeId(entry?.entryId || entry?.id);
   const activityId = normalizeId(activity?.id);
@@ -519,7 +625,9 @@ async function syncActivityEntryTimesheetLocksFromSubmittedRefs({
   const assignees = (Array.isArray(entry.assignees) ? entry.assignees : [])
     .filter((assignee) => assignee && typeof assignee === 'object');
 
-  const lockMap = await getActivityEntrySubmittedTimesheetLockMap({
+  const lockMap = snapshot
+    ? snapshot.lockMapByEntryId.get(entryId) || new Map()
+    : await getActivityEntrySubmittedTimesheetLockMap({
     orgId: activity.orgId,
     activityId,
     entryId,
@@ -562,7 +670,10 @@ async function syncActivityEntryTimesheetLocksFromSubmittedRefs({
       continue;
     }
     // eslint-disable-next-line no-await-in-loop
-    if (await assigneeTimesheetLockStillValid(assignee, reqUser, minStatus)) {
+    const valid = snapshot
+      ? meetsMinTimesheetStatus(snapshot.timesheetById.get(currentTimesheetId)?.status, minStatus)
+      : await assigneeTimesheetLockStillValid(assignee, reqUser, minStatus);
+    if (valid) {
       nextAssignees.push(assignee);
       continue;
     }
@@ -1624,6 +1735,8 @@ module.exports = {
   parseReportReflectionSessionId,
   collectRefsFromEntry,
   collectTimesheetSourceRefs,
+  reconcileWorkSessionLocks,
+  loadActivityLockSnapshot,
   getActivityEntrySubmittedTimesheetLockMap,
   syncActivityEntryTimesheetLocksFromSubmittedRefs,
   repairActivityEntryTimesheetLocksIfNeeded,

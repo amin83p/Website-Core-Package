@@ -173,7 +173,10 @@
           personName: personName || personId,
           startTime: reqStart || extended.startTime,
           endTime: reqEnd || extended.endTime,
-          paidHours: template?.paidHours ?? extended.durationHours
+          paidHours: template.paidHoursMode === 'manual'
+            ? template.paidHours
+            : calculateDurationHours(reqStart || extended.startTime, reqEnd || extended.endTime),
+          paidHoursMode: template.paidHoursMode || 'auto'
         };
         assigneesToAdd.push(nextAssignee);
         baseRow.addedAssignees.push({ personId, personName: nextAssignee.personName });

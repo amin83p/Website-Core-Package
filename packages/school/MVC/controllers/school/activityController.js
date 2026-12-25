@@ -324,7 +324,21 @@ exports.getWorkSessionsOverviewJson = async (req, res) => {
     assertOrgAccess(context.activity, orgId);
     return res.json({ status: 'success', ...context });
   } catch (error) {
-    return res.status(400).json({ status: 'error', message: error.message });
+    return res.status(error.statusCode || 400).json({ status: 'error', message: error.message });
+  }
+};
+
+exports.getWorkSessionEligibleAssignees = async (req, res) => {
+  try {
+    getActiveOrgIdOrThrow(req.user);
+    const { activityId, entryId } = req.params;
+    const people = await activityWorkSessionService.getEligibleAssignees(
+      activityId, entryId, req.user, schoolDataService.buildRouteAccessContext(req)
+    );
+    res.set('Cache-Control', 'private, no-store');
+    return res.json({ status: 'success', people });
+  } catch (error) {
+    return res.status(error.statusCode || 400).json({ status: 'error', message: error.message });
   }
 };
 
@@ -335,9 +349,10 @@ exports.getWorkSessionContextJson = async (req, res) => {
     const accessContext = schoolDataService.buildRouteAccessContext(req);
     const context = await activityWorkSessionService.getWorkSessionContext(activityId, entryId, req.user, accessContext);
     assertOrgAccess(context.activity, orgId);
+    delete context.siblingSessions;
     return res.json({ status: 'success', context, actionStateId: req.actionStateId });
   } catch (error) {
-    return res.status(400).json({ status: 'error', message: error.message });
+    return res.status(error.statusCode || 400).json({ status: 'error', message: error.message });
   }
 };
 
@@ -355,8 +370,8 @@ exports.manageWorkSession = async (req, res) => {
       actionStateId: req.actionStateId
     });
   } catch (error) {
-    if (isAjax(req)) return res.status(400).json({ status: 'error', message: error.message });
-    res.status(400).render('error', { title: 'Error', error, message: error.message, user: req.user });
+    if (isAjax(req)) return res.status(error.statusCode || 400).json({ status: 'error', message: error.message });
+    res.status(error.statusCode || 400).render('error', { title: 'Error', error, message: error.message, user: req.user });
   }
 };
 
@@ -367,6 +382,7 @@ exports.saveWorkSessionAssignee = async (req, res) => {
     const accessContext = schoolDataService.buildRouteAccessContext(req);
     const body = req.body || {};
     const result = await activityWorkSessionService.saveAssigneeRow({
+      compact: req.headers?.['x-work-session-response'] === 'compact',
       activityId,
       entryId,
       personId: body.personId,
@@ -386,8 +402,8 @@ exports.saveWorkSessionAssignee = async (req, res) => {
     res.redirect(target.url);
   } catch (error) {
     logWorkSessionMutationError('save', error, req);
-    if (isAjax(req)) return res.status(400).json({ status: 'error', message: error.message });
-    res.status(400).render('error', { title: 'Error', error, message: error.message, user: req.user });
+    if (isAjax(req)) return res.status(error.statusCode || 400).json({ status: 'error', message: error.message });
+    res.status(error.statusCode || 400).render('error', { title: 'Error', error, message: error.message, user: req.user });
   }
 };
 
@@ -397,6 +413,7 @@ exports.saveWorkSessionMetadata = async (req, res) => {
     const { activityId, entryId } = req.params;
     const accessContext = schoolDataService.buildRouteAccessContext(req);
     const result = await activityWorkSessionService.saveWorkSessionMetadata({
+      compact: req.headers?.['x-work-session-response'] === 'compact',
       activityId,
       entryId,
       reqUser: req.user,
@@ -420,7 +437,7 @@ exports.saveWorkSessionMetadata = async (req, res) => {
       }
       return res.status(error.statusCode || 400).json({ status: 'error', message: error.message });
     }
-    res.status(400).render('error', { title: 'Error', error, message: error.message, user: req.user });
+    res.status(error.statusCode || 400).render('error', { title: 'Error', error, message: error.message, user: req.user });
   }
 };
 
@@ -431,6 +448,7 @@ exports.completeWorkSessionAssignee = async (req, res) => {
     const accessContext = schoolDataService.buildRouteAccessContext(req);
     const body = req.body || {};
     const result = await activityWorkSessionService.completeAssignee({
+      compact: req.headers?.['x-work-session-response'] === 'compact',
       activityId,
       entryId,
       personId: body.personId,
@@ -450,8 +468,8 @@ exports.completeWorkSessionAssignee = async (req, res) => {
     res.redirect(target.url);
   } catch (error) {
     logWorkSessionMutationError('complete', error, req);
-    if (isAjax(req)) return res.status(400).json({ status: 'error', message: error.message });
-    res.status(400).render('error', { title: 'Error', error, message: error.message, user: req.user });
+    if (isAjax(req)) return res.status(error.statusCode || 400).json({ status: 'error', message: error.message });
+    res.status(error.statusCode || 400).render('error', { title: 'Error', error, message: error.message, user: req.user });
   }
 };
 
@@ -462,6 +480,7 @@ exports.resetWorkSessionAssigneeCompletion = async (req, res) => {
     const accessContext = schoolDataService.buildRouteAccessContext(req);
     const body = req.body || {};
     const result = await activityWorkSessionService.resetAssigneeCompletion({
+      compact: req.headers?.['x-work-session-response'] === 'compact',
       activityId,
       entryId,
       personId: body.personId,
@@ -481,8 +500,8 @@ exports.resetWorkSessionAssigneeCompletion = async (req, res) => {
     res.redirect(target.url);
   } catch (error) {
     logWorkSessionMutationError('pending', error, req);
-    if (isAjax(req)) return res.status(400).json({ status: 'error', message: error.message });
-    res.status(400).render('error', { title: 'Error', error, message: error.message, user: req.user });
+    if (isAjax(req)) return res.status(error.statusCode || 400).json({ status: 'error', message: error.message });
+    res.status(error.statusCode || 400).render('error', { title: 'Error', error, message: error.message, user: req.user });
   }
 };
 

@@ -1,3 +1,5 @@
+const workSessionAccessService = require('./workSessionAccessService');
+const { normalizePaginationQuery, buildPaginationMeta } = require('./schoolPaginationUtils');
 const activityService = require('./activityService');
 const schoolRecordAccessService = require('./schoolRecordAccessService');
 const schoolPersonAccessService = require('./schoolPersonAccessService');
@@ -31,7 +33,8 @@ function isWorkSessionAdminViewer(reqUser) {
 
 async function buildWorkSessionExplorerViewer(req) {
   const reqUser = req?.user || {};
-  const isAdminViewer = isWorkSessionAdminViewer(reqUser);
+  const isAdminViewer = isWorkSessionAdminViewer(reqUser)
+    && schoolRecordAccessService.isOrgWideScope(schoolRecordAccessService.resolveAccessFromRequest(req));
 
   if (isAdminViewer) {
     return {
@@ -46,7 +49,7 @@ async function buildWorkSessionExplorerViewer(req) {
   let lockedPersonName = '';
 
   if (personId) {
-    const personById = await schoolPersonAccessService.buildPersonByIdMap({ reqUser });
+    const personById = await schoolPersonAccessService.buildPersonByIdMap({ reqUser, personIds: [personId], namesOnly: true });
     const person = personById.get(personId);
     lockedPersonName = person
       ? schoolPersonAccessService.formatPersonName(person, '')
@@ -123,21 +126,18 @@ function applyViewerPersonFilters(filters, viewer = {}) {
   };
 }
 
-function rowMatchesSearch(row, q) {
+const searchFields = new Set([
+  'activityTitle', 'sessionTitle', 'personName', 'date', 'startTime', 'endTime',
+  'statusLabel', 'evaluationTypeLabel', 'activityId', 'entryId', 'personId'
+]);
+
+function rowMatchesSearch(row, q, field) {
   if (!q) return true;
-  return [
-    row.activityTitle,
-    row.sessionTitle,
-    row.personName,
-    row.date,
-    row.statusLabel,
-    row.evaluationTypeLabel,
-    row.activityId,
-    row.entryId,
-    row.personId
-  ]
-    .map((token) => String(token || '').toLowerCase())
-    .some((token) => token.includes(q));
+  const fields = searchFields.has(field) ? [field] : searchFields;
+  for (const key of fields) {
+    if (String(row[key] || '').toLowerCase().includes(q)) return true;
+  }
+  return false;
 }
 
 function rowMatchesStatusFilter(row, statusFilter) {
@@ -157,7 +157,7 @@ function buildRowStatusCode(activity, assignee) {
   if (evaluationType === 'completion') {
     return normalizeStatus(assignee.completionStatus, 'pending');
   }
-  return normalizeStatus(assignee.status) ? 'attendance_recorded' : 'pending_attendance';
+  return activityService.isRecordedAttendanceStatus(assignee.status) ? 'attendance_recorded' : 'pending_attendance';
 }
 
 function buildManageUrl(activityId, entryId) {
@@ -180,13 +180,15 @@ async function listWorkSessions(req, query = {}) {
   const orgId = String(req?.user?.activeOrgId || '').trim();
   const scopedPersonId = normalizeId(access.personId || req?.user?.personId);
 
-  const activities = await activityService.listActivities({
-    orgId,
-    reqUser: req.user,
-    accessContext
-  });
-
-  let rows = [];
+  const { page, limit } = normalizePaginationQuery(query);
+  if (!orgId || access.denyAll || (!viewer.isAdminViewer && !viewer.lockedPersonId)) {
+    return { rows: [], data: [], total: 0, pagination: buildPaginationMeta(0, page, limit), filters, viewer };
+  }
+  const [activities, capabilities] = await Promise.all([
+    activityService.listActivities({ orgId, reqUser: req.user, accessContext, workSessionFilters: filters }),
+    workSessionAccessService.resolveUpdateCapabilities(req.user, accessContext)
+  ]);
+  const rows = [];
 
   for (const activity of (Array.isArray(activities) ? activities : [])) {
     if (normalizeStatus(activity.status) !== 'posted') continue;
@@ -201,7 +203,7 @@ async function listWorkSessions(req, query = {}) {
       if (filters.startDate && String(entry.date || '') < filters.startDate) return;
       if (filters.endDate && String(entry.date || '') > filters.endDate) return;
 
-      const assignees = activityService.normalizeActivityAssigneeRows(entry.assignees);
+      const assignees = entry.assignees;
       let visibleAssignees = assignees;
 
       if (viewer.lockedPersonId) {
@@ -215,14 +217,9 @@ async function listWorkSessions(req, query = {}) {
       }
 
       visibleAssignees.forEach((assignee) => {
-        const enriched = activityWorkSessionService.enrichAssigneeRow(activity, assignee, {
-          entry,
-          reqUser: req.user,
-          access,
-          scopedPersonId
-        });
         const statusCode = buildRowStatusCode(activity, assignee);
-        const statusLabel = enriched.completionLabel;
+        if (!rowMatchesStatusFilter({ statusCode }, filters.status)) return;
+        const statusLabel = activityWorkSessionService.buildAssigneeCompletionLabel(activity, assignee);
         const row = {
           id: `${normalizeId(activity.id)}:${normalizeId(entry.entryId)}:${normalizeId(assignee.personId)}`,
           activityId: activity.id,
@@ -236,45 +233,49 @@ async function listWorkSessions(req, query = {}) {
           evaluationTypeLabel: evaluationType === 'completion' ? 'Completion' : 'Attendance',
           statusCode,
           statusLabel,
-          payable: enriched.readyForTimesheet === true,
-          locked: enriched.locked === true,
-          editable: enriched.editable === true,
-          isSelf: enriched.isSelf === true,
+          payable: query.sort === 'payable' && activityService.isAssigneeEligibleForTimesheet(activity, assignee),
           personId: assignee.personId,
           personName: assignee.personName || assignee.personId || 'Unknown',
-          role: assignee.role || 'participant',
-          manageUrl: buildManageUrl(activity.id, entry.entryId),
-          completeUrl: buildCompleteUrl(activity.id, entry.entryId),
-          pendingUrl: buildPendingUrl(activity.id, entry.entryId),
-          canQuickComplete: evaluationType === 'completion'
-            && enriched.editable === true
-            && !enriched.locked
-            && enriched.isSelf === true
+          role: assignee.role || 'participant'
         };
 
-        if (!rowMatchesStatusFilter(row, filters.status)) return;
-        if (!rowMatchesSearch(row, filters.q)) return;
-        rows.push(row);
+        if (!rowMatchesSearch(row, filters.q, query.searchField)) return;
+        rows.push({ row, activity, assignee, entry });
       });
     });
   }
 
-  rows.sort((a, b) => {
-    const first = new Date(`${a.date || '1970-01-01'}T${a.startTime || '00:00'}`);
-    const second = new Date(`${b.date || '1970-01-01'}T${b.startTime || '00:00'}`);
-    return first - second;
+  const sort = query.sort === 'time' ? 'startTime' : query.sort;
+  const key = searchFields.has(sort) || sort === 'payable' ? sort : 'date';
+  const direction = query.direction === 'desc' ? -1 : 1;
+  rows.sort(({ row: a }, { row: b }) => direction * (String(a[key]).localeCompare(String(b[key]))
+    || a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime)) || a.id.localeCompare(b.id));
+  // Use one common paging boundary for Mongo and JSON after all legacy and
+  // visibility rules. Only calculate permissions and links for this page.
+  const pagination = buildPaginationMeta(rows.length, page, limit);
+  const pageRows = rows.slice((pagination.currentPage - 1) * limit, pagination.endItem);
+  const data = pageRows.map(({ row, activity, assignee, entry }) => {
+    const enriched = activityWorkSessionService.enrichAssigneeRow(activity, assignee, {
+      entry, capabilities, scopedPersonId
+    });
+    return {
+      ...row,
+      payable: enriched.readyForTimesheet === true,
+      locked: enriched.locked === true,
+      editable: enriched.editable === true,
+      isSelf: enriched.isSelf === true,
+      manageUrl: buildManageUrl(activity.id, entry.entryId),
+      completeUrl: buildCompleteUrl(activity.id, entry.entryId),
+      pendingUrl: buildPendingUrl(activity.id, entry.entryId),
+      canQuickComplete: row.evaluationType === 'completion'
+        && enriched.editable === true && !enriched.locked && enriched.isSelf === true
+    };
   });
-
   return {
-    data: rows,
-    rows,
+    data,
+    rows: data,
     total: rows.length,
-    pagination: {
-      currentPage: 1,
-      totalPages: 1,
-      totalItems: rows.length,
-      limit: rows.length
-    },
+    pagination,
     filters,
     viewer
   };

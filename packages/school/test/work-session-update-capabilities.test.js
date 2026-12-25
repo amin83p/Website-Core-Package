@@ -14,10 +14,10 @@ test('buildCapabilitiesForScope OWNER allows status only on own row', () => {
   assert.equal(caps.requiresAssigneeVisibility, true);
 });
 
-test('buildCapabilitiesForScope DIVISION adds role timing and notes', () => {
+test('buildCapabilitiesForScope DIVISION adds role and notes while keeping own timing read-only', () => {
   const caps = workSessionAccessService.buildCapabilitiesForScope('DIVISION');
   assert.equal(caps.canEditOwnAssigneeRole, true);
-  assert.equal(caps.canEditOwnAssigneeTiming, true);
+  assert.equal(caps.canEditOwnAssigneeTiming, false);
   assert.equal(caps.canEditOwnAssigneeNotes, true);
   assert.equal(caps.canEditOwnAssigneePayable, false);
 });
@@ -102,4 +102,19 @@ test('Family A bypass resolves full manage capabilities', async () => {
   const caps = await workSessionAccessService.resolveUpdateCapabilities(user, {});
   assert.equal(caps.isBypassAdmin, true);
   assert.equal(caps.canManageAssigneeRoster, true);
+});
+
+test('all scopes including bypass admins have read-only personal times', () => {
+  const scopes = ['OWNER', 'DIVISION', 'DEPARTMENT', 'ORGANIZATION'];
+  const bundles = scopes.map((scope) => workSessionAccessService.buildCapabilitiesForScope(scope));
+  for (const capabilities of [...bundles, workSessionAccessService.buildBypassCapabilities()]) {
+    const fields = workSessionAccessService.buildAssigneeFieldCapabilities(capabilities, { isSelf: true });
+    assert.equal(fields.canEditTiming, false);
+    assert.equal(fields.canEditStatus, true);
+    for (const field of ['startTime', 'endTime']) {
+      assert.throws(() => workSessionAccessService.assertAssigneeFieldChanges({
+        capabilities, prior: { startTime: '09:00', endTime: '11:00' }, isSelf: true, input: { [field]: '10:00' }
+      }), { statusCode: 403 });
+    }
+  }
 });

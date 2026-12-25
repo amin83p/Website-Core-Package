@@ -170,10 +170,10 @@ test('School activities attendee picker and save path preserve selected attendee
   assert.match(service, /isPersonEligibleForEntry/);
   assert.match(service, /allowedPersonIds/);
   assert.match(service, /excludedPersonIds/);
-  assert.match(service, /schoolDataService\.fetchData\('students'/);
+  assert.match(service, /readRoles\('students'/);
   assert.match(service, /add\('student', row\)/);
-  assert.match(service, /schoolDataService\.fetchData\('teachers'/);
-  assert.match(service, /schoolDataService\.fetchData\('staff'/);
+  assert.match(service, /readRoles\('teachers'/);
+  assert.match(service, /readRoles\('staff'/);
   assert.match(service, /normalizeActivityVisibilityScope/);
   assert.match(service, /visibilityScope: activity\.visibilityScope/);
 
@@ -435,7 +435,7 @@ test('School activities sanitize and resolve scope-based person controls', () =>
   assert.equal(activityService.isPersonEligibleForEntry(schoolScope, schoolScope.entries[0], 'P8'), true);
 });
 
-test('getScheduleEventsForPerson enriches work-session completion scan fields', async () => {
+test('getScheduleEventsForPerson enriches work-session completion scan fields', async (t) => {
   const activityService = require('../packages/school/MVC/services/school/activityService');
   const schoolDataService = require('../packages/school/MVC/services/school/schoolDataService');
   const originalFetchData = schoolDataService.fetchData;
@@ -497,6 +497,7 @@ test('getScheduleEventsForPerson enriches work-session completion scan fields', 
       return [];
     };
 
+    t.mock.method(require('../packages/school/MVC/repositories/school').activities, 'list', async () => activities);
     const events = await activityService.getScheduleEventsForPerson({
       orgId: 'ORG-1',
       personId: 'P1',
@@ -538,7 +539,7 @@ test('getScheduleEventsForPerson enriches work-session completion scan fields', 
   }
 });
 
-test('getScheduleEventsForPerson uses assignee paid hours instead of session duration', async () => {
+test('getScheduleEventsForPerson uses assignee paid hours instead of session duration', async (t) => {
   const activityService = require('../packages/school/MVC/services/school/activityService');
   const schoolDataService = require('../packages/school/MVC/services/school/schoolDataService');
   const originalFetchData = schoolDataService.fetchData;
@@ -573,6 +574,7 @@ test('getScheduleEventsForPerson uses assignee paid hours instead of session dur
       return [];
     };
 
+    t.mock.method(require('../packages/school/MVC/repositories/school').activities, 'list', async () => activities);
     const events = await activityService.getScheduleEventsForPerson({
       orgId: 'ORG-1',
       personId: 'P1',
@@ -582,9 +584,24 @@ test('getScheduleEventsForPerson uses assignee paid hours instead of session dur
     });
 
     assert.equal(events.length, 1);
+    assert.deepEqual([events[0].start, events[0].end], ['09:00', '15:00']);
     assert.equal(events[0].duration, 4);
     assert.equal(events[0].paidHours, 4);
     assert.equal(events[0].eventType, 'school_activity');
+    for (const amount of [0, 2.25, 8]) {
+      const assignee = activities[0].entries[0].assignees[0];
+      Object.assign(assignee, { paidHours: amount, paidHoursMode: 'manual', startTime: '10:00', endTime: '13:00' });
+      const params = { orgId: 'ORG-1', personId: 'P1', reqUser: { activeOrgId: 'ORG-1' } };
+      const [event] = await activityService.getScheduleEventsForPerson({
+        ...params, startDate: '2026-07-11', endDate: '2026-07-11'
+      });
+      assert.deepEqual([event.start, event.end, event.paidHours], ['10:00', '13:00', amount]);
+      const [timesheet] = await activityService.getTimesheetEntriesForPerson({
+        ...params, periodStartDate: '2026-07-11', periodEndDate: '2026-07-11'
+      });
+      assert.deepEqual([timesheet.startTime, timesheet.endTime, timesheet.timesheetHours, timesheet.hours],
+        ['10:00', '13:00', amount, amount]);
+    }
   } finally {
     schoolDataService.fetchData = originalFetchData;
   }
@@ -626,7 +643,8 @@ test('Schedule completion display script is wired into schedule views', () => {
 
   assert.ok(fs.existsSync(path.join(ROOT, 'packages/school/public/scripts/scheduleCompletionDisplay.js')));
   assert.match(personSchedule, /scheduleCompletionDisplay\.js/);
-  assert.match(personSchedule, /ScheduleCompletionDisplay/);
+  assert.match(personSchedule, /masterScheduleViewer\.js/);
+  assert.match(readText('packages/school/public/scripts/masterScheduleViewer.js'), /ScheduleCompletionDisplay/);
   assert.match(masterHub, /scheduleCompletionDisplay\.js/);
   assert.match(masterHub, /hubScheduleEventScanBadge/);
   assert.match(helper, /resolveScheduleCompletionScan/);

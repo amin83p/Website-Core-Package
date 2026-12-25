@@ -645,6 +645,7 @@
 <%- include('partials/modal_GenericPicker') %>
 
 <script src="/scripts/activityWorkSessionScheduleUtils.js"></script>
+<script src="/scripts/workSessionPaidHours.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
   const form = document.getElementById('schoolActivityForm');
@@ -678,6 +679,8 @@ document.addEventListener('DOMContentLoaded', function () {
   const legacyEndInput = document.getElementById('activityLegacyEndTime');
   const legacyDurationInput = document.getElementById('activityLegacyDurationHours');
   const evaluationTypeSelect = document.getElementById('activityEvaluationType');
+  const viewerPersonId = <%- JSON.stringify(String(typeof user !== 'undefined' && user?.personId || '').trim()).replace(/</g, '\\u003c') %>;
+  const isOwnAssignment = (assignee) => viewerPersonId && String(assignee.personId || '').trim() === viewerPersonId;
   const initialEvaluationType = '<%= evaluationType %>';
 
   function isCompletionEvaluation() {
@@ -1202,23 +1205,6 @@ document.addEventListener('DOMContentLoaded', function () {
     return /^\d{2}:\d{2}$/.test(text) ? text : '';
   }
 
-  function addMinutesToClockTime(startTime, minutesToAdd) {
-    const start = normalizeClockTime(startTime);
-    if (!start) return '';
-    const parts = start.split(':').map(Number);
-    const totalMinutes = (parts[0] * 60) + parts[1] + Number(minutesToAdd || 0);
-    if (!Number.isFinite(totalMinutes) || totalMinutes <= 0) return '';
-    const endH = Math.floor(totalMinutes / 60) % 24;
-    const endM = totalMinutes % 60;
-    return String(endH).padStart(2, '0') + ':' + String(endM).padStart(2, '0');
-  }
-
-  function deriveAssigneeEndTime(startTime, paidHours) {
-    const hours = Number(paidHours);
-    if (!Number.isFinite(hours) || hours <= 0) return normalizeClockTime(startTime);
-    return addMinutesToClockTime(startTime, Math.round(hours * 60));
-  }
-
   function parseLocalDateToken(token) {
     const parts = String(token || '').split('-').map(Number);
     if (parts.length !== 3 || !parts.every(Number.isFinite)) return null;
@@ -1255,6 +1241,8 @@ document.addEventListener('DOMContentLoaded', function () {
     return target;
   }
 
+  // syncEntries rebuilds rows. Retain the original clock for the save-time review.
+  const payments = new WeakMap();
   function normalizeAttendee(item, entryDuration, entry) {
     const personId = String(item?.personId || item?.id || '').trim();
     if (!personId) return null;
@@ -1262,13 +1250,9 @@ document.addEventListener('DOMContentLoaded', function () {
     const selectedRole = pickDefaultRole(roles, item?.role || item?.matchedRole);
     const entryStart = normalizeClockTime(entry?.startTime);
     const entryEnd = normalizeClockTime(entry?.endTime);
-    const paidHours = item?.paidHours ?? entryDuration ?? '';
     const startTime = normalizeClockTime(item?.startTime) || entryStart;
-    let endTime = normalizeClockTime(item?.endTime);
-    if (!endTime) {
-      endTime = entryEnd || deriveAssigneeEndTime(startTime, paidHours);
-    }
-    return copyLockFields(item, {
+    const endTime = normalizeClockTime(item?.endTime) || entryEnd;
+    const row = copyLockFields(item, {
       personId,
       personName: buildPersonDisplayName(item, personId),
       roles: roles.length ? roles : [selectedRole],
@@ -1276,11 +1260,22 @@ document.addEventListener('DOMContentLoaded', function () {
       status: item?.status || 'attended',
       completionStatus: normalizeCompletionStatus(item?.completionStatus),
       paid: item?.paid === undefined ? paidInput.checked : normalizeBoolean(item.paid, paidInput.checked),
-      paidHours,
       startTime,
       endTime,
       notes: item?.notes || ''
     });
+    if (isAssigneeTimesheetLocked(row)) {
+      row.paidHours = item.paidHours ?? entryDuration;
+      if (item.paidHoursMode) row.paidHoursMode = item.paidHoursMode;
+      if (item.manualPaidHours != null) row.manualPaidHours = item.manualPaidHours;
+    } else {
+      const pay = payments.get(item) || new WorkSessionPaidHours(item, startTime, endTime);
+      pay.setTimes(startTime, endTime);
+      pay.enabled = row.paid && row.status !== 'absent';
+      Object.assign(row, pay.fields());
+      payments.set(row, pay);
+    }
+    return row;
   }
 
   function getDefaultEntry(overrides) {
@@ -1304,7 +1299,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const sourceAssignees = Array.isArray(item?.assignees)
       ? item.assignees
       : (Array.isArray(item?.attendees) ? item.attendees : []);
-    const durationHours = item?.durationHours ?? '';
+    const durationHours = calculateDurationHours(item?.startTime, item?.endTime) || '';
     const entryTiming = {
       startTime: String(item?.startTime || '').trim(),
       endTime: String(item?.endTime || '').trim(),
@@ -1483,21 +1478,14 @@ document.addEventListener('DOMContentLoaded', function () {
     const paidCheckbox = assigneeCard.querySelector('.js-assignee-paid');
     const hoursInput = assigneeCard.querySelector('.js-assignee-hours');
     if (!paidCheckbox || !hoursInput) return;
-    const locked = assigneeCard.getAttribute('data-assignee-locked') === 'true';
-    const isPaid = paidCheckbox.checked;
-    hoursInput.disabled = locked || !isPaid;
-    hoursInput.classList.toggle('bg-light', !isPaid && !locked);
-    assigneeCard.classList.toggle('is-not-payable', !isPaid);
-    if (!isPaid && entries[entryIndex] && entries[entryIndex].assignees[assigneeIndex]) {
-      entries[entryIndex].assignees[assigneeIndex].paidHours = 0;
-      hoursInput.value = '0';
-      return;
-    }
-    if (isPaid && entries[entryIndex] && entries[entryIndex].assignees[assigneeIndex]) {
-      const restored = entries[entryIndex].assignees[assigneeIndex].paidHours || entries[entryIndex].durationHours || '';
-      hoursInput.value = restored;
-      entries[entryIndex].assignees[assigneeIndex].paidHours = restored;
-    }
+    const row = entries[entryIndex]?.assignees[assigneeIndex];
+    const pay = payments.get(row);
+    if (!pay) return;
+    pay.enabled = paidCheckbox.checked && row.status !== 'absent';
+    pay.setTimes(row.startTime, row.endTime);
+    pay.render();
+    hoursInput.classList.toggle('bg-light', !pay.enabled);
+    assigneeCard.classList.toggle('is-not-payable', !pay.enabled);
   }
 
   function renderAssigneeRows(entry, entryIndex) {
@@ -1509,6 +1497,7 @@ document.addEventListener('DOMContentLoaded', function () {
       const paid = assignee.paid !== false;
       const assigneeLocked = isAssigneeTimesheetLocked(assignee);
       const disabledAttr = assigneeLocked ? ' disabled' : '';
+      const timeAttr = isOwnAssignment(assignee) ? ' readonly' : disabledAttr;
       const hoursDisabledAttr = (assigneeLocked || !paid) ? ' disabled' : '';
       const lockIcon = assigneeLocked
         ? '<i class="bi bi-lock-fill text-warning ms-1" title="Locked by submitted timesheet"></i>'
@@ -1518,7 +1507,6 @@ document.addEventListener('DOMContentLoaded', function () {
         : '<div class="col-md-1 text-end"><button type="button" class="btn btn-outline-danger btn-sm js-assignee-remove"><i class="bi bi-trash"></i></button></div>';
       const assigneeStartTime = normalizeClockTime(assignee.startTime) || normalizeClockTime(entry.startTime);
       const assigneeEndTime = normalizeClockTime(assignee.endTime)
-        || deriveAssigneeEndTime(assigneeStartTime, assignee.paidHours ?? entry.durationHours)
         || normalizeClockTime(entry.endTime);
       const paidHoursValue = paid ? (assignee.paidHours ?? entry.durationHours ?? '') : '0';
       return [
@@ -1532,8 +1520,8 @@ document.addEventListener('DOMContentLoaded', function () {
         '</div>',
         '<div class="row g-2 align-items-end mt-2 pt-2 border-top border-light-subtle">',
         '<div class="col-md-4">' + renderAssigneeLockMeta(entry.entryId || entry.id, assignee) + '</div>',
-        '<div class="col-md-2"><label class="form-label fw-bold small">Start Time</label><input type="time" class="form-control form-control-sm js-assignee-start" value="' + escapeHtml(assigneeStartTime) + '"' + disabledAttr + '></div>',
-        '<div class="col-md-2"><label class="form-label fw-bold small">End Time</label><input type="time" class="form-control form-control-sm js-assignee-end" value="' + escapeHtml(assigneeEndTime) + '"' + disabledAttr + '></div>',
+        '<div class="col-md-2"><label class="form-label fw-bold small">Start Time</label><input type="time" class="form-control form-control-sm js-assignee-start" value="' + escapeHtml(assigneeStartTime) + '"' + timeAttr + '></div>',
+        '<div class="col-md-2"><label class="form-label fw-bold small">End Time</label><input type="time" class="form-control form-control-sm js-assignee-end" value="' + escapeHtml(assigneeEndTime) + '"' + timeAttr + '></div>',
         '<div class="col-md-2"><label class="form-label fw-bold small">Paid Hours</label><input type="number" min="0" max="24" step="0.01" class="form-control form-control-sm js-assignee-hours' + (!paid ? ' bg-light' : '') + '" value="' + escapeHtml(paidHoursValue) + '"' + hoursDisabledAttr + '></div>',
         '</div>',
         '<div class="mt-2"><label class="form-label fw-bold small">Assignee Notes</label><input type="text" class="form-control form-control-sm js-assignee-notes" value="' + escapeHtml(assignee.notes || '') + '" placeholder="Optional notes for this person..."' + disabledAttr + '></div>',
@@ -1818,7 +1806,7 @@ document.addEventListener('DOMContentLoaded', function () {
       '<div class="col-md-3"><label class="form-label fw-bold">Date *</label><input type="date" class="form-control form-control-sm js-entry-field" data-field="date" value="' + escapeHtml(entry.date || '') + '"' + coreDisabled + '></div>',
       '<div class="col-md-3"><label class="form-label fw-bold">Start *</label><input type="time" class="form-control form-control-sm js-entry-field" data-field="startTime" value="' + escapeHtml(entry.startTime || '') + '"' + coreDisabled + '></div>',
       '<div class="col-md-3"><label class="form-label fw-bold">End *</label><input type="time" class="form-control form-control-sm js-entry-field" data-field="endTime" value="' + escapeHtml(entry.endTime || '') + '"' + coreDisabled + '></div>',
-      '<div class="col-md-3"><label class="form-label fw-bold">Hours *</label><input type="number" min="0" max="24" step="0.01" class="form-control form-control-sm js-entry-field" data-field="durationHours" value="' + escapeHtml(entry.durationHours || '') + '"' + coreDisabled + '></div>',
+      '<div class="col-md-3"><label class="form-label fw-bold">Hours *</label><input type="number" readonly class="form-control form-control-sm js-entry-field bg-light" data-field="durationHours" value="' + escapeHtml(entry.durationHours || '') + '"' + coreDisabled + '></div>',
       '<div class="col-12"><label class="form-label fw-bold">Session Notes</label><textarea rows="2" class="form-control form-control-sm js-entry-field" data-field="notes" placeholder="Optional notes for this session...">' + escapeHtml(entry.notes || '') + '</textarea></div>',
       '</div>',
       '<div class="mt-3">',
@@ -1851,6 +1839,7 @@ document.addEventListener('DOMContentLoaded', function () {
           const priorStart = entryModalPriorStartTime;
           const newStart = field.value;
           (entries[entryIndex].assignees || []).forEach(function (assignee) {
+            if (isOwnAssignment(assignee) || isAssigneeTimesheetLocked(assignee)) return;
             const assigneeStart = normalizeClockTime(assignee.startTime) || normalizeClockTime(priorStart);
             if (!priorStart || !newStart || priorStart === newStart) return;
             if (!assigneeStart || assigneeStart === normalizeClockTime(priorStart)) {
@@ -1888,31 +1877,27 @@ document.addEventListener('DOMContentLoaded', function () {
       });
       assigneeRow.querySelector('.js-assignee-status')?.addEventListener('change', function (event) {
         entries[entryIndex].assignees[assigneeIndex].status = event.target.value;
+        syncAssigneePayableUi(assigneeRow, assigneeIndex, entryIndex);
         syncEntries();
       });
       assigneeRow.querySelector('.js-assignee-completion-status')?.addEventListener('change', function (event) {
         entries[entryIndex].assignees[assigneeIndex].completionStatus = normalizeCompletionStatus(event.target.value);
         syncEntries();
       });
-      assigneeRow.querySelector('.js-assignee-hours')?.addEventListener('input', function (event) {
-        entries[entryIndex].assignees[assigneeIndex].paidHours = event.target.value;
-        syncEntries();
-      });
+      const payment = payments.get(entries[entryIndex].assignees[assigneeIndex]);
+      payment?.bind(assigneeRow.querySelector('.js-assignee-hours'), syncEntries);
       assigneeRow.querySelector('.js-assignee-start')?.addEventListener('change', function (event) {
         entries[entryIndex].assignees[assigneeIndex].startTime = event.target.value;
+        syncAssigneePayableUi(assigneeRow, assigneeIndex, entryIndex);
         syncEntries();
       });
       assigneeRow.querySelector('.js-assignee-end')?.addEventListener('change', function (event) {
         entries[entryIndex].assignees[assigneeIndex].endTime = event.target.value;
+        syncAssigneePayableUi(assigneeRow, assigneeIndex, entryIndex);
         syncEntries();
       });
       assigneeRow.querySelector('.js-assignee-paid')?.addEventListener('change', function (event) {
         entries[entryIndex].assignees[assigneeIndex].paid = event.target.checked;
-        if (!event.target.checked) {
-          entries[entryIndex].assignees[assigneeIndex].paidHours = 0;
-        } else if (!entries[entryIndex].assignees[assigneeIndex].paidHours) {
-          entries[entryIndex].assignees[assigneeIndex].paidHours = entries[entryIndex].durationHours || '';
-        }
         syncAssigneePayableUi(assigneeRow, assigneeIndex, entryIndex);
         syncEntries();
       });
@@ -2239,7 +2224,7 @@ document.addEventListener('DOMContentLoaded', function () {
         return {
           ...assignee,
           roles: Array.isArray(assignee.roles) ? [...assignee.roles] : normalizeRoleList(assignee.roles || assignee.role),
-          paidHours: assignee.paidHours || durationHours,
+          paidHours: durationHours, paidHoursMode: 'auto',
           startTime: normalizeClockTime(assignee.startTime) || startTime,
           endTime: normalizeClockTime(assignee.endTime) || endTime
         };
@@ -2553,7 +2538,6 @@ document.addEventListener('DOMContentLoaded', function () {
             existing.roles = attendee.roles;
             existing.role = pickDefaultRole(attendee.roles, existing.role || attendee.role);
             existing.personName = attendee.personName || existing.personName;
-            existing.paidHours = attendee.paidHours || existing.paidHours;
             return;
           }
           addAssigneesPeople.push(attendee);
@@ -2686,7 +2670,7 @@ document.addEventListener('DOMContentLoaded', function () {
       const assignees = addAssigneesPeople.map(function (assignee) {
         return {
           ...assignee,
-          paidHours: assignee.paidHours || modalDuration,
+          paidHours: modalDuration, paidHoursMode: 'auto',
           startTime: normalizeClockTime(assignee.startTime) || startTime,
           endTime: normalizeClockTime(assignee.endTime) || endTime
         };
@@ -3084,6 +3068,14 @@ document.addEventListener('DOMContentLoaded', function () {
       if (!entry.date) return 'Please enter a date for every work session.';
       if (!entry.startTime || !entry.endTime) return 'Please enter start and end times for every work session.';
       if (!(Number(entry.durationHours) > 0)) return 'Please enter hours greater than zero for every work session.';
+      for (const row of entry.assignees) {
+        if (isAssigneeTimesheetLocked(row)) continue;
+        if (!payments.get(row)?.valid) return 'Enter paid hours between 0 and 24 for ' + row.personName + '.';
+        if (!row.startTime || !row.endTime || row.startTime >= row.endTime ||
+            row.startTime < entry.startTime || row.endTime > entry.endTime) {
+          return 'Check the start and end times for ' + row.personName + ' on ' + entry.date + '.';
+        }
+      }
       const entryExcluded = normalizePersonIdList(entry.excludedPersonIds || []);
       const nonSubsetExclusions = entryExcluded.filter(function (personId) { return !activityAllowedSet.has(personId); });
       if (nonSubsetExclusions.length) return 'Session exclusions must be selected from activity-level eligible people.';
@@ -3181,6 +3173,12 @@ document.addEventListener('DOMContentLoaded', function () {
       });
       return;
     }
+
+    const changes = entries.flatMap((entry) => entry.assignees.map((row) => ({
+      pay: payments.get(row), name: row.personName + ' · ' + entry.date + ' · ' + (entry.title || entry.startTime)
+    })));
+    if (!await WorkSessionPaidHours.confirmChanges(changes)) return;
+    syncEntries();
 
     const submitBtn = form.querySelector('button[type="submit"]');
     const originalText = submitBtn ? submitBtn.innerHTML : '';

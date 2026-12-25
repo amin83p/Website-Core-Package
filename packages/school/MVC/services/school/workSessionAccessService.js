@@ -4,6 +4,7 @@ const schoolDataService = require('./schoolDataService');
 const schoolRecordAccessService = require('./schoolRecordAccessService');
 const schoolAdminAccessService = require('./schoolAdminAccessService');
 const activityService = require('./activityService');
+const activityAssigneeTimingService = require('./activityAssigneeTimingService');
 const { requireCoreModule } = require('./schoolCoreContracts');
 const adminAuthorityService = requireCoreModule('MVC/services/adminAuthorityService');
 const accessService = requireCoreModule('MVC/services/security/accessControl');
@@ -84,7 +85,7 @@ function buildBypassCapabilities(scopeName = 'ADMIN') {
     canEditAnyAssigneeRow: true,
     canEditOwnAssigneeStatus: true,
     canEditOwnAssigneeRole: true,
-    canEditOwnAssigneeTiming: true,
+    canEditOwnAssigneeTiming: false,
     canEditOwnAssigneeNotes: true,
     canEditOwnAssigneePayable: true,
     canEditOwnAssigneePaidHours: true,
@@ -127,7 +128,7 @@ function buildOrgWideCapabilities(scopeName = 'ORGANIZATION', { hasLockedAssigne
     canEditAnyAssigneeRow: true,
     canEditOwnAssigneeStatus: true,
     canEditOwnAssigneeRole: true,
-    canEditOwnAssigneeTiming: true,
+    canEditOwnAssigneeTiming: false,
     canEditOwnAssigneeNotes: true,
     canEditOwnAssigneePayable: true,
     canEditOwnAssigneePaidHours: true,
@@ -174,7 +175,7 @@ function buildCapabilitiesForScope(scopeName = '', options = {}) {
       canEditAnyAssigneeRow: false,
       canEditOwnAssigneeStatus: true,
       canEditOwnAssigneeRole: true,
-      canEditOwnAssigneeTiming: true,
+      canEditOwnAssigneeTiming: false,
       canEditOwnAssigneeNotes: true,
       canEditOwnAssigneePayable: false,
       canEditOwnAssigneePaidHours: false,
@@ -194,7 +195,7 @@ function buildCapabilitiesForScope(scopeName = '', options = {}) {
       canEditAnyAssigneeRow: false,
       canEditOwnAssigneeStatus: true,
       canEditOwnAssigneeRole: true,
-      canEditOwnAssigneeTiming: true,
+      canEditOwnAssigneeTiming: false,
       canEditOwnAssigneeNotes: true,
       canEditOwnAssigneePayable: true,
       canEditOwnAssigneePaidHours: true,
@@ -535,6 +536,9 @@ function assertAssigneeFieldChanges({
   input = {},
   evaluationType = 'attendance'
 } = {}) {
+  if (isSelf) {
+    activityAssigneeTimingService.protectedAssigneeTimes(prior, {}, input);
+  }
   if (capabilities.canEditAnyAssigneeRow) return;
 
   const can = (flag) => isSelf && capabilities[flag] === true;
@@ -554,7 +558,9 @@ function assertAssigneeFieldChanges({
   if (input.paid !== undefined && Boolean(prior.paid !== false) !== Boolean(input.paid === true || input.paid === 'true' || input.paid === 'on') && !can('canEditOwnAssigneePayable')) {
     throw createDeniedError('You cannot change assignee payable status.');
   }
-  if (input.paidHours !== undefined && Number(prior.paidHours || 0) !== Number(input.paidHours || 0) && !can('canEditOwnAssigneePaidHours')) {
+  const changesPay = (input.paidHours !== undefined && Number(prior.paidHours) !== Number(input.paidHours))
+    || input.paidHoursMode !== undefined || input.manualPaidHours !== undefined;
+  if (changesPay && !can('canEditOwnAssigneePaidHours')) {
     throw createDeniedError('You cannot change assignee paid hours.');
   }
   if (evaluationType === 'attendance' && input.status !== undefined && fieldChanged(prior.status, input.status) && !can('canEditOwnAssigneeStatus')) {
@@ -636,7 +642,7 @@ function buildAssigneeFieldCapabilities(capabilities = {}, { isSelf = false, loc
     return {
       canEditStatus: true,
       canEditRole: true,
-      canEditTiming: true,
+      canEditTiming: !isSelf,
       canEditNotes: true,
       canEditPayable: true,
       canEditPaidHours: true,
@@ -657,7 +663,7 @@ function buildAssigneeFieldCapabilities(capabilities = {}, { isSelf = false, loc
   return {
     canEditStatus: Boolean(capabilities.canEditOwnAssigneeStatus),
     canEditRole: Boolean(capabilities.canEditOwnAssigneeRole),
-    canEditTiming: Boolean(capabilities.canEditOwnAssigneeTiming),
+    canEditTiming: false,
     canEditNotes: Boolean(capabilities.canEditOwnAssigneeNotes),
     canEditPayable: Boolean(capabilities.canEditOwnAssigneePayable),
     canEditPaidHours: Boolean(capabilities.canEditOwnAssigneePaidHours),

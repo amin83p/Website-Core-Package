@@ -10,6 +10,20 @@ function normalizeClockTime(value) {
   return raw;
 }
 
+// Self-service changes to status or pay must never recalculate the user's shift.
+// For older records without explicit times, use the same defaults as the roster.
+function protectedAssigneeTimes(prior = {}, entry = {}, input = {}) {
+  const times = {};
+  for (const field of ['startTime', 'endTime']) {
+    const current = normalizeClockTime(prior[field]) || normalizeClockTime(entry[field]);
+    if (input[field] !== undefined && String(input[field] ?? '').trim() !== current) {
+      throw Object.assign(new Error('You cannot change your own start or end time.'), { statusCode: 403 });
+    }
+    times[field] = current;
+  }
+  return times;
+}
+
 function normalizePaidHours(value, fallback = 0) {
   const n = Number(value);
   if (!Number.isFinite(n) || n < 0) return Number(Number(fallback || 0).toFixed(2));
@@ -36,8 +50,8 @@ function resolveAssigneeTiming({ assignee = {}, entry = {} } = {}) {
   );
   const startTime = assigneeStart || entryStart || '';
   const endTime = assigneeEnd
-    || (startTime ? deriveAssigneeEndTime(startTime, paidHours) : '')
     || entryEnd
+    || (startTime ? deriveAssigneeEndTime(startTime, paidHours) : '')
     || '';
   return { startTime, endTime };
 }
@@ -118,29 +132,67 @@ function validateAssigneeWithinSessionWindow(assigneeStartTime, assigneeEndTime,
   return { valid: true, message: '' };
 }
 
-function validateAssigneePaidHoursWithinSpan(paidHours, assigneeStartTime, assigneeEndTime, isPaid = true) {
-  const hours = normalizePaidHours(paidHours, 0);
-  if (!isPaid) {
-    if (hours !== 0) {
-      return {
-        valid: false,
-        message: 'Paid hours must be zero when the assignee is not payable.'
-      };
-    }
-    return { valid: true, message: '' };
+function validPaidHours(value) {
+  return (typeof value === 'number' || (typeof value === 'string' && value.trim() !== ''))
+    && Number.isFinite(Number(value)) && Number(value) >= 0 && Number(value) <= 24;
+}
+
+function scheduledHours(assignee = {}, entry = {}) {
+  return hoursBetweenClockTimes(assignee.startTime || entry.startTime, assignee.endTime || entry.endTime);
+}
+
+function paidHoursMode(assignee = {}, entry = {}) {
+  if (assignee.paidHoursMode) return assignee.paidHoursMode;
+  if (assignee.paid === false || assignee.status === 'absent' || !validPaidHours(assignee.paidHours)) return 'auto';
+  return Number(Number(assignee.paidHours).toFixed(2)) === scheduledHours(assignee, entry) ? 'auto' : 'manual';
+}
+
+// Apply pay only after resolving the clock fields. Legacy clients can send hours without a mode.
+function applyWorkSessionPay(assignee, entry, input = {}, prior = {}, priorEntry = entry) {
+  const next = {
+    ...assignee,
+    startTime: assignee.startTime || entry.startTime,
+    endTime: assignee.endTime || entry.endTime
+  };
+  const span = scheduledHours(next, entry);
+  const payable = next.paid !== false && next.status !== 'absent';
+  const previous = prior.manualPaidHours ?? prior.paidHours;
+  const submitted = input.paidHours !== undefined;
+  let mode = input.paidHoursMode ?? paidHoursMode(prior, priorEntry);
+  if (input.paidHoursMode == null && payable && submitted && Number(input.paidHours) !== Number(previous)) {
+    mode = Number(Number(input.paidHours).toFixed(2)) === span ? 'auto' : 'manual';
   }
-  const spanHours = hoursBetweenClockTimes(assigneeStartTime, assigneeEndTime);
-  if (spanHours <= 0 && hours > 0) {
-    return {
-      valid: false,
-      message: 'Paid hours require a valid assignee time range.'
-    };
+  if (!['auto', 'manual'].includes(mode)) throw new Error('Invalid paid hours mode.');
+  if ((submitted && !validPaidHours(input.paidHours))
+    || (input.manualPaidHours !== undefined && !validPaidHours(input.manualPaidHours))) {
+    throw new Error('Paid hours must be between 0 and 24.');
   }
-  if (hours > spanHours + 0.001) {
-    return {
-      valid: false,
-      message: 'Paid hours cannot exceed the assignee time range.'
-    };
+  next.paidHoursMode = mode;
+  delete next.manualPaidHours;
+  if (mode === 'manual') {
+    // Retain the adjustment through absence or a temporary non-payable status.
+    const amount = payable ? (input.paidHours ?? previous)
+      : (input.manualPaidHours ?? previous ?? input.paidHours);
+    if (!validPaidHours(amount)) throw new Error('Paid hours must be between 0 and 24.');
+    const hours = Number(Number(amount).toFixed(2));
+    if (!payable) next.manualPaidHours = hours;
+    next.paidHours = payable ? hours : 0;
+  } else {
+    next.paidHours = payable ? span : 0;
+  }
+  assertAssigneeTimingRules({ assignee: next, entry });
+  return next;
+}
+
+function validateAssigneePaidHours(paidHours, assigneeStartTime, assigneeEndTime, isPaid = true) {
+  if (!validPaidHours(paidHours)) {
+    return { valid: false, message: 'Paid hours must be between 0 and 24.' };
+  }
+  if (!isPaid && Number(paidHours) !== 0) {
+    return { valid: false, message: 'Paid hours must be zero when the assignee is not payable.' };
+  }
+  if (Number(paidHours) > 0 && !hoursBetweenClockTimes(assigneeStartTime, assigneeEndTime)) {
+    return { valid: false, message: 'Paid hours require a valid assignee time range.' };
   }
   return { valid: true, message: '' };
 }
@@ -157,7 +209,7 @@ function validateAssigneeTimingRules({ assignee = {}, entry = {} } = {}) {
   );
   if (!windowCheck.valid) return windowCheck;
   const isPaid = assignee?.paid !== false;
-  const paidCheck = validateAssigneePaidHoursWithinSpan(
+  const paidCheck = validateAssigneePaidHours(
     assignee?.paidHours,
     timing.startTime,
     timing.endTime,
@@ -251,6 +303,10 @@ function resolveAssigneeStartAfterSessionChange({
 }
 
 module.exports = {
+  protectedAssigneeTimes,
+  scheduledHours,
+  paidHoursMode,
+  applyWorkSessionPay,
   normalizeClockTime,
   normalizePaidHours,
   deriveAssigneeEndTime,
@@ -259,7 +315,7 @@ module.exports = {
   hoursBetweenClockTimes,
   validateAssigneeClockRange,
   validateAssigneeWithinSessionWindow,
-  validateAssigneePaidHoursWithinSpan,
+  validateAssigneePaidHours,
   validateAssigneeTimingRules,
   assertAssigneeTimingRules,
   resolveAssigneeTiming,

@@ -112,3 +112,14 @@ test('entryMatchesSchedule respects holidays and exception dates', () => {
   }));
   assert.equal(exceptionMatch.matches, false);
 });
+test('new assignees use their own requested hours inside a longer session', () => {
+  const plan = utils.planAssigneesToExistingEntries([baseEntry()], baseOptions({
+    reqStartTime: '09:15', reqEndTime: '10:45',
+    assignees: [{ personId: 'A' }, { personId: 'B', paidHoursMode: 'manual', paidHours: 4 }]
+  }));
+  const [patch] = plan.patches;
+  assert.equal(patch.durationHours, 3);
+  assert.deepEqual(patch.assigneesToAdd.map((a) => [a.startTime, a.endTime, a.paidHours, a.paidHoursMode]), [
+    ['09:15', '10:45', 1.5, 'auto'], ['09:15', '10:45', 4, 'manual']
+  ]);
+});

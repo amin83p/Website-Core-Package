@@ -117,7 +117,9 @@
       Matched rows: <span class="fw-bold text-dark" id="lbl_resultCount">0</span>
     </div>
     <div class="small text-muted">
+      <button type="button" class="btn btn-sm btn-outline-secondary me-2" id="wsPrevious" disabled>Previous</button>
       Showing page: <span class="fw-bold text-dark" id="lbl_resultPage">1 / 1</span>
+      <button type="button" class="btn btn-sm btn-outline-secondary ms-2" id="wsNext" disabled>Next</button>
     </div>
   </div>
 </div>
@@ -160,8 +162,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const workSessionExplorerAccess = <%- JSON.stringify(explorerAccess) %>;
     const canFilterByPerson = workSessionExplorerAccess.canFilterByPerson === true;
     const isAdminViewer = workSessionExplorerAccess.isAdminViewer === true;
-    const actionStateId = <%- JSON.stringify(actionStateToken) %>;
+    let actionStateId = <%- JSON.stringify(actionStateToken) %>;
     let serverSearchQuery = '';
+    let searchField = 'all';
+    let sort = 'date';
+    let direction = 'asc';
 
     const escapeHtml = (value) => String(value || '').replace(/[&<>"']/g, (ch) => ({
         '&': '&amp;',
@@ -172,14 +177,25 @@ document.addEventListener('DOMContentLoaded', () => {
     }[ch]));
 
     const setDateRange = (start, end) => {
-        document.getElementById('filter_startDate').value = start ? start.toISOString().split('T')[0] : '';
-        document.getElementById('filter_endDate').value = end ? end.toISOString().split('T')[0] : '';
+        const localDate = (date) => date
+            ? new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+            : '';
+        document.getElementById('filter_startDate').value = localDate(start);
+        document.getElementById('filter_endDate').value = localDate(end);
     };
 
-    const updateResultSummary = (count) => {
-        const total = Number(count || 0);
-        document.getElementById('lbl_resultCount').innerText = total.toLocaleString();
-        document.getElementById('lbl_resultPage').innerText = total > 0 ? '1 / 1' : '0 / 0';
+    let currentPage = 1;
+    let activeFilters = '';
+    let activeRequest;
+    let searchTimer;
+    const previous = document.getElementById('wsPrevious');
+    const next = document.getElementById('wsNext');
+    const updateResultSummary = ({ currentPage: page, totalPages, totalItems }) => {
+        currentPage = page;
+        previous.disabled = page <= 1;
+        next.disabled = page >= totalPages;
+        document.getElementById('lbl_resultCount').innerText = totalItems.toLocaleString();
+        document.getElementById('lbl_resultPage').innerText = totalItems ? page + ' / ' + totalPages : '0 / 0';
     };
 
     const resetFilters = ({ reload = true } = {}) => {
@@ -187,6 +203,9 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('filter_evaluationType').value = '';
         document.getElementById('filter_status').value = '';
         serverSearchQuery = '';
+        searchField = 'all';
+        const field = document.getElementById('searchField');
+        if (field) field.value = 'all';
         if (canFilterByPerson) {
             const personIdEl = document.getElementById('filter_personId');
             const personNameEl = document.getElementById('filter_personName');
@@ -280,11 +299,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!body) return;
         if (!Array.isArray(rows) || !rows.length) {
             body.innerHTML = `<tr><td colspan="${isAdminViewer ? 9 : 8}" class="text-center py-4 text-muted">No work sessions matched your filters.</td></tr>`;
-            updateResultSummary(0);
             return;
         }
         body.innerHTML = rows.map(buildRowHtml).join('');
-        updateResultSummary(rows.length);
     };
 
     const collectFilters = () => {
@@ -299,20 +316,74 @@ document.addEventListener('DOMContentLoaded', () => {
         if (evaluationType) params.set('evaluationType', evaluationType);
         if (status) params.set('status', status);
         if (personId) params.set('personId', personId);
-        if (serverSearchQuery) params.set('q', serverSearchQuery);
+        if (serverSearchQuery) {
+            params.set('q', serverSearchQuery);
+            params.set('searchField', searchField);
+        }
+        params.set('sort', sort);
+        params.set('direction', direction);
         return params.toString();
     };
 
-    const loadData = async () => {
-        const query = collectFilters();
-        const response = await fetch(`/school/work-sessions/api/data${query ? `?${query}` : ''}`, {
-            headers: { Accept: 'application/json' }
+    const fetchPage = async (filters, page, signal, limit) => {
+        const params = new URLSearchParams(filters);
+        params.set('page', page);
+        if (limit) params.set('limit', limit);
+        const response = await fetch('/school/work-sessions/api/data?' + params, {
+            headers: { Accept: 'application/json' }, signal
         });
         const payload = await response.json();
         if (!response.ok || payload.status !== 'success') {
             throw new Error(payload.message || 'Unable to load work sessions.');
         }
-        renderRows(payload.data || []);
+        return payload;
+    };
+
+    const loadData = async (page = 1, filters = collectFilters()) => {
+        clearTimeout(searchTimer);
+        activeRequest?.abort();
+        const request = new AbortController();
+        activeRequest = request;
+        try {
+            const payload = await fetchPage(filters, page, request.signal);
+            if (request.signal.aborted) return;
+            activeFilters = filters;
+            renderRows(payload.data || []);
+            updateResultSummary(payload.pagination);
+        } catch (error) {
+            if (!request.signal.aborted) throw error;
+        }
+    };
+
+    const table = document.getElementById('first-table');
+    // The shared table script only knows about the rows already in the DOM.
+    table.querySelector('thead').addEventListener('click', (event) => {
+        const header = event.target.closest('th.draggable');
+        if (!header) return;
+        event.stopImmediatePropagation();
+        direction = header.classList.contains('sort-asc') ? 'desc' : 'asc';
+        sort = header.dataset.column;
+        table.querySelectorAll('th.draggable').forEach((cell) => {
+            cell.classList.remove('sort-asc', 'sort-desc');
+            cell.querySelector('.sort-icon').textContent = '';
+        });
+        header.classList.add('sort-' + direction);
+        header.querySelector('.sort-icon').textContent = direction === 'asc' ? '▲' : '▼';
+        document.getElementById('btn_loadData').click();
+    }, true);
+    table.getPrintTable = async () => {
+        const filters = activeFilters;
+        const clone = table.cloneNode(true);
+        const body = clone.querySelector('tbody');
+        body.replaceChildren();
+        let pages = 1;
+        for (let page = 1; page <= pages; page += 1) {
+            const payload = await fetchPage(filters, page, undefined, 100);
+            if (payload.pagination.currentPage !== page) throw new Error('Results changed. Reload before printing.');
+            pages = payload.pagination.totalPages;
+            body.insertAdjacentHTML('beforeend', payload.data.map(buildRowHtml).join(''));
+        }
+        return clone;
     };
 
     const resolveMessageModalFn = () => {
@@ -353,16 +424,19 @@ document.addEventListener('DOMContentLoaded', () => {
         const response = await fetch(url, {
             method: 'POST',
             headers: {
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-Work-Session-Response': 'compact',
                 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
                 Accept: 'application/json'
             },
             body: body.toString()
         });
         const payload = await response.json().catch(() => ({}));
-        if (!response.ok || payload.status === 'error') {
+        if (!response.ok || payload.status !== 'success') {
             throw new Error(payload.message || 'Unable to update work session.');
         }
-        await loadData();
+        if (payload.actionStateId) actionStateId = payload.actionStateId;
+        await loadData(currentPage, activeFilters);
     };
 
     document.getElementById('workSessionsBody')?.addEventListener('click', async (event) => {
@@ -400,6 +474,23 @@ document.addEventListener('DOMContentLoaded', () => {
             target.disabled = false;
         }
     });
+
+    const goToPage = (page) => loadData(page, activeFilters).catch((error) =>
+        safeShowMessage({ title: 'Error', icon: 'error', message: error.message }));
+    previous.addEventListener('click', () => goToPage(currentPage - 1));
+    next.addEventListener('click', () => goToPage(currentPage + 1));
+    document.getElementById('searchField')?.addEventListener('change', (event) => {
+        event.stopImmediatePropagation();
+        searchField = event.target.value;
+        document.getElementById('btn_loadData').click();
+    }, true);
+    document.getElementById('searchInput')?.addEventListener('input', (event) => {
+        event.stopImmediatePropagation();
+        activeRequest?.abort();
+        serverSearchQuery = event.target.value.trim();
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => document.getElementById('btn_loadData').click(), 250);
+    }, true);
 
     document.getElementById('btn_loadData')?.addEventListener('click', async () => {
         try {
@@ -474,6 +565,9 @@ document.addEventListener('DOMContentLoaded', () => {
             event.preventDefault();
             event.stopImmediatePropagation();
             serverSearchQuery = String(document.getElementById('tsmQuery')?.value || '').trim();
+            searchField = document.getElementById('tsmField')?.value || 'all';
+            const field = document.getElementById('searchField');
+            if (field) field.value = searchField;
             const quickSearchInput = document.getElementById('searchInput');
             if (quickSearchInput) quickSearchInput.value = serverSearchQuery;
             const modalEl = document.getElementById('tableSearchModal');

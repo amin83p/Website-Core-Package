@@ -142,9 +142,19 @@ async function handlePrintTable(tableId, titleSelector, options = {}) {
     }
 
     const css = await builder.ensurePrintTableCssLoaded();
-    const tableHtml = builder.buildTableHtmlFromElement(tableElement);
+    let printTable = tableElement;
+    if (typeof tableElement.getPrintTable === 'function') {
+        try {
+            printTable = await tableElement.getPrintTable();
+        } catch (error) {
+            printWindow.close();
+            window.alert(error.message || 'Unable to load all rows for printing.');
+            return;
+        }
+    }
+    const tableHtml = builder.buildTableHtmlFromElement(printTable);
     const filterSummary = buildAutoFilterSummary(settings);
-    const pageSummary = resolvePagePrintSummary();
+    const pageSummary = printTable === tableElement ? resolvePagePrintSummary() : '';
     const summary = [pageSummary, filterSummary].filter(Boolean).join(' · ');
 
     const printContent = builder.buildTablePrintDocument({

@@ -1004,6 +1004,119 @@ function createSchoolRepository(config) {
   };
 }
 
+function idVariants(ids) {
+  return [...new Set(ids.map(toPublicId).filter(Boolean).flatMap((id) => (
+    Number.isSafeInteger(Number(id)) && String(Number(id)) === id ? [id, Number(id)] : [id]
+  )))];
+}
+
+// Narrow canonical records in Mongo. Keep legacy serialized rosters and
+// date/attendee fallbacks for the shared activity normalizer.
+async function listWorkSessionActivities({ orgId, scope, filters }) {
+  const conditions = [
+    buildSchoolScopeFilter(scope, { assignmentScopeKind: 'activityEntryAssignees' }),
+    { orgId: { $in: idVariants([orgId]) }, status: /^\s*posted\s*$/i }
+  ];
+  if (filters.activityId) conditions.push({ id: { $in: idVariants([filters.activityId]) } });
+  if (filters.evaluationType === 'completion') {
+    conditions.push({ evaluationType: /^\s*(completion([_\s-]+based)?|task)\s*$/i });
+  }
+  const tests = [{ $in: [{ $toLower: { $trim: { input: { $ifNull: ['$$entry.status', ''] } } } }, ['', 'posted']] }];
+  for (const [bound, op] of [[filters.startDate, '$gte'], [filters.endDate, '$lte']]) {
+    if (bound) tests.push({ $or: [
+      { $in: [{ $ifNull: ['$$entry.date', ''] }, ['']] },
+      { [op]: ['$$entry.date', bound] }
+    ] });
+  }
+  const entries = { $filter: { input: '$entries', as: 'entry', cond: { $and: tests } } };
+  const people = idVariants(filters.personIds);
+  const filtered = people.length ? { $map: {
+    input: entries, as: 'entry', in: { $cond: [
+      { $and: [{ $isArray: '$$entry.assignees' }, { $not: ['$$entry.locked'] }, { $not: ['$$entry.lockedTimesheetId'] }] },
+      { $mergeObjects: ['$$entry', { assignees: { $filter: {
+        input: '$$entry.assignees', as: 'row',
+        cond: { $in: [{ $ifNull: ['$$row.personId', '$$row.id'] }, { $literal: people }] }
+      } } }] }, '$$entry'
+    ] }
+  } } : entries;
+  const rows = await getMongoCollection('schoolActivities').aggregate([
+    { $match: { $and: conditions } },
+    { $project: {
+      id: 1, orgId: 1, title: 1, name: 1, status: 1, evaluationType: 1, paid: 1,
+      date: 1, activityDate: 1, startDate: 1, startTime: 1, endTime: 1, durationHours: 1,
+      attendees: { $cond: [{ $isArray: '$entries' }, { $cond: [
+        { $allElementsTrue: [{ $map: { input: '$entries', as: 'e', in: { $isArray: '$$e.assignees' } } }] },
+        '$$REMOVE', '$attendees'
+      ] }, '$attendees'] },
+      // Never renumber legacy entries whose identifier is derived from position.
+      entries: { $cond: [{ $isArray: '$entries' }, { $cond: [
+        { $allElementsTrue: [{ $map: { input: '$entries', as: 'e', in: { $toBool: '$$e.entryId' } } }] },
+        filtered, '$entries'
+      ] }, '$entries'] }
+    } }
+  ]).toArray();
+  return rows.map(normalizeMongoDocument);
+}
+
+// Read the same backend as the activity. A transient outage must never turn
+// an empty fallback dataset into an instruction to unlock submitted hours.
+async function readWorkSessionLocks({ orgId, activityId, lockedIds, backendMode }) {
+  if (backendMode === 'json') {
+    const sheets = await timesheetModel.getAllTimesheets();
+    const periods = sheets.some((row) => row.periodId) ? await timesheetPeriodModel.getAllTimesheetPeriods() : [];
+    return scopeWorkSessionLocks(sheets, periods, orgId);
+  }
+  const orgIds = idVariants([orgId]);
+  const activityIds = idVariants([activityId]);
+  const escaped = activityId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const prefix = new RegExp('^act-' + escaped + '-');
+  const candidates = [{ id: { $in: idVariants(lockedIds) } }];
+  const projection = { id: 1, orgId: 1, periodId: 1, teacherId: 1, status: 1 };
+  for (const key of ['entries', 'submissionSnapshot.entries']) {
+    candidates.push({ [key + '.activityId']: { $in: activityIds } }, { [key + '.sessionId']: prefix });
+    for (const field of ['activityId', 'activityEntryId', 'personId', 'sessionId', 'materializedSessionId',
+      'hours', 'isManual', 'approvalStatus', 'isDeleted', 'reconciliationRequired', 'isPriorPeriodAdjustment']) {
+      projection[key + '.' + field] = 1;
+    }
+  }
+  const sheets = await getMongoCollection('schoolTimesheets').find({
+    orgId: { $in: [...orgIds, null, ''] }, $or: candidates
+  }, { projection }).toArray();
+  const ids = idVariants(sheets.map((row) => row.periodId));
+  const periods = ids.length ? await getMongoCollection('schoolTimesheetPeriods').find({
+    orgId: { $in: orgIds }, id: { $in: ids }
+  }, { projection: { id: 1, orgId: 1, name: 1, label: 1 } }).toArray() : [];
+  return scopeWorkSessionLocks(sheets.map(normalizeMongoDocument), periods, orgId);
+}
+
+function scopeWorkSessionLocks(sheets, periods, orgId) {
+  const periodById = new Map(periods.filter((p) => idsEqual(p.orgId, orgId))
+    .map((period) => [toPublicId(period.id), period]));
+  const timesheets = sheets.filter((row) => (
+    idsEqual(toPublicId(row.orgId) || periodById.get(toPublicId(row.periodId))?.orgId, orgId)
+  )).map(timesheetModel.normalizeLegacyTimesheetRecord);
+  return { timesheets, periodById };
+}
+
+// Callers apply membership and active-status rules before exposing any name.
+async function readWorkSessionPeople(ids) {
+  if (!ids.length) return [];
+  const match = { $in: idVariants(ids) };
+  return getMongoCollection('persons').find({ $or: [{ id: match }, { personId: match }] }, {
+    projection: { id: 1, personId: 1, name: 1, firstName: 1, lastName: 1, preferredName: 1,
+      fullName: 1, displayName: 1, organizationLegalName: 1, 'organizationProfile.legalName': 1,
+      organizations: 1, status: 1, state: 1, lifecycleStatus: 1, accountStatus: 1 }
+  }).toArray();
+}
+
+async function readWorkSessionRoles(entity, orgId, ids) {
+  const collection = { students: 'schoolStudents', teachers: 'schoolTeachers', staff: 'schoolStaff' }[entity];
+  if (!collection || !ids.length) return [];
+  return getMongoCollection(collection).find({
+    orgId: { $in: idVariants([orgId]) }, personId: { $in: idVariants(ids) }
+  }, { projection: { orgId: 1, personId: 1, status: 1, state: 1, lifecycleStatus: 1, personName: 1 } }).toArray();
+}
+
 async function buildTimesheetOrgLookup(options = {}) {
   return runByRepositoryBackend(options, {
     json: async () => {
@@ -3449,6 +3562,10 @@ assertQueryableCrudRepository('schoolRepositories.taskRoutingRules', schoolRepos
 assertQueryableCrudRepository('schoolRepositories.notificationRules', schoolRepositories.notificationRules);
 assertQueryableCrudRepository('schoolRepositories.notificationRuns', schoolRepositories.notificationRuns);
 
+schoolRepositories.activities.listWorkSessionActivities = listWorkSessionActivities;
+schoolRepositories.activities.readWorkSessionLocks = readWorkSessionLocks;
+schoolRepositories.activities.readWorkSessionPeople = readWorkSessionPeople;
+schoolRepositories.activities.readWorkSessionRoles = readWorkSessionRoles;
 module.exports = schoolRepositories;
 module.exports.__scopeTestHelpers = {
   isRecordVisibleUnderScope,

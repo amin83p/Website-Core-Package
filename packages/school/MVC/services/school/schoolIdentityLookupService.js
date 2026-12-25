@@ -210,12 +210,18 @@ async function fetchCoreRows(entityType, query = {}, options = {}) {
   return dataService.fetchData(entityType, query, SYSTEM_CONTEXT, options);
 }
 
-async function listSchoolPersonRecords({ reqUser, q = '', query = {}, requireSchoolRole = false, allowedSchoolRoles = [] } = {}) {
+async function listSchoolPersonRecords({ reqUser, personIds, q = '', query = {}, requireSchoolRole = false, allowedSchoolRoles = [] } = {}) {
   const activeOrgId = getActiveOrgId(reqUser);
   if (!activeOrgId) return { rows: [], pagination: paginateRows([], query).pagination };
   const allowedRoles = normalizeAllowedSchoolRoles(allowedSchoolRoles);
-  const persons = await fetchCoreRows('persons', {}, PERSON_QUERY_OPTIONS);
+  const wanted = Array.isArray(personIds) ? new Set(personIds.map(normalizeId).filter(Boolean)) : null;
+  if (wanted && !wanted.size) return { rows: [], allRows: [], pagination: paginateRows([], query).pagination };
+  const { isMongoBackendActive } = requireCoreModule('MVC/infrastructure/runtime/dataBackendRuntime');
+  const persons = wanted && isMongoBackendActive()
+    ? await require('../../repositories/school').activities.readWorkSessionPeople([...wanted])
+    : await fetchCoreRows('persons', {}, PERSON_QUERY_OPTIONS);
   const mapped = (Array.isArray(persons) ? persons : [])
+    .filter((person) => !wanted || wanted.has(normalizeId(person.id || person.personId)))
     .filter((person) => personBelongsToOrg(person, activeOrgId))
     .filter(isActiveRow)
     .map((person) => {
@@ -243,8 +249,8 @@ async function listSchoolPersonRecords({ reqUser, q = '', query = {}, requireSch
   return { rows: data, pagination, allRows: sorted };
 }
 
-async function listSchoolPersons({ reqUser, q = '', query = {}, requireSchoolRole = false, allowedSchoolRoles = [] } = {}) {
-  const payload = await listSchoolPersonRecords({ reqUser, q, query, requireSchoolRole, allowedSchoolRoles });
+async function listSchoolPersons({ reqUser, personIds, q = '', query = {}, requireSchoolRole = false, allowedSchoolRoles = [] } = {}) {
+  const payload = await listSchoolPersonRecords({ reqUser, personIds, q, query, requireSchoolRole, allowedSchoolRoles });
   const persons = payload.allRows || payload.rows || [];
   const mapped = persons.map((person) => {
     const personId = normalizeId(person.id || person.personId);

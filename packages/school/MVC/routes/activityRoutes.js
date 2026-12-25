@@ -89,6 +89,9 @@ router.get('/:activityId/work-sessions/api/overview',
   requireAccessAny(WORK_SESSION_ACCESS_SECTIONS, OPERATIONS.READ_ALL),
   trackActionState(WORK_SESSION_TRACK_SECTION, OPERATIONS.READ_ALL, { requireToken: false, keepActive: true }),
   ctrl.getWorkSessionsOverviewJson);
+router.get('/:activityId/work-sessions/:entryId/api/eligible-persons',
+  requireAccessAny(WORK_SESSION_ACCESS_SECTIONS, OPERATIONS.READ),
+  ctrl.getWorkSessionEligibleAssignees);
 router.get('/:activityId/work-sessions/:entryId/api/context',
   requireAccessAny(WORK_SESSION_ACCESS_SECTIONS, OPERATIONS.READ),
   trackActionState(WORK_SESSION_TRACK_SECTION, OPERATIONS.UPDATE, { requireToken: false, keepActive: true }),

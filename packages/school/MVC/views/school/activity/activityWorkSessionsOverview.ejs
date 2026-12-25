@@ -108,10 +108,10 @@
   evaluationType: evaluationType || 'attendance',
   evaluationTypeLabel: evaluationTypeLabel || '',
   activityPaid,
-  actionStateId: actionStateId || '',
-  sessions: sessionRows
+  actionStateId: actionStateId || ''
 }) %></script>
 
+<script src="/scripts/workSessionPaidHours.js"></script>
 <script>
 (function () {
   const pageData = JSON.parse(document.getElementById('workSessionsPageData').textContent || '{}');
@@ -119,7 +119,6 @@
   let actionStateId = String(pageData.actionStateId || '').trim();
   const isCompletion = pageData.evaluationType === 'completion';
   const activityPaid = pageData.activityPaid === true;
-  let sessionsById = new Map((Array.isArray(pageData.sessions) ? pageData.sessions : []).map((row) => [String(row.entryId), row]));
   let activeEntryId = '';
   let activeContext = null;
 
@@ -226,7 +225,6 @@
 
   function patchSessionRow(summary) {
     if (!summary || !summary.entryId) return;
-    sessionsById.set(String(summary.entryId), summary);
     const row = document.querySelector('.js-work-session-row[data-entry-id="' + cssEscape(summary.entryId) + '"]');
     if (!row) return;
     const namesEl = row.querySelector('.js-row-assignee-names');
@@ -280,10 +278,12 @@
 
       if (paid) {
         html += '<td>';
-        if (rowEditable) {
-          html += '<input type="number" step="0.25" min="0" max="24" class="form-control form-control-sm ws-field-paid-hours" data-person-id="' + escapeHtml(assignee.personId) + '" style="max-width:6rem;" value="' + Number(assignee.paidHours || entry.durationHours || 0).toFixed(2) + '">';
+        if (rowEditable && assignee.canEditPaidHours && !assignee.locked && assignee.paid !== false) {
+          html += '<input type="number" step="0.01" min="0" max="24" class="form-control form-control-sm ws-field-paid-hours" data-person-id="' + escapeHtml(assignee.personId) + '" style="max-width:6rem;" value="' + Number(assignee.paidHours ?? entry.durationHours ?? 0).toFixed(2) + '">';
         } else {
-          html += Number(assignee.paidHours || 0).toFixed(2);
+          const payable = assignee.paid !== false && assignee.status !== 'absent';
+          html += payable ? Number(assignee.paidHours ?? 0).toFixed(2) : '—';
+          if (payable && assignee.paidHoursMode === 'manual') html += '<div class="small text-muted">Manual</div>';
         }
         html += '</td>';
       }
@@ -314,6 +314,23 @@
     return html;
   }
 
+  const payments = new WeakMap();
+  function renderEditor(body, context) {
+    body.innerHTML = renderAssigneeTable(context);
+    const entry = context.entry || {};
+    const people = new Map(normalizeAssigneeRows(entry.assignees).map((row) => [row.personId, row]));
+    body.querySelectorAll('.ws-field-paid-hours').forEach((input) => {
+      const row = people.get(input.dataset.personId);
+      const pay = new WorkSessionPaidHours(row, row.startTime || entry.startTime, row.endTime || entry.endTime);
+      payments.set(input, pay);
+      pay.bind(input);
+      input.closest('tr').querySelector('.ws-field-status')?.addEventListener('change', (event) => {
+        pay.enabled = event.target.value !== 'absent';
+        pay.render();
+      });
+    });
+  }
+
   function collectAssigneeInput(personId) {
     const data = new FormData();
     data.append('actionStateId', actionStateId);
@@ -323,7 +340,11 @@
     const paidHoursEl = document.querySelector('.ws-field-paid-hours[data-person-id="' + safePersonId + '"]');
     const notesEl = document.querySelector('.ws-field-notes[data-person-id="' + safePersonId + '"]');
     if (statusEl) data.append('status', statusEl.value);
-    if (paidHoursEl) data.append('paidHours', paidHoursEl.value);
+    if (paidHoursEl) {
+      const pay = payments.get(paidHoursEl);
+      if (!pay.valid) throw new Error('Enter paid hours between 0 and 24.');
+      Object.entries(pay.fields()).forEach(([key, value]) => data.append(key, value));
+    }
     if (notesEl) data.append('notes', notesEl.value);
     return data;
   }
@@ -351,7 +372,7 @@
           pageData.evaluationTypeLabel || ''
         ].filter(Boolean).join(' · ');
       }
-      if (body) body.innerHTML = renderAssigneeTable(activeContext);
+      if (body) renderEditor(body, activeContext);
     } catch (error) {
       if (body) body.innerHTML = '<div class="alert alert-danger m-3">' + escapeHtml(error.message) + '</div>';
     } finally {
@@ -381,7 +402,7 @@
       activeContext = payload.context || activeContext;
       if (payload.sessionSummary) patchSessionRow(payload.sessionSummary);
       const body = document.getElementById('activityWorkSessionModalBody');
-      if (body && activeContext) body.innerHTML = renderAssigneeTable(activeContext);
+      if (body && activeContext) renderEditor(body, activeContext);
       await safeShowMessage({ title: 'Saved', message: payload.message || 'Changes saved.', icon: 'success' });
     } catch (error) {
       await safeShowMessage({ title: 'Error', message: error.message, icon: 'error' });

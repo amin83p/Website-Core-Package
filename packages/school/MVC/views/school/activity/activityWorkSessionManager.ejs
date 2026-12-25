@@ -133,69 +133,6 @@
 %>
 
 <style>
-  .activity-work-session-page .ws-role-radio-group.btn-group-vertical,
-  .activity-work-session-page .ws-completion-radio-group.btn-group-vertical {
-    width: 7.25rem;
-  }
-  .activity-work-session-page .ws-role-radio-group .ws-role-label,
-  .activity-work-session-page .ws-completion-radio-group .ws-completion-label {
-    width: 100%;
-    min-width: 7.25rem;
-    text-align: center;
-  }
-  .activity-work-session-page .ws-completion-label {
-    font-size: 0.78rem;
-    padding: 0.25rem 0.35rem;
-  }
-
-  .activity-work-session-page .ws-person-name {
-    font-size: 1.12rem;
-    font-weight: 700;
-    line-height: 1.25;
-    color: #1f2a37;
-  }
-  .activity-work-session-page #workSessionAssigneeTable .attendance-order-cell {
-    width: 3.1rem;
-    vertical-align: middle;
-  }
-  .activity-work-session-page #workSessionAssigneeTable .attendance-order-cell .attendance-order-stack {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 0.35rem;
-  }
-  .activity-work-session-page #workSessionAssigneeTable .attendance-order-head {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.15rem;
-  }
-  .activity-work-session-page #workSessionAssigneeTable .attendance-order-num {
-    font-size: 0.8rem;
-    line-height: 1;
-  }
-  .activity-work-session-page #workSessionAssigneeTable .ws-assignee-lock-icon {
-    font-size: 0.72rem;
-    line-height: 1;
-  }
-  .activity-work-session-page #workSessionAssigneeTable .ws-assignee-info-btn {
-    line-height: 1;
-    vertical-align: middle;
-  }
-  .activity-work-session-page .ws-person-name-line {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.35rem;
-  }
-  .activity-work-session-page .ws-person-id {
-    font-size: 0.72rem;
-    color: #94a3b8;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    font-weight: 500;
-    line-height: 1.2;
-  }
-
   .activity-work-session-page.session-manager-page { --session-sidebar-w: 260px; --session-sidebar-collapsed-w: 72px; }
   .activity-work-session-page .session-summary-card {
     border: 1px solid #e6ecf5;
@@ -418,55 +355,6 @@
     flex: 0 0 auto;
   }
 
-  .activity-work-session-page #workSessionAssigneeTable .attendance-order-col {
-    width: 2.75rem;
-  }
-  .activity-work-session-page #workSessionAssigneeTable .ws-role-col {
-    min-width: 7.5rem;
-    width: 7.5rem;
-  }
-  .activity-work-session-page #workSessionAssigneeTable .ws-status-col {
-    min-width: 280px;
-  }
-  .activity-work-session-page #workSessionAssigneeTable .ws-att-label {
-    background-color: transparent;
-    border: 1px solid transparent;
-    color: #adb5bd;
-    transition: all 0.2s ease-in-out;
-  }
-  .activity-work-session-page #workSessionAssigneeTable .ws-att-label:hover {
-    background-color: #f8f9fa;
-    color: #495057;
-  }
-  .activity-work-session-page #workSessionAssigneeTable .btn-check[value="attended"]:checked + .ws-att-label {
-    background-color: #198754;
-    color: #fff;
-    font-weight: bold;
-  }
-  .activity-work-session-page #workSessionAssigneeTable .btn-check[value="excused"]:checked + .ws-att-label {
-    background-color: #0dcaf0;
-    color: #000;
-    font-weight: bold;
-  }
-  .activity-work-session-page #workSessionAssigneeTable .btn-check[value="absent"]:checked + .ws-att-label {
-    background-color: #dc3545;
-    color: #fff;
-    font-weight: bold;
-  }
-  .activity-work-session-page #workSessionAssigneeTable .btn-details {
-    flex: 0 0 auto;
-    min-width: 2.25rem;
-  }
-  .activity-work-session-page #workSessionAssigneeTable .ws-payable-col {
-    width: 3.25rem;
-    text-align: center;
-  }
-  .activity-work-session-page #workSessionAssigneeTable tbody tr.roster-row:nth-child(even) {
-    background-color: #f8fafc;
-  }
-  .activity-work-session-page #workSessionAssigneeTable tbody tr.roster-row.is-locked {
-    background-color: #f1f5f9;
-  }
   .activity-work-session-page .session-manager-info-card {
     background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
     border: 1px solid #dbe3ef !important;
@@ -725,57 +613,243 @@
     color: #2563eb;
     flex-shrink: 0;
   }
-  .activity-work-session-page #workSessionAssigneeTable {
+  .activity-work-session-page .ws-roster-wrap {
+    container: roster / inline-size;
+    max-height: min(70vh, 700px);
+    overflow: auto;
+  }
+  #workSessionAssigneeTable {
+    --ws-line: #e0e7f0;
+    --ws-muted: #52647c;
+    --ws-blue: #2456b5;
+    --bs-table-hover-bg: #f6f9ff;
     border-collapse: separate;
     border-spacing: 0;
+    font-variant-numeric: tabular-nums;
   }
-  .activity-work-session-page #workSessionAssigneeTable tbody tr.work-session-assignee-form td {
-    border-bottom: none;
-    background: #fff;
-    padding-top: 0.75rem;
+  #workSessionAssigneeTable th {
+    background: #f4f7fb;
+    border-block: 1px solid var(--ws-line);
+    color: var(--ws-muted);
+    padding: .7rem .5rem;
+    font-size: .73rem;
+    font-weight: 700;
+    letter-spacing: .04em;
+    white-space: nowrap;
+    text-transform: uppercase;
   }
-  .activity-work-session-page #workSessionAssigneeTable tbody tr.ws-assignee-timing-row td {
-    background: linear-gradient(180deg, #f8fbff 0%, #f1f5f9 100%);
-    border-bottom: 1px solid #e2e8f0;
-    padding: 0.2rem 0.75rem 0.7rem;
+  #workSessionAssigneeTable td {
+    padding: .9rem .5rem;
+    border-color: var(--ws-line);
+    vertical-align: middle;
   }
-  .activity-work-session-page #workSessionAssigneeTable tbody tr.work-session-assignee-form.is-locked td,
-  .activity-work-session-page #workSessionAssigneeTable tbody tr.work-session-assignee-form.is-locked + tr.ws-assignee-timing-row td {
-    background: #fffbeb;
+  #workSessionAssigneeTable .attendance-order-col,
+  #workSessionAssigneeTable .attendance-order-cell {
+    width: 4rem;
+    text-align: center;
+    padding-left: 1rem;
   }
-  .activity-work-session-page .ws-timing-bar {
+  #workSessionAssigneeTable .attendance-order-num {
+    display: inline-grid;
+    place-items: center;
+    min-width: 2.5rem;
+    height: 2.5rem;
+    padding-inline: .3rem;
+    background: #eaf1ff;
+    color: var(--ws-blue);
+    border-radius: .75rem;
+    font-size: 1.28rem;
+    font-weight: 800;
+    line-height: 1;
+  }
+  #workSessionAssigneeTable .ws-person-col { min-width: 10rem; }
+  #workSessionAssigneeTable .ws-name-line {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 0.65rem 1.25rem;
-    padding-left: 0.15rem;
+    gap: .28rem .4rem;
+    margin-bottom: .3rem;
+    line-height: 1.3;
   }
-  .activity-work-session-page .ws-timing-field {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.45rem;
-  }
-  .activity-work-session-page .ws-timing-field-label {
-    font-size: 0.7rem;
+  #workSessionAssigneeTable .ws-person-name {
     font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: #64748b;
+    color: #172942;
+    font-size: 1rem;
+    overflow-wrap: anywhere;
+  }
+  #workSessionAssigneeTable .ws-self-label {
+    background: #edf3ff;
+    color: var(--ws-blue);
+    font-size: .7rem;
+    font-weight: 700;
+    border-radius: .35rem;
+    padding: .12rem .4rem;
+  }
+  #workSessionAssigneeTable .ws-assignee-info-btn { line-height: 1; font-size: .84rem; }
+  #workSessionAssigneeTable .ws-assignee-info-btn .bi { color: #677f9b !important; }
+  #workSessionAssigneeTable .ws-role-radio-group { display: flex; flex-wrap: wrap; gap: .25rem; }
+  #workSessionAssigneeTable .ws-role-label,
+  #workSessionAssigneeTable .ws-role-text {
+    flex: none;
     margin: 0;
-    white-space: nowrap;
-  }
-  .activity-work-session-page .ws-timing-field input[type="time"] {
-    width: 7.25rem;
-    font-variant-numeric: tabular-nums;
-    border-color: #cbd5e1;
-    background: #fff;
-    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.04);
-  }
-  .activity-work-session-page .ws-timing-readonly {
-    font-size: 0.86rem;
+    color: var(--ws-muted);
+    font-size: .76rem;
     font-weight: 600;
-    color: #475569;
-    font-variant-numeric: tabular-nums;
+    line-height: 1.35;
+    padding: .15rem .45rem;
+    border-radius: .35rem;
+    border: 1px solid var(--ws-line);
+  }
+  #workSessionAssigneeTable .btn-check:checked + .ws-role-label {
+    background: #ebf2ff;
+    border-color: #ccddfb;
+    color: #1d529e;
+  }
+  #workSessionAssigneeTable .ws-role-text,
+  #workSessionAssigneeTable .ws-role-radio-group .ws-role-label:only-of-type {
+    padding: 0;
+    background: none;
+    color: var(--ws-muted);
+    border: 0;
+    font-weight: 500;
+    cursor: default;
+  }
+  #workSessionAssigneeTable .ws-shift-col { width: 1%; }
+  #workSessionAssigneeTable .ws-shift-head,
+  #workSessionAssigneeTable .ws-timing-bar {
+    display: grid;
+    grid-template-columns: repeat(2, 7.8rem);
+    gap: .6rem;
+  }
+  #workSessionAssigneeTable .ws-shift-head { text-align: center; }
+  #workSessionAssigneeTable .ws-timing-field { min-width: 0; margin: 0; }
+  #workSessionAssigneeTable .ws-timing-field-label { display: none; }
+  #workSessionAssigneeTable .form-control,
+  #workSessionAssigneeTable .input-group-text {
+    border-color: #ced9e6;
+    min-height: 2.2rem;
+    color: #253954;
+    font-size: .85rem;
+    font-weight: 600;
+  }
+  #workSessionAssigneeTable input[type="time"] { border-radius: .5rem; text-align: center; }
+  #workSessionAssigneeTable input[readonly] {
+    background: #f2f5f9;
+    border-color: transparent;
+    color: var(--ws-muted);
+    box-shadow: none;
+  }
+  #workSessionAssigneeTable .ws-payable-col { text-align: center; width: 1%; }
+  #workSessionAssigneeTable .ws-paid-hours-cell { width: 7.5rem; white-space: nowrap; }
+  #workSessionAssigneeTable .ws-reset-hours { margin-top: .12rem; }
+  #workSessionAssigneeTable .ws-paid-hours-edit-group { flex-wrap: nowrap; min-width: 6.2rem; }
+  #workSessionAssigneeTable .ws-status-col { width: 1%; }
+  #workSessionAssigneeTable .ws-status-col .badge { text-transform: capitalize; }
+  #workSessionBulkAttendanceActions { flex-wrap: wrap; }
+  #workSessionBulkAttendanceActions button { font-size: .8rem; padding-inline: .45rem; }
+  #workSessionBulkAttendanceActions .btn-outline-info:not(:hover) { color: #126485; border-color: #78b7d1; }
+  #workSessionAssigneeTable .ws-status-controls { display: flex; align-items: center; gap: .4rem; }
+  #workSessionAssigneeTable .ws-att-options,
+  #workSessionAssigneeTable .ws-completion-radio-group {
+    display: inline-flex;
+    gap: .15rem;
+    background: #f1f4f8;
+    border-radius: .65rem;
+    padding: .22rem;
+  }
+  #workSessionAssigneeTable .ws-att-label,
+  #workSessionAssigneeTable .ws-completion-label {
+    margin: 0;
+    padding: .4rem .55rem;
+    font-size: .77rem;
+    font-weight: 600;
+    white-space: nowrap;
+    border-radius: .45rem;
+    border: 0;
+    color: var(--ws-muted);
+    background: transparent;
+  }
+  #workSessionAssigneeTable .ws-att-label:hover,
+  #workSessionAssigneeTable .ws-completion-label:hover { background: #fff; }
+  #workSessionAssigneeTable .btn-check:focus-visible + label { outline: 2px solid var(--ws-blue); }
+  #workSessionAssigneeTable .btn-check:checked + :is(.ws-att-label, .ws-completion-label) {
+    color: white;
+    background: #147354;
+    box-shadow: 0 1px 3px #16335026;
+  }
+  #workSessionAssigneeTable .btn-check[value="pending"]:checked + .ws-completion-label { background: #975806; }
+  #workSessionAssigneeTable .btn-check[value="excused"]:checked + .ws-att-label { background: #2563ad; }
+  #workSessionAssigneeTable .btn-check[value="absent"]:checked + .ws-att-label { background: #ba3544; }
+  #workSessionAssigneeTable .ws-remove-col { width: 1%; padding-right: 1rem; }
+  #workSessionAssigneeTable .btn-details,
+  #workSessionAssigneeTable .js-remove-work-assignee {
+    display: inline-grid;
+    place-items: center;
+    width: 2.1rem;
+    height: 2.1rem;
+    border-radius: .55rem;
+  }
+  #workSessionAssigneeTable .btn-details.btn-outline-secondary { border-color: var(--ws-line); }
+  #workSessionAssigneeTable .js-remove-work-assignee { color: #b73547; }
+  #workSessionAssigneeTable .js-remove-work-assignee:hover { background: #fce7ea; }
+  #workSessionAssigneeTable .is-locked td { background: #fffbef; }
+  #workSessionAssigneeTable .is-locked .attendance-order-num { background: #fef0c7; color: #925909; }
+
+  /* Keep controls grouped when the sidebar leaves too little space for the table. */
+  @container roster (max-width: 67rem) {
+    #workSessionAssigneeTable, #workSessionAssigneeTable tbody { display: block; }
+    #workSessionAssigneeTable thead { display: none; }
+    #workSessionAssigneeTable .roster-row {
+      display: grid;
+      grid-template-columns: 3.5rem minmax(0, 1fr) auto <%= rosterAdminFlag && activityRow.paid ? '5rem' : '0' %> 7.5rem <%= canRemoveAssigneesFlag ? '3rem' : '0' %>;
+      grid-template-areas: "num person times toggle hours remove" ". status status status status .";
+      gap: .7rem 0;
+      padding: 1rem .6rem;
+      align-items: center;
+      border-bottom: 1px solid var(--ws-line);
+    }
+    #workSessionAssigneeTable .roster-row.is-locked { background: #fffbef; }
+    #workSessionAssigneeTable .roster-row td {
+      background: transparent;
+      border: 0;
+      padding: 0 .45rem;
+      width: auto;
+      min-width: 0;
+      box-shadow: none;
+    }
+    #workSessionAssigneeTable .attendance-order-cell { grid-area: num; }
+    #workSessionAssigneeTable .ws-person-col { grid-area: person; }
+    #workSessionAssigneeTable .ws-shift-col { grid-area: times; }
+    #workSessionAssigneeTable .ws-payable-col { grid-area: toggle; }
+    #workSessionAssigneeTable .ws-payable-col,
+    #workSessionAssigneeTable .ws-paid-hours-cell { align-self: start; }
+    #workSessionAssigneeTable .ws-paid-hours-display,
+    #workSessionAssigneeTable .ws-payable-col .small { line-height: 2.2rem; }
+    #workSessionAssigneeTable .ws-payable-col .form-switch { min-height: 2.2rem; align-items: center; }
+    #workSessionAssigneeTable .ws-paid-hours-cell { grid-area: hours; }
+    #workSessionAssigneeTable .ws-status-col { grid-area: status; }
+    #workSessionAssigneeTable .ws-remove-col { grid-area: remove; }
+    #workSessionAssigneeTable .ws-payable-col::before { content: "Payable"; }
+    #workSessionAssigneeTable .ws-paid-hours-cell::before { content: "Paid hours"; }
+    #workSessionAssigneeTable .ws-timing-field-label,
+    #workSessionAssigneeTable .ws-payable-col::before,
+    #workSessionAssigneeTable .ws-paid-hours-cell::before {
+      display: block;
+      margin-bottom: .25rem;
+      color: var(--ws-muted);
+      font-weight: 600;
+      font-size: .74rem;
+    }
+  }
+  @container roster (max-width: 47rem) {
+    #workSessionAssigneeTable .roster-row {
+      grid-template-columns: auto 1fr 1fr auto;
+      grid-template-areas: "num person person remove" "times times times times" "toggle toggle hours hours" "status status status status";
+    }
+    #workSessionAssigneeTable .ws-timing-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #workSessionAssigneeTable .ws-payable-col { text-align: left; }
+    #workSessionAssigneeTable .ws-status-controls { justify-content: space-between; flex-wrap: wrap; }
+    #workSessionAssigneeTable .ws-att-label i { display: none; }
   }
   .activity-work-session-page tr.work-session-assignee-form.is-not-payable .ws-paid-hours-display {
     color: #94a3b8;
@@ -786,8 +860,7 @@
     background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
   }
   .activity-work-session-page .ws-timing-lock-meta {
-    flex: 1 1 100%;
-    min-width: 14rem;
+    margin-top: 0.35rem;
   }
   .activity-work-session-page .assignee-lock-meta {
     margin-top: 0;
@@ -1012,7 +1085,6 @@
     <input type="hidden" name="actionStateId" value="<%= actionStateId || '' %>">
     <input type="hidden" name="personId" id="completeWorkSessionPersonId" value="">
     <input type="hidden" name="status" id="completeWorkSessionStatus" value="attended">
-    <input type="hidden" name="paidHours" id="completeWorkSessionPaidHours" value="<%= Number(entryRow.durationHours || 0).toFixed(2) %>">
     <input type="hidden" name="notes" id="completeWorkSessionNotes" value="">
   </form>
 
@@ -1100,7 +1172,9 @@
           <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between align-items-start flex-wrap gap-2">
             <div>
               <h5 class="m-0 fw-bold text-primary"><i class="bi bi-people-fill me-2"></i>Assignees</h5>
-              <div class="small text-muted mt-1"><%= isCompletion ? 'Set completion status per assignee when editable, then save.' : 'Set attendance per assignee, then use Save session.' %></div>
+              <% if (visibleRows.some((row) => row.isSelf)) { %>
+                <div class="small text-muted mt-1">Your own start and end times are read-only.</div>
+              <% } %>
             </div>
             <% if (!isCompletion && editableAssigneeRows.length) { %>
               <div class="btn-group btn-group-sm<%= showBulkAttendanceActions ? '' : ' d-none' %>" id="workSessionBulkAttendanceActions" role="group" aria-label="Bulk attendance">
@@ -1114,21 +1188,23 @@
             <% } %>
           </div>
           <div class="card-body p-0">
-            <div class="table-responsive" style="max-height: min(70vh, 700px); overflow-y: auto;">
+            <div class="ws-roster-wrap">
               <table class="table table-hover align-middle mb-0" id="workSessionAssigneeTable">
                 <thead class="table-light position-sticky top-0" style="z-index: 1;">
                   <tr>
-                    <th class="attendance-order-col ps-3">#</th>
-                    <th class="ps-2">Person</th>
-                    <th class="ws-role-col">Role</th>
+                    <th class="attendance-order-col">#</th>
+                    <th class="ps-2">Assignee</th>
+                    <th class="ws-shift-col"><div class="ws-shift-head"><span>Start</span><span>End</span></div></th>
                     <% if (rosterAdminFlag && activityRow.paid) { %><th class="ws-payable-col">Payable</th><% } %>
                     <th class="text-end">Paid hours</th>
-                    <th class="ws-status-col">Attendance status</th>
+                    <th class="ws-status-col"><%= isCompletion ? 'Completion' : 'Attendance' %></th>
+                    <% if (canRemoveAssigneesFlag) { %>
+                      <th class="ws-remove-col"><span class="visually-hidden">Remove assignee</span></th>
+                    <% } %>
                   </tr>
                 </thead>
                 <tbody id="workSessionAssigneeTableBody">
-                  <% const assigneeTableCols = (rosterAdminFlag && activityRow.paid) ? 6 : 5;
-                  const assigneeTimingColSpan = assigneeTableCols - 1; %>
+                  <% const assigneeTableCols = 5 + Number(rosterAdminFlag && Boolean(activityRow.paid)) + Number(canRemoveAssigneesFlag); %>
                   <% let visibleAssigneeIndex = 0;
                   assigneeRows.forEach((assignee, idx) => {
                     const rowVisible = canViewAllAssigneesFlag || assignee.isSelf;
@@ -1142,7 +1218,7 @@
                       .filter(Boolean)));
                     if (!assigneeRoles.includes(assigneeRole)) assigneeRoles.unshift(assigneeRole);
                     const rowKey = String(assignee.personId || ('row_' + idx)).replace(/[^A-Za-z0-9_-]/g, '_') + '_' + String(idx);
-                    const rowDisabled = !rowEditable || assignee.locked;
+                    const canEditAssigneeTimingRow = rowEditable && !assignee.isSelf && !assignee.locked && assignee.canEditTiming;
                     const assigneeInfoTitle = buildAssigneeInfoTitle(assignee);
                     const assigneePaidHours = Number(assignee.paidHours ?? entryRow.durationHours ?? 0);
                     const assigneeStartTime = String(assignee.startTime || entryRow.startTime || '').trim();
@@ -1153,6 +1229,7 @@
                       data-personid="<%= assignee.personId %>"
                       data-person-id="<%= assignee.personId %>"
                       data-person-name="<%= assignee.personName || assignee.personId %>"
+                      data-editable="<%= rowEditable ? 'true' : 'false' %>"
                       data-locked="<%= assignee.locked ? 'true' : 'false' %>"
                       data-role="<%= assigneeRole %>"
                       data-roles="<%= assigneeRoles.join(',') %>"
@@ -1164,11 +1241,16 @@
                       data-ready-for-timesheet="<%= assignee.readyForTimesheet ? 'true' : 'false' %>"
                       data-assignee-start-time="<%= assigneeStartTime %>"
                       data-assignee-end-time="<%= assigneeEndTime %>"
+                      data-paid-hours-mode="<%= assignee.paidHoursMode || '' %>"
+                      data-manual-paid-hours="<%= assignee.manualPaidHours ?? '' %>"
                       data-paid-hours="<%= assigneePaidHours.toFixed(2) %>">
-                      <td class="attendance-order-cell text-muted small ps-3 align-middle">
-                        <div class="attendance-order-stack">
-                          <div class="attendance-order-head">
-                            <span class="attendance-order-num"><%= visibleAssigneeIndex %></span>
+                      <td class="attendance-order-cell align-middle">
+                        <span class="attendance-order-num"><%= visibleAssigneeIndex %></span>
+                      </td>
+                      <td class="ps-2 align-middle ws-person-col">
+                        <div class="ws-name-line">
+                          <span class="ws-person-name"><%= assignee.personName || assignee.personId %></span>
+                          <% if (assignee.isSelf) { %><span class="ws-self-label">You</span><% } %>
                             <% if (assignee.locked) { %>
                               <i class="bi bi-lock-fill text-warning ws-assignee-lock-icon" aria-hidden="true" data-bs-toggle="tooltip" data-bs-placement="top" title="<%= assignee.lockedTimesheetId ? ('Locked — linked to submitted timesheet ' + assignee.lockedTimesheetId) : 'Locked by submitted timesheet' %>"></i>
                             <% } %>
@@ -1181,29 +1263,32 @@
                               aria-label="<%= assigneeInfoTitle %>">
                               <i class="bi bi-info-circle text-primary"></i>
                             </button>
-                          </div>
-                          <% if (canRemoveAssigneesFlag && !assignee.locked) { %>
-                            <button type="button" class="btn btn-outline-danger btn-sm py-0 px-1 js-remove-work-assignee" data-person-id="<%= assignee.personId %>" title="Remove person"><i class="bi bi-trash"></i></button>
-                          <% } %>
                         </div>
-                      </td>
-                      <td class="ps-2 align-middle ws-person-col">
-                        <div class="ws-person-name-line">
-                          <span class="ws-person-name"><%= assignee.personName || assignee.personId %></span>
-                          <span class="ws-person-id"><%= assignee.personId %></span>
-                        </div>
-                      </td>
-                      <td class="ws-role-col align-middle">
                         <% if ((rosterAdminFlag || assignee.canEditRole) && rowEditable && !assignee.locked) { %>
-                          <div class="btn-group-vertical btn-group-sm ws-role-radio-group" role="group" aria-label="Role for <%= assignee.personName || assignee.personId %>" data-roles="<%= assigneeRoles.join(',') %>">
+                          <div class="btn-group btn-group-sm ws-role-radio-group" role="group" aria-label="Role for <%= assignee.personName || assignee.personId %>" data-roles="<%= assigneeRoles.join(',') %>">
                             <% assigneeRoles.forEach((role) => { %>
                               <input type="radio" class="btn-check ws-role-radio" id="role_<%= rowKey %>_<%= role %>" name="role_<%= rowKey %>" value="<%= role %>" data-person-id="<%= assignee.personId %>" <%= role === assigneeRole ? 'checked' : '' %>>
                               <label class="btn btn-outline-primary btn-sm ws-role-label" for="role_<%= rowKey %>_<%= role %>"><%= roleLabelForView(role) %></label>
                             <% }) %>
                           </div>
                         <% } else { %>
-                          <span class="badge bg-primary"><%= roleLabelForView(assignee.role || 'participant') %></span>
+                          <span class="ws-role-text"><%= roleLabelForView(assignee.role || 'participant') %></span>
                         <% } %>
+                        <% if (assignee.lockDisplay) { %>
+                          <div class="ws-timing-lock-meta"><%- renderAssigneeLockMetaHtml(assignee.lockDisplay) %></div>
+                        <% } %>
+                      </td>
+                      <td class="ws-shift-col align-middle">
+                        <div class="ws-timing-bar">
+                          <label class="ws-timing-field">
+                            <span class="ws-timing-field-label">Start</span>
+                            <input type="time" class="form-control form-control-sm ws-assignee-start-input" data-person-id="<%= assignee.personId %>" value="<%= assigneeStartTime %>" aria-label="Start time for <%= assignee.personName || assignee.personId %>" <%= canEditAssigneeTimingRow ? '' : 'readonly' %>>
+                          </label>
+                          <label class="ws-timing-field">
+                            <span class="ws-timing-field-label">End</span>
+                            <input type="time" class="form-control form-control-sm ws-assignee-end-input" data-person-id="<%= assignee.personId %>" value="<%= assigneeEndTime %>" aria-label="End time for <%= assignee.personName || assignee.personId %>" <%= canEditAssigneeTimingRow ? '' : 'readonly' %>>
+                          </label>
+                        </div>
                       </td>
                       <% if (rosterAdminFlag && activityRow.paid) { %>
                         <td class="align-middle ws-payable-col">
@@ -1217,27 +1302,29 @@
                         </td>
                       <% } %>
                       <td class="text-end align-middle ws-paid-hours-cell">
-                        <% if ((rosterAdminFlag || assignee.canEditPaidHours) && rowEditable && !assignee.locked && activityRow.paid && assignee.paid !== false) { %>
+                        <% if ((rosterAdminFlag || assignee.canEditPaidHours) && rowEditable && !assignee.locked && activityRow.paid) { %>
                           <div class="input-group input-group-sm ws-paid-hours-edit-group justify-content-end">
-                            <input type="number" class="form-control form-control-sm ws-paid-hours-input ws-paid-hours-edit text-end" data-person-id="<%= assignee.personId %>" value="<%= assigneePaidHours.toFixed(2) %>" min="0" step="0.25" aria-label="Paid hours for <%= assignee.personName || assignee.personId %>" style="max-width: 5.5rem;">
+                            <input type="number" class="form-control form-control-sm ws-paid-hours-input ws-paid-hours-edit text-end" data-person-id="<%= assignee.personId %>" value="<%= assigneePaidHours.toFixed(2) %>" min="0" max="24" step="0.01" aria-label="Paid hours for <%= assignee.personName || assignee.personId %>" style="max-width: 5.5rem;">
                             <span class="input-group-text py-0">h</span>
                           </div>
                         <% } else { %>
+                          <% if (assignee.paidHoursMode === 'manual' && assignee.paid !== false && assignee.status !== 'absent') { %>
+                            <span class="d-block small text-muted">Manual</span>
+                          <% } %>
                           <span class="fw-semibold ws-paid-hours-display" data-person-id="<%= assignee.personId %>"><%= assignee.paid === false ? '—' : (assigneePaidHours.toFixed(2) + ' h') %></span>
                         <% } %>
                       </td>
-                      <td class="ws-status-col align-middle pe-3 py-2">
+                      <td class="ws-status-col align-middle">
                         <% const assigneeNotesText = String(assignee.notes || '').trim();
                         const assigneeHasNotes = Boolean(assigneeNotesText);
                         const canEditAssigneeNotes = (rosterAdminFlag || assignee.canEditNotes) && rowEditable && !assignee.locked;
-                        const canEditAssigneeTimingRow = rowEditable && !assignee.locked && (rosterAdminFlag || assignee.canEditTiming);
                         const showAssigneeDetailsBtn = canEditAssigneeNotes || assigneeHasNotes || canEditAssigneeTimingRow || Boolean(assigneeStartTime || assigneeEndTime);
                         const assigneeDetailsReadOnly = !canEditAssigneeNotes;
                         const assigneeDetailsCanEditTiming = canEditAssigneeTimingRow;
                         const assigneeDetailsCanEditNotes = canEditAssigneeNotes; %>
                         <% if (!isCompletion && (rosterAdminFlag || assignee.canEditStatus) && rowEditable && !assignee.locked) { %>
-                          <div class="d-flex gap-2 align-items-center flex-wrap">
-                            <div class="btn-group btn-group-sm flex-grow-1" role="group" aria-label="Attendance status for <%= assignee.personName || assignee.personId %>">
+                          <div class="ws-status-controls">
+                            <div class="btn-group btn-group-sm ws-att-options" role="group" aria-label="Attendance status for <%= assignee.personName || assignee.personId %>">
                               <input type="radio" class="btn-check ws-att-radio" data-person-id="<%= assignee.personId %>" name="att_<%= rowKey %>" id="attended_<%= rowKey %>" value="attended" <%= String(assignee.status || 'attended') === 'attended' ? 'checked' : '' %>>
                               <label class="btn btn-sm ws-att-label" for="attended_<%= rowKey %>" title="Attended"><i class="bi bi-check-lg me-1"></i>Attended</label>
                               <% if (rosterAdminFlag || assignee.canMarkExcused) { %>
@@ -1263,7 +1350,7 @@
                             <textarea class="d-none ws-notes-input" id="notes_<%= rowKey %>" data-person-id="<%= assignee.personId %>" maxlength="500" aria-hidden="true"><%= assignee.notes || '' %></textarea>
                           </div>
                         <% } else if (isCompletion && (rosterAdminFlag || assignee.canEditStatus) && rowEditable && !assignee.locked) { %>
-                          <div class="btn-group-vertical btn-group-sm ws-completion-radio-group" role="group" aria-label="Completion status for <%= assignee.personName || assignee.personId %>">
+                          <div class="btn-group btn-group-sm ws-completion-radio-group" role="group" aria-label="Completion status for <%= assignee.personName || assignee.personId %>">
                             <input type="radio" class="btn-check ws-completion-radio" data-person-id="<%= assignee.personId %>" name="completion_<%= rowKey %>" id="pending_<%= rowKey %>" value="pending" <%= isAssigneeCompleted ? '' : 'checked' %>>
                             <label class="btn btn-outline-warning btn-sm ws-completion-label" for="pending_<%= rowKey %>">Pending</label>
                             <input type="radio" class="btn-check ws-completion-radio" data-person-id="<%= assignee.personId %>" name="completion_<%= rowKey %>" id="completed_<%= rowKey %>" value="completed" <%= isAssigneeCompleted ? 'checked' : '' %>>
@@ -1271,7 +1358,7 @@
                           </div>
                         <% } else { %>
                           <% const readOnlyStatus = isCompletion ? (isAssigneeCompleted ? 'completed' : 'pending') : (assignee.status || 'pending'); %>
-                          <div class="d-flex gap-2 align-items-center flex-wrap">
+                          <div class="ws-status-controls">
                             <span class="badge <%= assigneeStatusBadgeClass(readOnlyStatus, isCompletion) %>"><%= readOnlyStatus %></span>
                             <% if (showAssigneeDetailsBtn) { %>
                               <button type="button"
@@ -1290,28 +1377,13 @@
                           </div>
                         <% } %>
                       </td>
-                    </tr>
-                    <tr class="ws-assignee-timing-row d-none" data-person-id="<%= assignee.personId %>" aria-hidden="true">
-                      <td class="ws-timing-spacer"></td>
-                      <td colspan="<%= assigneeTimingColSpan %>">
-                        <div class="ws-timing-bar">
-                          <% if (assignee.lockDisplay) { %>
-                            <div class="ws-timing-lock-meta"><%- renderAssigneeLockMetaHtml(assignee.lockDisplay) %></div>
+                      <% if (canRemoveAssigneesFlag) { %>
+                        <td class="ws-remove-col text-end align-middle">
+                          <% if (!assignee.locked) { %>
+                            <button type="button" class="btn btn-sm js-remove-work-assignee" data-person-id="<%= assignee.personId %>" title="Remove person" aria-label="Remove <%= assignee.personName || assignee.personId %>"><i class="bi bi-trash" aria-hidden="true"></i></button>
                           <% } %>
-                          <% if (rowEditable && !assignee.locked && (rosterAdminFlag || assignee.canEditTiming)) { %>
-                            <div class="ws-timing-field">
-                              <span class="ws-timing-field-label">Start</span>
-                              <input type="time" class="form-control form-control-sm ws-assignee-start-input" data-person-id="<%= assignee.personId %>" value="<%= assigneeStartTime %>" aria-label="Start time for <%= assignee.personName || assignee.personId %>">
-                            </div>
-                            <div class="ws-timing-field">
-                              <span class="ws-timing-field-label">End</span>
-                              <input type="time" class="form-control form-control-sm ws-assignee-end-input" data-person-id="<%= assignee.personId %>" value="<%= assigneeEndTime %>" aria-label="End time for <%= assignee.personName || assignee.personId %>">
-                            </div>
-                          <% } else { %>
-                            <span class="ws-timing-readonly"><i class="bi bi-clock me-1 text-primary" aria-hidden="true"></i><%= assigneeStartTime && assigneeEndTime ? (assigneeStartTime + ' – ' + assigneeEndTime) : '—' %></span>
-                          <% } %>
-                        </div>
-                      </td>
+                        </td>
+                      <% } %>
                     </tr>
                   <% }) %>
                   <% if (!assigneeRows.length || visibleAssigneeIndex === 0) { %>
@@ -1328,23 +1400,18 @@
             const rowVisible = canViewAllAssigneesFlag || assignee.isSelf;
             if (!rowVisible && !rosterAdminFlag) return;
             const rowEditable = assignee.editable;
-            const rowKey = String(assignee.personId || ('row_' + idx)).replace(/[^A-Za-z0-9_-]/g, '_') + '_' + String(idx);
             const hiddenAssigneeStartTime = String(assignee.startTime || entryRow.startTime || '').trim();
             const hiddenAssigneeEndTime = String(assignee.endTime || entryRow.endTime || '').trim();
           %>
-            <% if (activityRow.paid) { %>
-              <% if (!(rowEditable && !assignee.locked && activityRow.paid && assignee.paid !== false)) { %>
-              <input type="hidden" class="ws-paid-hours-input" id="paidHours_<%= rowKey %>" data-person-id="<%= assignee.personId %>" value="<%= Number(assignee.paidHours ?? entryRow.durationHours ?? 0).toFixed(2) %>">
-              <% } %>
-            <% } %>
             <% if (rowEditable) { %>
               <form method="POST" action="<%= manageUrl %>/save" class="ws-assignee-save-form" data-person-id="<%= assignee.personId %>">
                 <input type="hidden" name="actionStateId" value="<%= actionStateId || '' %>">
                 <input type="hidden" name="personId" value="<%= assignee.personId %>">
                 <input type="hidden" name="status" value="<%= assignee.status || 'attended' %>" class="ws-status-<%= assignee.personId %>" data-person-id="<%= assignee.personId %>">
-                <input type="hidden" name="paidHours" value="<%= Number(assignee.paidHours || entryRow.durationHours || 0).toFixed(2) %>" class="ws-paid-hours-<%= assignee.personId %>" data-person-id="<%= assignee.personId %>">
-                <input type="hidden" name="startTime" value="<%= hiddenAssigneeStartTime %>" class="ws-start-time-<%= assignee.personId %>" data-person-id="<%= assignee.personId %>">
-                <input type="hidden" name="endTime" value="<%= hiddenAssigneeEndTime %>" class="ws-end-time-<%= assignee.personId %>" data-person-id="<%= assignee.personId %>">
+                <% if (assignee.canEditTiming && !assignee.isSelf && !assignee.locked) { %>
+                  <input type="hidden" name="startTime" value="<%= hiddenAssigneeStartTime %>" class="ws-start-time-<%= assignee.personId %>" data-person-id="<%= assignee.personId %>">
+                  <input type="hidden" name="endTime" value="<%= hiddenAssigneeEndTime %>" class="ws-end-time-<%= assignee.personId %>" data-person-id="<%= assignee.personId %>">
+                <% } %>
                 <input type="hidden" name="notes" value="<%= assignee.notes || '' %>" class="ws-notes-<%= assignee.personId %>" data-person-id="<%= assignee.personId %>">
               </form>
             <% } %>
@@ -1403,24 +1470,39 @@
 <%- include('partials/modal_GenericPicker') %>
 
 <script type="application/json" id="workSessionPageData"><%- JSON.stringify({
-  eligibleAssigneePersons: Array.isArray(eligibleAssigneePersons) ? eligibleAssigneePersons : [],
+  pickerUrl: canAddAssigneesFlag ? manageUrl + "/api/eligible-persons" : "",
   visibilityScope: visibilityScope || 'school',
   canAddAssignees: canAddAssigneesFlag,
   canRemoveAssignees: canRemoveAssigneesFlag,
+  viewerPersonId: String(typeof scopedPersonId !== 'undefined' && scopedPersonId || ''),
   canViewAllAssignees: canViewAllAssigneesFlag
-}) %></script>
+}).replace(/</g, '\\u003c') %></script>
 
+<script src="/scripts/workSessionPaidHours.js"></script>
 <script>
   (function () {
     const pageData = JSON.parse(document.getElementById('workSessionPageData').textContent || '{}');
-    const eligibleAssigneePersons = Array.isArray(pageData.eligibleAssigneePersons) ? pageData.eligibleAssigneePersons : [];
+    let eligibleAssigneePersons = null;
+    async function loadEligibleAssignees() {
+      if (eligibleAssigneePersons) return eligibleAssigneePersons;
+      const response = await fetch(pageData.pickerUrl, { headers: { Accept: 'application/json' } });
+      const payload = await response.json();
+      if (!response.ok || !Array.isArray(payload.people)) {
+        throw new Error(payload.message || 'Unable to load eligible people.');
+      }
+      eligibleAssigneePersons = payload.people;
+      return eligibleAssigneePersons;
+    }
     const visibilityScope = String(pageData.visibilityScope || 'school').trim().toLowerCase();
     const fallbackCloseHref = "<%= overviewManageUrl %>";
     const isCompletionMode = <%= isCompletion ? 'true' : 'false' %>;
     const canManageAllWorkSession = <%= canEditWorkSessionMetadata ? 'true' : 'false' %>;
     const rosterAdminFlagClient = <%= rosterAdminFlag ? 'true' : 'false' %>;
     const canMarkAssigneeExcusedClient = <%= canMarkAssigneeExcusedFlag ? 'true' : 'false' %>;
-    const canEditAssigneeTiming = <%= (typeof canEditAssigneeTiming !== 'undefined' && canEditAssigneeTiming) ? 'true' : 'false' %>;
+    function canEditNewAssigneeTiming(person) {
+      return <%= updateCapabilities.canEditAnyAssigneeRow ? 'true' : 'false' %>
+        && String(person.personId) !== pageData.viewerPersonId;
+    }
     const activityPaid = <%= activityRow.paid ? 'true' : 'false' %>;
     let dynamicAssigneeIndex = 0;
 
@@ -1497,23 +1579,6 @@
     const initialSessionStartTime = '<%= entryRow.startTime || '' %>';
     const initialSessionEndTime = '<%= entryRow.endTime || '' %>';
 
-    function addMinutesToClockTimeClient(startTime, minutesToAdd) {
-      const start = String(startTime || '').trim();
-      if (!/^\d{2}:\d{2}$/.test(start)) return '';
-      const [h, m] = start.split(':').map(Number);
-      const totalMinutes = (h * 60) + m + Number(minutesToAdd || 0);
-      if (!Number.isFinite(totalMinutes) || totalMinutes <= 0) return '';
-      const endH = Math.floor(totalMinutes / 60) % 24;
-      const endM = totalMinutes % 60;
-      return String(endH).padStart(2, '0') + ':' + String(endM).padStart(2, '0');
-    }
-
-    function deriveAssigneeEndTimeClient(startTime, paidHours) {
-      const hours = Number(paidHours);
-      if (!Number.isFinite(hours) || hours <= 0) return startTime || '';
-      return addMinutesToClockTimeClient(startTime, Math.round(hours * 60));
-    }
-
     function resolveAssigneeStartAfterSessionChange(row, priorSessionStart, newSessionStart) {
       const prior = String(priorSessionStart || '').trim();
       const next = String(newSessionStart || '').trim();
@@ -1566,22 +1631,13 @@
       return normalizedRoles[0] || preferredRole || 'participant';
     }
 
-    const eligibleRolesByPersonId = new Map(
-      eligibleAssigneePersons.map(function (person) {
-        const personId = String(person?.personId || person?.id || '').trim();
-        return [personId, normalizeRoleList(person?.roles || person?.matchedRole || person?.role)];
-      }).filter(function (entry) { return entry[0]; })
-    );
-
     function resolveAssigneeRoleList(item, personId) {
-      const token = String(personId || item?.personId || item?.id || '').trim();
       const merged = [];
       [
         item?.roles,
         item?.availableRoles,
         item?.matchedRole,
-        item?.role,
-        token ? eligibleRolesByPersonId.get(token) : null
+        item?.role
       ].forEach(function (source) {
         normalizeRoleList(source).forEach(function (role) {
           if (role && !merged.includes(role)) merged.push(role);
@@ -1690,56 +1746,40 @@
       const tbody = document.getElementById('workSessionAssigneeTableBody');
       if (!tbody) return;
       if (tbody.querySelectorAll('tr.roster-row').length) return;
-      const colSpan = (rosterAdminFlagClient && activityPaid) ? 6 : 5;
+      const colSpan = <%= assigneeTableCols %>;
       tbody.innerHTML = '<tr><td colspan="' + colSpan + '" class="text-center py-4 text-muted">No assignees on this work session.</td></tr>';
     }
 
-    function getAssigneeTimingRow(personId) {
-      const safePersonId = escapeSelectorValue(personId);
-      return document.querySelector('#workSessionAssigneeTableBody tr.ws-assignee-timing-row[data-person-id="' + safePersonId + '"]');
-    }
-
+    const payments = new WeakMap();
     function syncRowPayableState(row) {
-      if (!row) return;
-      const paidInput = row.querySelector('.ws-paid-input');
-      const isPaid = paidInput ? paidInput.checked : String(row.getAttribute('data-paid') || 'true').toLowerCase() !== 'false';
-      row.classList.toggle('is-not-payable', !isPaid);
-      const hoursNode = row.querySelector('.ws-paid-hours-display');
-      const paidEditInput = row.querySelector('.ws-paid-hours-edit');
-      if (!isPaid) {
-        if (!row.hasAttribute('data-paid-hours-stored')) {
-          row.setAttribute('data-paid-hours-stored', row.getAttribute('data-paid-hours') || String(resolveRowPaidHours(row)));
-        }
-        row.setAttribute('data-paid-hours', '0.00');
-        if (hoursNode) hoursNode.textContent = '—';
-        if (paidEditInput) paidEditInput.value = '0.00';
-        const personId = row.getAttribute('data-person-id');
-        if (personId) {
-          document.querySelectorAll('input[name="paidHours"][data-person-id="' + escapeSelectorValue(personId) + '"]').forEach((input) => {
-            input.value = '0.00';
-          });
-        }
-        return;
+      if (!row || row.dataset.locked === 'true') return;
+      const input = row.querySelector('.ws-paid-hours-edit');
+      const start = getRowAssigneeStart(row);
+      const end = getRowAssigneeEnd(row);
+      const paid = row.querySelector('.ws-paid-input')?.checked ?? (row.dataset.paid !== 'false');
+      const status = row.querySelector('.ws-att-radio:checked')?.value || row.dataset.status;
+      let pay = payments.get(row);
+      if (!pay) {
+        pay = new WorkSessionPaidHours({
+          paid, status, paidHours: row.dataset.paidHours, paidHoursMode: row.dataset.paidHoursMode,
+          manualPaidHours: row.dataset.manualPaidHours || undefined
+        }, start, end);
+        payments.set(row, pay);
+        if (input) pay.bind(input);
       }
-      const restored = Number(row.getAttribute('data-paid-hours-stored') || row.getAttribute('data-paid-hours') || resolveRowPaidHours(row) || 0).toFixed(2);
-      row.setAttribute('data-paid-hours', restored);
-      row.removeAttribute('data-paid-hours-stored');
-      if (hoursNode) hoursNode.textContent = restored + ' h';
-      if (paidEditInput) paidEditInput.value = restored;
-      const personId = row.getAttribute('data-person-id');
-      if (personId) syncRowFields(personId);
-    }
-
-    function initAllRowPayableStates() {
-      document.querySelectorAll('#workSessionAssigneeTableBody tr.work-session-assignee-form').forEach(syncRowPayableState);
+      pay.enabled = activityPaid && paid && status !== 'absent';
+      pay.setTimes(start, end);
+      pay.render();
+      row.classList.toggle('is-not-payable', !pay.enabled);
+      const display = row.querySelector('.ws-paid-hours-display');
+      if (display) display.textContent = pay.enabled ? Number(pay.amount).toFixed(2) + ' h' : '—';
     }
 
     function applyBulkWsAttendance(value) {
       document.querySelectorAll('#workSessionAssigneeTableBody tr.roster-row:not(.is-locked) input.ws-att-radio').forEach((radio) => {
         if (radio.disabled || radio.value !== value) return;
         radio.checked = true;
-        const personId = radio.getAttribute('data-person-id');
-        if (personId) syncRowFields(personId);
+        radio.dispatchEvent(new Event('change', { bubbles: true }));
       });
     }
 
@@ -1749,48 +1789,29 @@
       return calculateDurationHours(start, end) || Number('<%= Number(entryRow.durationHours || 0).toFixed(2) %>') || 0;
     }
 
-    function resolveRowPaidHours(row) {
-      if (!row) return 0;
-      const isPaid = String(row.getAttribute('data-paid') || 'true').toLowerCase() !== 'false';
-      if (!isPaid) return 0;
-      const personId = String(row.getAttribute('data-person-id') || '').trim();
-      if (personId) {
-        const paidInput = document.querySelector('.ws-paid-hours-input[data-person-id="' + escapeSelectorValue(personId) + '"]');
-        const inputValue = Number(paidInput?.value);
-        if (Number.isFinite(inputValue) && inputValue >= 0) return inputValue;
-      }
-      const stored = Number(row.getAttribute('data-paid-hours'));
-      if (Number.isFinite(stored) && stored >= 0) return stored;
-      return currentDerivedHours();
-    }
-
     function getRowAssigneeStart(row) {
-      const personId = row?.getAttribute('data-person-id');
-      const timingRow = personId ? getAssigneeTimingRow(personId) : null;
-      const input = timingRow?.querySelector('.ws-assignee-start-input');
+      const input = row?.querySelector('.ws-assignee-start-input');
       if (input) return String(input.value || '').trim();
       return String(row?.getAttribute('data-assignee-start-time') || '').trim();
     }
 
     function getRowAssigneeEnd(row) {
-      const personId = row?.getAttribute('data-person-id');
-      const timingRow = personId ? getAssigneeTimingRow(personId) : null;
-      const input = timingRow?.querySelector('.ws-assignee-end-input');
+      const input = row?.querySelector('.ws-assignee-end-input');
       if (input) return String(input.value || '').trim();
       return String(row?.getAttribute('data-assignee-end-time') || '').trim();
     }
 
     function setRowAssigneeStart(row, value) {
       const next = String(value || '').trim();
-      const personId = row?.getAttribute('data-person-id');
-      const timingRow = personId ? getAssigneeTimingRow(personId) : null;
-      const input = timingRow?.querySelector('.ws-assignee-start-input');
-      if (input) input.value = next;
-      row?.setAttribute('data-assignee-start-time', next);
+      const input = row?.querySelector('.ws-assignee-start-input');
+      if (!input || input.readOnly) return;
+      input.value = next;
+      row.setAttribute('data-assignee-start-time', next);
     }
 
+    let lastSessionStart = initialSessionStartTime;
     function refreshAssigneeTimingDisplays() {
-      const priorStart = document.getElementById('workSessionPriorStartInput')?.value || initialSessionStartTime;
+      const priorStart = lastSessionStart;
       const sessionStart = document.getElementById('workSessionStartInput')?.value || initialSessionStartTime;
       document.querySelectorAll('#workSessionAssigneeTableBody tr.roster-row').forEach((row) => {
         row.setAttribute('data-assignee-start-time', getRowAssigneeStart(row));
@@ -1799,6 +1820,7 @@
         row.setAttribute('data-assignee-end-time', getRowAssigneeEnd(row));
         syncRowPayableState(row);
       });
+      lastSessionStart = sessionStart;
     }
 
     function refreshDerivedHours() {
@@ -1841,46 +1863,12 @@
       return window.confirm((opts && opts.message) ? opts.message : 'Are you sure?');
     }
 
-    function capRowPaidHoursToAssigneeSpan(row) {
-      if (!row) return;
-      const status = String(row.getAttribute('data-status') || 'attended').toLowerCase();
-      if (status === 'absent') return;
-      const isPaid = String(row.getAttribute('data-paid') || 'true').toLowerCase() !== 'false';
-      if (!isPaid) return;
-      const start = getRowAssigneeStart(row);
-      const end = getRowAssigneeEnd(row);
-      if (!start || !end) return;
-      const span = calculateDurationHours(start, end);
-      if (span <= 0) return;
-      const current = resolveRowPaidHours(row);
-      const next = Math.min(current, span);
-      if (Math.abs(next - current) < 0.001) return;
-      row.setAttribute('data-paid-hours', next.toFixed(2));
-      const personId = row.getAttribute('data-person-id');
-      if (!personId) return;
-      const safePersonId = escapeSelectorValue(personId);
-      document.querySelectorAll('input[name="paidHours"][data-person-id="' + safePersonId + '"]').forEach((input) => {
-        input.value = next.toFixed(2);
-      });
-      document.querySelectorAll('form.ws-assignee-save-form[data-person-id="' + safePersonId + '"] input[name="paidHours"]').forEach((input) => {
-        input.value = next.toFixed(2);
-      });
-      const paidHoursInput = document.querySelector('.ws-paid-hours-input[data-person-id="' + safePersonId + '"]');
-      if (paidHoursInput) paidHoursInput.value = next.toFixed(2);
-      const paidEditInput = row.querySelector('.ws-paid-hours-edit');
-      if (paidEditInput) paidEditInput.value = next.toFixed(2);
-      const hoursNode = row.querySelector('.ws-paid-hours-display');
-      if (hoursNode) hoursNode.textContent = next.toFixed(2) + ' h';
-    }
-
     function syncRowFields(personId) {
       const safePersonId = escapeSelectorValue(personId);
       const personSelector = '[data-person-id="' + safePersonId + '"]';
       const row = document.querySelector('#workSessionAssigneeTableBody tr.roster-row' + personSelector);
-      capRowPaidHoursToAssigneeSpan(row);
+      syncRowPayableState(row);
       const status = document.querySelector('input.ws-att-radio' + personSelector + ':checked');
-      const paidHours = document.querySelector('.ws-paid-hours-input' + personSelector);
-      const resolvedPaidHours = row ? resolveRowPaidHours(row) : Number(paidHours?.value || 0);
       const startTime = document.querySelector('.ws-assignee-start-input' + personSelector);
       const endTime = document.querySelector('.ws-assignee-end-input' + personSelector);
       const notes = document.querySelector('.ws-notes-input' + personSelector);
@@ -1888,11 +1876,6 @@
         if (status) input.value = status.value;
         else if (isCompletionMode) input.value = input.value || 'attended';
       });
-      document.querySelectorAll('input[name="paidHours"]' + personSelector).forEach((input) => {
-        input.value = Number(resolvedPaidHours || 0).toFixed(2);
-      });
-      if (paidHours) paidHours.value = Number(resolvedPaidHours || 0).toFixed(2);
-      if (row) row.setAttribute('data-paid-hours', Number(resolvedPaidHours || 0).toFixed(2));
       document.querySelectorAll('input[name="startTime"]' + personSelector).forEach((input) => {
         if (startTime) input.value = startTime.value;
       });
@@ -1929,18 +1912,18 @@
         if (sessionEnd && assigneeEnd > sessionEnd) {
           return { valid: false, message: 'Assignee end time cannot be after the work session end time.' };
         }
-        const isPaid = String(row.getAttribute('data-paid') || 'true').toLowerCase() !== 'false';
-        const paidHours = isPaid ? resolveRowPaidHours(row) : 0;
-        if (isPaid && paidHours > span + 0.001) {
-          return { valid: false, message: 'Paid hours cannot exceed the assignee time range.' };
-        }
+      } else {
+        return { valid: false, message: 'Enter both start and end times.' };
+      }
+      if (payments.get(row)?.valid === false) {
+        return { valid: false, message: 'Enter paid hours between 0 and 24.' };
       }
       return { valid: true, message: '' };
     }
 
     function prepareVisibleAssigneeRowsForSave() {
       document.querySelectorAll('#workSessionAssigneeTableBody tr.roster-row').forEach((row) => {
-        capRowPaidHoursToAssigneeSpan(row);
+        syncRowPayableState(row);
       });
     }
 
@@ -1970,15 +1953,8 @@
           const role = pickDefaultRole(roleList, roleRadio?.value || row.getAttribute('data-role') || 'participant');
           const paidFallback = String(row.getAttribute('data-paid') || 'true').toLowerCase() !== 'false';
           const isPaid = paidInput ? paidInput.checked : paidFallback;
-          const timingRow = getAssigneeTimingRow(personId);
-          const startInput = timingRow?.querySelector('.ws-assignee-start-input') || row.querySelector('.ws-assignee-start-input' + personSelector);
-          const endInput = timingRow?.querySelector('.ws-assignee-end-input') || row.querySelector('.ws-assignee-end-input' + personSelector);
-          const assigneeStart = startInput
-            ? String(startInput.value || '').trim()
-            : String(row.getAttribute('data-assignee-start-time') || '').trim();
-          const assigneeEnd = endInput
-            ? String(endInput.value || '').trim()
-            : String(row.getAttribute('data-assignee-end-time') || '').trim();
+          const assigneeStart = getRowAssigneeStart(row);
+          const assigneeEnd = getRowAssigneeEnd(row);
           return {
             personId,
             personName: row.getAttribute('data-person-name') || personId,
@@ -1986,7 +1962,7 @@
             roles: roleList.includes(role) ? roleList : [role].concat(roleList),
             status: statusInput ? statusInput.value : (row.getAttribute('data-status') || 'attended'),
             paid: isPaid,
-            paidHours: isPaid ? Number(resolveRowPaidHours(row).toFixed(2)) : 0,
+            ...(payments.get(row)?.input && payments.get(row).fields()),
             startTime: assigneeStart,
             endTime: assigneeEnd,
             notes: notesInput ? notesInput.value : (row.getAttribute('data-notes') || ''),
@@ -2005,19 +1981,16 @@
       return { personId, personName, role, roles: roles.length ? roles : [role] };
     }
 
-    function buildAssigneeTimingRowHtml(personId, startTime, endTime, editable) {
-      const safePersonId = escapeHtml(personId);
-      const safeStart = escapeHtml(startTime);
-      const safeEnd = escapeHtml(endTime);
-      const timingColSpan = (rosterAdminFlagClient && activityPaid) ? 5 : 4;
-      const timingEditable = Boolean(editable && (rosterAdminFlagClient || canEditAssigneeTiming));
-      const fields = timingEditable
-        ? [
-          '<div class="ws-timing-field"><span class="ws-timing-field-label">Start</span><input type="time" class="form-control form-control-sm ws-assignee-start-input" data-person-id="' + safePersonId + '" value="' + safeStart + '" aria-label="Start time for ' + safePersonId + '"></div>',
-          '<div class="ws-timing-field"><span class="ws-timing-field-label">End</span><input type="time" class="form-control form-control-sm ws-assignee-end-input" data-person-id="' + safePersonId + '" value="' + safeEnd + '" aria-label="End time for ' + safePersonId + '"></div>'
-        ].join('')
-        : '<span class="ws-timing-readonly"><i class="bi bi-clock me-1 text-primary" aria-hidden="true"></i>' + safeStart + ' – ' + safeEnd + '</span>';
-      return '<tr class="ws-assignee-timing-row d-none" data-person-id="' + safePersonId + '" aria-hidden="true"><td class="ws-timing-spacer"></td><td colspan="' + timingColSpan + '"><div class="ws-timing-bar">' + fields + '</div></td></tr>';
+    function buildAssigneeTimeFields(person, startTime, endTime) {
+      const safeId = escapeHtml(person.personId);
+      const safeName = escapeHtml(person.personName || person.personId);
+      const readOnly = canEditNewAssigneeTiming(person) ? '' : ' readonly';
+      function field(label, time) {
+        return '<label class="ws-timing-field"><span class="ws-timing-field-label">' + label + '</span>'
+          + '<input type="time" class="form-control form-control-sm ws-assignee-' + label.toLowerCase() + '-input"'
+          + ' data-person-id="' + safeId + '" value="' + escapeHtml(time) + '" aria-label="' + label + ' time for ' + safeName + '"' + readOnly + '></label>';
+      }
+      return '<div class="ws-timing-bar">' + field('Start', startTime) + field('End', endTime) + '</div>';
     }
 
     function buildAdminAssigneeRow(person) {
@@ -2030,13 +2003,13 @@
       const hours = currentDerivedHours().toFixed(2);
       const sessionStart = document.getElementById('workSessionStartInput')?.value || initialSessionStartTime || '';
       const sessionEnd = document.getElementById('workSessionEndInput')?.value || '<%= entryRow.endTime || '' %>';
-      const defaultEnd = sessionEnd || deriveAssigneeEndTimeClient(sessionStart, hours);
+      const defaultEnd = sessionEnd;
       const roleRadios = buildRoleRadios(rowKey, person.personId, roleList, person.role);
       const statusControls = isCompletionMode
-        ? '<div class="btn-group-vertical btn-group-sm ws-completion-radio-group" role="group">' + buildCompletionRadios(rowKey, person.personId, 'pending') + '</div>'
+        ? '<div class="btn-group btn-group-sm ws-completion-radio-group" role="group">' + buildCompletionRadios(rowKey, person.personId, 'pending') + '</div>'
         : [
-          '<div class="d-flex gap-2 align-items-center flex-wrap">',
-          '<div class="btn-group btn-group-sm flex-grow-1" role="group">',
+          '<div class="ws-status-controls">',
+          '<div class="btn-group btn-group-sm ws-att-options" role="group">',
           '<input type="radio" class="btn-check ws-att-radio" data-person-id="' + safePersonId + '" name="att_' + rowKey + '" id="attended_' + rowKey + '" value="attended" checked>',
           '<label class="btn btn-sm ws-att-label" for="attended_' + rowKey + '"><i class="bi bi-check-lg me-1"></i>Attended</label>',
           (canMarkAssigneeExcusedClient
@@ -2048,7 +2021,7 @@
           '<input type="radio" class="btn-check ws-att-radio" data-person-id="' + safePersonId + '" name="att_' + rowKey + '" id="absent_' + rowKey + '" value="absent">',
           '<label class="btn btn-sm ws-att-label" for="absent_' + rowKey + '"><i class="bi bi-x-lg me-1"></i>Absent</label>',
           '</div>',
-          '<button type="button" class="btn btn-sm btn-details btn-outline-secondary js-ws-assignee-details-btn" data-person-id="' + safePersonId + '" data-person-name="' + safePersonName + '" data-read-only="false" data-can-edit-timing="true" data-can-edit-notes="true" title="Assignee details" aria-label="Assignee details for ' + safePersonName + '"><i class="bi bi-three-dots"></i></button>',
+          '<button type="button" class="btn btn-sm btn-details btn-outline-secondary js-ws-assignee-details-btn" data-person-id="' + safePersonId + '" data-person-name="' + safePersonName + '" data-read-only="false" data-can-edit-timing="' + canEditNewAssigneeTiming(person) + '" data-can-edit-notes="true" title="Assignee details" aria-label="Assignee details for ' + safePersonName + '"><i class="bi bi-three-dots"></i></button>',
           '<textarea class="d-none ws-notes-input" id="notes_' + rowKey + '" data-person-id="' + safePersonId + '" maxlength="500" aria-hidden="true"></textarea>',
           '</div>'
         ].join('');
@@ -2056,31 +2029,28 @@
         ? '<td class="align-middle ws-payable-col"><div class="form-check form-switch mb-0 d-inline-flex justify-content-center"><input class="form-check-input ws-paid-input" type="checkbox" id="paid_' + rowKey + '" data-person-id="' + safePersonId + '" aria-label="Payable for ' + safePersonName + '"' + (activityPaid ? ' checked' : '') + '></div></td>'
         : '';
       const paidHoursCell = activityPaid
-        ? '<td class="text-end align-middle ws-paid-hours-cell"><div class="input-group input-group-sm ws-paid-hours-edit-group justify-content-end"><input type="number" class="form-control form-control-sm ws-paid-hours-input ws-paid-hours-edit text-end" data-person-id="' + safePersonId + '" value="' + hours + '" min="0" step="0.25" aria-label="Paid hours for ' + safePersonName + '" style="max-width: 5.5rem;"><span class="input-group-text py-0">h</span></div></td>'
+        ? '<td class="text-end align-middle ws-paid-hours-cell"><div class="input-group input-group-sm ws-paid-hours-edit-group justify-content-end"><input type="number" class="form-control form-control-sm ws-paid-hours-input ws-paid-hours-edit text-end" data-person-id="' + safePersonId + '" value="' + hours + '" min="0" max="24" step="0.01" aria-label="Paid hours for ' + safePersonName + '" style="max-width: 5.5rem;"><span class="input-group-text py-0">h</span></div></td>'
         : '';
       return [
         '<tr class="roster-row work-session-assignee-form" data-personid="' + safePersonId + '" data-person-id="' + safePersonId + '" data-person-name="' + safePersonName + '" data-locked="false" data-role="' + safeRole + '" data-roles="' + safeRoleList + '" data-status="attended" data-paid="' + (activityPaid ? 'true' : 'false') + '" data-notes="" data-completion-status="pending" data-completed-at="" data-ready-for-timesheet="false" data-assignee-start-time="' + escapeHtml(sessionStart) + '" data-assignee-end-time="' + escapeHtml(defaultEnd) + '" data-paid-hours="' + hours + '">',
-        '<td class="attendance-order-cell text-muted small ps-3 align-middle">',
-        '<div class="attendance-order-stack">',
-        '<div class="attendance-order-head">',
+        '<td class="attendance-order-cell align-middle">',
         '<span class="attendance-order-num"></span>',
-        '<button type="button" class="btn btn-link btn-sm p-0 ws-assignee-info-btn" data-bs-toggle="tooltip" data-bs-placement="right" title="' + escapeHtml(isCompletionMode ? 'Pending' : 'Attendance recorded') + '" aria-label="' + escapeHtml(isCompletionMode ? 'Pending' : 'Attendance recorded') + '"><i class="bi bi-info-circle text-primary"></i></button>',
-        '</div>',
-        '<button type="button" class="btn btn-outline-danger btn-sm py-0 px-1 js-remove-work-assignee" data-person-id="' + safePersonId + '" title="Remove person"><i class="bi bi-trash"></i></button>',
-        '</div>',
         '</td>',
         '<td class="ps-2 align-middle ws-person-col">',
-        '<div class="ws-person-name-line">',
-        '<span class="ws-person-name">' + safePersonName + '</span>',
-        '<span class="ws-person-id">' + safePersonId + '</span>',
+        '<div class="ws-name-line"><span class="ws-person-name">' + safePersonName + '</span>',
+        String(person.personId) === pageData.viewerPersonId ? '<span class="ws-self-label">You</span>' : '',
+        '<button type="button" class="btn btn-link btn-sm p-0 ws-assignee-info-btn" data-bs-toggle="tooltip" data-bs-placement="right" title="' + escapeHtml(isCompletionMode ? 'Pending' : 'Attendance recorded') + '" aria-label="' + escapeHtml(isCompletionMode ? 'Pending' : 'Attendance recorded') + '"><i class="bi bi-info-circle text-primary"></i></button>',
         '</div>',
+        '<div class="btn-group btn-group-sm ws-role-radio-group" role="group" aria-label="Role for ' + safePersonName + '" data-roles="' + safeRoleList + '">' + roleRadios + '</div>',
         '</td>',
-        '<td class="ws-role-col align-middle"><div class="btn-group-vertical btn-group-sm ws-role-radio-group" role="group" data-roles="' + safeRoleList + '">' + roleRadios + '</div></td>',
+        '<td class="ws-shift-col align-middle">' + buildAssigneeTimeFields(person, sessionStart, defaultEnd) + '</td>',
         payableCell,
         paidHoursCell || '<td class="text-end align-middle ws-paid-hours-cell"><span class="fw-semibold ws-paid-hours-display" data-person-id="' + safePersonId + '">' + hours + ' h</span></td>',
-        '<td class="ws-status-col align-middle pe-3 py-2">' + statusControls + '</td>',
-        '</tr>',
-        buildAssigneeTimingRowHtml(person.personId, sessionStart, defaultEnd, true)
+        '<td class="ws-status-col align-middle">' + statusControls + '</td>',
+        pageData.canRemoveAssignees
+          ? '<td class="ws-remove-col text-end align-middle"><button type="button" class="btn btn-sm js-remove-work-assignee" data-person-id="' + safePersonId + '" title="Remove person" aria-label="Remove ' + safePersonName + '"><i class="bi bi-trash" aria-hidden="true"></i></button></td>'
+          : '',
+        '</tr>'
       ].join('');
     }
 
@@ -2089,15 +2059,12 @@
       const safePersonId = escapeSelectorValue(personId);
       const personSelector = '[data-person-id="' + safePersonId + '"]';
       const statusSource = document.querySelector('input[name="status"]' + personSelector);
-      const paidSource = document.querySelector('input[name="paidHours"]' + personSelector);
       const notesSource = document.querySelector('input[name="notes"]' + personSelector);
       const personInput = document.getElementById('completeWorkSessionPersonId');
       const statusInput = document.getElementById('completeWorkSessionStatus');
-      const paidInput = document.getElementById('completeWorkSessionPaidHours');
       const notesInput = document.getElementById('completeWorkSessionNotes');
       if (personInput) personInput.value = personId || '';
       if (statusInput) statusInput.value = statusSource ? statusSource.value : 'attended';
-      if (paidInput) paidInput.value = paidSource ? paidSource.value : '';
       if (notesInput) notesInput.value = notesSource ? notesSource.value : '';
     }
 
@@ -2114,16 +2081,14 @@
           if (priorStart && nextStart && priorStart !== nextStart) {
             const confirmed = await showUiConfirm({
               title: 'Update assignee start times?',
-              message: 'Changing the work session start time will move assignees whose start time matches the current session start to the new start time. Assignees with a different start time will not be changed.',
+              message: 'Only editable assignments that start at the current session start time will move. Your own times will stay the same.',
               okText: 'Continue',
               cancelText: 'Cancel'
             });
             if (!confirmed) return;
           }
           const assigneesInput = document.getElementById('workSessionMetadataAssignees');
-          if (assigneesInput) assigneesInput.value = JSON.stringify(collectAdminAssignees());
           prepareVisibleAssigneeRowsForSave();
-          if (assigneesInput) assigneesInput.value = JSON.stringify(collectAdminAssignees());
           const assigneeValidation = validateVisibleAssigneeRowsClient();
           if (!assigneeValidation.valid) {
             await showUiMessage({
@@ -2133,6 +2098,11 @@
             });
             return;
           }
+          const choices = Array.from(document.querySelectorAll('tr.roster-row')).map((row) => ({
+            pay: payments.get(row)?.input && payments.get(row), name: row.dataset.personName
+          }));
+          if (!await WorkSessionPaidHours.confirmChanges(choices)) return;
+          if (assigneesInput) assigneesInput.value = JSON.stringify(collectAdminAssignees());
           if (typeof window.showLoading === 'function') window.showLoading('Saving session...');
           try {
             const submitMetadataSave = async (forceConflicts) => {
@@ -2141,7 +2111,7 @@
               const response = await fetch(metadataForm.action, {
                 method: 'POST',
                 body,
-                headers: { 'X-Requested-With': 'XMLHttpRequest' }
+                headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-Work-Session-Response': 'compact' }
               });
               const payload = await response.json().catch(() => ({}));
               if (response.status === 409 && payload.code === 'SESSION_METADATA_CONFLICTS' && forceConflicts !== true) {
@@ -2204,20 +2174,9 @@
         }
         if (typeof window.showLoading === 'function') window.showLoading('Saving session…');
         try {
-          let lastPayload = {};
-          for (const form of saveForms) {
-            const personId = form.getAttribute('data-person-id');
-            if (personId) syncRowFields(personId);
-            const response = await fetch(form.action, {
-              method: 'POST',
-              body: new URLSearchParams(new FormData(form)),
-              headers: { 'X-Requested-With': 'XMLHttpRequest' }
-            });
-            lastPayload = await response.json().catch(() => ({}));
-            if (!response.ok || lastPayload.status === 'error') {
-              throw new Error(lastPayload.message || 'Save failed.');
-            }
-          }
+          const lastPayload = await postAssigneeRows(saveForms[0], saveForms.map(function (form) {
+            return Object.fromEntries(new FormData(form));
+          }));
           const nextUrl = String(lastPayload.manageUrl || lastPayload?.sessionSummary?.manageUrl || '').trim();
           if (nextUrl) {
             window.location.href = nextUrl;
@@ -2237,7 +2196,6 @@
       input.addEventListener('input', refreshDerivedHours);
     });
     refreshDerivedHours();
-    initAllRowPayableStates();
     refreshBulkAttendanceVisibility();
 
     let notesModalPersonId = '';
@@ -2332,18 +2290,17 @@
       detailsEndInput.value = getRowAssigneeEnd(row) || '';
     }
 
-    function applyAssigneeDetailsTimingToRow(row, personId) {
+    function applyAssigneeDetailsTimingToRow(row) {
       if (!row || !detailsStartInput || !detailsEndInput) return { valid: true, message: '' };
       const start = String(detailsStartInput.value || '').trim();
       const end = String(detailsEndInput.value || '').trim();
       row.setAttribute('data-assignee-start-time', start);
       row.setAttribute('data-assignee-end-time', end);
-      const timingRow = personId ? getAssigneeTimingRow(personId) : null;
-      const startInput = timingRow?.querySelector('.ws-assignee-start-input');
-      const endInput = timingRow?.querySelector('.ws-assignee-end-input');
+      const startInput = row.querySelector('.ws-assignee-start-input');
+      const endInput = row.querySelector('.ws-assignee-end-input');
       if (startInput) startInput.value = start;
       if (endInput) endInput.value = end;
-      capRowPaidHoursToAssigneeSpan(row);
+      syncRowPayableState(row);
       return validateAssigneeRowClient(row);
     }
 
@@ -2401,7 +2358,7 @@
       const safePersonId = escapeSelectorValue(notesModalPersonId);
       const row = document.querySelector('.work-session-assignee-form[data-person-id="' + safePersonId + '"]');
       if (notesModalCanEditTiming && row) {
-        const timingResult = applyAssigneeDetailsTimingToRow(row, notesModalPersonId);
+        const timingResult = applyAssigneeDetailsTimingToRow(row);
         if (!timingResult.valid) {
           if (detailsTimingError) {
             detailsTimingError.textContent = timingResult.message || 'Invalid assignee times.';
@@ -2430,34 +2387,14 @@
     document.getElementById('btnWsAllAbsent')?.addEventListener('click', () => applyBulkWsAttendance('absent'));
     document.getElementById('btnWsResetAttendance')?.addEventListener('click', () => applyBulkWsAttendance('attended'));
 
-    function resolveAssigneeMainRow(target) {
-      const mainRow = target?.closest('.work-session-assignee-form');
-      if (mainRow) return mainRow;
-      const timingRow = target?.closest('.ws-assignee-timing-row');
-      if (!timingRow) return null;
-      const personId = timingRow.getAttribute('data-person-id');
-      if (!personId) return null;
-      return document.querySelector('.work-session-assignee-form[data-person-id="' + escapeSelectorValue(personId) + '"]');
-    }
-
     document.getElementById('workSessionAssigneeTableBody')?.addEventListener('change', function (event) {
       const target = event.target;
       if (!target || !target.classList) return;
-      const row = resolveAssigneeMainRow(target);
+      const row = target.closest('.work-session-assignee-form');
       if (!row) return;
       const personId = target.getAttribute('data-person-id') || row.getAttribute('data-person-id');
       if (target.classList.contains('ws-att-radio') && target.checked) {
         row.setAttribute('data-status', target.value);
-        if (target.value === 'absent') {
-          row.setAttribute('data-paid', 'false');
-          syncRowPayableState(row);
-        } else if (target.value === 'attended' || target.value === 'excused') {
-          const storedPaid = row.getAttribute('data-paid-hours-stored');
-          if (storedPaid) {
-            row.setAttribute('data-paid', 'true');
-            syncRowPayableState(row);
-          }
-        }
         if (personId) syncRowFields(personId);
       }
       if (target.classList.contains('ws-completion-radio') && target.checked) {
@@ -2481,13 +2418,6 @@
       }
       if (target.classList.contains('ws-assignee-end-input')) {
         row.setAttribute('data-assignee-end-time', target.value || '');
-        if (personId) syncRowFields(personId);
-      }
-      if (target.classList.contains('ws-paid-hours-edit')) {
-        const nextHours = Number(target.value);
-        const normalized = Number.isFinite(nextHours) && nextHours >= 0 ? Number(nextHours.toFixed(2)) : 0;
-        target.value = normalized.toFixed(2);
-        row.setAttribute('data-paid-hours', normalized.toFixed(2));
         if (personId) syncRowFields(personId);
       }
       refreshAssigneeRowInfoIcons();
@@ -2517,8 +2447,6 @@
       });
       if (!confirmed) return;
       if (personId) {
-        document.querySelectorAll('.ws-paid-hours-input[data-person-id="' + escapeSelectorValue(personId) + '"]').forEach((node) => node.remove());
-        getAssigneeTimingRow(personId)?.remove();
       }
       row?.remove();
       refreshAssigneeRowNumbers();
@@ -2531,6 +2459,17 @@
         if (!window.GenericPicker || !window.GenericPickerPresets) {
           await showUiMessage({ title: 'Picker Unavailable', icon: 'error', message: 'Person picker is not available on this page.' });
           return;
+        }
+        addAssigneeButton.disabled = true;
+        addAssigneeButton.setAttribute('aria-busy', 'true');
+        try {
+          await loadEligibleAssignees();
+        } catch (error) {
+          await showUiMessage({ title: 'Picker Unavailable', icon: 'error', message: error.message });
+          return;
+        } finally {
+          addAssigneeButton.disabled = false;
+          addAssigneeButton.removeAttribute('aria-busy');
         }
         const tbody = document.getElementById('workSessionAssigneeTableBody');
         const assignedIds = new Set(Array.from(tbody?.querySelectorAll('.work-session-assignee-form[data-person-id]') || [])
@@ -2584,6 +2523,7 @@
     function getPendingCompletionTargets() {
       return Array.from(document.querySelectorAll('.work-session-assignee-form[data-person-id]'))
         .filter((row) => String(row.getAttribute('data-person-id') || '').trim())
+        .filter((row) => row.dataset.editable === 'true' && row.dataset.locked !== 'true')
         .filter((row) => String(row.getAttribute('data-completion-status') || '').toLowerCase() !== 'completed')
         .map((row) => ({
           personId: String(row.getAttribute('data-person-id') || '').trim(),
@@ -2591,22 +2531,26 @@
         }));
     }
 
-    async function postCompleteWorkSessionTarget(personId) {
-      syncCompleteWorkSessionForm(personId);
-      const response = await fetch(completeForm.action, {
-        method: 'POST',
-        body: new URLSearchParams(new FormData(completeForm)),
-        headers: { 'X-Requested-With': 'XMLHttpRequest' }
+    async function postAssigneeRows(form, rows) {
+      const body = new URLSearchParams();
+      body.set('actionStateId', form.elements.actionStateId.value);
+      body.set('rows', JSON.stringify(rows.map(({ actionStateId, ...fields }) => {
+        const row = document.querySelector('tr.roster-row[data-person-id="' + escapeSelectorValue(fields.personId) + '"]');
+        const pay = payments.get(row);
+        const payable = row?.querySelector('.ws-paid-input');
+        if (payable) fields.paid = payable.checked;
+        if (pay?.input) {
+          if (!pay.valid) throw new Error('Enter paid hours between 0 and 24.');
+          Object.assign(fields, pay.fields());
+        }
+        return fields;
+      })));
+      const response = await fetch(form.action, {
+        method: 'POST', body,
+        headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-Work-Session-Response': 'compact' }
       });
       const payload = await response.json().catch(() => ({}));
-      if (!response.ok || payload.status === 'error') {
-        throw new Error(payload.message || 'Complete failed.');
-      }
-      if (payload.actionStateId) {
-        document.querySelectorAll('input[name="actionStateId"]').forEach((input) => {
-          input.value = String(payload.actionStateId || '');
-        });
-      }
+      if (!response.ok || payload.status !== 'success') throw new Error(payload.message || 'Save failed.');
       return payload;
     }
 
@@ -2633,9 +2577,10 @@
         if (!confirmed) return;
         if (typeof window.showLoading === 'function') window.showLoading('Completing...');
         try {
-          for (const target of targets) {
-            await postCompleteWorkSessionTarget(target.personId);
-          }
+          await postAssigneeRows(completeForm, targets.map(function (target) {
+            syncCompleteWorkSessionForm(target.personId);
+            return Object.fromEntries(new FormData(completeForm));
+          }));
           window.location.reload();
         } catch (error) {
           if (typeof window.hideLoading === 'function') window.hideLoading();

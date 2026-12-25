@@ -79,9 +79,10 @@ function toPickerRow(person = {}) {
   };
 }
 
-async function listActiveOrgPersons({ reqUser, q = '', query = {}, requireSchoolRole = false, allowedSchoolRoles = [] } = {}) {
+async function listActiveOrgPersons({ reqUser, personIds, q = '', query = {}, requireSchoolRole = false, allowedSchoolRoles = [] } = {}) {
   const payload = await schoolIdentityLookupService.listSchoolPersonRecords({
     reqUser,
+    personIds,
     q,
     query,
     requireSchoolRole,
@@ -119,12 +120,13 @@ async function getPersonById({ reqUser, personId, requireSchoolRole = false, all
     .find((row) => idsEqual(row?.id || row?.personId, targetId)) || null;
 }
 
-async function buildPersonByIdMap({ reqUser, personIds = [], requireSchoolRole = false, allowedSchoolRoles = [] } = {}) {
+async function buildPersonByIdMap({ reqUser, personIds = [], namesOnly = false, requireSchoolRole = false, allowedSchoolRoles = [] } = {}) {
   const wanted = new Set((Array.isArray(personIds) ? personIds : [])
     .map(normalizeId)
     .filter(Boolean));
   const rows = await listActiveOrgPersons({
     reqUser,
+    personIds: namesOnly ? [...wanted] : undefined,
     query: { limit: 5000 },
     requireSchoolRole,
     allowedSchoolRoles

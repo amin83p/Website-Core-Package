@@ -77,3 +77,34 @@ test('assertNoAssigneeScheduleConflicts throws SESSION_METADATA_CONFLICTS when o
     require.cache[scheduleControllerPath].exports = original;
   }
 });
+
+test('schedule checks bound concurrency and share only request-local caches', async (t) => {
+  const controller = require('../MVC/controllers/school/scheduleController');
+  const persons = require('../MVC/services/school/schoolPersonAccessService');
+  const indexes = require('../MVC/services/school/schedulePersonIndexCacheService');
+  const statuses = require('../MVC/services/school/sessionStatusPolicyService');
+  t.mock.method(persons, 'buildPersonByIdMap', async () => new Map());
+  t.mock.method(indexes, 'ensureScheduleIndexCache', async () => ({}));
+  t.mock.method(statuses, 'getStatusMap', async () => new Map());
+  let active = 0;
+  let peak = 0;
+  const contexts = new Set();
+  const maps = new Set();
+  t.mock.method(controller, 'buildEventsForPersonAndRange', async ({ accessContext, statusMap }) => {
+    contexts.add(accessContext);
+    maps.add(statusMap);
+    peak = Math.max(peak, ++active);
+    await new Promise((resolve) => setImmediate(resolve));
+    active -= 1;
+    return { events: [] };
+  });
+  for (let i = 0; i < 2; i += 1) {
+    await workSessionScheduleConflictService.detectWorkSessionAssigneeScheduleConflicts({
+      orgId: 'A', date: '2026-03-11', startTime: '09:00', endTime: '10:00',
+      assignees: Array.from({ length: 8 }, (_, j) => ({ personId: 'P' + j, paidHours: 1 }))
+    });
+  }
+  assert.equal(peak, 3);
+  assert.equal(contexts.size, 2);
+  assert.equal(maps.size, 2);
+});

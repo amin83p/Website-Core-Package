@@ -12,6 +12,28 @@ process.env.ACTION_STATE_KEY ||= 'ffeeddccbbaa99887766554433221100';
 process.env.DATA_BACKEND = 'json';
 process.env.DATA_BACKEND_STRICT = 'false';
 
+// Exercise the same per-operation capabilities as the routes, without a live ACL database.
+test.beforeEach((t) => {
+  const access = require('../packages/school/MVC/services/school/workSessionAccessService');
+  const repo = require('../packages/school/MVC/repositories/school').activities;
+  t.mock.method(repo, 'readWorkSessionLocks', async ({ activityId, lockedIds }) => ({
+    periodById: new Map(),
+    timesheets: lockedIds.map((id) => ({
+      id, status: 'submitted', entries: [{ activityId, activityEntryId: 'ENTRY-1', personId: 'P1' }]
+    }))
+  }));
+  t.mock.method(access, 'resolveWorkSessionAccessBundle', async (_user, context, options) => {
+    const scope = context.scopeId === 'SCP_ORG' ? 'ORGANIZATION' : 'DEPARTMENT';
+    return {
+      read: access.buildReadCapabilitiesForScope(scope),
+      readAll: access.buildReadAllCapabilitiesForScope(scope),
+      create: access.buildCreateCapabilitiesForScope(scope),
+      delete: access.buildDeleteCapabilitiesForScope(scope),
+      update: access.buildCapabilitiesForScope(scope, options)
+    };
+  });
+});
+
 function readText(relativePath) {
   return fs.readFileSync(path.join(ROOT, relativePath), 'utf8');
 }
@@ -81,24 +103,22 @@ test('Activity work session routes, controller, service, and view are wired', ()
   assert.doesNotMatch(manager, /apiEndpoint: '\/school\/activities\/api\/eligible-persons'/);
   assert.match(manager, /include\('partials\/modal_GenericPicker'\)/);
   assert.match(manager, /GenericPickerPresets\.person/);
-  assert.match(manager, /ws-role-input/);
-  assert.match(manager, /<select class="form-select ws-role-input"/);
+  assert.match(manager, /btn-check ws-role-radio/);
+  assert.match(manager, /loadEligibleAssignees/);
   assert.doesNotMatch(manager, /<input type="text" class="form-control ws-role-input"/);
   assert.match(manager, /ws-paid-input/);
-  assert.match(manager, /ws-completion-status-input/);
-  assert.match(manager, /ws-derived-hours/);
-  assert.doesNotMatch(manager, />Paid hours</);
-  assert.doesNotMatch(manager, /class="form-control ws-paid-hours-input"/);
-  assert.match(manager, /Session status/);
+  assert.match(manager, /ws-completion-radio/);
+  assert.match(manager, /ws-paid-hours-edit/);
+  assert.match(manager, /ws-paid-hours-display/);
   assert.match(manager, /Complete/);
   assert.match(manager, /Manage Work Session/);
   assert.match(manager, /pendingCompletionRows/);
   assert.match(manager, /getPendingCompletionTargets/);
-  assert.match(manager, /postCompleteWorkSessionTarget/);
+  assert.match(manager, /postAssigneeRows/);
   assert.match(manager, /okClass: 'btn-warning'/);
   assert.doesNotMatch(manager, /btn-ws-complete/);
   assert.doesNotMatch(manager, /Completes this assignee only/);
-  assert.match(manager, /Set back to pending/);
+  assert.match(manager, /value="pending"/);
   assert.doesNotMatch(manager, /Use this assignee when marking session completed/);
   assert.doesNotMatch(manager, /Select this assignee for completion/);
   assert.doesNotMatch(manager, /ws-complete-target/);
@@ -120,12 +140,11 @@ test('Activity work session routes, controller, service, and view are wired', ()
   assert.match(manager, /att-label/);
   assert.match(manager, /btn-check ws-att-radio/);
   assert.match(manager, /btnCloseWorkSessionManager/);
-  assert.match(manager, /new URLSearchParams\(new FormData\(form\)\)/);
+  assert.match(manager, /Object\.fromEntries\(new FormData\(form\)\)/);
   assert.match(manager, /POST" action="<%= manageUrl %>\/save/);
   assert.match(manager, /POST" action="<%= manageUrl %>\/complete/);
-  assert.match(manager, /evaluationTypeLocked/);
-  assert.match(manager, /<label class="form-label">Status<\/label>/);
-  assert.match(manager, /isCompletionMode \?/);
+  assert.match(manager, /structuralMetadataLocked/);
+  assert.match(manager, /const isCompletionMode/);
   assert.doesNotMatch(manager, /Switch session:/);
 
   const overview = readText('packages/school/MVC/views/school/activity/activityWorkSessionsOverview.ejs');
@@ -323,7 +342,7 @@ test('School dependency service locks only targeted assignee rows', async () => 
   }
 });
 
-test('lockActivitySources stamps assignee rows when locking an entry', async () => {
+test('lockActivitySources requires named assignees before locking an entry', async () => {
   const schoolDependencyService = require('../packages/school/MVC/services/school/schoolDependencyService');
   const schoolDataService = require('../packages/school/MVC/services/school/schoolDataService');
   const originalGet = schoolDataService.getDataById;
@@ -354,10 +373,8 @@ test('lockActivitySources stamps assignee rows when locking an entry', async () 
       timesheetId: 'TS-ENTRY-1',
       reqUser: { id: 'ADMIN-1' }
     });
-    assert.equal(result.locked, true);
-    assert.equal(saved.entries[0].locked, true);
-    assert.equal(saved.entries[0].assignees[0].locked, true);
-    assert.equal(saved.entries[0].assignees[1].locked, true);
+    assert.equal(result.locked, false);
+    assert.equal(saved, null);
   } finally {
     schoolDataService.getDataById = originalGet;
     schoolDataService.updateData = originalUpdate;
@@ -424,6 +441,9 @@ test('resetAssigneeCompletion rejects timesheet-locked assignee rows', async () 
     paid: true,
     evaluationType: 'completion',
     entries: [{
+      locked: true,
+      lockReason: 'timesheet_approved',
+      lockedTimesheetId: 'TS-1',
       entryId: 'ENTRY-1',
       date: '2026-07-01',
       startTime: '09:00',
@@ -458,7 +478,7 @@ test('resetAssigneeCompletion rejects timesheet-locked assignee rows', async () 
         reqUser,
         accessContext: { scopeId: 'SCP_ORG' }
       }),
-      /cannot update this assignee row/i
+      /locked by a submitted timesheet/i
     );
   } finally {
     activityService.getActivity = originalGetActivity;
@@ -466,7 +486,7 @@ test('resetAssigneeCompletion rejects timesheet-locked assignee rows', async () 
   }
 });
 
-test('entry-level timesheet lock makes assignee row non-editable', async () => {
+test('submitted timesheet makes the locked assignee non-editable', async () => {
   const activityWorkSessionService = require('../packages/school/MVC/services/school/activityWorkSessionService');
   const activityService = require('../packages/school/MVC/services/school/activityService');
   const originalGetActivity = activityService.getActivity;
@@ -483,6 +503,7 @@ test('entry-level timesheet lock makes assignee row non-editable', async () => {
       lockReason: 'timesheet_approved',
       lockedTimesheetId: 'TS-2',
       assignees: [{
+        locked: true, lockReason: 'timesheet_approved', lockedTimesheetId: 'TS-2',
         personId: 'P1',
         personName: 'Person 1',
         completionStatus: 'completed'
@@ -921,7 +942,7 @@ test('Admin metadata save updates work session details and syncs assignee hours'
         startTime: '09:00',
         endTime: '11:30',
         assignees: JSON.stringify([
-          { personId: 'P1', personName: 'Person 1', role: 'lead', roles: ['lead'], status: 'absent', paid: false, notes: 'Admin note', completionStatus: 'pending' },
+          { personId: 'P1', personName: 'Person 1', role: 'lead', roles: ['lead'], status: 'absent', paid: false, endTime: '11:30', notes: 'Admin note', completionStatus: 'pending' },
           { personId: 'P3', personName: 'Person 3', role: 'support', roles: ['support'], status: 'attended', paid: true, notes: '', completionStatus: 'pending' }
         ])
       }
@@ -935,7 +956,7 @@ test('Admin metadata save updates work session details and syncs assignee hours'
     assert.equal(savedPayload.entries[0].assignees[0].role, 'lead');
     assert.equal(savedPayload.entries[0].assignees[0].status, 'absent');
     assert.equal(savedPayload.entries[0].assignees[0].paid, false);
-    assert.equal(savedPayload.entries[0].assignees[0].paidHours, 2.5);
+    assert.equal(savedPayload.entries[0].assignees[0].paidHours, 0);
     assert.equal(savedPayload.entries[0].assignees[1].paidHours, 2.5);
     assert.equal(result.context.entry.assignees.length, 2);
     assert.equal(result.sessionSummary.durationHours, 2.5);
@@ -1069,15 +1090,15 @@ test('Work session context filters eligible assignee persons by activity scope a
   ]);
 
   try {
-    const context = await activityWorkSessionService.getWorkSessionContext(
+    const context = await activityWorkSessionService.getEligibleAssignees(
       activity.id,
       'ENTRY-1',
       { id: 'ADMIN', personId: 'ADMIN-P', activeOrgId: '900000', orgId: '900000' },
       { scopeId: 'SCP_ORG' }
     );
-    assert.equal(context.visibilityScope, 'individual');
-    assert.deepEqual(context.eligibleAssigneePersons.map((row) => row.personId), ['P1']);
-    assert.equal(context.eligibleAssigneePersons[0].displayName, 'Person 1');
+    assert.equal(activity.visibilityScope, 'individual');
+    assert.deepEqual(context.map((row) => row.personId), ['P1']);
+    assert.equal(context[0].displayName, 'Person 1');
   } finally {
     activityService.getActivity = originalGetActivity;
     activityService.getEligiblePersons = originalGetEligiblePersons;
@@ -1120,14 +1141,14 @@ test('Work session context eligible assignee persons honor school scope exclusio
   ]);
 
   try {
-    const context = await activityWorkSessionService.getWorkSessionContext(
+    const context = await activityWorkSessionService.getEligibleAssignees(
       activity.id,
       'ENTRY-1',
       { id: 'ADMIN', personId: 'ADMIN-P', activeOrgId: '900000', orgId: '900000' },
       { scopeId: 'SCP_ORG' }
     );
-    assert.equal(context.visibilityScope, 'school');
-    assert.deepEqual(context.eligibleAssigneePersons.map((row) => row.personId), ['P1', 'P4']);
+    assert.equal(activity.visibilityScope, 'school');
+    assert.deepEqual(context.map((row) => row.personId), ['P1', 'P4']);
   } finally {
     activityService.getActivity = originalGetActivity;
     activityService.getEligiblePersons = originalGetEligiblePersons;
@@ -1263,6 +1284,9 @@ test('Metadata save propagates approved-timesheet lock rejection', async () => {
     paid: true,
     evaluationType: 'attendance',
     entries: [{
+      locked: true,
+      lockReason: 'timesheet_approved',
+      lockedTimesheetId: 'TS-1',
       entryId: 'ENTRY-1',
       date: '2026-07-01',
       startTime: '09:00',
@@ -1276,6 +1300,7 @@ test('Metadata save propagates approved-timesheet lock rejection', async () => {
         paid: true,
         paidHours: 1,
         locked: true,
+        lockedTimesheetId: 'TS-1',
         lockReason: 'timesheet_approved'
       }]
     }]
@@ -1302,7 +1327,7 @@ test('Metadata save propagates approved-timesheet lock rejection', async () => {
           assignees: JSON.stringify([{ personId: 'P1', personName: 'Person 1', status: 'attended', paid: true }])
         }
       }),
-      /locked by an approved timesheet/i
+      /cannot be changed while assignees are locked by a submitted timesheet/i
     );
   } finally {
     activityService.getActivity = originalGetActivity;
@@ -1400,14 +1425,14 @@ test('Activity work session paid-hour save skips malformed blank assignee rows',
       entryId: 'ENTRY-1',
       personId: 'P.HOURS:1',
       reqUser,
-      input: { status: 'attended', paidHours: '3.25', notes: 'Adjusted hours' },
+      input: { status: 'attended', paidHours: '1.25', notes: 'Adjusted hours' },
       accessContext: { scopeId: 'SCP_ORG' }
     });
     assert.equal(result.context.entry.assignees[0].personId, 'P.HOURS:1');
-    assert.equal(result.context.entry.assignees[0].paidHours, 3.25);
+    assert.equal(result.context.entry.assignees[0].paidHours, 1.25);
     assert.equal(savedPayload.entries[0].assignees.length, 1);
     assert.equal(savedPayload.entries[0].assignees[0].personId, 'P.HOURS:1');
-    assert.equal(savedPayload.entries[0].assignees[0].paidHours, 3.25);
+    assert.equal(savedPayload.entries[0].assignees[0].paidHours, 1.25);
     assert.equal(savedPayload.attendees.length, 1);
   } finally {
     activityService.getActivity = originalGetActivity;
@@ -1418,7 +1443,7 @@ test('Activity work session paid-hour save skips malformed blank assignee rows',
 
 test('work session manager hides pending action for timesheet-locked assignees', () => {
   const view = readText('packages/school/MVC/views/school/activity/activityWorkSessionManager.ejs');
-  assert.match(view, /isCompletion && rowEditable && !assignee\.locked && isAssigneeCompleted/);
+  assert.match(view, /isCompletion && \(rosterAdminFlag \|\| assignee\.canEditStatus\) && rowEditable && !assignee\.locked/);
 });
 
 test('School record access service exposes activity work session assert helper', () => {

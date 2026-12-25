@@ -9,6 +9,12 @@ const activityService = require('../MVC/services/school/activityService');
 const schoolAdminAccessService = require('../MVC/services/school/schoolAdminAccessService');
 const workSessionExplorerService = require('../MVC/services/school/workSessionExplorerService');
 
+const workSessionAccessService = require('../MVC/services/school/workSessionAccessService');
+test.beforeEach((t) => {
+  t.mock.method(workSessionAccessService, 'resolveUpdateCapabilities', async () =>
+    workSessionAccessService.buildCapabilitiesForScope('DEPARTMENT'));
+});
+
 const originalListActivities = activityService.listActivities;
 const originalIsWorkSessionsAdminViewer = schoolAdminAccessService.isWorkSessionsAdminViewer;
 const originalIsActivitiesAdminViewer = schoolAdminAccessService.isActivitiesAdminViewer;
@@ -179,4 +185,32 @@ test('work session explorer service file exports list API helpers', () => {
   assert.match(source, /buildWorkSessionExplorerViewer/);
   assert.match(source, /listWorkSessions/);
   assert.match(source, /isWorkSessionAdminViewer/);
+});
+
+test('Explorer filters and sorts the entire result before paging, including activities past the default limit', async () => {
+  schoolAdminAccessService.isWorkSessionsAdminViewer = () => true;
+  activityService.listActivities = async () => Array.from({ length: 120 }, (_, i) => ({
+    id: 'A' + i, status: 'posted', title: 'Course ' + i, evaluationType: 'completion',
+    entries: [{
+      entryId: 'ENTRY-1', status: 'posted', date: '2026-12-01',
+      assignees: [{ personId: 'P', personName: 'Person ' + String(i).padStart(3, '0'),
+        completionStatus: i % 2 ? 'pending' : 'completed' }]
+    }]
+  }));
+  const req = { user: { activeOrgId: 'ORG-1', personId: 'ADMIN' }, accessScope: 'SCP_ORG' };
+  const page = await workSessionExplorerService.listWorkSessions(req, {
+    status: 'completed', page: 2, limit: 10, sort: 'personName', direction: 'desc'
+  });
+  assert.equal(page.total, 60);
+  assert.equal(page.pagination.totalPages, 6);
+  assert.equal(page.rows.length, 10);
+  assert.equal(page.rows[0].personName, 'Person 098');
+  const match = await workSessionExplorerService.listWorkSessions(req, {
+    q: '119', searchField: 'personName', limit: 1, page: 30
+  });
+  assert.equal(match.rows[0].activityId, 'A119');
+  assert.equal(match.pagination.currentPage, 1);
+  const large = await workSessionExplorerService.listWorkSessions(req, { limit: 1000 });
+  assert.equal(large.rows.length, 100);
+  assert.equal(large.total, 120);
 });

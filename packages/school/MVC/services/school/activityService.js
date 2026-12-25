@@ -112,7 +112,8 @@ function resolveActivityTimesheetEntryHours(activity = {}, assignee = {}, entry 
       ? Number(importPaidHours.toFixed(2))
       : 0;
   }
-  return Number(assignee?.paidHours || entry?.durationHours || 0);
+  if (assignee.paid === false || assignee.status === 'absent') return 0;
+  return Number(assignee.paidHours ?? (activityAssigneeTimingService.scheduledHours(assignee, entry) || entry.durationHours || 0));
 }
 
 function isAssigneeTimesheetCountableStatus(status) {
@@ -388,6 +389,7 @@ function copyTimesheetLockFields(source = {}, target = {}) {
 
 function pickLegacyImportTraceFields(entry = {}) {
   const fields = [
+    'legacyEntryId',
     'legacyImportBatchId',
     'legacyImportPersonId',
     'legacyImportPeriodId',
@@ -647,7 +649,17 @@ async function listActivityCategories({ orgId, reqUser, includeInactive = false 
     .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
 }
 
-async function listActivities({ orgId, reqUser, query = {}, accessContext = {} } = {}) {
+async function listActivities({ orgId, reqUser, query = {}, accessContext = {}, workSessionFilters } = {}) {
+  if (workSessionFilters) {
+    const { isMongoBackendActive } = requireCoreModule('MVC/infrastructure/runtime/dataBackendRuntime');
+    if (isMongoBackendActive()) {
+      const { buildSchoolListScope } = require('./schoolDataScopeBuilder');
+      return require('../../repositories/school').activities.listWorkSessionActivities({
+        orgId, scope: buildSchoolListScope(reqUser, { accessContext }), filters: workSessionFilters
+      });
+    }
+    return listActivitiesForOrg(orgId, reqUser, { limit: 0 }, accessContext);
+  }
   const lookups = await loadActivityLookups(reqUser);
   const rows = await listActivitiesForOrg(orgId, reqUser, query, accessContext);
   return rows
@@ -655,9 +667,10 @@ async function listActivities({ orgId, reqUser, query = {}, accessContext = {} }
     .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(a.startTime || '').localeCompare(String(b.startTime || '')));
 }
 
-async function getActivity(id, reqUser, accessContext = {}) {
+async function getActivity(id, reqUser, accessContext = {}, { raw = false } = {}) {
   let activity = await schoolDataService.getDataById('activities', id, reqUser, accessContext);
   if (!activity) return null;
+  if (raw) return activity;
   activity = await schoolDependencyService.reinforceActivityTimesheetLocksIfNeeded({ activity, reqUser });
   const lookups = await loadActivityLookups(reqUser);
   return enrichActivityAttendeeNames(enrichActivity(activity, lookups), reqUser);
@@ -776,7 +789,7 @@ function preserveActivityLockMetadata(existing = {}, nextData = {}) {
   };
 }
 
-function enforceActivityLockRules(existing = {}, nextData = {}) {
+function enforceActivityLockRules(existing = {}, nextData = {}, personId = '') {
   const existingEntryCount = (Array.isArray(existing.entries) ? existing.entries : []).length;
   if (existingEntryCount > 0) {
     const beforeScope = normalizeActivityVisibilityScope(existing.visibilityScope);
@@ -821,6 +834,13 @@ function enforceActivityLockRules(existing = {}, nextData = {}) {
     const structuralChanged = structuralFields.some((field) => String(prior[field] ?? '') !== String(entry[field] ?? ''));
     const priorAssignees = normalizeActivityAssigneeRows(prior.assignees);
     const nextAssignees = normalizeActivityAssigneeRows(entry.assignees);
+    if (personId) {
+      const ownRow = nextAssignees.find((row) => idsEqual(row.personId, personId));
+      if (ownRow) {
+        const original = priorAssignees.find((row) => idsEqual(row.personId, personId));
+        activityAssigneeTimingService.protectedAssigneeTimes(original, original ? prior : entry, ownRow);
+      }
+    }
     const priorLockedByPerson = new Map(priorAssignees
       .filter(isAssigneeTimesheetLocked)
       .map((row) => [normalizeId(row.personId), row]));
@@ -832,6 +852,10 @@ function enforceActivityLockRules(existing = {}, nextData = {}) {
         status: assignee.status,
         paid: assignee.paid,
         paidHours: assignee.paidHours,
+        startTime: assignee.startTime || prior.startTime,
+        endTime: assignee.endTime || prior.endTime,
+        paidHoursMode: activityAssigneeTimingService.paidHoursMode(assignee, prior),
+        manualPaidHours: assignee.manualPaidHours,
         notes: assignee.notes,
         completionStatus: assignee.completionStatus
       }) !== JSON.stringify({
@@ -839,6 +863,10 @@ function enforceActivityLockRules(existing = {}, nextData = {}) {
         status: lockedPrior.status,
         paid: lockedPrior.paid,
         paidHours: lockedPrior.paidHours,
+        startTime: lockedPrior.startTime || prior.startTime,
+        endTime: lockedPrior.endTime || prior.endTime,
+        paidHoursMode: activityAssigneeTimingService.paidHoursMode(lockedPrior, prior),
+        manualPaidHours: lockedPrior.manualPaidHours,
         notes: lockedPrior.notes,
         completionStatus: lockedPrior.completionStatus
       });
@@ -867,11 +895,15 @@ function enforceActivityLockRules(existing = {}, nextData = {}) {
   });
 }
 
-async function saveActivity(payload = {}, reqUser) {
+async function saveActivity(payload = {}, reqUser, options = {}) {
   const orgId = payload.orgId || getActiveOrgId(reqUser);
-  const lookups = await loadActivityLookups(reqUser);
-  const category = lookups.categoryMap.get(normalizeId(payload.categoryId));
-  const department = lookups.departmentMap.get(normalizeId(payload.departmentId));
+  const [category, department] = options.expectedCurrentFields
+    ? await Promise.all([
+      payload.categoryId && schoolDataService.getDataById('activityCategories', payload.categoryId, reqUser),
+      payload.departmentId && schoolDataService.getDataById('departments', payload.departmentId, reqUser)
+    ])
+    : await loadActivityLookups(reqUser).then(({ categoryMap, departmentMap }) =>
+      [categoryMap.get(normalizeId(payload.categoryId)), departmentMap.get(normalizeId(payload.departmentId))]);
   const data = activityModel.sanitizeActivityPayload({
     ...payload,
     orgId,
@@ -879,7 +911,13 @@ async function saveActivity(payload = {}, reqUser) {
     departmentName: department?.name || department?.code || payload.departmentName || ''
   });
   const normalized = normalizeActivityRecord(data);
-  const eligiblePersons = await getEligiblePersons({ orgId, reqUser, q: '' });
+  const personIds = options.expectedCurrentFields ? [
+    ...normalized.allowedPersonIds, ...normalized.excludedPersonIds,
+    ...normalized.entries.flatMap((entry) => [
+      ...entry.excludedPersonIds, ...entry.assignees.map((row) => row.personId)
+    ])
+  ] : undefined;
+  const eligiblePersons = await getEligiblePersons({ orgId, reqUser, personIds, q: '' });
   const eligiblePersonIds = [...new Set((Array.isArray(eligiblePersons) ? eligiblePersons : [])
     .map((row) => normalizeId(row?.personId || row?.id))
     .filter(Boolean))];
@@ -911,13 +949,7 @@ async function saveActivity(payload = {}, reqUser) {
     if (nonSubsetExclusions.length) {
       throw new Error('Work session exclusions must be selected from activity-level eligible people.');
     }
-    const effectiveEntryAllowedSet = new Set(getEffectiveEntryAllowedIds({
-      ...normalized,
-      entries: normalized.entries
-    }, {
-      ...entry,
-      excludedPersonIds: entryExcludedIds
-    }, eligiblePersonIds));
+    const entryExcludedSet = new Set(entryExcludedIds);
     const assignees = (Array.isArray(entry.assignees) ? entry.assignees : []).map((assignee) => ({
       ...assignee,
       personId: normalizeId(assignee?.personId)
@@ -928,7 +960,7 @@ async function saveActivity(payload = {}, reqUser) {
     }
     const blockedAssignees = assignees.filter((assignee) => {
       if (isAssigneeTimesheetLocked(assignee)) return false;
-      return !effectiveEntryAllowedSet.has(assignee.personId);
+      return !activityAllowedSet.has(assignee.personId) || entryExcludedSet.has(assignee.personId);
     });
     if (blockedAssignees.length) {
       const blockedName = formatAssigneeLockLabel(
@@ -974,10 +1006,11 @@ async function saveActivity(payload = {}, reqUser) {
     if (existing) {
       normalizedData = mergeMissingLockedAssignees(existing, normalizedData);
       enforceScopePersonRules(existing, normalizedData);
-      enforceActivityLockRules(existing, normalizedData);
+      enforceActivityLockRules(existing, normalizedData, reqUser?.personId);
       const lockedData = preserveActivityLockMetadata(existing, normalizedData);
-      return schoolDataService.updateData('activities', payload.id, lockedData, reqUser);
+      return schoolDataService.updateData('activities', payload.id, lockedData, reqUser, options);
     }
+    if (options.expectedCurrentFields) throw new Error('School activity not found.');
     return schoolDataService.updateData('activities', payload.id, normalizedData, reqUser);
   }
   enforceScopePersonRules({}, normalizedData);
@@ -1046,16 +1079,20 @@ function matchesEligiblePersonQuery(haystack = '', query = '') {
   return tokens.length > 0 && tokens.every((token) => normalizedHaystack.includes(token));
 }
 
-async function getEligiblePersons({ orgId, reqUser, q = '' } = {}) {
+async function getEligiblePersons({ orgId, reqUser, q = '', personIds, names } = {}) {
+  const wanted = Array.isArray(personIds) ? new Set(personIds.map(normalizeId).filter(Boolean)) : null;
+  if (wanted && !wanted.size) return [];
+  const { isMongoBackendActive } = requireCoreModule('MVC/infrastructure/runtime/dataBackendRuntime');
+  const readRoles = (entity) => wanted && isMongoBackendActive()
+    ? require('../../repositories/school').activities.readWorkSessionRoles(entity, orgId, [...wanted])
+    : schoolDataService.fetchAllData(entity, {}, reqUser);
   const [personPayload, students, teachers, staff] = await Promise.all([
-    schoolIdentityLookupService.listSchoolPersons({
-      reqUser,
-      requireSchoolRole: false,
-      query: { limit: 1000 }
+    names ? Promise.resolve(names).then((map) => ({ allRows: [...map.values()] })) : schoolIdentityLookupService.listSchoolPersons({
+      reqUser, personIds, requireSchoolRole: false, query: { limit: 1000 }
     }),
-    schoolDataService.fetchAllData('students', {}, reqUser),
-    schoolDataService.fetchAllData('teachers', {}, reqUser),
-    schoolDataService.fetchAllData('staff', {}, reqUser)
+    readRoles('students'),
+    readRoles('teachers'),
+    readRoles('staff')
   ]);
   const persons = personPayload.allRows || personPayload.rows || [];
   const personMap = new Map((Array.isArray(persons) ? persons : []).map((person) => [normalizeId(person.id || person.personId), person]));
@@ -1064,7 +1101,7 @@ async function getEligiblePersons({ orgId, reqUser, q = '' } = {}) {
   const add = (role, row) => {
     if (!belongsToOrg(row, orgId) || !isActiveIdentity(row)) return;
     const personId = normalizeId(row.personId);
-    if (!personId) return;
+    if (!personId || (wanted && !wanted.has(personId))) return;
     const person = personMap.get(personId) || {};
     const displayName = formatPersonName(person, row.personName || personId);
     const haystack = buildEligiblePersonSearchHaystack({ person, row, role, displayName });
@@ -1495,11 +1532,10 @@ function sumAssigneeHoursOnTimesheet(timesheet, {
   return Number(total.toFixed(2));
 }
 
-async function buildActivityAssigneeLockDisplays(activity, reqUser) {
+async function buildActivityAssigneeLockDisplays(activity, reqUser, snapshot = null) {
   if (!activity || typeof activity !== 'object') return {};
   const orgId = String(activity.orgId || getActiveOrgId(reqUser) || '').trim();
   const activityId = normalizeId(activity.id);
-  const existingTimesheetIds = await schoolDependencyService.listExistingTimesheetIds(reqUser, orgId);
 
   const lockedTargets = [];
   const timesheetIdsNeeded = new Set();
@@ -1516,9 +1552,12 @@ async function buildActivityAssigneeLockDisplays(activity, reqUser) {
   });
   if (!lockedTargets.length) return {};
 
-  const lockMapByEntryId = new Map();
+  const existingTimesheetIds = snapshot
+    ? new Set(snapshot.timesheetById.keys())
+    : await schoolDependencyService.listExistingTimesheetIds(reqUser, orgId);
+  const lockMapByEntryId = snapshot?.lockMapByEntryId || new Map();
   const entryIdsForLockMap = [...new Set(lockedTargets.map((row) => row.entryId))];
-  await Promise.all(entryIdsForLockMap.map(async (entryId) => {
+  if (!snapshot) await Promise.all(entryIdsForLockMap.map(async (entryId) => {
     const lockMap = await schoolDependencyService.getActivityEntrySubmittedTimesheetLockMap({
       orgId,
       activityId,
@@ -1538,8 +1577,8 @@ async function buildActivityAssigneeLockDisplays(activity, reqUser) {
     }
   });
 
-  const allTimesheets = await schoolDataService.fetchAllData('timesheets', {}, reqUser);
-  const timesheetById = new Map();
+  const allTimesheets = snapshot ? [] : await schoolDataService.fetchAllData('timesheets', {}, reqUser);
+  const timesheetById = snapshot?.timesheetById || new Map();
   (Array.isArray(allTimesheets) ? allTimesheets : [])
     .filter((row) => belongsToOrg(row, orgId))
     .forEach((row) => {
@@ -1552,8 +1591,8 @@ async function buildActivityAssigneeLockDisplays(activity, reqUser) {
     const periodId = normalizeId(timesheet.periodId);
     if (periodId) periodIds.add(periodId);
   });
-  const periodById = new Map();
-  await Promise.all([...periodIds].map(async (periodId) => {
+  const periodById = snapshot?.periodById || new Map();
+  if (!snapshot) await Promise.all([...periodIds].map(async (periodId) => {
     try {
       const period = await schoolDataService.getDataById('timesheetPeriods', periodId, reqUser);
       if (period) periodById.set(periodId, period);
@@ -1683,6 +1722,8 @@ module.exports = {
   buildEligiblePersonSearchHaystack,
   matchesEligiblePersonQuery,
   getActivityEntries,
+  normalizeActivityRecord,
+  formatPersonName,
   normalizeActivityVisibilityScope,
   getEffectiveActivityAllowedIds,
   getEffectiveEntryAllowedIds,
