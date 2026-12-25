@@ -148,13 +148,16 @@ const classEnrollmentReadService = {
     sessionDates = [],
     startDate = '',
     endDate = '',
+    prefetchedPeriods = null,
     canonicalStatuses = null,
     orgToday = ''
   } = {}) {
     const normalizedClassId = toPublicId(classId || classItem?.id);
     if (!normalizedClassId) return { source: 'none', studentIds: new Set(), usedFallback: false };
 
-    const canonicalRows = await schoolDataService.getClassEnrollmentPeriodsByClassId(normalizedClassId, reqUser);
+    const canonicalRows = Array.isArray(prefetchedPeriods)
+      ? prefetchedPeriods
+      : await schoolDataService.getClassEnrollmentPeriodsByClassId(normalizedClassId, reqUser);
     const scopedCanonicalRows = (Array.isArray(canonicalRows) ? canonicalRows : []).filter((row) => {
       if (!activeOrgId) return true;
       return idsEqual(row?.orgId, activeOrgId);

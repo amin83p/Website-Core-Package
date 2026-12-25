@@ -327,6 +327,7 @@ function findMatchingInstance(instances = [], { assignmentId, assignmentRowId, t
 
 async function resolveMatrixBase({ assignmentId, assignmentRowId = '', teacherId = '', studentId = '', reqUser } = {}) {
   const resolved = await reportIntegrityService.resolveStartInstanceContext({
+    includeSavedMatrixTargets: true,
     assignmentId,
     assignmentRowId,
     reqUser,
@@ -337,7 +338,11 @@ async function resolveMatrixBase({ assignmentId, assignmentRowId = '', teacherId
   if (!reportService.isStudentTargetedScope(resolved.assignment?.reportScope)) {
     throw new Error('The report matrix is available only for student-targeted assignments.');
   }
-  return resolved;
+  // Reuse the exact records that qualified opted-out students. A second read
+  // could otherwise turn a removed report into a new pending row.
+  const instances = resolved.matrixInstances
+    || await reportIntegrityService.loadMatrixInstances(resolved.assignment, reqUser);
+  return { ...resolved, instances };
 }
 
 async function buildStudentMatrixRow({
@@ -632,7 +637,12 @@ function applyRosterNicknamesToReportMatrixRows(rows = [], rosterNicknames = {},
   });
 }
 
-async function buildMatrixContext({
+async function buildMatrixContext(options) {
+  const { matrix } = await buildMatrixPageContext(options);
+  return matrix;
+}
+
+async function buildMatrixPageContext({
   assignmentId,
   assignmentRowId = '',
   teacherId = '',
@@ -649,11 +659,7 @@ async function buildMatrixContext({
   });
   const isAdminEditor = await reportViewService.isReportInstanceAdminEditor(reqUser);
   const treatSubmittedAsLocked = !isAdminEditor;
-  const instances = await schoolDataService.fetchData('reportInstances', {
-    assignmentId__eq: assignment.id,
-    page: 1,
-    limit: 10000
-  }, reqUser);
+  const { instances } = resolved;
   const assignmentRowKey = assignment.assignmentRowId || assignmentRow?.rowId || '';
   const attendanceRosterPersonOrder = classAttendanceRosterOrderService.normalizeAttendanceRosterPersonOrder(
     classData?.attendanceRosterPersonOrder
@@ -770,10 +776,8 @@ async function buildMatrixContext({
     progress
   };
 
-  if (parsedWindow.applyWindow) {
-    return matrixWindowService.applyReportMatrixRowWindow(context, parsedWindow);
-  }
-  return matrixWindowService.applyReportMatrixRowWindow(context, { applyWindow: false });
+  const matrix = matrixWindowService.applyReportMatrixRowWindow(context, parsedWindow);
+  return { matrix, assignment, template };
 }
 
 function matrixPayloadToFormBody(template, rowAnswers = {}, sharedAnswers = {}, submitAction = 'save') {
@@ -808,11 +812,7 @@ async function saveMatrixRow({
   const resolvedStudentId = studentId && resolved.targetStudentIds.some((targetId) => idsEqual(targetId, studentId))
     ? studentId
     : resolved.targetStudentIds[0];
-  const instances = await schoolDataService.fetchData('reportInstances', {
-    assignmentId__eq: assignment.id,
-    page: 1,
-    limit: 10000
-  }, reqUser);
+  const { instances } = resolved;
   let instance = findMatchingInstance(instances, {
     assignmentId: assignment.id,
     assignmentRowId: assignment.assignmentRowId || assignmentRow?.rowId || '',
@@ -907,11 +907,7 @@ async function saveMatrixRows({
 } = {}) {
   const resolved = await resolveMatrixBase({ assignmentId, assignmentRowId, teacherId, reqUser });
   const { assignment, assignmentRow, teacherId: resolvedTeacherId, targetStudentIds } = resolved;
-  const instances = await schoolDataService.fetchData('reportInstances', {
-    assignmentId__eq: assignment.id,
-    page: 1,
-    limit: 10000
-  }, reqUser);
+  const { instances } = resolved;
   const requestedRows = Array.isArray(rows) ? rows : [];
   const results = [];
 
@@ -1000,11 +996,7 @@ async function lockMatrixRows({
   const resolved = await resolveMatrixBase({ assignmentId, assignmentRowId, teacherId, reqUser });
   const { assignment, assignmentRow, teacherId: resolvedTeacherId, targetStudentIds } = resolved;
   const effectiveRowId = assignment.assignmentRowId || assignmentRow?.rowId || '';
-  const instances = await schoolDataService.fetchData('reportInstances', {
-    assignmentId__eq: assignment.id,
-    page: 1,
-    limit: 10000
-  }, reqUser);
+  const { instances } = resolved;
   const requestedRows = Array.isArray(rows) ? rows : [];
   const results = [];
 
@@ -1093,10 +1085,8 @@ function coerceMatrixPrefillValue(field, value) {
 
 async function resolveMatrixData({ assignmentId, assignmentRowId = '', teacherId = '', reqUser } = {}) {
   const resolved = await resolveMatrixBase({ assignmentId, assignmentRowId, teacherId, reqUser });
-  const { assignment, assignmentRow, template, teacherId: resolvedTeacherId, targetStudentIds } = resolved;
-  const instances = await schoolDataService.fetchData('reportInstances', { assignmentId__eq: assignment.id, page: 1, limit: 10000 }, reqUser);
-  const effectiveRowId = assignment.assignmentRowId || assignmentRow?.rowId || assignmentRowId || '';
-  return { ...resolved, assignmentRowId: effectiveRowId, resolvedTeacherId, instances, template, assignment, targetStudentIds };
+  const effectiveRowId = resolved.assignment.assignmentRowId || resolved.assignmentRow?.rowId || assignmentRowId || '';
+  return { ...resolved, assignmentRowId: effectiveRowId, resolvedTeacherId: resolved.teacherId };
 }
 
 async function buildMatrixPrefillPreview({ assignmentId, assignmentRowId = '', teacherId = '', studentId = '', reqUser } = {}) {
@@ -1459,6 +1449,7 @@ module.exports = {
   classifyMatrixFields,
   buildProgress,
   buildMatrixContext,
+  buildMatrixPageContext,
   matrixPayloadToFormBody,
   saveMatrixRow,
   saveMatrixRows,

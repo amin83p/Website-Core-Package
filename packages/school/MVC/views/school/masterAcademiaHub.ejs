@@ -7036,6 +7036,11 @@
   }
 
   function bindReportInstanceWorkspaceControls() {
+    els.workspace.querySelectorAll('[data-hub-report-page]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        loadWorkspaceSection('report-instances', Number(button.dataset.hubReportPage));
+      });
+    });
     const loadBtn = document.getElementById('hubReportInstanceFilterLoad');
     if (loadBtn) loadBtn.addEventListener('click', function () { loadWorkspaceSection('report-instances'); });
     const resetBtn = document.getElementById('hubReportInstanceReset');
@@ -7180,6 +7185,19 @@
     const rows = Array.isArray(payload.rows) ? payload.rows : [];
     const notLoaded = payload.notLoaded === true;
     const filters = payload.filters || {};
+    const pagination = payload.pagination || {};
+    const currentPage = Number(pagination.currentPage || 1);
+    const totalPages = Number(pagination.totalPages || 1);
+    const range = pagination.totalItems
+      ? pagination.startItem + '–' + pagination.endItem + ' of ' + pagination.totalItems
+      : String(rows.length);
+    const pager = totalPages > 1 ? [
+      '<nav class="d-flex align-items-center gap-2" aria-label="Report instances pages">',
+      '<button type="button" class="btn btn-outline-primary btn-sm" data-hub-report-page="' + (currentPage - 1) + '"' + (currentPage <= 1 ? ' disabled' : '') + '>Previous</button>',
+      '<span class="small">Page ' + currentPage + ' of ' + totalPages + '</span>',
+      '<button type="button" class="btn btn-outline-primary btn-sm" data-hub-report-page="' + (currentPage + 1) + '"' + (currentPage >= totalPages ? ' disabled' : '') + '>Next</button>',
+      '</nav>'
+    ].join('') : '';
     const refreshed = payload.refreshedAt ? formatHubInstant(payload.refreshedAt) : 'just now';
     const templateOptions = Array.isArray(payload.templateOptions) ? payload.templateOptions : [];
     const statusOptions = Array.isArray(payload.statusOptions) ? payload.statusOptions : [
@@ -7193,7 +7211,7 @@
 
     const teacherIds = splitHubIdList(filters.teacherPersonId || filters.teacherIds || '');
     const studentIds = splitHubIdList(filters.studentPersonId || filters.studentIds || '');
-    const classIds = splitHubIdList(filters.classId || filters.classIds || '');
+    const classIds = splitHubIdList(filters.classIds || filters.classId || '');
     const selectedClasses = Array.isArray(payload.selectedClasses) ? payload.selectedClasses : [];
     const selectedClassMap = new Map(selectedClasses.map(function (item) { return [String(item.id || '').trim(), item]; }));
     const existingTeachers = new Map(hubReportInstanceTeacherSelections.map(function (item) { return [String(item.id || '').trim(), item]; }));
@@ -7237,7 +7255,7 @@
       '<div class="col-md-3"><label class="form-label fw-bold small" for="hubReportInstanceTemplate">Template</label><select id="hubReportInstanceTemplate" class="form-select form-select-sm">' + templateSelect + '</select></div>',
       '<div class="col-md-2"><label class="form-label fw-bold small" for="hubReportInstanceStatus">Status</label><select id="hubReportInstanceStatus" class="form-select form-select-sm">' + statusSelect + '</select></div>',
       '<div class="col-md-3 d-flex gap-2"><button type="button" id="hubReportInstanceFilterLoad" class="btn btn-primary btn-sm flex-fill fw-bold"><i class="bi bi-funnel-fill me-1"></i> Apply</button><button type="button" id="hubReportInstanceReset" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-counterclockwise"></i></button></div>',
-      '<div class="col-md-4"><label class="form-label fw-bold small">Classes</label><div class="input-group input-group-sm"><input type="hidden" id="hubReportInstanceClassId" value="' + escapeHtml(filters.classId || filters.classIds || '') + '"><input type="text" id="hubReportInstanceClassName" class="form-control bg-white" placeholder="All Classes..." readonly><button type="button" class="btn btn-outline-danger" id="hubReportInstanceClearClass" title="Clear Classes"><i class="bi bi-x"></i></button><button type="button" class="btn btn-outline-primary" id="hubReportInstanceOpenClassPicker" title="Select Classes"><i class="bi bi-book"></i></button></div><div id="hubReportInstanceClassChips" class="mt-2"></div></div>',
+      '<div class="col-md-4"><label class="form-label fw-bold small">Classes</label><div class="input-group input-group-sm"><input type="hidden" id="hubReportInstanceClassId" value="' + escapeHtml(filters.classIds || filters.classId || '') + '"><input type="text" id="hubReportInstanceClassName" class="form-control bg-white" placeholder="All Classes..." readonly><button type="button" class="btn btn-outline-danger" id="hubReportInstanceClearClass" title="Clear Classes"><i class="bi bi-x"></i></button><button type="button" class="btn btn-outline-primary" id="hubReportInstanceOpenClassPicker" title="Select Classes"><i class="bi bi-book"></i></button></div><div id="hubReportInstanceClassChips" class="mt-2"></div></div>',
       '<div class="col-md-4"><label class="form-label fw-bold small">Students</label><div class="input-group input-group-sm"><input type="hidden" id="hubReportInstanceStudentId" value="' + escapeHtml(filters.studentPersonId || filters.studentIds || '') + '"><input type="text" id="hubReportInstanceStudentName" class="form-control bg-white" placeholder="All Students..." readonly><button type="button" class="btn btn-outline-danger" id="hubReportInstanceClearStudent" title="Clear Students"><i class="bi bi-x"></i></button><button type="button" class="btn btn-outline-primary" id="hubReportInstanceOpenStudentPicker" title="Select Students"><i class="bi bi-mortarboard"></i></button></div><div id="hubReportInstanceStudentChips" class="mt-2"></div></div>',
       '<div class="col-md-4"><label class="form-label fw-bold small">Teachers</label><div class="input-group input-group-sm"><input type="hidden" id="hubReportInstanceTeacherId" value="' + escapeHtml(filters.teacherPersonId || filters.teacherIds || '') + '"><input type="text" id="hubReportInstanceTeacherName" class="form-control bg-white" placeholder="All Teachers..." readonly><button type="button" class="btn btn-outline-danger" id="hubReportInstanceClearTeacher" title="Clear Teachers"><i class="bi bi-x"></i></button><button type="button" class="btn btn-outline-primary" id="hubReportInstanceOpenTeacherPicker" title="Select Teachers"><i class="bi bi-people-fill"></i></button></div><div id="hubReportInstanceTeacherChips" class="mt-2"></div></div>',
       '</div>',
@@ -7250,8 +7268,9 @@
       '</div>',
       '</div>',
       workspaceToolbarHtml('report-instances', { label: 'report instances' }),
-      '<div class="p-3 border-bottom bg-white">',
-      '<div class="small text-muted">' + (notLoaded ? 'Report instances are not loaded automatically. Click Load Report Instances when ready.' : 'Showing ' + escapeHtml(String(rows.length)) + ' report instance(s). Last refreshed: ' + escapeHtml(refreshed) + '.') + '</div>',
+      '<div class="p-3 border-bottom bg-white d-flex flex-wrap align-items-center justify-content-between gap-2">',
+      '<div class="small text-muted">' + (notLoaded ? 'Report instances are not loaded automatically. Click Load Report Instances when ready.' : 'Showing ' + escapeHtml(range) + ' report instance(s). Last refreshed: ' + escapeHtml(refreshed) + '.') + '</div>',
+      pager,
       '</div>',
       '<div class="p-3">',
       notLoaded ? '<div class="hub-empty"><div><i class="bi bi-file-earmark-text display-6 d-block mb-3"></i><div class="fw-semibold">Report instances are ready to load.</div><div class="text-muted small mt-1">Set filters if needed, then click <strong>Apply</strong> or <strong>Load Report Instances</strong>.</div></div></div>' : renderReportInstanceRows(rows),
@@ -8342,7 +8361,7 @@
     return true;
   }
 
-  async function loadWorkspaceSection(sectionKey) {
+  async function loadWorkspaceSection(sectionKey, page = 1) {
     const key = String(sectionKey || '').trim().toLowerCase();
     if (key === 'sessions' && !workspaceSections.sessions) {
       workspaceSections.sessions = {
@@ -8456,7 +8475,10 @@
     if (key === 'session-issues') appendSessionIssueWorkspaceQuery(requestQuery);
     if (key === 'timesheet-periods') appendTimesheetPeriodWorkspaceQuery(requestQuery);
     if (key === 'report-assignments') appendReportAssignmentWorkspaceQuery(requestQuery);
-    if (key === 'report-instances') appendReportInstanceWorkspaceQuery(requestQuery);
+    if (key === 'report-instances') {
+      appendReportInstanceWorkspaceQuery(requestQuery);
+      requestQuery.set('page', String(page));
+    }
     if (key === 'holidays') requestQuery.set('year', workspaceState.holidaysYear || hubOrgYear());
 
     workspaceState.currentSection = key;

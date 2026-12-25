@@ -57,9 +57,22 @@ function resolveReportOptOutStudentIds(assignment = {}, targetRow = null) {
   return merged;
 }
 
+function buildStudentIdentityIndex(students = []) {
+  const index = new Map();
+  for (const student of students) {
+    const tokens = [toPublicId(student?.id), toPublicId(student?.personId)].filter(Boolean);
+    for (const token of tokens) {
+      if (!index.has(token)) index.set(token, new Set());
+      for (const alias of tokens) index.get(token).add(alias);
+    }
+  }
+  return index;
+}
+
 function expandStudentIdentityTokens(rawId, students = []) {
   const root = toPublicId(rawId);
   if (!root) return [];
+  if (students instanceof Map) return [...(students.get(root) || [root])];
   const tokens = new Set([root]);
   (Array.isArray(students) ? students : []).forEach((row) => {
     const recordId = toPublicId(row?.id);
@@ -92,10 +105,13 @@ function studentIdIsOptedOut(studentId, assignment = {}, targetRow = null, stude
 function filterReportOptOutStudentIds(personIds, assignment = {}, targetRow = null, students = []) {
   const optOut = resolveReportOptOutStudentIds(assignment, targetRow);
   if (!optOut.length) return personIds;
-  const optOutTokens = expandOptOutStudentTokens(optOut, students);
-  return (Array.isArray(personIds) ? personIds : []).filter(
-    (id) => !optOutTokens.some((optId) => idsEqual(optId, id))
-  );
+  const optOutTokens = new Set(expandOptOutStudentTokens(optOut, students));
+  return (Array.isArray(personIds) ? personIds : []).filter((id) => {
+    if (students instanceof Map) {
+      return !expandStudentIdentityTokens(id, students).some((token) => optOutTokens.has(token));
+    }
+    return !optOutTokens.has(toPublicId(id));
+  });
 }
 
 function mergeReportOptOutStudentIds(row = {}, tokens = []) {
@@ -172,6 +188,7 @@ module.exports = {
   resolveSessionRosterPersonIds,
   resolveConfiguredTargetStudentIds,
   resolveReportOptOutStudentIds,
+  buildStudentIdentityIndex,
   expandStudentIdentityTokens,
   expandOptOutStudentTokens,
   studentIdIsOptedOut,

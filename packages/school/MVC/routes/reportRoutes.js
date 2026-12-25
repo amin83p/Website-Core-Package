@@ -244,6 +244,7 @@ async function requireReportMatrixEditorAccess(req, res, next) {
 
     const input = req.method === 'GET' ? (req.query || {}) : (req.body || {});
     const resolved = await reportIntegrityService.resolveStartInstanceContext({
+      includeSavedMatrixTargets: true,
       assignmentId: req.params.assignmentId,
       assignmentRowId: input.assignmentRowId || input.rowId || '',
       reqUser: req.user,

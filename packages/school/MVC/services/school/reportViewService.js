@@ -2,6 +2,9 @@ const schoolDataService = require('./schoolDataService');
 const reportRuleEngineService = require('./reportRuleEngineService');
 const schoolIdentityLookupService = require('./schoolIdentityLookupService');
 const { requireCoreModule } = require('./schoolCoreContracts');
+const paginate = requireCoreModule('MVC/utils/paginationHelper');
+const { resolveDefaultPageSize } = require('./schoolPaginationUtils');
+const { assertUniqueSessionIds } = require('./sessionIdService');
 const uploadStorage = requireCoreModule('MVC/services/uploadStorageService');
 const schoolFileService = require('./schoolFileService');
 const schoolAdminAccessService = require('./schoolAdminAccessService');
@@ -577,8 +580,7 @@ function applyAssignmentRow(assignment = {}, row = null) {
   return assignment;
 }
 
-function resolveInstanceReportDueDate(instance = {}, assignment = {}) {
-  const targetRow = findAssignmentRow(assignment, instance.assignmentRowId || '');
+function resolveInstanceReportDueDate(instance = {}, assignment = {}, targetRow = findAssignmentRow(assignment, instance.assignmentRowId || '')) {
   return parseDateOnlyValue(
     targetRow?.reportDueDate ||
     targetRow?.dueDate ||
@@ -690,7 +692,10 @@ function buildClassLifecycleSnapshot(classRow = {}) {
   };
 }
 
-async function resolveClassStudentIds({ classData, sessions = [], reqUser, referenceDate = '', students = [] } = {}) {
+async function resolveClassStudentIds({
+  classData, sessions = [], reqUser, referenceDate = '', students = [],
+  prefetchedPeriods, studentRecordToPersonId, sessionDates
+} = {}) {
   const classId = String(classData?.id || '').trim();
   if (!classId) return [];
   const snapshot = await classEnrollmentReadService.listActiveStudentIdsForClass({
@@ -698,7 +703,8 @@ async function resolveClassStudentIds({ classData, sessions = [], reqUser, refer
     classItem: classData,
     reqUser,
     activeOrgId: classData?.orgId,
-    sessionDates: (Array.isArray(sessions) ? sessions : []).map((row) => String(row?.date || '').trim()).filter(Boolean),
+    prefetchedPeriods,
+    sessionDates: sessionDates || (Array.isArray(sessions) ? sessions : []).map((row) => String(row?.date || '').trim()).filter(Boolean),
     startDate: referenceDate,
     endDate: referenceDate,
     canonicalStatuses: classEnrollmentReadService.getReportRosterStatusesForClass(classData)
@@ -706,14 +712,11 @@ async function resolveClassStudentIds({ classData, sessions = [], reqUser, refer
   const activeStudentIds = snapshot?.studentIds instanceof Set ? [...snapshot.studentIds] : [];
   if (!activeStudentIds.length) return [];
 
-  const studentRows = Array.isArray(students) && students.length
-    ? students
-    : await schoolDataService.fetchAllData('students', {}, reqUser);
-  const studentToPersonMap = new Map(
-    (Array.isArray(studentRows) ? studentRows : [])
-      .map((row) => [String(row?.id || '').trim(), String(row?.personId || '').trim()])
-      .filter(([studentId, personId]) => Boolean(studentId && personId))
-  );
+  const studentToPersonMap = studentRecordToPersonId || buildRecordIdToPersonIdMaps({
+    students: Array.isArray(students) && students.length
+      ? students
+      : await schoolDataService.fetchAllData('students', {}, reqUser)
+  }).studentRecordToPersonId;
 
   const personIds = new Set();
   activeStudentIds.forEach((studentId) => {
@@ -976,34 +979,37 @@ async function buildReportParticipantNameContext({
   reqUser,
   students = [],
   teachers = [],
-  participantTokens = []
+  participantTokens = [],
+  recordMaps = null,
+  targeted = false
 } = {}) {
-  const { studentRecordToPersonId, teacherRecordToPersonId } = buildRecordIdToPersonIdMaps({
+  const { studentRecordToPersonId, teacherRecordToPersonId } = recordMaps || buildRecordIdToPersonIdMaps({
     students,
     teachers,
     orgId: reqUser?.activeOrgId || ''
   });
   const personIds = new Set();
-  (Array.isArray(students) ? students : []).forEach((row) => {
-    const personId = toPublicId(row?.personId);
-    if (personId) personIds.add(personId);
-  });
-  (Array.isArray(teachers) ? teachers : []).forEach((row) => {
-    const personId = toPublicId(row?.personId);
-    if (personId) personIds.add(personId);
-  });
+  if (!targeted) {
+    for (const rows of [students, teachers]) {
+      for (const row of Array.isArray(rows) ? rows : []) {
+        const personId = toPublicId(row?.personId);
+        if (personId) personIds.add(personId);
+      }
+    }
+  }
   (Array.isArray(participantTokens) ? participantTokens : []).forEach((token) => {
     const personId = resolvePersonIdFromParticipantToken(token, { studentRecordToPersonId, teacherRecordToPersonId });
     if (personId) personIds.add(personId);
   });
 
   const [personRowMap, legacyNameMap] = await Promise.all([
-    schoolPersonAccessService.buildPersonByIdMap({
+    targeted && !personIds.size ? new Map() : schoolPersonAccessService.buildPersonByIdMap({
       reqUser,
       personIds: [...personIds],
+      namesOnly: targeted,
       requireSchoolRole: false
     }),
-    buildPersonNameMap(reqUser)
+    targeted ? new Map() : buildPersonNameMap(reqUser)
   ]);
 
   const nameByPersonId = new Map();
@@ -1205,43 +1211,48 @@ function resolveAssignmentTargetDate(assignment = {}) {
   ).trim();
 }
 
+// Cache only inside this request. Enrollment is class-specific and membership varies by date.
+function createListRosterResolver(reqUser, studentRecordToPersonId) {
+  const rosters = new Map();
+  return (classItem, referenceDate) => {
+    const classId = toPublicId(classItem.id);
+    if (!rosters.has(classId)) {
+      const sessions = Array.isArray(classItem.sessions) ? classItem.sessions : [];
+      assertUniqueSessionIds(sessions, 'class ' + classId);
+      rosters.set(classId, {
+        sessionDates: sessions.map((row) => String(row?.date || '').trim()).filter(Boolean),
+        periods: schoolDataService.getClassEnrollmentPeriodsByClassId(classId, reqUser),
+        byDate: new Map()
+      });
+    }
+    const roster = rosters.get(classId);
+    if (!roster.byDate.has(referenceDate)) {
+      roster.byDate.set(referenceDate, Promise.resolve(roster.periods).then(async (periods) => {
+        const ids = await resolveClassStudentIds({
+          classData: classItem, reqUser, referenceDate, studentRecordToPersonId,
+          sessionDates: roster.sessionDates, prefetchedPeriods: periods || []
+        });
+        return { ids, members: new Set(ids) };
+      }));
+    }
+    return roster.byDate.get(referenceDate);
+  };
+}
+
 async function resolvePendingAssignmentStudentTargets({
-  assignment,
-  classItem,
-  reqUser,
-  students = [],
-  sessionRoster = null,
-  targetRow = null
-} = {}) {
+  assignment, classItem, students, targetRow, resolveRoster
+}) {
   const reportScope = inferAssignmentReportScope(assignment);
   if (reportScope === 'class') return [''];
   if (!classItem) return [];
-  const sessions = await schoolDataService.getClassSessions(toPublicId(classItem?.id), reqUser);
-  const effectiveRow = targetRow || findAssignmentRow(assignment, assignment?.assignmentRowId || assignment?.rowId || '');
-  const sessionId = String(effectiveRow?.sessionId || assignment?.sessionId || '').trim();
-  const referenceDate = String(
-    effectiveRow?.reportDueDate
-    || effectiveRow?.dueDate
-    || effectiveRow?.sessionDate
-    || resolveAssignmentTargetDate(assignment)
-  ).trim();
-  const startDate = normalizeDateOnly(effectiveRow?.reportStartDate || assignment?.reportStartDate) || referenceDate;
-  const endDate = normalizeDateOnly(effectiveRow?.reportDueDate || assignment?.reportDueDate) || referenceDate;
-  const enrollmentResolver = async () => resolveClassStudentIds({
-    classData: classItem,
-    sessions,
-    reqUser,
-    startDate,
-    endDate,
-    referenceDate: endDate,
-    students
-  });
+  const referenceDate = normalizeDateOnly(targetRow.reportDueDate || assignment.reportDueDate)
+    || String(targetRow.reportDueDate || targetRow.dueDate || targetRow.sessionDate || resolveAssignmentTargetDate(assignment)).trim();
+  const enrollmentResolver = async () => (await resolveRoster(classItem, referenceDate)).ids;
   if (reportScope === 'selected_students') {
-    const classStudentIds = await enrollmentResolver();
-    const classStudentSet = new Set(classStudentIds);
+    const { members: classStudentSet } = await resolveRoster(classItem, referenceDate);
     return reportRosterService.resolveSelectedStudentTargetPersonIds({
       assignment,
-      targetRow: effectiveRow,
+      targetRow,
       classStudentSet,
       resolveEnrollmentPersonIds: enrollmentResolver,
       students
@@ -1249,12 +1260,7 @@ async function resolvePendingAssignmentStudentTargets({
   }
   return reportRosterService.resolveEachStudentTargetPersonIds({
     assignment,
-    targetRow: effectiveRow,
-    classData: classItem,
-    sessions,
-    session: sessionId ? reportRosterService.findSessionInList(sessions, sessionId) : null,
-    sessionRoster,
-    reqUser,
+    targetRow,
     resolveEnrollmentPersonIds: enrollmentResolver,
     students
   });
@@ -1886,349 +1892,312 @@ function rowMatchesInstanceFilters(row = {}, filters = {}) {
   return true;
 }
 
-function shouldUseScopedReportListLoad(instanceFilters = {}) {
-  return Boolean(
-    instanceFilters.sessionId
-    || (Array.isArray(instanceFilters.classIds) && instanceFilters.classIds.length)
-    || instanceFilters.assignmentId
-  );
+// Paged screens need identity, schedule and presentation data only. Other callers
+// (including session reconciliation) still receive full records.
+const participantProjection = { id: 1, orgId: 1, personId: 1 };
+const listProjections = {
+  students: participantProjection,
+  teachers: participantProjection,
+  reportInstances: {
+    id: 1, orgId: 1, assignmentId: 1, assignmentRowId: 1, classId: 1,
+    templateId: 1, templateVersion: 1, teacherId: 1, studentId: 1, targetKey: 1,
+    status: 1, sessionId: 1, sessionDate: 1, 'audit.createDateTime': 1,
+    'prefillSnapshot.teacher_name': 1, 'prefillSnapshot.student_full_name': 1, 'prefillSnapshot.student_name': 1,
+    'answers.teacher_name': 1, 'answers.student_full_name': 1, 'answers.student_name': 1
+  },
+  reportAssignments: {
+    id: 1, orgId: 1, classId: 1, templateId: 1, templateVersion: 1,
+    teacherId: 1, teacherIds: 1, reportScope: 1, status: 1, 'audit.createDateTime': 1,
+    'targetRows.rowId': 1, 'targetRows.status': 1, 'targetRows.teacherId': 1, 'targetRows.targetType': 1,
+    'targetRows.sessionId': 1, 'targetRows.sessionDate': 1, 'targetRows.dueDate': 1,
+    'targetRows.reportStartDate': 1, 'targetRows.reportDueDate': 1,
+    'targetRows.targetStudentIds': 1, 'targetRows.reportOptOutStudentIds': 1,
+    assignmentRowId: 1, rowId: 1, sessionId: 1, sessionDate: 1,
+    targetType: 1, dueDate: 1, reportStartDate: 1, reportDueDate: 1,
+    targetStudentIds: 1, reportOptOutStudentIds: 1
+  },
+  classes: {
+    id: 1, orgId: 1, title: 1, registrationMode: 1, cycleNo: 1, cycleGroupId: 1,
+    cycleStartDate: 1, cycleEndDate: 1, isClosedForNewEnrollment: 1, previousClassId: 1, nextClassId: 1,
+    'sessions.date': 1, 'sessions.sessionId': 1, 'sessions.id': 1, 'sessions._id': 1
+  },
+  reportTemplates: {
+    id: 1, orgId: 1, title: 1, version: 1,
+    'schema.fields.id': 1, 'schema.fields.type': 1, 'schema.fields.sharedAcrossStudents': 1,
+    'docxTemplate.path': 1, 'docxTemplatesByFunder.funderKey': 1, 'docxTemplatesByFunder.docxTemplate.path': 1,
+    'pdfTemplate.path': 1, 'pdfTemplatesByFunder.funderKey': 1, 'pdfTemplatesByFunder.pdfTemplate.path': 1
+  }
+};
+
+function listIdQuery(field, ids) {
+  if (!ids.length) return {};
+  return ids.length === 1 ? { [field + '__eq']: ids[0] } : { [field + '__in']: ids.join(',') };
 }
 
 async function loadReportListSourceData(reqUser, instanceFilters = {}, options = {}) {
-  const prefetchedStudents = Array.isArray(options.prefetchedStudents) ? options.prefetchedStudents : null;
-  const prefetchedClass = options.prefetchedClass && typeof options.prefetchedClass === 'object'
-    ? options.prefetchedClass
-    : null;
-  const scopedClassId = Array.isArray(instanceFilters.classIds) && instanceFilters.classIds.length
-    ? toPublicId(instanceFilters.classIds[0])
-    : '';
-  const scopedSessionId = toPublicId(instanceFilters.sessionId || '');
-  const scopedSessionDate = parseDateOnlyValue(instanceFilters.sessionDate || '');
-
-  if (!shouldUseScopedReportListLoad(instanceFilters)) {
-    const [allInstances, allAssignments, allTemplates, classes, students, teachers] = await Promise.all([
-      listAllReportInstances(reqUser),
-      listAllReportAssignments(reqUser),
-      listAllReportTemplates(reqUser),
-      schoolDataService.fetchAllData('classes', {}, reqUser),
-      prefetchedStudents || schoolDataService.fetchAllData('students', {}, reqUser),
-      schoolDataService.fetchAllData('teachers', {}, reqUser)
-    ]);
-    return {
-      allInstances,
-      allAssignments,
-      allTemplates,
-      classes,
-      students,
-      teachers
-    };
+  const read = (entity, query = {}) => schoolDataService.fetchAllData(
+    entity, query, reqUser, options.compact ? { projection: listProjections[entity] } : {}
+  );
+  const classIds = instanceFilters.classIds || [];
+  const instanceQuery = listIdQuery('classId', classIds);
+  const assignmentQuery = { ...instanceQuery };
+  if (instanceFilters.assignmentId) {
+    instanceQuery.assignmentId__eq = instanceFilters.assignmentId;
+    assignmentQuery.id__eq = instanceFilters.assignmentId;
   }
-
-  const instanceQuery = { page: 1, limit: 10000 };
-  const assignmentQuery = { page: 1, limit: 10000 };
-  if (scopedClassId) {
-    instanceQuery.classId__eq = scopedClassId;
-    assignmentQuery.classId__eq = scopedClassId;
+  // With a date, legacy instances may match by date even when their session ID differs.
+  if (instanceFilters.sessionId && !instanceFilters.sessionDate) {
+    instanceQuery.sessionId__eq = instanceFilters.sessionId;
   }
-  if (scopedSessionId && !scopedSessionDate) {
-    instanceQuery.sessionId__eq = scopedSessionId;
-  }
-
-  const classLoadPromise = prefetchedClass
-    ? Promise.resolve([prefetchedClass])
-    : (scopedClassId
-      ? schoolDataService.getDataById('classes', scopedClassId, reqUser).then((row) => (row ? [row] : []))
-      : schoolDataService.fetchAllData('classes', {}, reqUser));
-
-  const [allInstances, allAssignments, classes, students] = await Promise.all([
-    schoolDataService.fetchData('reportInstances', instanceQuery, reqUser),
-    schoolDataService.fetchData('reportAssignments', assignmentQuery, reqUser),
-    classLoadPromise,
-    prefetchedStudents || schoolDataService.fetchAllData('students', {}, reqUser)
+  const scoped = Boolean(instanceFilters.assignmentId || classIds.length || instanceFilters.sessionId);
+  const loadReferencedClasses = instanceFilters.assignmentId && !classIds.length;
+  const [allInstances, allAssignments, students, classRows, templates, teachers] = await Promise.all([
+    read('reportInstances', instanceQuery),
+    read('reportAssignments', assignmentQuery),
+    Array.isArray(options.prefetchedStudents) ? options.prefetchedStudents : read('students'),
+    options.prefetchedClass ? [options.prefetchedClass] : (loadReferencedClasses ? null : read('classes', listIdQuery('id', classIds))),
+    !scoped || options.includeTemplateOptions ? read('reportTemplates') : null,
+    scoped ? null : read('teachers')
   ]);
 
-  const templateIdSet = new Set();
-  [...(Array.isArray(allInstances) ? allInstances : []), ...(Array.isArray(allAssignments) ? allAssignments : [])].forEach((row) => {
-    const templateId = toPublicId(row?.templateId);
-    if (templateId) templateIdSet.add(templateId);
-  });
-
-  const templateIds = [...templateIdSet];
-  const allTemplates = templateIds.length
-    ? (await Promise.all(templateIds.map(async (templateId) => {
-      const row = await schoolDataService.getDataById('reportTemplates', templateId, reqUser).catch(() => null);
-      return row ? withResolvedReportTemplateFields(row) : null;
-    }))).filter(Boolean)
-    : [];
-
-  const teacherIdSet = new Set();
-  const collectTeacherId = (value) => {
-    const id = toPublicId(value);
-    if (id) teacherIdSet.add(id);
+  const templateIds = new Set();
+  const teacherIds = new Set();
+  const referencedClasses = new Set();
+  if (scoped) {
+    for (const rows of [allInstances, allAssignments]) {
+      for (const row of rows) {
+        referencedClasses.add(toPublicId(row.classId));
+        templateIds.add(toPublicId(row.templateId));
+        teacherIds.add(toPublicId(row.teacherId));
+        if (Array.isArray(row.teacherIds)) row.teacherIds.forEach((id) => teacherIds.add(toPublicId(id)));
+        if (Array.isArray(row.targetRows)) row.targetRows.forEach((target) => teacherIds.add(toPublicId(target?.teacherId)));
+      }
+    }
+  }
+  const readReferenced = (entity, ids) => {
+    const values = [...ids].filter(Boolean);
+    return values.length ? read(entity, listIdQuery('id', values)) : [];
   };
-  [...(Array.isArray(allInstances) ? allInstances : []), ...(Array.isArray(allAssignments) ? allAssignments : [])].forEach((row) => {
-    collectTeacherId(row?.teacherId);
-    (Array.isArray(row?.teacherIds) ? row.teacherIds : []).forEach(collectTeacherId);
-  });
-
-  const teacherIdList = [...teacherIdSet];
-  const allTeachers = teacherIdList.length
-    ? await schoolDataService.fetchData('teachers', {
-      id__in: teacherIdList.join(','),
-      page: 1,
-      limit: Math.max(teacherIdList.length, 1)
-    }, reqUser)
-    : [];
-
+  const [classes, templateRows, teacherRows] = await Promise.all([
+    classRows || readReferenced('classes', referencedClasses),
+    templates || readReferenced('reportTemplates', templateIds),
+    teachers || readReferenced('teachers', teacherIds)
+  ]);
   return {
-    allInstances: Array.isArray(allInstances) ? allInstances : [],
-    allAssignments: Array.isArray(allAssignments) ? allAssignments : [],
-    allTemplates,
-    classes: Array.isArray(classes) ? classes : [],
-    students: Array.isArray(students) ? students : [],
-    teachers: allTeachers
+    allInstances, allAssignments, classes, students, teachers: teacherRows,
+    allTemplates: options.compact ? templateRows : templateRows.map(withResolvedReportTemplateFields)
   };
 }
 
+function indexAssignmentTargets(assignment) {
+  const rows = getEffectiveAssignmentRows(assignment);
+  const active = rows.filter((row) => row.status === 'active');
+  const targets = active.length ? active : rows;
+  const byId = new Map(rows.map((row) => [row.rowId, row]));
+  return {
+    targets,
+    find: (id) => (id && byId.get(cleanAssignmentRowId(id))) || targets[0] || null
+  };
+}
+
+function compareListRows(a, b) {
+  const dateCompare = String(b.sessionDate || '').localeCompare(String(a.sessionDate || ''));
+  if (dateCompare) return dateCompare;
+  if (a.isPendingAssignment !== b.isPendingAssignment) return a.isPendingAssignment ? -1 : 1;
+  return String(b.audit?.createDateTime || '').localeCompare(String(a.audit?.createDateTime || ''));
+}
+
 async function buildInstanceListRows({
-  reqUser,
-  assignmentFilter = '',
-  assignmentRowFilter = '',
-  sessionFilter = '',
-  sessionDateFilter = '',
-  teacherFilter = '',
-  studentFilter = '',
-  templateId = '',
-  classIds = [],
-  teacherIds = [],
-  studentIds = [],
-  dueDateStart = '',
-  dueDateEnd = '',
-  status = '',
-  q = '',
-  prefetchedStudents = null,
-  prefetchedClass = null,
-  prefetchedLoaded = null
+  reqUser, pageQuery = null, includeTemplateOptions = false, includeReopenWarnings = true, q = '',
+  prefetchedStudents, prefetchedClass, prefetchedLoaded, ...input
 } = {}) {
-  const instanceFilters = buildInstanceScheduleFilters({
-    assignmentFilter,
-    assignmentRowFilter,
-    sessionFilter,
-    sessionDateFilter,
-    teacherFilter,
-    studentFilter,
-    templateId,
-    classIds,
-    teacherIds,
-    studentIds,
-    dueDateStart,
-    dueDateEnd,
-    status
+  const filters = buildInstanceScheduleFilters(input);
+  const loaded = prefetchedLoaded || await loadReportListSourceData(reqUser, filters, {
+    prefetchedStudents, prefetchedClass, compact: Boolean(pageQuery), includeTemplateOptions
   });
-  const loaded = prefetchedLoaded && typeof prefetchedLoaded === 'object'
-    ? prefetchedLoaded
-    : await loadReportListSourceData(reqUser, instanceFilters, {
-      prefetchedStudents,
-      prefetchedClass
-    });
-  const allInstances = loaded.allInstances;
-  const allAssignments = loaded.allAssignments;
-  const allTemplates = loaded.allTemplates;
-  const classes = loaded.classes;
-  const students = loaded.students;
-  const teachers = loaded.teachers;
-  const participantTokens = [];
-  filterRecordsByOrg(allInstances, reqUser).forEach((row) => {
-    const teacherId = toPublicId(row?.teacherId);
-    const studentId = toPublicId(row?.studentId);
-    if (teacherId) participantTokens.push(teacherId);
-    if (studentId) participantTokens.push(studentId);
-  });
-  const participantNames = await buildReportParticipantNameContext({
-    reqUser,
-    students,
-    teachers,
-    participantTokens
-  });
-  const assignmentMap = new Map(
-    (Array.isArray(allAssignments) ? allAssignments : [])
-      .map((row) => [toPublicId(row?.id), row])
-      .filter(([id]) => Boolean(id))
-  );
-  const templateMap = new Map(
-    (Array.isArray(allTemplates) ? allTemplates : [])
-      .map((row) => [toPublicId(row?.id), row])
-      .filter(([id]) => Boolean(id))
-  );
-  const classMap = new Map(
-    (Array.isArray(classes) ? classes : [])
-      .map((row) => [toPublicId(row?.id), row])
-      .filter(([id]) => Boolean(id))
-  );
-  const personToStudentMap = schoolStudentProfileLinkService.buildPersonIdToStudentRecordIdMap(
-    students,
-    reqUser?.activeOrgId || ''
-  );
+  const { allTemplates, classes, students, teachers } = loaded;
+  const byId = (rows) => new Map(rows.map((row) => [toPublicId(row.id), row]));
+  const assignments = filterRecordsByOrg(loaded.allAssignments, reqUser);
+  const assignmentMap = byId(assignments);
+  const templateMap = byId(allTemplates);
+  const classMap = byId(classes);
+  const orgId = reqUser?.activeOrgId || '';
+  const recordMaps = buildRecordIdToPersonIdMaps({ students, teachers, orgId });
+  const personId = (id) => resolvePersonIdFromParticipantToken(id, recordMaps);
+  const targetIndex = new Map();
+  function targetsFor(assignment) {
+    if (!targetIndex.has(assignment)) targetIndex.set(assignment, indexAssignmentTargets(assignment));
+    return targetIndex.get(assignment);
+  }
 
-  const activeInstanceRows = filterRecordsByOrg(allInstances, reqUser)
-    .filter(isActiveReportInstance)
-    .filter((row) => assignmentMap.has(toPublicId(row?.assignmentId)))
-    .map((row) => {
-      const assignment = assignmentMap.get(toPublicId(row?.assignmentId)) || null;
-      const template = templateMap.get(toPublicId(row?.templateId)) || null;
-      const classItem = classMap.get(toPublicId(row?.classId)) || null;
-      const participants = mapReportInstanceParticipantFields({
-        row,
-        participantNames,
-        personToStudentMap
-      });
-      const assignmentInstances = filterRecordsByOrg(allInstances, reqUser)
-        .filter((inst) => idsEqual(inst?.assignmentId, row?.assignmentId));
-      const sharedReopenPreview = evaluateSharedFieldsLockAfterReopen({
-        assignment,
-        template,
-        instances: assignmentInstances,
-        reopeningInstanceId: row?.id || '',
-        assignmentRowId: row?.assignmentRowId || ''
-      });
-      return {
-        ...row,
-        isPendingAssignment: false,
-        classTitle: classItem?.title || row.classId,
-        classLifecycle: buildClassLifecycleSnapshot(classItem || {}),
-        templateTitle: template?.title || row.templateId,
-        hasDocxTemplate: reportFunderDocxService.templateHasAnyDocx(template),
-        hasPdfTemplate: reportFunderPdfService.templateHasAnyPdf(template),
-        assignmentStatus: assignment?.status || '',
-        reportDueDate: resolveInstanceReportDueDate(row, assignment),
-        teacherId: participants.teacherId,
-        teacherName: participants.teacherName,
-        studentId: participants.studentId,
-        studentName: participants.studentName,
-        studentRecordId: participants.studentRecordId,
-        sharedFieldsWillBeLockedOnReopen: Boolean(sharedReopenPreview.sharedFieldsWillBeLocked),
-        sharedFieldsReopenWarning: sharedReopenPreview.sharedFieldsWillBeLocked
-          ? (sharedReopenPreview.reason || '')
-          : ''
-      };
-    });
+  // Index every accessible sibling before display filters, including off-page blockers.
+  const siblings = new Map();
+  const existing = new Set();
+  let rows = [];
+  for (const instance of filterRecordsByOrg(loaded.allInstances, reqUser)) {
+    const assignmentId = toPublicId(instance.assignmentId);
+    const assignment = assignmentMap.get(assignmentId);
+    if (!assignment) continue;
+    if (includeReopenWarnings && !isTeacherModifiableInstanceStatus(instance.status)) {
+      if (!siblings.has(assignmentId)) siblings.set(assignmentId, { all: [], byRow: new Map() });
+      const group = siblings.get(assignmentId);
+      group.all.push(instance);
+      const rowId = cleanAssignmentRowId(instance.assignmentRowId);
+      if (rowId) {
+        if (!group.byRow.has(rowId)) group.byRow.set(rowId, []);
+        group.byRow.get(rowId).push(instance);
+      }
+    }
+    if (!isActiveReportInstance(instance)) continue;
+    const teacherId = personId(instance.teacherId);
+    existing.add(buildInstanceIdentityKeyForRow(assignmentId, instance.assignmentRowId, teacherId, instance.targetKey || 'class'));
+    if (filters.status === 'pending') continue;
+    const target = targetsFor(assignment).find(instance.assignmentRowId);
+    const row = {
+      id: instance.id, orgId: instance.orgId, assignmentId, assignmentRowId: instance.assignmentRowId,
+      classId: instance.classId, templateId: instance.templateId, templateVersion: instance.templateVersion,
+      sessionId: instance.sessionId, sessionDate: instance.sessionDate, status: instance.status,
+      teacherId, studentId: personId(instance.studentId), targetKey: instance.targetKey,
+      isPendingAssignment: false, reportDueDate: resolveInstanceReportDueDate(instance, assignment, target),
+      audit: instance.audit, source: instance
+    };
+    if (rowMatchesInstanceFilters(row, filters)) rows.push(row);
+  }
 
-  const existingInstanceKeys = new Set(
-    activeInstanceRows.map((row) => buildInstanceIdentityKeyForRow(row.assignmentId, row.assignmentRowId || '', row.teacherId, row.targetKey || 'class'))
-  );
+  if (!filters.status || filters.status === 'pending') {
+    const resolveRoster = createListRosterResolver(reqUser, recordMaps.studentRecordToPersonId);
+    const studentIndex = reportRosterService.buildStudentIdentityIndex(students);
+    const wantedStudents = new Set(filters.studentIds);
+    const targetFilters = { ...filters, studentIds: [], studentId: '' };
+    const pending = [];
+    for (const assignment of assignments) {
+      const assignmentId = toPublicId(assignment.id);
+      if (!assignmentId || !isActiveReportAssignment(assignment)) continue;
+      if (filters.assignmentId && !idsEqual(filters.assignmentId, assignmentId)) continue;
+      const classItem = classMap.get(toPublicId(assignment.classId));
+      const template = templateMap.get(toPublicId(assignment.templateId));
+      const defaultTeacher = Array.isArray(assignment.teacherIds) && assignment.teacherIds.map(toPublicId).find(Boolean);
+      const classScope = inferAssignmentReportScope(assignment) === 'class';
+      if (wantedStudents.size && classScope) continue;
+      for (const targetRow of targetsFor(assignment).targets) {
+        const teacherId = toPublicId(targetRow.teacherId) || defaultTeacher;
+        if (!teacherId) continue;
+        const assignmentRowId = cleanAssignmentRowId(targetRow.rowId);
+        const row = {
+          isPendingAssignment: true, status: 'pending', orgId: assignment.orgId,
+          assignmentId, assignmentRowId, classId: assignment.classId,
+          sessionId: targetRow.sessionId,
+          sessionDate: String(targetRow.sessionDate || targetRow.reportDueDate || targetRow.dueDate || '').trim(),
+          templateId: assignment.templateId, templateVersion: assignment.templateVersion || template?.version || 1,
+          teacherId: personId(teacherId), audit: assignment.audit || {}
+        };
+        row.reportDueDate = resolveInstanceReportDueDate(row, {}, targetRow);
+        if (!rowMatchesInstanceFilters(row, targetFilters)) continue;
+        if (wantedStudents.size && targetRow.targetStudentIds?.length
+          && !targetRow.targetStudentIds.some((id) => wantedStudents.has(personId(id)))) continue;
+        const rowAssignment = applyAssignmentRow(assignment, targetRow);
+        pending.push({ row, teacherId, assignment: rowAssignment, classItem, targetRow });
+      }
+    }
 
-  const pendingRows = [];
-  const scopedAssignments = filterRecordsByOrg(allAssignments, reqUser)
-    .filter(isActiveReportAssignment)
-    .filter((row) => !instanceFilters.assignmentId || idsEqual(row.id, instanceFilters.assignmentId));
-
-  for (const assignment of scopedAssignments) {
-    const assignmentId = toPublicId(assignment?.id);
-    if (!assignmentId) continue;
-    const classItem = classMap.get(toPublicId(assignment?.classId)) || null;
-    const template = templateMap.get(toPublicId(assignment?.templateId)) || null;
-    const teacherIds = [...new Set((Array.isArray(assignment?.teacherIds) ? assignment.teacherIds : [])
-      .map((id) => toPublicId(id))
-      .filter(Boolean))];
-    const targetRows = getEffectiveAssignmentRows(assignment)
-      .filter((targetRow) => String(targetRow?.status || '').trim().toLowerCase() === 'active');
-    const rowsForTargets = targetRows.length ? targetRows : getEffectiveAssignmentRows(assignment);
-
-    for (const targetRow of rowsForTargets) {
-      const rowTeacherId = toPublicId(targetRow?.teacherId) || teacherIds[0] || '';
-      if (!rowTeacherId) continue;
-      const rowAssignment = applyAssignmentRow(assignment, targetRow);
-      const rowReportScope = inferAssignmentReportScope(rowAssignment);
-      // eslint-disable-next-line no-await-in-loop
-      const targetStudentIds = await resolvePendingAssignmentStudentTargets({
-        assignment: rowAssignment,
-        classItem,
-        reqUser,
-        students,
-        targetRow
-      });
-      if (rowReportScope !== 'class' && !targetStudentIds.length) continue;
-      const targets = rowReportScope === 'class' ? [''] : targetStudentIds;
-
-      [rowTeacherId].forEach((teacherId) => {
-        targets.forEach((studentId) => {
-          const targetKey = studentId ? `student:${studentId}` : 'class';
-          const assignmentRowId = String(targetRow?.rowId || '').trim();
-          const identityKey = buildInstanceIdentityKeyForRow(assignmentId, assignmentRowId, teacherId, targetKey);
-          if (existingInstanceKeys.has(identityKey)) return;
-          if (studentId && reportRosterService.studentIdIsOptedOut(studentId, rowAssignment, targetRow, students)) {
-            return;
-          }
-          const participants = mapReportInstanceParticipantFields({
-            row: {
-              teacherId,
-              studentId,
-              prefillSnapshot: {}
-            },
-            participantNames,
-            personToStudentMap
-          });
-          pendingRows.push({
-            id: `pending-${assignmentId}-${assignmentRowId || 'legacy'}-${teacherId}-${targetKey}`.replace(/[^A-Za-z0-9_-]/g, '-'),
-            isPendingAssignment: true,
-            orgId: assignment.orgId,
-            assignmentId,
-            assignmentRowId,
-            classId: assignment.classId,
-            sessionId: targetRow.sessionId,
-            sessionDate: String(targetRow.sessionDate || targetRow.reportDueDate || targetRow.dueDate || '').trim(),
-            reportDueDate: resolveInstanceReportDueDate(
-              { assignmentRowId, sessionDate: targetRow.sessionDate || targetRow.reportDueDate || targetRow.dueDate || '' },
-              rowAssignment
-            ),
-            templateId: assignment.templateId,
-            templateVersion: assignment.templateVersion || template?.version || 1,
-            teacherId: participants.teacherId,
-            teacherName: participants.teacherName,
-            studentId: participants.studentId,
-            studentName: participants.studentName,
-            studentRecordId: participants.studentRecordId,
-            targetKey,
-            status: 'pending',
-            classTitle: classItem?.title || assignment.classId,
-            classLifecycle: buildClassLifecycleSnapshot(classItem || {}),
-            templateTitle: template?.title || assignment.templateId,
-            hasDocxTemplate: reportFunderDocxService.templateHasAnyDocx(template),
-            hasPdfTemplate: reportFunderPdfService.templateHasAnyPdf(template),
-            assignmentStatus: assignment.status || '',
-            audit: assignment.audit || {}
-          });
+    // Bound concurrent class reads and keep target order for rows tied on both dates.
+    const results = [];
+    let next = 0;
+    async function resolveTargets() {
+      while (next < pending.length) {
+        const index = next++;
+        const task = pending[index];
+        const ids = await resolvePendingAssignmentStudentTargets({
+          ...task, students: studentIndex, resolveRoster
         });
-      });
+        const { row, teacherId } = task;
+        const { assignmentId, assignmentRowId } = row;
+        results[index] = [];
+        for (const studentId of ids) {
+          const targetKey = studentId ? `student:${studentId}` : 'class';
+          if (existing.has(buildInstanceIdentityKeyForRow(assignmentId, assignmentRowId, row.teacherId, targetKey))) continue;
+          const candidate = { ...row, studentId: personId(studentId), targetKey };
+          if (!rowMatchesInstanceFilters(candidate, filters)) continue;
+          candidate.id = `pending-${assignmentId}-${assignmentRowId || 'legacy'}-${teacherId}-${targetKey}`.replace(/[^A-Za-z0-9_-]/g, '-');
+          results[index].push(candidate);
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(6, pending.length) }, resolveTargets));
+    for (const group of results) for (const row of group) rows.push(row);
+  }
+
+  const personToStudentMap = schoolStudentProfileLinkService.buildPersonIdToStudentRecordIdMap(students, orgId);
+  async function addNames(candidates) {
+    const participantNames = await buildReportParticipantNameContext({
+      reqUser, recordMaps, targeted: true,
+      participantTokens: candidates.flatMap((row) => [row.teacherId, row.studentId])
+    });
+    for (const row of candidates) {
+      Object.assign(row, mapReportInstanceParticipantFields({
+        row: row.source || row, participantNames, personToStudentMap
+      }));
+      row.classTitle = classMap.get(toPublicId(row.classId))?.title || row.classId;
+      row.templateTitle = templateMap.get(toPublicId(row.templateId))?.title || row.templateId;
     }
   }
 
-  return [...activeInstanceRows, ...pendingRows]
-    .filter((row) => rowMatchesInstanceFilters(row, instanceFilters))
-    .filter((row) => {
-      if (!q) return true;
-      return [
-        row.id,
-        row.assignmentId,
-        row.classTitle,
-        row.templateTitle,
-        row.status,
-        row.sessionDate,
-        row.reportDueDate,
-        row.teacherId,
-        row.teacherName,
-        row.studentId,
-        row.studentName
-      ]
-        .map((v) => String(v || '').toLowerCase())
-        .some((v) => v.includes(q));
-    })
-    .sort((a, b) => {
-      const dateCompare = String(b.sessionDate || '').localeCompare(String(a.sessionDate || ''));
-      if (dateCompare) return dateCompare;
-      if (a.isPendingAssignment !== b.isPendingAssignment) return a.isPendingAssignment ? -1 : 1;
-      return String(b.audit?.createDateTime || '').localeCompare(String(a.audit?.createDateTime || ''));
-    });
+  // Name searches must run before pagination. Ordinary loads only resolve the visible people.
+  if (q) {
+    await addNames(rows);
+    rows = rows.filter((row) => [
+      row.id, row.assignmentId, row.classTitle, row.templateTitle, row.status,
+      row.sessionDate, row.reportDueDate, row.teacherId, row.teacherName, row.studentId, row.studentName
+    ].some((value) => String(value || '').toLowerCase().includes(q)));
+  }
+  rows.sort(compareListRows);
+  const { data, pagination } = pageQuery ? paginate(rows, {
+    page: pageQuery.page,
+    limit: parseInt(pageQuery.limit, 10) > 0 ? pageQuery.limit : resolveDefaultPageSize()
+  }) : { data: rows };
+  if (!q) await addNames(data);
+
+  const lifecycle = new Map();
+  const exportsByTemplate = new Map();
+  const decorated = data.map(({ source, audit, ...row }) => {
+    const assignment = assignmentMap.get(row.assignmentId);
+    const template = templateMap.get(toPublicId(row.templateId));
+    const classItem = classMap.get(toPublicId(row.classId));
+    if (!lifecycle.has(classItem)) lifecycle.set(classItem, buildClassLifecycleSnapshot(classItem || {}));
+    if (!exportsByTemplate.has(template)) {
+      exportsByTemplate.set(template, {
+        hasDocxTemplate: reportFunderDocxService.templateHasAnyDocx(template),
+        hasPdfTemplate: reportFunderPdfService.templateHasAnyPdf(template)
+      });
+    }
+    if (source && includeReopenWarnings) {
+      const group = siblings.get(row.assignmentId);
+      const rowId = cleanAssignmentRowId(row.assignmentRowId);
+      const blockers = rowId ? group?.byRow.get(rowId) : group?.all;
+      const preview = evaluateSharedFieldsLockAfterReopen({
+        assignment, template, instances: blockers || [],
+        reopeningInstanceId: row.id, assignmentRowId: row.assignmentRowId
+      });
+      row.sharedFieldsWillBeLockedOnReopen = Boolean(preview.sharedFieldsWillBeLocked);
+      row.sharedFieldsReopenWarning = preview.sharedFieldsWillBeLocked ? preview.reason || '' : '';
+    }
+    const record = pageQuery ? row : (source || { ...row, audit });
+    return {
+      ...record,
+      isPendingAssignment: row.isPendingAssignment,
+      classTitle: row.classTitle, classLifecycle: lifecycle.get(classItem),
+      templateTitle: row.templateTitle, ...exportsByTemplate.get(template),
+      teacherId: row.teacherId, teacherName: row.teacherName,
+      studentId: row.studentId, studentName: row.studentName, studentRecordId: row.studentRecordId,
+      assignmentStatus: assignment.status || '', reportDueDate: row.reportDueDate,
+      ...(source && {
+        sharedFieldsWillBeLockedOnReopen: row.sharedFieldsWillBeLockedOnReopen,
+        sharedFieldsReopenWarning: row.sharedFieldsReopenWarning
+      })
+    };
+  });
+  if (!pageQuery) return decorated;
+  return { data: decorated, pagination, ...(includeTemplateOptions && { allTemplates, classes }) };
 }
 
 async function buildReportReviewNavigator({ currentInstance, reqUser, participantOnly = false } = {}) {

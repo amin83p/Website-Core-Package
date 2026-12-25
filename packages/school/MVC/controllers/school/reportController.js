@@ -1862,8 +1862,9 @@ async function listInstances(req, res) {
     const studentFilter = String(req.query.studentId || '').trim();
     const autoOpenSingle = ['1', 'true', 'yes'].includes(String(req.query.autoOpenSingle || '').trim().toLowerCase());
     const q = String(req.query.q || '').trim().toLowerCase();
-    const instances = await reportViewService.buildInstanceListRows({
+    const { data, pagination } = await reportViewService.buildInstanceListRows({
       reqUser: req.user,
+      pageQuery: req.query,
       assignmentFilter,
       assignmentRowFilter,
       sessionFilter,
@@ -1873,8 +1874,8 @@ async function listInstances(req, res) {
       q
     });
 
-    if (!isAjax(req) && autoOpenSingle && instances.length === 1) {
-      const row = instances[0];
+    if (!isAjax(req) && autoOpenSingle && pagination.totalItems === 1) {
+      const row = data[0];
       if (row.isPendingAssignment) {
         const params = new URLSearchParams();
         if (row.teacherId) params.set('teacherId', row.teacherId);
@@ -1886,26 +1887,26 @@ async function listInstances(req, res) {
       return res.redirect(`/school/reports/instances/edit-v2/${encodeURIComponent(row.id)}`);
     }
 
-    const { data, pagination } = paginate(instances, req.query);
     if (isAjax(req)) return res.json({ status: 'success', results: data, pagination });
 
-  const canUnlockReportInstance = await reportViewService.canUnlockReportInstance(req.user);
-  const canReopenReportInstanceToDraft = await reportViewService.canReopenReportInstanceToDraft(req.user);
-  const canLockReportInstance = await reportViewService.canLockReportInstance(req.user);
-  const canExportReportInstance = await reportViewService.canExportReportInstance(req.user);
+    const [canUnlockReportInstance, canLockReportInstance, canExportReportInstance] = await Promise.all([
+      reportViewService.canUnlockReportInstance(req.user),
+      reportViewService.canLockReportInstance(req.user),
+      reportViewService.canExportReportInstance(req.user)
+    ]);
 
-  res.render('school/report/instanceList', {
-    title: 'Report Instances',
-    tableName: 'Report_Instances',
-    data,
-    newUrl: 'school/reports/instances',
-    newLabel: null,
-    pagination,
-    filters: req.query,
-    canUnlockReportInstance,
-    canReopenReportInstanceToDraft,
-    canLockReportInstance,
-    canExportReportInstance,
+    res.render('school/report/instanceList', {
+      title: 'Report Instances',
+      tableName: 'Report_Instances',
+      data,
+      newUrl: 'school/reports/instances',
+      newLabel: null,
+      pagination,
+      filters: req.query,
+      canUnlockReportInstance,
+      canReopenReportInstanceToDraft: canLockReportInstance,
+      canLockReportInstance,
+      canExportReportInstance,
       includeModal: true,
       includeModal_Table: true,
       print: true,
@@ -2605,6 +2606,7 @@ async function assertReportMatrixEditorForRequest(req, body = {}) {
   const assignmentId = String(body.assignmentId || req.params?.assignmentId || '').trim();
   if (!assignmentId) throw new Error('assignmentId is required.');
   const resolved = await reportIntegrityService.resolveStartInstanceContext({
+    includeSavedMatrixTargets: true,
     assignmentId,
     assignmentRowId: body.assignmentRowId || body.rowId || '',
     reqUser: req.user,
@@ -3011,7 +3013,7 @@ async function saveInstance(req, res) {
 
 async function showReportMatrix(req, res) {
   try {
-    const matrix = await reportMatrixService.buildMatrixContext({
+    const { matrix, assignment, template } = await reportMatrixService.buildMatrixPageContext({
       assignmentId: req.params.assignmentId,
       assignmentRowId: req.query.assignmentRowId || req.query.rowId || '',
       teacherId: req.query.teacherId || '',
@@ -3022,21 +3024,13 @@ async function showReportMatrix(req, res) {
     const canReopenReportInstanceToDraft = await reportViewService.canReopenReportInstanceToDraft(req.user);
     const canLockReportInstance = await reportViewService.canLockReportInstance(req.user);
     const isMatrixAdminViewer = reportViewService.isSchoolReportAdminViewer(req.user);
-    const resolved = await reportIntegrityService.resolveStartInstanceContext({
-      assignmentId: req.params.assignmentId,
-      assignmentRowId: req.query.assignmentRowId || req.query.rowId || '',
-      reqUser: req.user,
-      requestedTeacherId: req.query.teacherId || '',
-      fallbackTeacherId: req.user?.personId || req.user?.id || '',
-      requestedStudentId: ''
-    });
     const sharedFromAssignment = reportAssignmentModel.resolveSharedAnswersForRow(
-      resolved.assignment,
-      resolved.assignment?.assignmentRowId || ''
+      assignment,
+      assignment?.assignmentRowId || ''
     );
     const matrixAiSources = reportTemplateAiBindingService.buildMatrixAiAssistDataSources(
       matrix,
-      resolved.template || {},
+      template || {},
       sharedFromAssignment
     );
     const matrixMerged = matrixAiSources.merged;
@@ -3053,7 +3047,7 @@ async function showReportMatrix(req, res) {
       canClearTray: canClearReportAiAssistTray
     };
     try {
-      const panel = await reportAiAssistService.buildReportAiAssistCatalog(resolved.template || {}, {
+      const panel = await reportAiAssistService.buildReportAiAssistCatalog(template || {}, {
         context: 'matrix',
         mergedData: matrixMerged,
         prefillSnapshot: matrixPrefill,

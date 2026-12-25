@@ -264,6 +264,7 @@ const schoolDataService = {
     const scopedQuery = applyVoidFilter(entityType, applyDefaultFetchLimit(rawQuery, accessContext), accessContext);
     return await config.repository.list({
       query: normalizeQueryOptions(scopedQuery),
+      ...(accessContext?.projection && { projection: accessContext.projection }),
       scope: await buildEntityScopeForRequest(entityType, requestingUser, accessContext)
     });
   },

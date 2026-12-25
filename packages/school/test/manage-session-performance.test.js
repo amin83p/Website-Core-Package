@@ -64,12 +64,11 @@ test('buildSessionRosterReconciliation accepts prefetched list rows', () => {
 });
 
 test('reportViewService uses scoped load when session or class filters are present', () => {
-  assert.match(reportViewServiceSource, /function shouldUseScopedReportListLoad/);
   assert.match(reportViewServiceSource, /instanceFilters\.sessionId/);
   assert.match(reportViewServiceSource, /instanceFilters\.classIds/);
   assert.match(reportViewServiceSource, /prefetchedLoaded/);
-  assert.match(reportViewServiceSource, /getDataById\('reportTemplates'/);
-  assert.match(reportViewServiceSource, /fetchData\('teachers',\s*\{[\s\S]*id__in/);
+  assert.match(reportViewServiceSource, /readReferenced\('reportTemplates', templateIds\)/);
+  assert.match(reportViewServiceSource, /readReferenced\('teachers', teacherIds\)/);
   assert.equal(typeof reportViewService.loadReportListSourceData, 'function');
 });
 

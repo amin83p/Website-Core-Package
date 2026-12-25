@@ -14,6 +14,7 @@ const schoolStudentProfileLinkService = require('./schoolStudentProfileLinkServi
 const schoolIndexService = require('./schoolIndexService');
 const sessionStudentCaseModel = require('../../models/school/sessionStudentCaseModel');
 const sessionStudentCaseWorkspaceService = require('./sessionStudentCaseWorkspaceService');
+const { splitFilterIds } = sessionStudentCaseWorkspaceService;
 const { requireCoreModule } = require('./schoolCoreContracts');
 const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 const paginate = requireCoreModule('MVC/utils/paginationHelper');
@@ -1390,27 +1391,26 @@ async function getWorkspaceSection(sectionKey, queryInput, req) {
     const dueDateEnd = normalizeText(queryInput?.dueDateEnd || queryInput?.endDate || '');
     const status = lower(queryInput?.status || '');
     const searchTerm = lower(query.q || '');
-    const [instanceRows, allTemplates, classes] = await Promise.all([
-      reportViewService.buildInstanceListRows({
-        reqUser: req.user,
-        assignmentFilter,
-        assignmentRowFilter,
-        sessionFilter,
-        sessionDateFilter,
-        teacherFilter: teacherIds[0] || '',
-        studentFilter: studentIds[0] || '',
-        templateId,
-        classIds,
-        teacherIds,
-        studentIds,
-        dueDateStart,
-        dueDateEnd,
-        status,
-        q: searchTerm
-      }),
-      dataService.fetchAllData('reportTemplates', {}, req.user),
-      dataService.fetchAllData('classes', {}, req.user)
-    ]);
+    const { data: instanceRows, pagination, allTemplates, classes } = await reportViewService.buildInstanceListRows({
+      pageQuery: queryInput || {},
+      includeTemplateOptions: true,
+      includeReopenWarnings: false,
+      reqUser: req.user,
+      assignmentFilter,
+      assignmentRowFilter,
+      sessionFilter,
+      sessionDateFilter,
+      teacherFilter: teacherIds[0] || '',
+      studentFilter: studentIds[0] || '',
+      templateId,
+      classIds,
+      teacherIds,
+      studentIds,
+      dueDateStart,
+      dueDateEnd,
+      status,
+      q: searchTerm
+    });
     const rows = normalizeReportInstanceRows(instanceRows);
     const classMap = new Map(
       (Array.isArray(classes) ? classes : [])
@@ -1439,7 +1439,8 @@ async function getWorkspaceSection(sectionKey, queryInput, req) {
         sourceUrl: '/school/reports/instances'
       },
       rows,
-      total: rows.length,
+      total: pagination.totalItems,
+      pagination,
       filters: {
         assignmentId: assignmentFilter,
         assignmentRowId: assignmentRowFilter,

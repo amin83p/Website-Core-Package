@@ -295,11 +295,11 @@ test('instance list filters can narrow by assignment row and legacy session targ
 
 test('report instance list auto-opens single filtered rows through V2', async () => {
   await withPatched(reportViewService, {
-    buildInstanceListRows: async () => [{
+    buildInstanceListRows: async () => ({ pagination: { totalItems: 1 }, data: [{
       id: 'INST-1',
       isPendingAssignment: false,
       assignmentId: 'ASN-1'
-    }]
+    }] })
   }, async () => {
     const res = {
       redirectedTo: '',
@@ -317,14 +317,14 @@ test('report instance list auto-opens single filtered rows through V2', async ()
   });
 
   await withPatched(reportViewService, {
-    buildInstanceListRows: async () => [{
+    buildInstanceListRows: async () => ({ pagination: { totalItems: 1 }, data: [{
       id: 'pending-ASN-1-row-a-TEACHER-1-class',
       isPendingAssignment: true,
       assignmentId: 'ASN-1',
       assignmentRowId: 'row_a',
       teacherId: 'TEACHER-1',
       studentId: ''
-    }]
+    }] })
   }, async () => {
     const res = {
       redirectedTo: '',
@@ -345,10 +345,10 @@ test('report instance list auto-opens single filtered rows through V2', async ()
   });
 
   await withPatched(reportViewService, {
-    buildInstanceListRows: async () => [
+    buildInstanceListRows: async () => ({ pagination: { totalItems: 2 }, data: [
       { id: 'INST-1', isPendingAssignment: false, assignmentId: 'ASN-1' },
       { id: 'INST-2', isPendingAssignment: false, assignmentId: 'ASN-1' }
-    ]
+    ] })
   }, async () => {
     const res = {
       renderedView: '',

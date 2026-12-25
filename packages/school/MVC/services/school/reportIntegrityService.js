@@ -728,6 +728,51 @@ async function assertNoAssignmentScheduleConflicts({
   }
 }
 
+async function loadMatrixInstances(assignment, reqUser) {
+  const rowId = toPublicId(assignment.assignmentRowId);
+  return schoolDataService.fetchAllData('reportInstances', {
+    assignmentId__eq: assignment.id,
+    ...(rowId && { assignmentRowId__eq: rowId })
+  }, reqUser);
+}
+
+// An opt-out prevents a new pending report. A saved report for the same configured
+// student can still be opened in Fill Reports and the semi-monthly review book.
+async function resolveSavedMatrixTargets({
+  assignment, targetRow, teacherId, assignmentRowId, reqUser, classStudentSet
+}) {
+  const rowId = toPublicId(targetRow.rowId);
+  if (assignmentRowId && !idsEqual(assignmentRowId, rowId)) return null;
+  const optedOut = new Set(reportRosterService.resolveReportOptOutStudentIds(assignment, targetRow));
+  if (!optedOut.size) return null;
+  const configured = reportRosterService.resolveConfiguredTargetStudentIds(assignment, targetRow) || [];
+  const selected = inferAssignmentReportScope(assignment) === 'selected_students';
+  const candidates = new Set(configured.filter((id) => optedOut.has(id) && (!selected || classStudentSet.has(id))));
+  if (!candidates.size) return null;
+
+  const instances = await loadMatrixInstances(assignment, reqUser);
+  const saved = new Map();
+  for (const instance of instances) {
+    const studentId = toPublicId(instance.studentId);
+    if (!candidates.has(studentId) || !toPublicId(instance.id) || isArchivedInstance(instance)) continue;
+    if (!idsEqual(instance.orgId, assignment.orgId)
+      || !idsEqual(instance.classId, assignment.classId)
+      || !idsEqual(instance.templateId, assignment.templateId)
+      || !idsEqual(instance.assignmentId, assignment.id)
+      || toPublicId(instance.assignmentRowId) !== rowId
+      || !idsEqual(instance.teacherId, teacherId)
+      || toPublicId(instance.sessionId) !== toPublicId(assignment.sessionId)
+      || toPublicId(instance.targetKey) !== 'student:' + studentId) continue;
+    if (!saved.has(studentId)) saved.set(studentId, instance);
+  }
+  // Prefer the verified record if inconsistent duplicates share its target key.
+  const verified = new Set(saved.values());
+  return {
+    instances: [...verified, ...instances.filter((instance) => !verified.has(instance))],
+    saved: saved.keys()
+  };
+}
+
 async function assertTemplateAccessible(templateId, reqUser, { notFoundMessage = 'Template not found.' } = {}) {
   const template = await schoolRepositories.reportTemplates.getById(templateId);
   if (!template) throw new Error(notFoundMessage);
@@ -738,6 +783,8 @@ async function assertTemplateAccessible(templateId, reqUser, { notFoundMessage =
 }
 
 const reportIntegrityService = {
+  loadMatrixInstances,
+
   async assertTemplateAccessible(templateId, reqUser, options = {}) {
     return assertTemplateAccessible(templateId, reqUser, options);
   },
@@ -1203,7 +1250,8 @@ const reportIntegrityService = {
     reqUser,
     requestedTeacherId = '',
     fallbackTeacherId = '',
-    requestedStudentId = ''
+    requestedStudentId = '',
+    includeSavedMatrixTargets = false
   }) {
     const baseAssignment = await this.assertAssignmentAccessible(assignmentId, reqUser);
     const targetRow = reportAssignmentModel.findEffectiveTargetRow(baseAssignment, assignmentRowId);
@@ -1271,9 +1319,6 @@ const reportIntegrityService = {
         reqUser,
         resolveEnrollmentPersonIds: async () => classStudentIds
       });
-      if (!targetStudentIds.length) {
-        throw new Error('No students found for this class assignment.');
-      }
     } else {
       targetStudentIds = await reportRosterService.resolveSelectedStudentTargetPersonIds({
         assignment,
@@ -1281,7 +1326,16 @@ const reportIntegrityService = {
         classStudentSet,
         resolveEnrollmentPersonIds: async () => classStudentIds
       });
-      if (!targetStudentIds.length) throw new Error('No valid selected students are available for this assignment.');
+    }
+
+    const matrixTargets = includeSavedMatrixTargets && reportScope !== 'class'
+      ? await resolveSavedMatrixTargets({ assignment, targetRow, teacherId, assignmentRowId, reqUser, classStudentSet })
+      : null;
+    if (matrixTargets) targetStudentIds.push(...matrixTargets.saved);
+    if (!targetStudentIds.length) {
+      throw new Error(reportScope === 'each_student'
+        ? 'No students found for this class assignment.'
+        : 'No valid selected students are available for this assignment.');
     }
 
     const cleanRequestedStudentId = String(requestedStudentId || '').trim();
@@ -1305,6 +1359,7 @@ const reportIntegrityService = {
       classData,
       sessions,
       teacherId,
+      ...(matrixTargets && { matrixInstances: matrixTargets.instances }),
       targetStudentIds
     };
   },
