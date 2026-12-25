@@ -327,8 +327,7 @@ app.set('views', path.join(__dirname, 'MVC/views'))
 app.use(expressLayouts);
 app.set('layout', 'layouts/layout');
 
-// Helmet for HTTP Security Headers
-app.use(helmet({
+const createSecurityHeaders = (localHttp) => helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
@@ -340,12 +339,21 @@ app.use(helmet({
       connectSrc: ["'self'", "ws:", "wss:", "https:", "http:"],
       frameSrc: ["'self'", "https:"],
       objectSrc: ["'none'"],
-      upgradeInsecureRequests: [],
+      // Safari upgrades even localhost assets to HTTPS on an HTTP-only dev server.
+      upgradeInsecureRequests: localHttp ? null : [],
     },
   },
   crossOriginEmbedderPolicy: false,
   crossOriginResourcePolicy: { policy: "cross-origin" }
-}));
+});
+
+const standardHeaders = createSecurityHeaders(false);
+const localHttpHeaders = createSecurityHeaders(true);
+app.use((req, res, next) => {
+  const localHttp = !isProduction && !req.secure && requestHostIsLocal(req);
+  const headers = localHttp ? localHttpHeaders : standardHeaders;
+  return headers(req, res, next);
+});
 
 app.use(compression({
   threshold: 1024,
@@ -1216,7 +1224,7 @@ async function startServer() {
           defaultPageSize: appSettings.defaultPageSize || 0,
           buildVersion: appSettings.buildVersionOverride || '',
           publicMenuItems: Array.isArray(appSettings.publicMenu?.items) ? appSettings.publicMenu.items.length : 0,
-          uploadsPath: appSettings.uploadsPath || '',
+          uploadsPath: uploadPathUtils.getConfiguredUploadRoot() || uploadPathUtils.DEFAULT_UPLOAD_ROOT,
           dataBackend: runtimeBackend?.mode || dataBackend?.mode || 'json',
           dataBackendRequested: runtimeBackend?.requested || runtimeBackend?.runtime?.requestedMode || '',
           dataBackendRecovery: Boolean(runtimeBackend?.fallback?.active)

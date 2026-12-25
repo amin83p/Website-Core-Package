@@ -4,6 +4,8 @@ const fs = require('fs');
 const path = require('path');
 
 const uploadStoragePolicy = require('../MVC/services/uploadStoragePolicyService');
+const uploadPathUtils = require('../MVC/utils/uploadPathUtils');
+const settingService = require('../MVC/services/settingService');
 const uploadStorageService = require('../MVC/services/uploadStorageService');
 const { shouldServePublicUploadsFromRemoteOnly } = require('../MVC/utils/uploadPublicRoutePolicy');
 const { installUploadModeTestIsolation } = require('./helpers/uploadModeTestIsolation');
@@ -11,16 +13,41 @@ const { installUploadModeTestIsolation } = require('./helpers/uploadModeTestIsol
 installUploadModeTestIsolation(test);
 
 const ORIGINAL_UPLOAD_MODE = process.env.UPLOAD_MODE;
+const ORIGINAL_UPLOADS_PATH = process.env.UPLOADS_PATH;
 const ORIGINAL_GATEWAY_BASE = process.env.RAILWAY_GATEWAY_BASE_URL;
 const ORIGINAL_SHARED_KEY = process.env.FILE_GATEWAY_SHARED_KEY;
 
 test.afterEach(() => {
+  if (ORIGINAL_UPLOADS_PATH === undefined) delete process.env.UPLOADS_PATH;
+  else process.env.UPLOADS_PATH = ORIGINAL_UPLOADS_PATH;
   if (ORIGINAL_UPLOAD_MODE === undefined) delete process.env.UPLOAD_MODE;
   else process.env.UPLOAD_MODE = ORIGINAL_UPLOAD_MODE;
   if (ORIGINAL_GATEWAY_BASE === undefined) delete process.env.RAILWAY_GATEWAY_BASE_URL;
   else process.env.RAILWAY_GATEWAY_BASE_URL = ORIGINAL_GATEWAY_BASE;
   if (ORIGINAL_SHARED_KEY === undefined) delete process.env.FILE_GATEWAY_SHARED_KEY;
   else process.env.FILE_GATEWAY_SHARED_KEY = ORIGINAL_SHARED_KEY;
+});
+
+test('Railway staging uses the machine override for both boot and file paths', (t) => {
+  process.env.UPLOAD_MODE = 'railway_proxy';
+  process.env.RAILWAY_GATEWAY_BASE_URL = 'https://example.test';
+  process.env.FILE_GATEWAY_SHARED_KEY = 'test-key';
+  t.mock.method(settingService, 'getValue', () => '/app/uploads');
+  process.env.UPLOADS_PATH = ' test ';
+  assert.equal(uploadStoragePolicy.validateUploadStorageAtBoot().ok, true);
+  assert.equal(uploadStoragePolicy.resolveConfiguredUploadRootStrict(), path.resolve('test'));
+  assert.equal(uploadPathUtils.getUploadRootAbsolute(), path.resolve('test'));
+  assert.equal(uploadStoragePolicy.allowLocalUploadFallback(), false);
+});
+
+test('blank UPLOADS_PATH respects the saved root and a missing override fails strict boot', (t) => {
+  process.env.UPLOAD_MODE = 'local';
+  t.mock.method(settingService, 'getValue', () => __dirname);
+  process.env.UPLOADS_PATH = '  ';
+  assert.equal(uploadStoragePolicy.resolveConfiguredUploadRootStrict(), __dirname);
+  assert.equal(uploadPathUtils.getUploadRootAbsolute(), __dirname);
+  process.env.UPLOADS_PATH = path.join(__dirname, 'missing-upload-root');
+  assert.throws(() => uploadStoragePolicy.validateUploadStorageAtBoot(), /UPLOADS_PATH is not usable/);
 });
 
 test('getStorageBackend maps railway_proxy to railway_gateway', () => {

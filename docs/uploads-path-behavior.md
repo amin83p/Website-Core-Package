@@ -9,6 +9,8 @@ All durable upload/read/delete operations go through **`MVC/services/uploadStora
 | **App Defaults** | `app.uploadStorageBackend` (`local`, `railway_proxy`, `azure_blob`), `app.uploadsPath`, `app.azureBlobContainer`, `app.azureBlobPrefix`, `app.uploadRemoteReadMode` (`redirect` or `proxy`), `uploadFolders.*` |
 | **`.env` (override)** | `UPLOAD_MODE` (when set, overrides App Defaults), `RAILWAY_GATEWAY_BASE_URL`, `FILE_GATEWAY_SHARED_KEY`, `AZURE_STORAGE_CONNECTION_STRING` or `AZURE_STORAGE_ACCOUNT` + `AZURE_STORAGE_ACCOUNT_KEY`, optional `AZURE_STORAGE_CONTAINER`, `UPLOAD_REMOTE_READ_MODE`, `UPLOAD_STORAGE_STRICT_BOOT` (default `true`) |
 
+Set `UPLOADS_PATH` in the local `.env` to override `app.uploadsPath` for this machine. Relative paths resolve from the working directory. For example, when the shared settings use a Railway volume at `/app/uploads`, run `mkdir -p uploads` in the project root, set `UPLOADS_PATH=uploads` and restart the app. With a remote backend, this changes only the staging directory. Leave the variable empty to use the saved setting.
+
 Public URLs are always `/uploads/...`; physical storage depends on backend:
 
 - **`local`** — files on disk under `app.uploadsPath` (must exist and be writable).

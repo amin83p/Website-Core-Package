@@ -32,23 +32,19 @@ function isInsideUploadRoot(targetPath, baseRoot = '') {
   return !relative.startsWith('..') && !path.isAbsolute(relative);
 }
 
-function resolveConfiguredRoot(value) {
-  const token = cleanString(value);
-  if (!token) return '';
-  if (path.isAbsolute(token)) {
-    return normalizeAbsolutePath(token);
+// Resolve the same path for strict boot checks and runtime I/O without creating it.
+function getConfiguredUploadRoot() {
+  const override = cleanString(process.env.UPLOADS_PATH);
+  if (override) return path.resolve(override);
+  try {
+    return normalizeAbsolutePath(settingService.getValue('app', 'uploadsPath'));
+  } catch (_) {
+    return '';
   }
-  return normalizeAbsolutePath(path.resolve(process.cwd(), token));
 }
 
 function getUploadRootAbsolute() {
-  let configured = '';
-  try {
-    configured = cleanString(settingService.getValue('app', 'uploadsPath'));
-  } catch (_) {
-    configured = '';
-  }
-  const resolved = resolveConfiguredRoot(configured);
+  const resolved = getConfiguredUploadRoot();
   if (!resolved) return DEFAULT_UPLOAD_ROOT;
 
   try {
@@ -128,6 +124,7 @@ function resolveExistingUploadDiskPath(uploadUrl = '', primaryRoot = '') {
 module.exports = {
   UPLOADS_URL_PREFIX,
   DEFAULT_UPLOAD_ROOT,
+  getConfiguredUploadRoot,
   getUploadRootAbsolute,
   isInsideUploadRoot,
   extractRelativeUploadPath,

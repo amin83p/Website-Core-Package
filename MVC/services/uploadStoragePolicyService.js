@@ -1,5 +1,4 @@
 const fs = require('fs');
-const path = require('path');
 const uploadPathUtils = require('../utils/uploadPathUtils');
 const {
   getUploadMode,
@@ -8,7 +7,6 @@ const {
   MODE_AZURE_BLOB,
   MODE_RAILWAY_PROXY
 } = require('../utils/uploadModeUtils');
-const settingService = require('./settingService');
 
 const STORAGE_BACKEND_LOCAL = 'local';
 const STORAGE_BACKEND_RAILWAY_GATEWAY = 'railway_gateway';
@@ -118,28 +116,20 @@ function assertRailwayGatewayReady() {
 }
 
 function resolveConfiguredUploadRootStrict() {
-  let configured = '';
-  try {
-    configured = clean(settingService.getValue('app', 'uploadsPath'));
-  } catch (_) {
-    configured = '';
-  }
-  const token = clean(configured);
-  const resolved = token
-    ? (path.isAbsolute(token) ? path.resolve(token) : path.resolve(process.cwd(), token))
-    : uploadPathUtils.DEFAULT_UPLOAD_ROOT;
+  const resolved = uploadPathUtils.getConfiguredUploadRoot() || uploadPathUtils.DEFAULT_UPLOAD_ROOT;
+  const source = clean(process.env.UPLOADS_PATH) ? 'UPLOADS_PATH' : 'app.uploadsPath';
 
   try {
     const stat = fs.statSync(resolved);
     if (!stat.isDirectory()) {
-      throw new Error(`Configured app.uploadsPath is not a directory: "${resolved}".`);
+      throw new Error(`Configured ${source} is not a directory: "${resolved}".`);
     }
     fs.accessSync(resolved, fs.constants.W_OK);
     return resolved;
   } catch (error) {
-    if (error?.message?.includes('app.uploadsPath')) throw error;
+    if (error?.message?.startsWith(`Configured ${source} `)) throw error;
     throw new Error(
-      `Configured app.uploadsPath is not usable: "${resolved}". ${error?.message || error}`
+      `Configured ${source} is not usable: "${resolved}". ${error?.message || error}`
     );
   }
 }
