@@ -235,6 +235,34 @@ test('session cap expects only the next unmarked sessions after the start date',
   assert.equal(summary.completionCandidate, null);
 });
 
+test('recorded and reserved sessions share capacity but only attendance can complete the enrollment', () => {
+  const period = { ...targetPeriod, targetSessionCount: 2 };
+  const present = attendanceMatrixMetricsService.ATTENDANCE_STATUS.PRESENT;
+  const sessions = [
+    attendance('FIRST', '2026-02-02', present),
+    unmarkedSession('SECOND', '2026-02-03'),
+    unmarkedSession('EXTRA', '2026-02-04')
+  ];
+  const calculate = () => applicabilityService.resolveRollingEnrollmentApplicability({
+    sessions, periodRows: [period], studentToPersonMap
+  });
+  const initial = calculate();
+  const pending = initial.summariesByPeriodId.get(period.id);
+  assert.equal(pending.consumedCount, 1);
+  assert.equal(pending.reservedCount, 1);
+  assert.equal(pending.remainingCount, 1);
+  assert.equal(pending.completionCandidate, null);
+  const extra = applicabilityService.getApplicabilityState(initial.stateByKey, personId, sessions[2]);
+  assert.equal(extra.expected, false);
+  assert.equal(extra.reason, 'session_cap_reached');
+
+  sessions[1] = attendance('SECOND', '2026-02-03', present);
+  const completed = calculate().summariesByPeriodId.get(period.id);
+  assert.equal(completed.consumedCount, 2);
+  assert.equal(completed.reservedCount, 0);
+  assert.deepEqual(completed.completionCandidate, { sessionId: 'SECOND', date: '2026-02-03' });
+});
+
 test('a not-applicable session extends the session cap window by one', () => {
   const period = {
     ...targetPeriod,

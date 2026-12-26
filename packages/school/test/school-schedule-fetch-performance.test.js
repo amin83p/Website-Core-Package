@@ -44,7 +44,7 @@ test('schedule read path gates session management flags and caches org book cove
   assert.match(controller, /buildScheduleAccessContext/);
   assert.match(controller, /scheduleBuildContext/);
   assert.match(sessionMgmt, /resolveOrgBookCoveringRows/);
-  assert.match(sessionMgmt, /bookCoveringRowsCache/);
+  assert.match(sessionMgmt, /indexActivityRows/);
 });
 
 test('session case summaries query by class instead of list-all scope', () => {
@@ -80,7 +80,7 @@ test('person schedule build scopes session management to in-range sessions', () 
 test('session management org book covering uses org-scoped fetch when orgId is known', () => {
   const sessionMgmt = read('MVC/services/school/sessionManagementService.js');
   assert.match(sessionMgmt, /async function resolveOrgBookCoveringRows/);
-  assert.match(sessionMgmt, /if \(resolvedOrgId\)[\s\S]*orgId__eq: resolvedOrgId/);
+  assert.match(sessionMgmt, /resolvedOrgId \? \{ orgId__eq: resolvedOrgId \}/);
 });
 
 test('merge link expansion reuses embedded class sessions when classMap is populated', () => {

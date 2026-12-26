@@ -1,5 +1,6 @@
 'use strict';
 
+const { readScheduleClassSessions } = require('./scheduleClassSessions');
 const crypto = require('crypto');
 const schoolDataService = require('./schoolDataService');
 const schoolRepositories = require('../../repositories/school');
@@ -1034,13 +1035,13 @@ async function loadMoveContext({
     ? await dependencies.schoolDataService.getDataById('classes', targetId, reqUser, accessContext)
     : null;
   if (!sourceClass) throw new Error('Source class not found.');
-  const sourceSessions = await dependencies.schoolDataService.getClassSessions(sourceId, reqUser);
+  const sourceSessions = await readScheduleClassSessions(dependencies.schoolDataService, sourceClass, sourceId, reqUser, accessContext);
   const selected = (Array.isArray(sourceSessions) ? sourceSessions : []).filter((session) => (
     sessionIds.includes(sessionIdentity(session))
   ));
   if (!selected.length) throw new Error('Select at least one saved session from the source class.');
   const targetSessions = targetClass
-    ? await dependencies.schoolDataService.getClassSessions(targetId, reqUser)
+    ? await readScheduleClassSessions(dependencies.schoolDataService, targetClass, targetId, reqUser, accessContext)
     : [];
   const sourcePeriods = await dependencies.schoolDataService.getClassEnrollmentPeriodsByClassId(sourceId, reqUser);
   const targetPeriods = targetClass

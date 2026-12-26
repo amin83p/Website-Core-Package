@@ -510,7 +510,8 @@ function resolveRollingEnrollmentApplicability({
           return;
         }
 
-        if (sessionCap && consumedCount >= targetSessionCount) {
+        // Unmarked sessions reserve capacity. Only recorded attendance completes a period.
+        if (sessionCap && allocatedCount >= targetSessionCount) {
           const next = {
             expected: false,
             reason: APPLICABILITY_REASON.SESSION_CAP_REACHED,
@@ -570,14 +571,25 @@ function resolveRollingEnrollmentApplicability({
   return { stateByKey, personIds, summariesByPeriodId };
 }
 
-async function buildApprovedLeaveKeySet({ sessions = [], personIds = [], orgId = '', reqUser } = {}) {
+async function buildApprovedLeaveKeySet({ sessions = [], personIds = [], orgId = '', reqUser, leaveCache } = {}) {
   const people = Array.from(personIds instanceof Set ? personIds : new Set(personIds || []))
     .map((id) => toPublicId(id))
     .filter(Boolean);
   const sessionRows = normalizeSessionRows(sessions);
   if (!people.length || !sessionRows.length) return new Set();
+  const leaveRequestService = require('./leaveRequestService');
+  // Include the entire ledger in the date bounds, even when the viewer shows only one week.
+  let peopleOnLeave;
+  if (leaveCache) {
+    const dates = sessionRows.map(({ session }) => getSessionDate(session)).filter(Boolean).sort();
+    if (!dates.length) return new Set();
+    peopleOnLeave = await leaveRequestService.peopleWithApprovedLeave({
+      orgId, reqUser, leaveCache, startDate: dates[0], endDate: dates[dates.length - 1]
+    });
+  }
   const windows = [];
   people.forEach((personId) => {
+    if (peopleOnLeave && !peopleOnLeave.has(personId)) return;
     sessionRows.forEach(({ session, sessionId }) => {
       windows.push({
         sessionIndex: buildApplicabilityKey(personId, session, sessionId),
@@ -588,8 +600,8 @@ async function buildApprovedLeaveKeySet({ sessions = [], personIds = [], orgId =
       });
     });
   });
-  const leaveRequestService = require('./leaveRequestService');
-  const rows = await leaveRequestService.findApprovedLeaveConflicts({ orgId, reqUser, windows });
+  if (!windows.length) return new Set();
+  const rows = await leaveRequestService.findApprovedLeaveConflicts({ orgId, reqUser, windows, leaveCache });
   return new Set((Array.isArray(rows) ? rows : [])
     .map((row) => cleanText(row?.sessionIndex))
     .filter(Boolean));
@@ -602,6 +614,7 @@ async function resolveRollingEnrollmentApplicabilityWithLeaves({
   activeOrgId = '',
   orgId = '',
   reqUser,
+  leaveCache,
   allowedStatuses = OPEN_OR_HISTORICAL_STATUSES,
   forceNotApplicableSessionKeys = new Set(),
   ignoreAutomaticTargetCompletion = false
@@ -616,6 +629,7 @@ async function resolveRollingEnrollmentApplicabilityWithLeaves({
     sessions,
     personIds: candidatePersonIds,
     orgId: orgId || activeOrgId,
+    leaveCache,
     reqUser
   });
   return resolveRollingEnrollmentApplicability({

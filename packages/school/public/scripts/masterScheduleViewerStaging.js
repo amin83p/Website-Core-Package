@@ -8,7 +8,6 @@
         const SCHEDULE_STAGE_COUNT_MIN = 1;
         const SCHEDULE_STAGE_COUNT_MAX = 72;
         const SCHEDULE_REVIEW_ALL_CLASSES_ID = '__schedule_review_all_classes__';
-        let scheduleStageModalBound = false;
         let scheduleThroughDatePreviewDelegated = false;
         let scheduleStageContext = null;
         let scheduleStageClassContext = null;
@@ -139,19 +138,6 @@
             return 'count';
         }
 
-        function readScheduleStageThroughDate() {
-            const modalEl = getScheduleStageModalEl();
-            const raw = String(modalEl?.querySelector('#sessionEnrollmentStageThroughDate')?.value || '').trim();
-            const normalized = deps.scheduleCalendarCore?.normalizeDateOnly
-                ? deps.scheduleCalendarCore.normalizeDateOnly(raw)
-                : raw;
-            const anchor = readScheduleStageStartDate();
-            if (normalized && anchor && deps.scheduleCalendarCore?.coerceThroughDateRelativeToAnchor) {
-                return deps.scheduleCalendarCore.coerceThroughDateRelativeToAnchor(anchor, normalized);
-            }
-            return normalized;
-        }
-
         function readScheduleStageStartDate() {
             const modalEl = getScheduleStageModalEl();
             const raw = String(modalEl?.querySelector('#sessionEnrollmentStageStartDate')?.value || '').trim();
@@ -190,22 +176,6 @@
             const fromInput = normalizeScheduleStageStartTime24(modalEl?.querySelector('#sessionEnrollmentStageStartTime')?.value);
             if (fromInput) return fromInput;
             return normalizeScheduleStageStartTime24(scheduleStageContext?.startTime24 || '09:00') || '09:00';
-        }
-
-        function syncScheduleStageStartTimeInput(value) {
-            const modalEl = getScheduleStageModalEl();
-            const timeInput = modalEl?.querySelector('#sessionEnrollmentStageStartTime');
-            if (!timeInput) return;
-            const normalized = normalizeScheduleStageStartTime24(
-                value || scheduleStageContext?.startTime24 || '09:00'
-            ) || '09:00';
-            timeInput.value = normalized;
-            if (scheduleStageContext) {
-                scheduleStageContext.startTime24 = normalized;
-                scheduleStageContext.startTimeLabel = deps.scheduleCalendarCore?.formatClockTime
-                    ? deps.scheduleCalendarCore.formatClockTime(normalized)
-                    : normalized;
-            }
         }
 
         function handleScheduleStageStartTimeInputChange() {
@@ -505,15 +475,7 @@
                 true
             );
         }
-    
-        function formatScheduleClassPickerMode(mode) {
-            const raw = String(mode || '').trim().toLowerCase();
-            if (!raw) return '';
-            if (raw === 'rolling') return 'Rolling enrollment';
-            if (raw === 'term') return 'Term registration';
-            return raw.replace(/_/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase());
-        }
-    
+
         function isScheduleReviewAllClassesId(classId) {
             return String(classId || '').trim() === SCHEDULE_REVIEW_ALL_CLASSES_ID;
         }
@@ -1500,39 +1462,7 @@
                 }
             }
         }
-    
-        function draftEventToStagedSession(ev, person) {
-            return {
-                sessionId: String(ev?.sessionId || ev?.id || '').trim(),
-                date: String(ev?.date || '').trim(),
-                startTime: String(ev?.start || ev?.startTime || '').trim(),
-                endTime: String(ev?.end || ev?.endTime || '').trim(),
-                delivery: {
-                    deliveredBy: person?.id || '',
-                    deliveredByName: person?.name || person?.id || ''
-                }
-            };
-        }
-    
-        function removeDraftSessionsForClass(personId, classId) {
-            const pid = String(personId || '').trim();
-            const cid = String(classId || '').trim();
-            if (!pid || !cid) return;
-            const drafts = Array.isArray(deps.scheduleState.draftEventsByPersonId?.[pid])
-                ? deps.scheduleState.draftEventsByPersonId[pid]
-                : [];
-            deps.scheduleState.draftEventsByPersonId[pid] = drafts.filter((ev) => String(ev?.classId || '') !== cid);
-            const batches = Array.isArray(deps.scheduleState.draftBatchesByPersonId?.[pid])
-                ? deps.scheduleState.draftBatchesByPersonId[pid]
-                : [];
-            deps.scheduleState.draftBatchesByPersonId[pid] = batches.filter((batch) => String(batch?.classId || '') !== cid);
-            deps.scheduleState.selectedDraftSessionIdsByPersonId[pid] = new Set();
-            if (typeof deps.clearPendingEnrollStudentsForClass === 'function') {
-                deps.clearPendingEnrollStudentsForClass(cid);
-            }
-            deps.schedulePersistDraftBackup();
-        }
-    
+
         async function commitScheduleDraftSessions() {
             if (typeof global.MasterScheduleDraftSaveWork?.openSaveDraftWorkModal === 'function') {
                 return global.MasterScheduleDraftSaveWork.openSaveDraftWorkModal();
@@ -2506,7 +2436,6 @@
             scheduleStageContext = { ...context, purpose: 'stageCreate' };
             const api = stageModalApi();
             if (!api?.open) return;
-            scheduleStageModalBound = true;
             const tpsaFromEnrollQueue = scheduleStageContext.tpsaFromEnrollQueue === true;
             api.configureStaging?.({
                 onHide: () => { scheduleStageContext = null; },
@@ -2558,18 +2487,7 @@
             }
             api.open(openOptions);
         }
-    
-        function initScheduleStageModal() {
-            bindScheduleThroughDatePreviewDelegation();
-            scheduleStageModalBound = true;
-            stageModalApi()?.ensureBound?.();
-        }
-    
-        function isScheduleSavedSessionBlock(block) {
-            return String(block?.getAttribute?.('data-event-type') || '').trim() === 'class_session'
-                && block?.getAttribute?.('data-schedule-editable') === '1';
-        }
-    
+
         function handleScheduleBlockMoveComplete(update = {}) {
             const sessionId = String(update?.sessionId || '').trim();
             if (!sessionId) return;

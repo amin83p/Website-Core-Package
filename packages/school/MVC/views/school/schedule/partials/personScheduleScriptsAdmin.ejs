@@ -15,7 +15,7 @@
 <script src="/scripts/masterScheduleDraftSaveWork.js"></script>
 <script src="/scripts/masterScheduleDraftSaveOrchestrator.js"></script>
 <% } %>
-<script src="/scripts/masterScheduleViewerAdmin.js"></script>
+<script src="/scripts/masterScheduleViewerAdmin.js"<% if (canUseGlobalComparison) { %> data-availability-src="/scripts/teacherProgramSlotAvailabilityModal.js"<% } %>></script>
 <script src="/scripts/studentClaimNumbersManager.js"></script>
 <script src="/scripts/rollingEnrollmentGroupClient.js"></script>
 <script src="/scripts/classCreateFromTemplateModal.js"></script>
@@ -34,8 +34,5 @@
 <%- include('school/partials/schoolProgramPickerScripts') %>
 <% if (showCreateClassFromTemplateModal) { %>
 <script src="/scripts/masterScheduleCreateClassFromTemplate.js"></script>
-<% } %>
-<% if (canUseGlobalComparison) { %>
-<script src="/scripts/teacherProgramSlotAvailabilityModal.js"></script>
 <% } %>
 <script src="/scripts/masterSchedulePersonNote.js"></script>

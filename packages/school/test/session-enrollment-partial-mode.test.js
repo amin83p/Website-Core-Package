@@ -200,9 +200,10 @@ test('openPartialStagedSessionsReviewModal passes non-draft existing events to p
 
 test('master schedule keeps stacked multi-week height for padded staged ranges', () => {
   const source = readMasterScheduleViewerJs();
-  const fnMatch = source.match(/function computeScheduleGridViewportHeight\(container, weekCount = 1\) \{[\s\S]*?\n    \}/);
+  const fnMatch = source.match(/function computeScheduleGridViewportHeight\(container, weekCount = 1,[^\n]+ \{[\s\S]*?\n    \}/);
   assert.ok(fnMatch, 'computeScheduleGridViewportHeight should exist');
-  assert.match(fnMatch[0], /stackedHeight/);
+  assert.match(fnMatch[0], /weeks \* SCHEDULE_GRID_PER_WEEK_HEIGHT/);
+  assert.match(fnMatch[0], /Math\.max\(stackedHeight, singleWeekHeight\)/);
   assert.doesNotMatch(source, /schedule-week-grid-multi-week/);
 });
 

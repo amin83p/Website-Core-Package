@@ -207,7 +207,7 @@ test('schedule builder exposes zero-hour originals to main, co-, and fallback te
                 assert.equal(event.scheduleDisplayOnly, true);
                 assert.equal(event.countsTowardHours, false);
                 assert.equal(event.blocksConflicts, false);
-                assert.equal(event.detailsUrl, '/school/classes/CLS-1/sessions/SES-TEAM');
+                assert.equal(event.detailsUrl, '/school/classes/CLS-1/sessions/SES-TEAM?sessionDate=2026-08-04');
               });
             });
           });
@@ -419,7 +419,11 @@ test('status policy and schedule surfaces expose the informational make-up treat
   assert.match(sharedDisplay, /Make-up required · partial credit · non-blocking/);
   assert.match(sharedDisplay, /buildMakeupRequiredBadge/);
   viewPaths.forEach((viewPath) => {
-    assert.match(read(viewPath), /buildMakeupRequiredBadge/, `${viewPath} renders the make-up badge`);
+    const view = read(viewPath);
+    const usesViewer = /personSchedule(Admin|Self)\.ejs$/.test(viewPath);
+    if (usesViewer) assert.match(view, /src="\/scripts\/masterScheduleViewer\.js"/);
+    const source = usesViewer ? read('packages/school/public/scripts/masterScheduleViewer.js') : view;
+    assert.match(source, /buildMakeupRequiredBadge/, `${viewPath} renders the make-up badge`);
   });
   assert.match(controller, /detailsUrl/);
   assert.match(reportIntegrity, /shouldExcludeFromTeacherIndexByMap/);

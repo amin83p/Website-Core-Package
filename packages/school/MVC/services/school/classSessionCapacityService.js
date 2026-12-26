@@ -243,10 +243,14 @@ async function resolveTermEnrollmentPersonIdsForSession({
 async function buildRollingApplicabilityByClassId(classRows = [], {
   sessionsByClassId = new Map(),
   students = [],
+  periodRowsByClassId,
+  studentToPersonMap: suppliedStudentMap,
+  statusMap: suppliedStatusMap,
+  leaveCache,
   activeOrgId = '',
   reqUser
 } = {}) {
-  const studentToPersonMap = new Map(
+  const studentToPersonMap = suppliedStudentMap || new Map(
     (Array.isArray(students) ? students : [])
       .map((row) => [toPublicId(row?.id), toPublicId(row?.personId)])
       .filter(([studentId, personId]) => Boolean(studentId && personId))
@@ -259,8 +263,11 @@ async function buildRollingApplicabilityByClassId(classRows = [], {
     const classId = String(classRow?.id || '').trim();
     if (!classId) return;
     const sessions = sessionsByClassId.get(classId) || [];
-    const periodRows = await schoolDataService.getClassEnrollmentPeriodsByClassId(classId, reqUser);
-    const statusMap = await sessionStatusPolicyService.getStatusMap(classRow?.orgId || activeOrgId, { includeInactive: true });
+    const periodRows = periodRowsByClassId?.get(classId)
+      ?? await schoolDataService.getClassEnrollmentPeriodsByClassId(classId, reqUser);
+    const statusMap = suppliedStatusMap && (!classRow?.orgId || toPublicId(classRow.orgId) === toPublicId(activeOrgId))
+      ? suppliedStatusMap
+      : await sessionStatusPolicyService.getStatusMap(classRow?.orgId || activeOrgId, { includeInactive: true });
     const applicability = await classEnrollmentSessionApplicabilityService.resolveRollingEnrollmentApplicabilityWithLeaves({
       sessions,
       periodRows: Array.isArray(periodRows) ? periodRows : [],
@@ -268,6 +275,7 @@ async function buildRollingApplicabilityByClassId(classRows = [], {
       activeOrgId,
       orgId: classRow?.orgId || activeOrgId,
       reqUser,
+      leaveCache,
       allowedStatuses: classEnrollmentSessionApplicabilityService.ROLLING_ATTENDANCE_WINDOW_STATUSES,
       forceNotApplicableSessionKeys: sessionStatusPolicyService.buildForceNotApplicableAttendanceSessionKeys(statusMap, sessions)
     });

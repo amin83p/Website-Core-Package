@@ -80,10 +80,17 @@ async function listReportAssignmentsForPersonSchedule({
   };
   const query = {
     classId__in: normalizedIds.join(','),
-    page: 1,
-    limit: 10000
+    limit: 0
   };
-  const rows = await schoolRepositories.reportAssignments.list({ query, scope: mergedScope });
+  const rows = await schoolRepositories.reportAssignments.list({
+    query, scope: mergedScope,
+    projection: {
+      id: 1, orgId: 1, classId: 1, templateId: 1, status: 1, targetRows: 1, targetType: 1,
+      teacherIds: 1, teacherId: 1, sessionId: 1, sessionDate: 1, dueDate: 1, reportScope: 1,
+      targetDate: 1, scheduledDate: 1, targetStudentIds: 1, assignmentRowId: 1, rowId: 1, reportStartDate: 1, reportDueDate: 1,
+      taskStartTime: 1, taskEndTime: 1, conflictPermitted: 1, timesheetReflection: 1, allocatedHours: 1
+    }
+  });
   const filtered = (Array.isArray(rows) ? rows : []).filter((row) => assignmentOverlapsScheduleRange(row, startDate, endDate));
   if (cache?.assignments) {
     cache.assignments.set(cacheKey, filtered);

@@ -3,7 +3,7 @@
 const { requireCoreModule } = require('./schoolCoreContracts');
 const adminAuthorityService = requireCoreModule('MVC/services/adminAuthorityService');
 const accessService = requireCoreModule('MVC/services/security');
-const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
+const { idsEqual } = requireCoreModule('MVC/utils/idAdapter');
 const schoolAdminAccessService = require('./schoolAdminAccessService');
 const schoolDataService = require('./schoolDataService');
 const schoolIdentityLookupService = require('./schoolIdentityLookupService');
@@ -101,8 +101,9 @@ function extractPersonRolesInOrg(person = {}, activeOrgId = '') {
   return roles.map((role) => String(role || '').trim()).filter(Boolean);
 }
 
-async function listSchoolPersonRecords(reqUser, { query = {} } = {}) {
+async function listSchoolPersonRecords(reqUser, { query = {}, personIds } = {}) {
   const payload = await schoolIdentityLookupService.listSchoolPersonRecords({
+    personIds,
     reqUser,
     query,
     q: String(query?.q || '').trim()
@@ -258,12 +259,12 @@ async function resolveLockedViewerAccess(reqUser, { activeOrgId, accessContext =
   if (personId) {
     try {
       const [students, teachers, staffRows] = await Promise.all([
-        schoolDataService.fetchAllData('students', { orgId__eq: activeOrgId }, reqUser, accessContext),
-        schoolDataService.fetchAllData('teachers', { orgId__eq: activeOrgId }, reqUser, accessContext),
-        schoolDataService.fetchAllData('staff', { orgId__eq: activeOrgId }, reqUser, accessContext)
+        schoolDataService.fetchAllData('students', { orgId__eq: activeOrgId, personId__eq: personId }, reqUser, accessContext),
+        schoolDataService.fetchAllData('teachers', { orgId__eq: activeOrgId, personId__eq: personId }, reqUser, accessContext),
+        schoolDataService.fetchAllData('staff', { orgId__eq: activeOrgId, personId__eq: personId }, reqUser, accessContext)
       ]);
 
-      const persons = await listSchoolPersonRecords(reqUser, { query: { limit: 1000 } }).catch(() => []);
+      const persons = await listSchoolPersonRecords(reqUser, { personIds: [personId] }).catch(() => []);
       person = (Array.isArray(persons) ? persons : []).find((row) => idsEqual(row?.id, personId) || idsEqual(row?._id, personId)) || null;
 
       [

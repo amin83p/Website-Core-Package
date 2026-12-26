@@ -1,3 +1,4 @@
+const { readScheduleClassSessions } = require('./scheduleClassSessions');
 const { requireCoreModule } = require('./schoolCoreContracts');
 const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 const { OPERATIONS } = require('../../../config/accessConstants');
@@ -99,7 +100,7 @@ async function loadClassSessionContext(req, { classId, sessionId, sessionDate })
   const accessContext = schoolDataService.buildRouteAccessContext(req);
   const classData = await schoolDataService.getDataById('classes', classId, req.user, accessContext);
   if (!classData) throw new Error('Class not found.');
-  const sessions = await schoolDataService.getClassSessions(classId, req.user);
+  const sessions = await readScheduleClassSessions(schoolDataService, classData, classId, req.user, accessContext);
   const { index, session } = findSessionInList(sessions, sessionId, sessionDate);
   if (index < 0 || !session) throw new Error('Session not found.');
   assertSessionScope(req, classData, session);
@@ -292,7 +293,7 @@ async function bulkUpdateClassSessionSchedule(input = {}, req = {}) {
   const accessContext = schoolDataService.buildRouteAccessContext(req);
   const classData = await schoolDataService.getDataById('classes', classId, req.user, accessContext);
   if (!classData) throw new Error('Class not found.');
-  const sessions = await schoolDataService.getClassSessions(classId, req.user);
+  const sessions = await readScheduleClassSessions(schoolDataService, classData, classId, req.user, accessContext);
   const updatedSessionIds = [];
 
   for (const row of updates) {

@@ -3047,7 +3047,7 @@
     warningEl.classList.toggle('d-none', !warningEl.textContent);
   }
 
-  async function collectHolidayDatesForRange(startDate, endDate) {
+  async function collectHolidayDatesForRange(startDate, endDate, { throwOnError = false } = {}) {
     const start = core.normalizeDateOnly(startDate || '');
     const end = core.normalizeDateOnly(endDate || '');
     if (!start || !end) return [];
@@ -3057,11 +3057,13 @@
         { headers: { Accept: 'application/json' } }
       );
       const data = await resp.json().catch(() => ({}));
-      const holidays = Array.isArray(data?.holidays) ? data.holidays : [];
+      if (!resp.ok || !Array.isArray(data?.holidays)) throw new Error('Holiday lookup failed');
+      const holidays = data.holidays;
       return holidays
         .map((row) => core.normalizeDateOnly(row?.date))
         .filter(Boolean);
     } catch (err) {
+      if (throwOnError) throw err;
       console.warn('Session enrollment stage holiday lookup failed', err);
       return [];
     }

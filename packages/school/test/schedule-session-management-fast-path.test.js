@@ -37,8 +37,8 @@ test('sessionManagementOnly uses fast path without department or person-name lab
   const controller = read('MVC/controllers/school/scheduleController.js');
   const buildFn = extractFunctionSource(controller, 'buildEventsForPersonAndRange');
   assert.match(buildFn, /sessionManagementFastPath/);
-  assert.match(buildFn, /if \(!sessionManagementFastPath\) \{[\s\S]*fetchAllData\('departments'/);
-  assert.match(buildFn, /if \(!sessionManagementFastPath\) \{[\s\S]*buildSchedulePersonNameById/);
+  assert.match(buildFn, /if \(!sessionManagementFastPath && !versionOnly\) \{[\s\S]*fetchAllData\('departments'/);
+  assert.match(buildFn, /if \(!sessionManagementFastPath && !versionOnly\) \{[\s\S]*buildSchedulePersonNameById/);
   assert.match(buildFn, /sessionManagementFastPath: true/);
 });
 

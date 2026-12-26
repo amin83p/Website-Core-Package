@@ -150,6 +150,7 @@ test('buildEnrollmentSessionPickerPayload marks countable sessions selectable an
     assert.match(scheduledEvent.manageSessionUrl, /SES_001$/);
 
     const cancelledEvent = payload.allEvents.find((row) => row.sessionId === 'SES_002');
+    assert.equal(cancelledEvent.teacherName, 'Ms. Rivera');
     assert.equal(cancelledEvent.selectable, false);
     assert.equal(cancelledEvent.excludeReason, 'out_of_window');
 

@@ -147,6 +147,14 @@ html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-fortnig
     display: flex;
     flex-direction: column;
     gap: 14px;
+    flex: 1 1 auto;
+    min-height: 0;
+    height: 100%;
+}
+
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-fortnight-stack .session-cal-week-row-continuous {
+    flex: 1 1 0;
+    min-height: 0;
 }
 
 html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-fortnight-stack .session-cal-week-row-continuous + .session-cal-week-row-continuous {
@@ -155,9 +163,180 @@ html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-fortnig
     margin-top: 2px;
 }
 
-/* Fortnight row: shrink day columns to fit available width (no horizontal scrollbar). */
-html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-host.schedule-week-grid-continuous-range .session-cal-vertical-scroll,
-html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-host.schedule-week-grid-continuous-range .session-cal-week-grid-vertical {
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-fortnight-stack.schedule-week-grid-continuous-range:not(.schedule-week-grid-manual-day-width) .session-cal-vertical-scroll {
+    overflow: hidden;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-fortnight-stack.schedule-week-grid-continuous-range.schedule-week-grid-manual-day-width .session-cal-vertical-scroll,
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-fortnight-stack.schedule-week-grid-continuous-range.schedule-week-grid-manual-day-width .session-cal-week-grid-vertical {
+    overflow-x: auto;
+    overflow-y: hidden;
+}
+
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-fortnight-stack.schedule-week-grid-continuous-range .session-cal-week-grid-vertical,
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-fortnight-stack.schedule-week-grid-continuous-range .session-cal-week-body-row {
+    min-height: 0;
+    flex: 1 1 auto;
+}
+
+html.schedule-master-schedule-page .schedule-calendar-card-body.schedule-calendar-card-body-fortnight-fixed {
+    overflow: hidden;
+}
+
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-host.schedule-week-grid-continuous-range {
+    --schedule-fortnight-row-height: 772px;
+}
+
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-host.schedule-week-grid-continuous-range .session-cal-week-row-continuous {
+    flex: 0 0 var(--schedule-fortnight-row-height, 772px);
+    height: var(--schedule-fortnight-row-height, 772px);
+    min-height: var(--schedule-fortnight-row-height, 772px);
+    max-height: var(--schedule-fortnight-row-height, 772px);
+}
+
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-fortnight-stack.schedule-cal-horizontal-mode .session-cal-week-row-continuous.session-cal-week-row-timeline {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-fortnight-stack.schedule-cal-horizontal-mode .session-cal-week-row-continuous .session-cal-timeline-hover-shell {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior-y: contain;
+}
+
+html.schedule-master-schedule-page #visualDisplayArea.schedule-horizontal-timeline-compact.schedule-week-grid-fortnight-stack.schedule-cal-horizontal-mode:not(.schedule-week-grid-manual-track-height) .session-cal-week-row-continuous .session-cal-timeline-hover-shell {
+    overflow: hidden;
+}
+
+html.schedule-master-schedule-page #visualDisplayArea.schedule-horizontal-timeline-compact.schedule-week-grid-manual-track-height .session-cal-week-row-continuous .session-cal-timeline-hover-shell {
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+html.schedule-master-schedule-page #visualDisplayArea.schedule-horizontal-timeline-compact .session-cal-timeline-day-row {
+    min-height: 0;
+}
+
+html.schedule-master-schedule-page #visualDisplayArea.schedule-horizontal-timeline-compact .session-cal-day-row-label {
+    padding: 4px 4px;
+    font-size: 0.62rem;
+}
+
+html.schedule-master-schedule-page #visualDisplayArea.schedule-horizontal-timeline-compact .event-block.is-schedule-horizontal-compact {
+    padding: 2px 18px 2px 4px;
+    min-height: 0;
+    gap: 0;
+    font-size: 0.62rem;
+    line-height: 1.1;
+    border-left-width: 3px;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+}
+
+html.schedule-master-schedule-page #visualDisplayArea.schedule-horizontal-timeline-compact .event-block.is-schedule-horizontal-compact .schedule-event-info-btn {
+    top: 1px;
+    right: 1px;
+    width: 14px;
+    height: 14px;
+    font-size: 0.58rem;
+}
+
+html.schedule-master-schedule-page #visualDisplayArea.schedule-horizontal-timeline-compact .schedule-horizontal-compact-line1 {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+    min-width: 0;
+}
+
+html.schedule-master-schedule-page #visualDisplayArea.schedule-horizontal-timeline-compact .schedule-horizontal-compact-time {
+    flex: 0 0 auto;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+html.schedule-master-schedule-page #visualDisplayArea.schedule-horizontal-timeline-compact .schedule-horizontal-compact-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+}
+
+html.schedule-master-schedule-page #visualDisplayArea.schedule-horizontal-timeline-compact .schedule-horizontal-compact-line2 {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    overflow: hidden;
+}
+
+html.schedule-master-schedule-page #visualDisplayArea.schedule-horizontal-timeline-compact .schedule-horizontal-compact-line2 .schedule-status-chip {
+    font-size: 0.56rem;
+    padding: 0 0.28rem;
+    line-height: 1.2;
+    max-width: 55%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+html.schedule-master-schedule-page #visualDisplayArea.schedule-horizontal-timeline-compact .schedule-horizontal-compact-student {
+    font-size: 0.58rem;
+    font-weight: 600;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+html.schedule-master-schedule-page #visualDisplayArea.schedule-horizontal-timeline-compact .session-cal-positioned-session.session-cal-positioned-horizontal {
+    height: calc(var(--session-timeline-track-step, 40px) - 4px);
+    min-height: calc(var(--session-timeline-track-step, 40px) - 4px);
+}
+
+html.schedule-master-schedule-page #visualDisplayArea.schedule-horizontal-timeline-compact .session-cal-positioned-session.session-cal-positioned-horizontal .event-block {
+    min-height: 0;
+}
+
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-fortnight-stack.schedule-week-grid-host .session-cal-day-grid {
+    min-height: calc(var(--session-hour-height, 44px) * var(--session-hour-slot-count, 15));
+    height: auto;
+    flex: 1 1 auto;
+}
+
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-fortnight-stack.schedule-week-grid-host .session-cal-hour-slot {
+    min-height: var(--session-hour-height, 44px);
+    flex: 0 0 var(--session-hour-height, 44px);
+    height: var(--session-hour-height, 44px);
+}
+
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-fortnight-stack .session-cal-day-header.is-out-of-range.is-holiday,
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-fortnight-stack .session-cal-day-cell.is-out-of-range.is-holiday {
+    background-color: #fdeaea;
+    opacity: 1;
+}
+
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-fortnight-stack .session-cal-day-header.is-out-of-range.is-holiday .session-cal-day-header-weekday,
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-fortnight-stack .session-cal-day-header.is-out-of-range.is-holiday .session-cal-day-header-date {
+    color: #b02a37;
+}
+
+/* Same holiday tint on in-range school off-days (matches self-viewer calendar). */
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-host .session-cal-day-header.is-holiday:not(.is-out-of-range),
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-host .session-cal-day-cell.is-holiday:not(.is-out-of-range) {
+    background-color: #fdeaea;
+}
+
+/* Fortnight row: shrink day columns to fit available width (no horizontal scrollbar) unless manual day width. */
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-host.schedule-week-grid-continuous-range:not(.schedule-week-grid-manual-day-width) .session-cal-vertical-scroll,
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-host.schedule-week-grid-continuous-range:not(.schedule-week-grid-manual-day-width) .session-cal-week-grid-vertical {
     overflow-x: hidden;
 }
 
@@ -165,17 +344,68 @@ html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-host.sc
     overflow-x: hidden !important;
 }
 
-html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-host.schedule-week-grid-continuous-range .session-cal-day-header-row,
-html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-host.schedule-week-grid-continuous-range .session-cal-week-body-row {
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-host.schedule-week-grid-continuous-range:not(.schedule-week-grid-manual-day-width) .session-cal-day-header-row,
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-host.schedule-week-grid-continuous-range:not(.schedule-week-grid-manual-day-width) .session-cal-week-body-row {
     width: 100%;
     min-width: 0;
 }
 
-html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-host.schedule-week-grid-continuous-range .session-cal-day-header-row .session-cal-day-header,
-html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-host.schedule-week-grid-continuous-range .session-cal-day-cell {
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-host.schedule-week-grid-continuous-range.schedule-week-grid-manual-day-width .session-cal-days-row {
+    flex: 0 0 auto;
+    min-width: max-content;
+    width: auto;
+}
+
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-host.schedule-week-grid-continuous-range.session-cal-auto-day-width .session-cal-day-header-row .session-cal-day-header,
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-host.schedule-week-grid-continuous-range.session-cal-auto-day-width .session-cal-day-cell {
     flex: 1 1 0;
     min-width: 0;
     width: auto;
+    max-width: none;
+}
+
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-host.schedule-week-grid-continuous-range.schedule-week-grid-manual-day-width .session-cal-vertical-scroll {
+    overflow-x: auto !important;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    max-width: 100%;
+    width: 100%;
+}
+
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-host.schedule-week-grid-continuous-range.schedule-week-grid-manual-day-width .session-cal-week-stack {
+    width: max-content;
+    min-width: 100%;
+}
+
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-host.schedule-week-grid-continuous-range.schedule-week-grid-manual-day-width .session-cal-week-grid-vertical {
+    overflow-x: visible;
+    overflow-y: hidden;
+    min-width: max-content;
+    width: max-content;
+    max-width: none;
+}
+
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-fortnight-stack.schedule-week-grid-continuous-range.schedule-week-grid-manual-day-width .session-cal-week-row-continuous {
+    overflow: hidden;
+    min-width: 0;
+}
+
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-fortnight-stack.schedule-week-grid-continuous-range.schedule-week-grid-manual-day-width .session-cal-week-row-continuous .session-cal-week-grid-vertical {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-host.schedule-week-grid-continuous-range.schedule-week-grid-manual-day-width .session-cal-day-header-row,
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-host.schedule-week-grid-continuous-range.schedule-week-grid-manual-day-width .session-cal-week-body-row {
+    width: auto;
+    min-width: max-content;
+}
+
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-host.schedule-week-grid-continuous-range.schedule-week-grid-manual-day-width .session-cal-day-header-row .session-cal-day-header,
+html.schedule-master-schedule-page #visualDisplayArea.schedule-week-grid-host.schedule-week-grid-continuous-range.schedule-week-grid-manual-day-width .session-cal-day-cell {
+    flex: 0 0 var(--session-day-width, 140px);
+    min-width: var(--session-day-width, 140px);
+    width: var(--session-day-width, 140px);
     max-width: none;
 }
 
@@ -1512,6 +1742,14 @@ body.modal-open #scheduleContainer .schedule-viewbar-sticky {
     gap: 0.4rem;
     justify-content: flex-end;
 }
+
+.schedule-day-size-actions {
+    display: flex;
+    gap: 0.4rem;
+    justify-content: flex-end;
+    margin-top: 0.5rem;
+}
+
 .schedule-staged-padding-popover-host {
     position: relative;
     display: inline-flex;

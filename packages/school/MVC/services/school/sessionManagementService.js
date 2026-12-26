@@ -1,5 +1,6 @@
 'use strict';
 
+const { readScheduleClassSessions } = require('./scheduleClassSessions');
 const { requireCoreModule } = require('./schoolCoreContracts');
 const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 const reportAssignmentSessionUtils = requireCoreModule('MVC/utils/reportAssignmentSessionUtils');
@@ -186,7 +187,11 @@ function inspectExternalSessionActivity({
 }) {
   const ctx = sessionContextFromRow(session, classId, sessionId);
   const blockers = [];
-  const assignments = Array.isArray(prefetched.assignments) ? prefetched.assignments : [];
+  const index = prefetched.activityIndex;
+  const assignments = index ? [...new Set([
+    ...(index.byTarget.get(ctx.sessionId) || []),
+    ...(index.byDate.get(ctx.sessionDate) || [])
+  ])] : (Array.isArray(prefetched.assignments) ? prefetched.assignments : []);
   const instances = Array.isArray(prefetched.instances) ? prefetched.instances : [];
   const cases = Array.isArray(prefetched.cases) ? prefetched.cases : [];
   const bookCoveringReport = prefetched.bookCoveringReport;
@@ -206,7 +211,7 @@ function inspectExternalSessionActivity({
     ));
   }
 
-  const matchedInstances = instances.filter((row) => idsEqual(row?.sessionId, ctx.sessionId));
+  const matchedInstances = index ? (index.instances.get(ctx.sessionId) || []) : instances.filter((row) => idsEqual(row?.sessionId, ctx.sessionId));
   if (matchedInstances.length) {
     blockers.push(buildActivityBlocker(
       ACTIVITY_BLOCKER_CODES.REPORT_INSTANCE,
@@ -215,7 +220,7 @@ function inspectExternalSessionActivity({
     ));
   }
 
-  const matchedCases = cases.filter((row) => idsEqual(row?.sessionId, ctx.sessionId));
+  const matchedCases = index ? (index.cases.get(ctx.sessionId) || []) : cases.filter((row) => idsEqual(row?.sessionId, ctx.sessionId));
   if (matchedCases.length) {
     blockers.push(buildActivityBlocker(
       ACTIVITY_BLOCKER_CODES.SESSION_STUDENT_CASE,
@@ -233,17 +238,8 @@ async function resolveOrgBookCoveringRows(orgId, reqUser, accessContext = {}, ca
   if (cacheMap instanceof Map && cacheMap.has(orgKey)) {
     return cacheMap.get(orgKey);
   }
-  let bookCoveringRows = [];
-  if (resolvedOrgId) {
-    bookCoveringRows = await schoolDataService.fetchData('bookCoveringReports', {
-      orgId__eq: resolvedOrgId,
-      page: 1,
-      limit: 10000
-    }, reqUser, accessContext).catch(() => []);
-  } else {
-    bookCoveringRows = await schoolDataService.fetchAllData('bookCoveringReports', {}, reqUser, accessContext).catch(() => []);
-  }
-  const orgBookCoveringRows = Array.isArray(bookCoveringRows) ? bookCoveringRows : [];
+  const orgBookCoveringRows = await schoolDataService.fetchAllData('bookCoveringReports',
+    resolvedOrgId ? { orgId__eq: resolvedOrgId } : {}, reqUser, accessContext);
   if (cacheMap instanceof Map) {
     cacheMap.set(orgKey, orgBookCoveringRows);
   }
@@ -255,117 +251,83 @@ function normalizePrefetchSessionIds(sessionIds) {
   return [...new Set(sessionIds.map((id) => toPublicId(id)).filter(Boolean))];
 }
 
-async function resolveBookCoveringRowsForClassSessions({
-  classId,
-  sessionIds = [],
-  orgId,
-  reqUser,
-  accessContext = {}
-}) {
-  const safeClassId = toPublicId(classId);
-  const scopedIds = normalizePrefetchSessionIds(sessionIds);
-  if (!safeClassId || !scopedIds.length) {
-    return resolveOrgBookCoveringRows(orgId, reqUser, accessContext, null);
-  }
-  const idSet = new Set(scopedIds);
-  const rows = await schoolDataService.fetchData('bookCoveringReports', {
-    classId__eq: safeClassId,
-    page: 1,
-    limit: Math.min(500, Math.max(50, scopedIds.length * 4))
-  }, reqUser, accessContext).catch(() => []);
-  return (Array.isArray(rows) ? rows : [])
-    .filter((row) => idSet.has(toPublicId(row?.sessionId)))
-    .filter((row) => !orgId || idsEqual(row?.orgId, orgId));
-}
-
-async function fetchClassSessionActivityRowsForSession(classId, sessionId, reqUser) {
-  const safeClassId = toPublicId(classId);
-  const safeSessionId = toPublicId(sessionId);
-  if (!safeClassId || !safeSessionId) {
-    return { cases: [], instances: [], assignments: [] };
-  }
-  const query = { classId__eq: safeClassId, sessionId__eq: safeSessionId, page: 1, limit: 500 };
-  const [casesResult, instancesResult, assignmentsResult] = await Promise.all([
-    schoolDataService.fetchData('sessionStudentCases', query, reqUser),
-    schoolDataService.fetchData('reportInstances', query, reqUser),
-    schoolDataService.fetchData('reportAssignments', query, reqUser)
-  ]);
-  return {
-    cases: Array.isArray(casesResult) ? casesResult : [],
-    instances: Array.isArray(instancesResult) ? instancesResult : [],
-    assignments: Array.isArray(assignmentsResult) ? assignmentsResult : []
+function indexActivityRows(cases, instances, assignments, books) {
+  const index = {
+    cases: new Map(), instances: new Map(), byTarget: new Map(), byDate: new Map(),
+    linkedBooks: new Map(), dailyBooks: new Map()
   };
+  function add(map, key, row) {
+    if (!key) return;
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push(row);
+  }
+  for (const row of cases) add(index.cases, toPublicId(row.sessionId), row);
+  for (const row of instances) add(index.instances, toPublicId(row.sessionId), row);
+  for (const row of assignments) {
+    for (const target of reportAssignmentSessionUtils.getEffectiveTargetRows(row)) {
+      if (String(target?.status || 'active').trim().toLowerCase() !== 'active') continue;
+      if (reportAssignmentSessionUtils.inferAssignmentTargetType(target) === 'session') {
+        add(index.byTarget, toPublicId(target.sessionId), row);
+      } else {
+        add(index.byDate, normalizeDateOnly(reportAssignmentSessionUtils.resolveAssignmentTargetDate(target)), row);
+      }
+    }
+  }
+  for (const row of books) {
+    const id = toPublicId(row.sessionId);
+    if (id) add(index.linkedBooks, id, row);
+    else add(index.dailyBooks, row.periodStartDate, row);
+  }
+  return index;
 }
-
-const PREFETCH_SCOPED_SESSION_CHUNK = 8;
 
 async function prefetchClassSessionActivityData({
-  classId,
-  classData,
-  reqUser,
-  accessContext = {},
-  bookCoveringRowsCache = null,
-  sessionIds = null
+  classId, classData, reqUser, accessContext = {}, sessionIds = null
 } = {}) {
   const safeClassId = toPublicId(classId);
+  if (!safeClassId) throw new Error('Class ID required for activity checks.');
   const orgId = toPublicId(classData?.orgId || reqUser?.activeOrgId);
-  const scopedSessionIds = normalizePrefetchSessionIds(sessionIds);
-  if (scopedSessionIds.length > 0) {
-    const merged = { cases: [], instances: [], assignments: [] };
-    for (let offset = 0; offset < scopedSessionIds.length; offset += PREFETCH_SCOPED_SESSION_CHUNK) {
-      const chunk = scopedSessionIds.slice(offset, offset + PREFETCH_SCOPED_SESSION_CHUNK);
-      // eslint-disable-next-line no-await-in-loop
-      const chunkRows = await Promise.all(
-        chunk.map((sessionId) => fetchClassSessionActivityRowsForSession(safeClassId, sessionId, reqUser))
-      );
-      chunkRows.forEach((row) => {
-        merged.cases.push(...row.cases);
-        merged.instances.push(...row.instances);
-        merged.assignments.push(...row.assignments);
-      });
-    }
-    const bookCoveringRows = await resolveBookCoveringRowsForClassSessions({
-      classId: safeClassId,
-      sessionIds: scopedSessionIds,
-      orgId,
-      reqUser,
-      accessContext
+  const ids = normalizePrefetchSessionIds(sessionIds);
+  const classQuery = { classId__eq: safeClassId, limit: 0 };
+  const sessionQuery = ids.length ? { ...classQuery, sessionId__in: ids.join(',') } : classQuery;
+  const projection = { sessionId: 1, classId: 1, orgId: 1 };
+  async function read(entity, query, fields = {}, context = {}) {
+    const rows = await schoolDataService.fetchData(entity, query, reqUser, {
+      ...context, unbounded: true, projection: { ...projection, ...fields }
     });
-    return { ...merged, bookCoveringRows };
+    if (!Array.isArray(rows)) throw new Error('Incomplete activity lookup for ' + entity);
+    return rows.filter(row => (!row.classId || idsEqual(row.classId, safeClassId))
+      && (!orgId || !row.orgId || idsEqual(row.orgId, orgId)));
   }
-  const [casesResult, instancesResult, assignmentsResult, bookCoveringRows] = await Promise.all([
-    schoolDataService.fetchData('sessionStudentCases', { classId__eq: safeClassId, page: 1, limit: 10000 }, reqUser),
-    schoolDataService.fetchData('reportInstances', { classId__eq: safeClassId, page: 1, limit: 10000 }, reqUser),
-    schoolDataService.fetchData('reportAssignments', { classId__eq: safeClassId, page: 1, limit: 10000 }, reqUser),
-    resolveOrgBookCoveringRows(orgId, reqUser, accessContext, bookCoveringRowsCache)
+  // A top-level session filter would discard later targets and unlinked daily reports.
+  const [cases, instances, assignments, bookCoveringRows] = await Promise.all([
+    read('sessionStudentCases', sessionQuery),
+    read('reportInstances', sessionQuery),
+    read('reportAssignments', classQuery, {
+      id: 1, status: 1, targetRows: 1, targetType: 1, sessionDate: 1, dueDate: 1
+    }),
+    read('bookCoveringReports', orgId ? { ...classQuery, orgId__eq: orgId } : classQuery, {
+      id: 1, teacherId: 1, periodType: 1, periodStartDate: 1, periodEndDate: 1, status: 1
+    }, accessContext)
   ]);
   return {
-    cases: Array.isArray(casesResult) ? casesResult : [],
-    instances: Array.isArray(instancesResult) ? instancesResult : [],
-    assignments: Array.isArray(assignmentsResult) ? assignmentsResult : [],
-    bookCoveringRows: Array.isArray(bookCoveringRows) ? bookCoveringRows : []
+    cases, instances, assignments, bookCoveringRows,
+    activityIndex: indexActivityRows(cases, instances, assignments, bookCoveringRows)
   };
 }
 
-async function resolveBookCoveringReportForSession({
-  classData,
-  session,
-  reqUser,
-  accessContext = {},
-  prefetchedBookCoveringRows = null
-}) {
-  if (Array.isArray(prefetchedBookCoveringRows)) {
-    const sessionId = toPublicId(session?.sessionId || session?.id);
-    const classId = toPublicId(classData?.id);
-    const linked = prefetchedBookCoveringRows.find((row) => idsEqual(row?.sessionId, sessionId)
-      && idsEqual(row?.classId, classId));
-    if (linked) return linked;
+function resolveBookCoveringReportForSession({ classData, session, reqUser, accessContext, batch }) {
+  if (!Array.isArray(batch.bookCoveringRows)) {
+    return bookCoveringReportService.findReportForSession({ classData, session, reqUser, accessContext });
   }
-  return bookCoveringReportService.findReportForSession({
-    classData,
-    session,
-    reqUser,
-    accessContext
+  const id = toPublicId(session?.sessionId || session?.id);
+  const index = batch.activityIndex;
+  const rows = index
+    ? index.linkedBooks.get(id) || index.dailyBooks.get(normalizeDateOnly(session?.date)) || []
+    : batch.bookCoveringRows;
+  const linked = rows.find(row => idsEqual(row.sessionId, id) && idsEqual(row.classId, classData?.id));
+  return linked || bookCoveringReportService.findReportForSessionFromOrgRows({
+    classData, session: { ...session, sessionId: id }, orgRows: rows, reqUser
   });
 }
 
@@ -393,7 +355,7 @@ async function inspectSessionActivity({
       session,
       reqUser,
       accessContext,
-      prefetchedBookCoveringRows: batch.bookCoveringRows
+      batch
     });
     externalPrefetched = {
       ...batch,
@@ -407,7 +369,7 @@ async function inspectSessionActivity({
         session,
         reqUser,
         accessContext,
-        prefetchedBookCoveringRows: externalPrefetched.bookCoveringRows
+        batch: externalPrefetched
       })
     };
   }
@@ -503,28 +465,6 @@ function mergeBlockers(...groups) {
 function filterActivityBlockers(activityBlockers = [], allowedCodes = new Set()) {
   return (Array.isArray(activityBlockers) ? activityBlockers : [])
     .filter((row) => allowedCodes.has(String(row?.code || '').trim()));
-}
-
-function operationUsesStructuralLocks(operation) {
-  return [
-    SESSION_OPERATIONS.DELETE,
-    SESSION_OPERATIONS.CHANGE_DATE,
-    SESSION_OPERATIONS.CHANGE_TIME,
-    SESSION_OPERATIONS.CHANGE_SCHEDULE,
-    SESSION_OPERATIONS.CHANGE_STATUS,
-    SESSION_OPERATIONS.CHANGE_ROOM,
-    SESSION_OPERATIONS.CHANGE_TEACHER,
-    SESSION_OPERATIONS.CHANGE_CO_TEACHERS,
-    SESSION_OPERATIONS.MARK_COMPLETE,
-    SESSION_OPERATIONS.SAVE_NOTES,
-    SESSION_OPERATIONS.SAVE_ATTENDANCE,
-    SESSION_OPERATIONS.SAVE_GRADEBOOK,
-    SESSION_OPERATIONS.SAVE_CONDUCT,
-    SESSION_OPERATIONS.SAVE_CURRICULUM,
-    SESSION_OPERATIONS.UPLOAD_FILE,
-    SESSION_OPERATIONS.MERGE_SESSIONS,
-    SESSION_OPERATIONS.UNMERGE_SESSION
-  ].includes(operation);
 }
 
 function structuralBlockersForOperation(operation, structuralLocks = {}) {
@@ -997,7 +937,6 @@ async function buildSessionManagementFlagsForClassSessions({
   accessContext = {},
   orgId = '',
   orgTimeZone = '',
-  bookCoveringRowsCache = null,
   statusMap: providedStatusMap = null,
   canRevertCompletedStatus: providedCanRevertCompletedStatus = null
 }) {
@@ -1022,7 +961,6 @@ async function buildSessionManagementFlagsForClassSessions({
     classData: classRow,
     reqUser,
     accessContext,
-    bookCoveringRowsCache,
     sessionIds: scopedSessionIds.length ? scopedSessionIds : null
   });
   const ledger = Array.isArray(allSessions) ? allSessions : sessions;
@@ -1036,7 +974,7 @@ async function buildSessionManagementFlagsForClassSessions({
       session,
       reqUser,
       accessContext,
-      prefetchedBookCoveringRows: batch.bookCoveringRows
+      batch
     });
     const prefetched = { ...batch, bookCoveringReport };
     const activity = await inspectSessionActivity({
@@ -1233,7 +1171,7 @@ async function buildBulkSessionDeletePlan({
   const classData = await schoolDataService.getDataById('classes', safeClassId, reqUser, accessContext);
   if (!classData) throw new Error('Class not found.');
 
-  const sessions = await schoolDataService.getClassSessions(safeClassId, reqUser, accessContext);
+  const sessions = await readScheduleClassSessions(schoolDataService, classData, safeClassId, reqUser, accessContext);
   const targetSessionIds = uniqueTargets.map((target) => target.sessionId);
   const batch = await prefetchClassSessionActivityData({
     classId: safeClassId,
@@ -1267,7 +1205,7 @@ async function buildBulkSessionDeletePlan({
       session,
       reqUser,
       accessContext,
-      prefetchedBookCoveringRows: batch.bookCoveringRows
+      batch
     });
     const prefetched = { ...batch, bookCoveringReport };
 
@@ -1329,7 +1267,7 @@ async function executeBulkSessionDelete({
   const classData = await schoolDataService.getDataById('classes', safeClassId, reqUser, accessContext);
   if (!classData) throw new Error('Class not found.');
 
-  let sessions = await schoolDataService.getClassSessions(safeClassId, reqUser, accessContext);
+  let sessions = await readScheduleClassSessions(schoolDataService, classData, safeClassId, reqUser, accessContext);
   const sessionStatusMeta = await sessionStatusPolicyService.getStatusDefinitions(
     toPublicId(classData?.orgId || reqUser?.activeOrgId),
     { includeInactive: true }

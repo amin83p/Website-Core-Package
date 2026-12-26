@@ -295,14 +295,10 @@ test('buildBulkSessionDeletePlan splits deletable and blocked with shared prefet
     assert.equal(plan.deletable[0].sessionId, SESSION_ID);
     assert.equal(plan.blocked[0].sessionId, SESSION_2);
     assert.ok(plan.blocked[0].blockers.some((row) => row.code === 'SESSION_NOTES'));
-    assert.ok(fetchDataCalls.some((row) => (
-      row.entityType === 'reportInstances'
-      && row.query?.sessionId__eq === SESSION_ID
-    )));
-    assert.ok(fetchDataCalls.some((row) => (
-      row.entityType === 'reportInstances'
-      && row.query?.sessionId__eq === SESSION_2
-    )));
+    const reads = fetchDataCalls.filter(row => row.entityType === 'reportInstances' && row.query.sessionId__in);
+    assert.equal(reads.length, 1);
+    assert.equal(reads[0].query.sessionId__in, [SESSION_ID, SESSION_2].join(','));
+    assert.equal(reads[0].query.limit, 0);
     assert.doesNotMatch(
       JSON.stringify(fetchDataCalls),
       /"limit":10000/

@@ -1000,38 +1000,6 @@
       renderProgramRegRows(flowState.students);
     }
 
-    async function openProgramRegistrationStep() {
-      const firstSessionDate = resolveFirstSelectedSessionDate(flowState.prepare);
-      const response = await postJson('/school/schedules/api/enroll-students/program-registrations', {
-        classId: flowState.prepare?.classId,
-        studentIds: flowState.students.map((s) => s.studentId),
-        firstSessionDate
-      });
-      const rows = Array.isArray(response?.data?.rows) ? response.data.rows : [];
-      flowState.students = rows.map((row) => {
-        const prior = flowState.students.find((s) => clean(s.studentId) === clean(row.studentId));
-        const id = clean(row.studentId);
-        let studentLabel = clean(row.studentLabel);
-        if ((!studentLabel || studentLabel === id) && prior?.studentLabel && clean(prior.studentLabel) !== id) {
-          studentLabel = clean(prior.studentLabel);
-        }
-        const suggestedReg = clean(row.suggestedRegistrationDate) || firstSessionDate;
-        const registrationDate = clean(row.status) === 'registered'
-          ? clean(row.registrationDate)
-          : (clean(row.registrationDate) || suggestedReg);
-        return {
-          ...row,
-          studentLabel: studentLabel || id,
-          suggestedRegistrationDate: suggestedReg,
-          registrationDate
-        };
-      });
-      rememberScheduleEnrollActionStateId(response.actionStateId);
-      flowState.programRegActionStateId = clean(response.actionStateId);
-      renderProgramRegRows(flowState.students);
-      deps.showBootstrapModal?.(document.getElementById('scheduleEnrollProgramRegModal'));
-    }
-
     function buildQueueFromStudents() {
       const prep = flowState.prepare || {};
       const minTargetHours = resolveMinTargetHoursFromPrepare(prep);

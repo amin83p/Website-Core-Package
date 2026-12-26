@@ -306,23 +306,11 @@
       const stagedPayload = pendingStagedSessions.length
         ? { pendingStagedSessions }
         : {};
-      setLoadingNote(`Checking program registrations for ${classLabel}…`, 'Program registration check');
-      await postJson(deps.SCHEDULE_VALIDATE_PENDING_ENROLL_API, {
-        ...baseBody,
-        ...stagedPayload,
-        phase: 'programRegistration'
-      });
-      setLoadingNote(`Checking class enrollment for ${classLabel}…`, 'Class enrollment check');
-      await postJson(deps.SCHEDULE_VALIDATE_PENDING_ENROLL_API, {
-        ...baseBody,
-        ...stagedPayload,
-        phase: 'classEnrollment'
-      });
       setLoadingNote(`Running enrollment preflight for ${classLabel}…`, 'Enrollment preflight');
       const preflightRes = await postJson(deps.SCHEDULE_VALIDATE_PENDING_ENROLL_API, {
         ...baseBody,
         ...stagedPayload,
-        phase: 'preflight'
+        phase: 'all'
       });
       return Array.isArray(preflightRes?.data?.warnings) ? preflightRes.data.warnings : [];
     }

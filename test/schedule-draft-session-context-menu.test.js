@@ -48,11 +48,30 @@ test('bindCalendarDragCreate requires drag before completing', () => {
   assert.match(dragCreateBlock, /onDragCancelled/);
 });
 
-test('bindCalendarDragMove preserves fixed duration at timeline end', () => {
-  const core = read('packages/school/public/scripts/sessionCalendarCore.js');
-  assert.match(core, /resolveDayCellFromVerticalRow/);
-  assert.match(core, /endOffset > TOTAL_MINUTES/);
-  assert.match(core, /snappedStart = Math\.max\(0, endOffset - fixedDuration\)/);
+function verticalGrid() {
+  const cells = ['2026-12-21', '2026-12-22'].map((date, i) => ({
+    classList: { contains: () => false },
+    getAttribute: key => key === 'data-cal-date' ? date : null,
+    getBoundingClientRect: () => ({ left: i * 100, right: (i + 1) * 100 })
+  }));
+  return {
+    querySelector: () => ({ getBoundingClientRect: () => ({ top: 0, height: 480 }) }),
+    querySelectorAll: () => cells,
+    closest: () => ({ getAttribute: key => key === 'data-timeline-start-hour' ? '9' : '17' })
+  };
+}
+
+function calendarCore() {
+  const context = { window: {} };
+  require('node:vm').runInNewContext(read('packages/school/public/scripts/sessionCalendarCore.js'), context);
+  return context.window.SessionCalendarCore;
+}
+
+test('vertical drag preserves duration at the end of a custom timeline', () => {
+  const move = calendarCore().resolveVerticalMoveContext(verticalGrid(), 50, 480, 90);
+  assert.equal(move.endOffsetMinutes, 480);
+  assert.equal(move.snappedOffsetMinutes, 390);
+  assert.equal(move.durationMinutes, 90);
 });
 
 test('partial calendar modal guards staged draft menu to partial mode', () => {
@@ -90,9 +109,12 @@ test('person schedule filters blocking events for conflict checks', () => {
 
 test('commitScheduleStageCreate passes full schedule as existingSessions', () => {
   const view = `${readPersonScheduleAdminMarkup()}\n${readPersonScheduleViewerSource()}`;
-  const block = view.slice(view.indexOf('async function commitScheduleStageCreate'), view.indexOf('function openScheduleStageModal'));
+  const start = view.indexOf('async function commitScheduleStageCreate');
+  const block = view.slice(start, view.indexOf('function openScheduleStageModal(', start));
+  const review = view.slice(view.indexOf('async function openPartialStagedSessionsReviewModal'), start);
   assert.match(block, /existingSessions:\s*collectScheduleConflictSessionsForPerson/);
-  assert.match(block, /conflictScheduleEvents\s*=\s*collectScheduleConflictSessionsForPerson/);
+  assert.match(block, /openPartialStagedSessionsReviewModal\(/);
+  assert.match(review, /conflictScheduleEvents\s*=\s*collectScheduleConflictSessionsForPerson/);
 });
 
 test('applyDraftStagedSessionsToSchedule merges batches by attemptId', () => {
@@ -109,7 +131,10 @@ test('bindCalendarDragMove uses X-based day column resolution', () => {
   const core = read('packages/school/public/scripts/sessionCalendarCore.js');
   assert.match(core, /function resolveDayCellFromDaysRowX/);
   const dragMoveBlock = core.slice(core.indexOf('function bindCalendarDragMove'), core.indexOf('function clearVerticalTimeHover'));
-  assert.match(dragMoveBlock, /resolveDayCellFromDaysRowX/);
+  assert.match(dragMoveBlock, /resolveVerticalMoveContext/);
+  const coreApi = calendarCore();
+  assert.equal(coreApi.resolveVerticalMoveContext(verticalGrid(), 150, 90, 60).date, '2026-12-22');
+  assert.equal(coreApi.resolveVerticalMoveContext(verticalGrid(), 210, 90, 60), null);
   assert.match(dragMoveBlock, /is-schedule-draft-moving/);
 });
 
@@ -120,12 +145,28 @@ test('partial modal merges conflictScheduleEvents into conflict checks', () => {
   assert.match(modal, /existingSessions:\s*getPartialBlockingScheduleEvents\(\)/);
 });
 
-test('uiConfirm uses explicit Yes/No buttons', () => {
-  const view = `${readPersonScheduleAdminMarkup()}\n${readPersonScheduleViewerSource()}`;
-  assert.match(view, /return res === 'Yes'/);
-  assert.match(view, /text: 'No', class: 'btn-secondary btn-md'/);
-  assert.match(view, /text: 'Yes', class: 'btn-danger btn-md'/);
-  assert.doesNotMatch(view, /type: 'confirm'/);
+test('uiConfirm accepts only the affirmative button and supports custom labels', async () => {
+  const view = readPersonScheduleViewerSource();
+  const start = view.indexOf('const uiConfirm = async');
+  const end = view.indexOf('\n    };', start);
+  assert.ok(start >= 0 && end > start);
+  let reply;
+  let buttons;
+  const window = { showMessageModal: async options => {
+    buttons = options.buttons;
+    return reply;
+  } };
+  const confirm = require('node:vm').runInNewContext(view.slice(start, end) + '\n    }; uiConfirm;', {
+    window, escapeHtml: text => text
+  });
+  reply = 'No';
+  assert.equal(await confirm('Proceed?'), false);
+  assert.deepEqual(Array.from(buttons, button => button.text), ['No', 'Yes']);
+  reply = 'Yes';
+  assert.equal(await confirm('Proceed?'), true);
+  assert.equal(await confirm('Save?', 'Save', { confirmText: 'Save' }), false);
+  reply = 'Save';
+  assert.equal(await confirm('Save?', 'Save', { confirmText: 'Save' }), true);
 });
 
 test('delete all staged routes through promptDeleteDraftAttempt', () => {
@@ -194,7 +235,7 @@ test('staged session multi-select state, controls, and bulk actions', () => {
   assert.match(view, /saveScheduleWorkspace/);
   assert.match(view, /data-schedule-clear-all-selected/);
   assert.match(view, /clearAllScheduleSelections/);
-  assert.match(view, /Staged sessions, selections, and other unsaved changes are not saved/);
+  assert.match(view, /Staged sessions and other unsaved grid changes are not saved/);
   assert.match(view, /openBulkEditOverlay/);
   assert.match(view, /applyBulkDraftSessionTimes/);
   assert.match(view, /promptDeleteSelectedDraftSessions/);
@@ -219,7 +260,9 @@ test('session-calendar.css includes draft multi-select toolbar styles', () => {
 test('saved session schedule editing styles and context menu wiring', () => {
   const css = read('packages/school/public/styles/session-calendar.css');
   const view = `${readPersonScheduleAdminMarkup()}\n${readPersonScheduleViewerSource()}`;
-  assert.match(css, /\.schedule-session-context-status-item\.is-actionable/);
+  assert.match(css, /\.schedule-session-context-status-picker-item:hover/);
+  assert.match(css, /\.schedule-session-context-status-picker-item:focus-visible/);
+  assert.match(view, /isScheduleSessionContextStatusItemActionable\(event, item\)/);
   assert.match(css, /\[data-event-type="class_session"\]\[data-schedule-editable="1"\]/);
   assert.match(view, /data-schedule-session-status/);
   assert.match(view, /data-requires-manage-session/);

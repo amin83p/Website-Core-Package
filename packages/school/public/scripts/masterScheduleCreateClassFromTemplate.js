@@ -44,13 +44,6 @@
       });
     }
 
-    function formatScheduleClassPickerMode(mode) {
-      const token = clean(mode).toLowerCase();
-      if (token === 'rolling') return 'Rolling';
-      if (token === 'term') return 'Term';
-      return token ? token.charAt(0).toUpperCase() + token.slice(1) : '';
-    }
-
     function buildClassPickerPresentation(item) {
       const titleApi = global.ScheduleClassPickerTitleDisplay;
       if (titleApi && typeof titleApi.buildClassPickerItemView === 'function') {

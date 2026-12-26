@@ -1,5 +1,6 @@
 'use strict';
 
+const { readScheduleClassSessions } = require('./scheduleClassSessions');
 const crypto = require('crypto');
 const schoolDataService = require('./schoolDataService');
 const sessionMergeService = require('./sessionMergeService');
@@ -52,7 +53,7 @@ async function loadSelectedSessions({
     if (byClass.has(row.classId)) continue;
     const classData = await dependencies.schoolDataService.getDataById('classes', row.classId, reqUser, accessContext);
     if (!classData) throw new Error('Source class not found.');
-    const classSessions = await dependencies.schoolDataService.getClassSessions(row.classId, reqUser);
+    const classSessions = await readScheduleClassSessions(dependencies.schoolDataService, classData, row.classId, reqUser, accessContext);
     byClass.set(row.classId, {
       classData,
       sessions: Array.isArray(classSessions) ? classSessions : []

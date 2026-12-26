@@ -1,5 +1,6 @@
 'use strict';
 
+const { readScheduleClassSessions } = require('./scheduleClassSessions');
 const crypto = require('crypto');
 const schoolDataService = require('./schoolDataService');
 const schoolIndexService = require('./schoolIndexService');
@@ -373,7 +374,7 @@ async function loadAddCoTeacherClass({
   for (const classId of classIds) {
     const classData = await dependencies.schoolDataService.getDataById('classes', classId, reqUser, accessContext);
     if (!classData) throw new Error('Source class not found.');
-    const classSessions = await dependencies.schoolDataService.getClassSessions(classId, reqUser);
+    const classSessions = await readScheduleClassSessions(dependencies.schoolDataService, classData, classId, reqUser, accessContext);
     buckets.set(classId, {
       classData,
       sessions: Array.isArray(classSessions) ? classSessions : []

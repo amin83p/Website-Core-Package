@@ -302,7 +302,7 @@ test('personSchedule loads person chip color admin assets only for canSelectAnyP
   const selfView = readPersonScheduleSelfBundle();
   const adminJs = read('public/scripts/masterScheduleViewerAdmin.js');
   assert.match(adminView, /<link rel="stylesheet" href="\/styles\/schedule-viewer-admin\.css"/);
-  assert.match(adminView, /<script src="\/scripts\/masterScheduleViewerAdmin\.js"><\/script>/);
+  assert.match(adminView, /<script src="\/scripts\/masterScheduleViewerAdmin\.js"[\s\S]*?><\/script>/);
   assert.doesNotMatch(selfView, /schedule-viewer-admin\.css/);
   assert.doesNotMatch(selfView, /masterScheduleViewerAdmin\.js/);
   assert.match(adminJs, /schedule-person-chip-color-popover/);
@@ -488,7 +488,7 @@ test('saved session bulk edit exposes markup and applies schedule per session wi
   assert.match(bulkApplyBlock, /if \(!confirmed\) \{[\s\S]*errorEl\.textContent = result\.message/);
 });
 
-test('commit staged sessions and bulk delete update state without reloading schedule', () => {
+test('staged sessions use the save dialog and bulk delete updates state without reloading', () => {
   const source = readMasterScheduleViewerJs();
   const staging = read('public/scripts/masterScheduleViewerStaging.js');
   const commitBlock = staging.slice(
@@ -498,8 +498,8 @@ test('commit staged sessions and bulk delete update state without reloading sche
   assert.match(commitBlock, /MasterScheduleDraftSaveWork\.openSaveDraftWorkModal/);
 
   const bulkDeleteBlock = source.slice(
-    source.indexOf('async function openScheduleBulkSessionDeleteModal'),
-    source.indexOf('function isSavedSessionBulkContextMenu')
+    source.indexOf('async function executeBulkSessionDeleteApply'),
+    source.indexOf('async function openScheduleBulkSessionDeleteCalendarReview')
   );
   assert.match(bulkDeleteBlock, /removeSavedClassSessionsFromState/);
   assert.match(bulkDeleteBlock, /acknowledgeLocalScheduleMutation/);

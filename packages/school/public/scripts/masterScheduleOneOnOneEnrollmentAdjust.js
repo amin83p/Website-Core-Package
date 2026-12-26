@@ -1106,16 +1106,6 @@
       return left === right;
     }
 
-    function shiftFormsDiffer(saved, proposed) {
-      if (!saved || !proposed) return false;
-      return clean(saved.startDate) !== clean(proposed.startDate)
-        || clean(saved.startTime24) !== clean(proposed.startTime24)
-        || Number(saved.durationHours) !== Number(proposed.durationHours)
-        || !weekdaysEqual(saved.weekdays, proposed.weekdays)
-        || enrollmentLengthKey(saved) !== enrollmentLengthKey(proposed)
-        || Boolean(saved.skipHolidays) !== Boolean(proposed.skipHolidays);
-    }
-
     function renderShiftField(label, value, changed = false) {
       return `<div class="schedule-one-on-one-shift-field${changed ? ' is-changed' : ''}">
         <dt class="schedule-one-on-one-shift-field-label">${escapeHtml(label)}</dt>

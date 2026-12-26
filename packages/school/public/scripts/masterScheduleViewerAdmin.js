@@ -2,6 +2,36 @@
 (function (global) {
   'use strict';
 
+  const availabilitySrc = global.document?.currentScript?.dataset?.availabilitySrc;
+  if (availabilitySrc && !global.openTeacherProgramSlotAvailabilityModal) {
+    let loading = false;
+    global.openTeacherProgramSlotAvailabilityModal = function loadAvailability() {
+      if (loading) return;
+      loading = true;
+      const button = global.document.getElementById('btn_teacherProgramSlotAvailability');
+      if (button) button.disabled = true;
+      const script = global.document.createElement('script');
+      script.src = availabilitySrc;
+      script.onload = script.onerror = () => {
+        loading = false;
+        if (button) button.disabled = false;
+        const open = global.openTeacherProgramSlotAvailabilityModal;
+        if (typeof open === 'function' && open !== loadAvailability) {
+          open();
+          return;
+        }
+        script.remove();
+        global.showMessageModal?.({
+          title: 'Teacher availability',
+          message: 'Could not load teacher availability. Please try again.',
+          icon: 'warning',
+          buttons: [{ text: 'OK', class: 'btn-primary' }]
+        });
+      };
+      global.document.head.appendChild(script);
+    };
+  }
+
   function installMasterScheduleViewerAdmin(deps) {
     const escapeHtml = deps.escapeHtml;
     const scheduleState = deps.scheduleState;

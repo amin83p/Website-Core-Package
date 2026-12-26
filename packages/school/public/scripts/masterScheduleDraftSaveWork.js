@@ -22,18 +22,6 @@
       return clean(value).replace(/[^a-zA-Z0-9_-]+/g, '_') || 'item';
     }
 
-    function formatSessionWeekday(isoDate) {
-      const d = isoDate ? new Date(`${isoDate}T12:00:00`) : null;
-      if (!d || Number.isNaN(d.getTime())) return '';
-      return d.toLocaleDateString(undefined, { weekday: 'short' });
-    }
-
-    function formatSessionDisplayDate(isoDate) {
-      const d = isoDate ? new Date(`${isoDate}T12:00:00`) : null;
-      if (!d || Number.isNaN(d.getTime())) return isoDate || '—';
-      return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-    }
-
     function formatTimeRange(start, end) {
       const s = clean(start);
       const e = clean(end);

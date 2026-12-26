@@ -188,9 +188,10 @@ function resolveTeacherName(session = {}, classData = {}) {
     if (instructorName) return instructorName;
   }
   const fromDelivery = String(delivery.deliveredByName || '').trim();
-  if (fromDelivery && teacherId) return fromDelivery;
+  // Older delivery records can have a name without a linked teacher ID.
+  if (fromDelivery) return fromDelivery;
   const resolved = rollingEnrollmentSessionAlignmentService.resolveDefaultTeacherFromClass(classData, {});
-  return String(resolved?.teacherName || fromDelivery || '').trim() || 'Teacher';
+  return String(resolved?.teacherName || '').trim() || 'Teacher';
 }
 
 function sessionScheduleKey(row = {}) {

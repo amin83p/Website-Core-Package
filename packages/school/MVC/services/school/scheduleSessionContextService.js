@@ -1,3 +1,4 @@
+const { readScheduleClassSessions } = require('./scheduleClassSessions');
 const { requireCoreModule } = require('./schoolCoreContracts');
 const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 const schoolDataService = require('./schoolDataService');
@@ -37,7 +38,7 @@ function buildSessionSummary(classData, session) {
     };
 }
 
-async function loadSessionContext(classId, sessionId, reqUser, accessContext = {}) {
+async function loadSessionContext(classId, sessionId, reqUser, accessContext = {}, { rosterOnly = false } = {}) {
     const normalizedClassId = toPublicId(classId);
     const normalizedSessionId = toPublicId(sessionId);
     if (!normalizedClassId || !normalizedSessionId) {
@@ -47,19 +48,50 @@ async function loadSessionContext(classId, sessionId, reqUser, accessContext = {
     const classData = await schoolDataService.getDataById('classes', normalizedClassId, reqUser, accessContext);
     if (!classData) throw new Error('Class not found.');
 
-    const sessions = await schoolDataService.getClassSessions(normalizedClassId, reqUser, accessContext);
+    const sessions = await readScheduleClassSessions(schoolDataService, classData, normalizedClassId, reqUser, accessContext);
     const session = (Array.isArray(sessions) ? sessions : [])
         .find((row) => idsEqual(row?.sessionId || row?.id, normalizedSessionId));
     if (!session) throw new Error('Session not found.');
 
-    const [personsPayload, students] = await Promise.all([
-        schoolIdentityLookupService.listSchoolPersonRecords({
-            reqUser,
-            requireSchoolRole: false,
-            query: { limit: 2000 }
-        }),
-        schoolDataService.fetchAllData('students', {}, reqUser)
-    ]);
+    const activeOrgId = String(reqUser?.activeOrgId || classData?.orgId || '').trim();
+    const studentIds = new Set();
+    const personIds = new Set();
+    let periodRows;
+    let enrollmentSnapshot;
+    if (rosterOnly) {
+        const date = normalizeDateOnly(session.date);
+        if (classSessionCapacityService.getClassRegistrationModeKey(classData) === 'rolling') {
+            periodRows = await schoolDataService.getClassEnrollmentPeriodsByClassId(classData.id, reqUser);
+        } else {
+            enrollmentSnapshot = await classEnrollmentReadService.listActiveStudentIdsForClass({
+                classId: classData.id, classItem: classData, reqUser, activeOrgId,
+                sessionDates: date ? [date] : [], startDate: date, endDate: date, canonicalStatuses: ['active']
+            });
+            for (const id of enrollmentSnapshot?.studentIds || []) studentIds.add(toPublicId(id));
+        }
+        for (const row of [...(periodRows || []), ...(Array.isArray(session.roster) ? session.roster : [])]) {
+            if (row.studentId) studentIds.add(toPublicId(row.studentId));
+            if (row.personId) personIds.add(cleanPersonId(row.personId));
+        }
+    }
+    const students = rosterOnly
+        ? (studentIds.size ? await schoolDataService.fetchAllData('students', { id__in: [...studentIds].join(',') }, reqUser) : [])
+        : await schoolDataService.fetchAllData('students', {}, reqUser);
+    if (rosterOnly) {
+        const missing = new Set(personIds);
+        for (const row of students) {
+            const id = cleanPersonId(row.personId);
+            missing.delete(id);
+            if (id) personIds.add(id);
+        }
+        if (missing.size) {
+            students.push(...await schoolDataService.fetchAllData('students', { personId__in: [...missing].join(',') }, reqUser));
+        }
+    }
+    const personsPayload = rosterOnly && !personIds.size ? {} : await schoolIdentityLookupService.listSchoolPersonRecords({
+        reqUser, requireSchoolRole: false,
+        ...(rosterOnly ? { personIds: [...personIds] } : { query: { limit: 2000 } })
+    });
     const persons = Array.isArray(personsPayload?.allRows)
         ? personsPayload.allRows
         : (Array.isArray(personsPayload?.rows) ? personsPayload.rows : []);
@@ -74,7 +106,6 @@ async function loadSessionContext(classId, sessionId, reqUser, accessContext = {
             .map((row) => [cleanPersonId(row?.id), row])
             .filter(([id]) => Boolean(id))
     );
-    const activeOrgId = String(reqUser?.activeOrgId || classData?.orgId || '').trim();
     const personToStudentMap = schoolStudentProfileLinkService.buildPersonIdToStudentRecordIdMap(studentRows, activeOrgId);
 
     return {
@@ -82,6 +113,8 @@ async function loadSessionContext(classId, sessionId, reqUser, accessContext = {
         session,
         sessions,
         persons,
+        periodRows,
+        enrollmentSnapshot,
         studentRows,
         studentToPersonMap,
         personById,
@@ -126,20 +159,18 @@ function formatApplicabilityLabel(state = {}) {
 }
 
 async function resolveRosterResolution({
+    periodRows,
+    enrollmentSnapshot,
     classData,
     session,
     sessions,
     reqUser,
-    studentRows,
+    statusMap,
     studentToPersonMap,
     activeOrgId
 }) {
     const registrationMode = classSessionCapacityService.getClassRegistrationModeKey(classData);
-    const sessionDate = normalizeDateOnly(session?.date);
-
     if (registrationMode === 'rolling') {
-        const periodRows = await schoolDataService.getClassEnrollmentPeriodsByClassId(classData.id, reqUser);
-        const statusMap = await sessionStatusPolicyService.getStatusMap(classData?.orgId || activeOrgId, { includeInactive: true });
         const naVisibility = (await sessionAccessPolicyModel.getPolicyForOrg(classData?.orgId || activeOrgId))?.naAttendanceVisibility || {};
         const applicability = await classEnrollmentSessionApplicabilityService.resolveRollingEnrollmentApplicabilityWithLeaves({
             sessions: Array.isArray(sessions) && sessions.length ? sessions : [session],
@@ -170,17 +201,6 @@ async function resolveRosterResolution({
         return { personIds, applicabilityByPersonId, periodRows, registrationMode, naVisibility };
     }
 
-    const rosterStatuses = ['active'];
-    const enrollmentSnapshot = await classEnrollmentReadService.listActiveStudentIdsForClass({
-        classId: classData.id,
-        classItem: classData,
-        reqUser,
-        activeOrgId,
-        sessionDates: sessionDate ? [sessionDate] : [],
-        startDate: sessionDate,
-        endDate: sessionDate,
-        canonicalStatuses: rosterStatuses
-    });
     const snapshotIds = enrollmentSnapshot?.studentIds instanceof Set
         ? enrollmentSnapshot.studentIds
         : new Set();
@@ -254,24 +274,26 @@ function findEnrollmentPeriodRow(periodRows, periodId, personId, studentToPerson
 }
 
 async function buildSessionAttendanceList({ classId, sessionId, reqUser }) {
-    const context = await loadSessionContext(classId, sessionId, reqUser);
+    const context = await loadSessionContext(classId, sessionId, reqUser, {}, { rosterOnly: true });
     const {
         classData,
         session,
         sessions,
         personById,
         personToStudentMap,
-        studentRows,
         studentToPersonMap,
         activeOrgId
     } = context;
 
+    const statusMap = await sessionStatusPolicyService.getStatusMap(classData?.orgId || activeOrgId, { includeInactive: true });
     const rosterResolution = await resolveRosterResolution({
+        statusMap,
+        periodRows: context.periodRows,
+        enrollmentSnapshot: context.enrollmentSnapshot,
         classData,
         session,
         sessions,
         reqUser,
-        studentRows,
         studentToPersonMap,
         activeOrgId
     });
@@ -290,14 +312,14 @@ async function buildSessionAttendanceList({ classId, sessionId, reqUser }) {
         workingRoster.push(...filtered);
     }
 
-    const statusMap = await sessionStatusPolicyService.getStatusMap(classData?.orgId || activeOrgId, { includeInactive: true });
     const forceSessionNotApplicable = sessionStatusPolicyService.shouldForceNotApplicableAttendanceByMap(statusMap, {
         status: session?.status,
         notes: session?.notes
     });
 
+    const rosterPeople = new Set(workingRoster.map(row => toPublicId(row?.personId)));
     activePersonIds.forEach((personId) => {
-        if (!workingRoster.find((row) => idsEqual(row?.personId, personId))) {
+        if (!rosterPeople.has(personId)) {
             const applicability = applicabilityByPersonId.get(personId);
             const defaultAttendance = (forceSessionNotApplicable
                 || applicability?.reason === classEnrollmentSessionApplicabilityService.APPLICABILITY_REASON.APPROVED_LEAVE)
@@ -348,14 +370,13 @@ async function buildSessionAttendanceList({ classId, sessionId, reqUser }) {
 }
 
 async function buildSessionEnrollmentList({ classId, sessionId, reqUser, asOfDate = '' }) {
-    const context = await loadSessionContext(classId, sessionId, reqUser);
+    const context = await loadSessionContext(classId, sessionId, reqUser, {}, { rosterOnly: true });
     const {
         classData,
         session,
         sessions,
         personById,
         personToStudentMap,
-        studentRows,
         studentToPersonMap,
         activeOrgId
     } = context;
@@ -366,7 +387,7 @@ async function buildSessionEnrollmentList({ classId, sessionId, reqUser, asOfDat
     const students = [];
 
     if (registrationMode === 'rolling') {
-        const periodRows = await schoolDataService.getClassEnrollmentPeriodsByClassId(classData.id, reqUser);
+        const periodRows = context.periodRows;
         const statusMap = await sessionStatusPolicyService.getStatusMap(classData?.orgId || activeOrgId, { includeInactive: true });
         const sessionsForMetrics = filterSessionsThroughDate(sessions, effectiveAsOfDate);
         const applicability = await classEnrollmentSessionApplicabilityService.resolveRollingEnrollmentApplicabilityWithLeaves({
@@ -442,16 +463,7 @@ async function buildSessionEnrollmentList({ classId, sessionId, reqUser, asOfDat
             });
         });
     } else {
-        const enrollmentSnapshot = await classEnrollmentReadService.listActiveStudentIdsForClass({
-            classId: classData.id,
-            classItem: classData,
-            reqUser,
-            activeOrgId,
-            sessionDates: sessionDate ? [sessionDate] : [],
-            startDate: sessionDate,
-            endDate: sessionDate,
-            canonicalStatuses: ['active']
-        });
+        const enrollmentSnapshot = context.enrollmentSnapshot;
         const snapshotIds = enrollmentSnapshot?.studentIds instanceof Set
             ? enrollmentSnapshot.studentIds
             : new Set();

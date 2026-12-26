@@ -1132,6 +1132,7 @@ async function getScheduleEventsForPerson({
   endDate,
   reqUser,
   accessContext = {},
+  versionOnly = false,
   subjectPersonScope = null
 } = {}) {
   const targetPersonId = normalizeId(personId);
@@ -1140,21 +1141,27 @@ async function getScheduleEventsForPerson({
   const scope = subjectPersonScope && typeof subjectPersonScope === 'object'
     ? subjectPersonScope
     : buildSchoolListScope(reqUser, { accessContext, personId: targetPersonId });
-  const lookups = await loadActivityLookups(reqUser);
   const rows = await schoolRepositories.activities.list({
-    query: { page: 1, limit: 10000 },
+    query: { limit: 0 },
     scope,
     requestingUser: reqUser
   });
-  const activities = (Array.isArray(rows) ? rows : [])
-    .filter((row) => belongsToOrg(row, orgId))
-    .map((row) => enrichActivity(row, lookups));
-  return activities.flatMap((activity) => {
-    if (normalizeStatus(activity.status) !== 'posted') return [];
-    return getActivityEntries(activity).flatMap((entry) => {
-      if (normalizeStatus(entry.status, 'posted') !== 'posted') return [];
-      if (!entry.date || entry.date < startDate || entry.date > endDate) return [];
-      if (!isPersonEligibleForEntry(activity, entry, targetPersonId)) return [];
+  const activities = [];
+  for (const row of rows || []) {
+    if (!belongsToOrg(row, orgId) || normalizeStatus(row.status) !== 'posted') continue;
+    const activity = normalizeActivityRecord(row);
+    const entries = activity.entries.filter(entry =>
+      normalizeStatus(entry.status, 'posted') === 'posted'
+      && entry.date && entry.date >= startDate && entry.date <= endDate
+      && isPersonEligibleForEntry(activity, entry, targetPersonId)
+      && entry.assignees.some(attendee => idsEqual(attendee.personId, targetPersonId)));
+    if (entries.length) activities.push({ activity, entries });
+  }
+  if (!activities.length) return [];
+  const lookups = versionOnly ? null : await loadActivityLookups(reqUser);
+  return activities.flatMap(({ activity: normalized, entries }) => {
+    const activity = lookups ? enrichActivity(normalized, lookups) : normalized;
+    return entries.flatMap((entry) => {
       const assignees = normalizeActivityAssigneeRows(entry.assignees);
       const entryTitle = entry.title && entry.title !== activity.title ? `${activity.title}: ${entry.title}` : activity.title;
       const evaluationType = normalizeEvaluationType(activity.evaluationType);

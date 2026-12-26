@@ -93,7 +93,8 @@ test('personSchedule uses window.showMessageModal for uiAlert and uiConfirm with
   assert.match(helpersBlock, /inferScheduleAlertIcon/);
   assert.match(helpersBlock, /confirmDiscardPendingDraftsIfNeeded/);
   assert.doesNotMatch(helpersBlock, /\bconfirm\(/);
-  assert.doesNotMatch(coreOnly, /addEventListener\('beforeunload'[\s\S]*countAllPendingDraftSessions/);
+  const unloadHandlers = coreOnly.match(/window\.addEventListener\('beforeunload',[^\n]+/g);
+  assert.deepEqual(unloadHandlers, ["window.addEventListener('beforeunload', stopScheduleAutoRefresh);"]);
 });
 
 function buildOverlappingClassSessionEvent(overrides = {}) {

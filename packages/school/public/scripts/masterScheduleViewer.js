@@ -74,48 +74,6 @@
         return { left: leftPercent, width: widthPercent, startMin, endMin };
     }
 
-    function bindCollapseToggle(options = {}) {
-        const collapseEl = document.getElementById(String(options.collapseId || ''));
-        const buttonEl = document.getElementById(String(options.buttonId || ''));
-        const iconEl = document.getElementById(String(options.iconId || ''));
-        const titleEl = document.getElementById(String(options.titleId || ''));
-        const cardEl = document.getElementById(String(options.cardId || ''));
-        if (!collapseEl || !buttonEl || !iconEl) return;
-
-        const collapseInstance = window.bootstrap?.Collapse
-            ? window.bootstrap.Collapse.getOrCreateInstance(collapseEl, { toggle: false })
-            : null;
-
-        const setState = (open) => {
-            iconEl.className = open ? 'bi bi-chevron-up' : 'bi bi-chevron-down';
-            buttonEl.setAttribute('aria-expanded', open ? 'true' : 'false');
-            buttonEl.setAttribute('aria-label', open ? 'Close filters' : 'Open filters');
-            if (titleEl) titleEl.setAttribute('aria-expanded', open ? 'true' : 'false');
-            if (cardEl) cardEl.classList.toggle('is-expanded', open);
-        };
-
-        const toggleCollapse = () => {
-            if (collapseInstance) collapseInstance.toggle();
-            else buttonEl.click();
-        };
-
-        setState(collapseEl.classList.contains('show'));
-        collapseEl.addEventListener('shown.bs.collapse', () => setState(true));
-        collapseEl.addEventListener('hidden.bs.collapse', () => setState(false));
-
-        if (titleEl) {
-            titleEl.addEventListener('click', (event) => {
-                if (event.target.closest('button, input, select, a, label')) return;
-                toggleCollapse();
-            });
-            titleEl.addEventListener('keydown', (event) => {
-                if (event.key !== 'Enter' && event.key !== ' ') return;
-                event.preventDefault();
-                toggleCollapse();
-            });
-        }
-    }
-
     function setActiveRangeChip(range) {
         if (global.SchoolDateRangeShortcuts) {
             global.SchoolDateRangeShortcuts.setActiveMenuOption(
@@ -401,15 +359,6 @@
     function getStatusMeta(status) {
         const normalized = normalizeSessionStatus(status);
         return sessionStatusMetaMap.get(normalized) || null;
-    }
-    function getStatusTagStyle(status) {
-        const normalized = normalizeSessionStatus(status);
-        if (normalized === 'approved_leave' || normalized === 'approved_leave_snapshot') {
-            return 'background:#fff3cd;color:#7a4d00;border-color:#f59f00;';
-        }
-        const meta = getStatusMeta(status);
-        if (!meta) return 'background:#e2e3e5;color:#41464b;border-color:#c6c8ca;';
-        return `background:${meta.colorBg || '#e2e3e5'};color:${meta.colorText || '#41464b'};border-color:${meta.colorBorder || '#c6c8ca'};`;
     }
     function formatStatusLabel(status) {
         const normalized = normalizeSessionStatus(status);
@@ -754,16 +703,6 @@
         return true;
     }
 
-    function appendOneOnOneStudentToCardTitle(baseTitle, event) {
-        if (!scheduleEventShowsOneOnOneStudentName(event)) return String(baseTitle || '').trim();
-        const studentName = resolveScheduleSoloStudentDisplayName(event);
-        if (!studentName) return String(baseTitle || '').trim();
-        const base = String(baseTitle || '').trim();
-        if (!base) return studentName;
-        if (base === studentName || base.includes(studentName)) return base;
-        return `${base} · ${studentName}`;
-    }
-
     function getScheduleEventCardDisplayTitle(event) {
         if (isReportScheduleEvent(event)) return getEventTitle(event);
         if (isClassSessionScheduleEvent(event) || event?.isDraft === true) {
@@ -992,31 +931,6 @@
         return dept || classLabel || getEventTitle(event);
     }
 
-    function formatScheduleDateLabel(dateStr) {
-        const raw = normalizeScheduleTooltipValue(dateStr);
-        if (!raw) return '';
-        if (scheduleCalendarCore?.formatDayHeaderLong) return scheduleCalendarCore.formatDayHeaderLong(raw);
-        const dateObj = new Date(raw + 'T00:00:00');
-        if (Number.isNaN(dateObj.getTime())) return raw;
-        return dateObj.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
-    }
-
-    function formatScheduleDayCardDateHtml(dateStr) {
-        const raw = normalizeScheduleTooltipValue(dateStr);
-        if (!raw) return '';
-        const parts = scheduleCalendarCore?.formatDayHeaderParts
-            ? scheduleCalendarCore.formatDayHeaderParts(raw)
-            : null;
-        if (!parts || !parts.weekdayLong) {
-            return escapeHtml(formatScheduleDateLabel(raw));
-        }
-        return `
-            <span class="schedule-day-card-date">
-                <span class="schedule-day-card-weekday">${escapeHtml(parts.weekdayLong)}</span>
-                <span class="schedule-day-card-date-line">${escapeHtml(parts.monthShort)} ${escapeHtml(parts.dayNum)}, ${escapeHtml(parts.year)}</span>
-            </span>
-        `;
-    }
     function buildScheduleEventTooltip(event, statusMap, scan) {
         const detailParts = [];
         const addDetail = (label, value) => {
@@ -1164,44 +1078,6 @@
         if (direct && direct !== '[object Object]') return direct;
         const fromParts = `${item?.firstName || ''} ${item?.middleName || ''} ${item?.lastName || ''}`.replace(/\s+/g, ' ').trim();
         return fromParts || String(item?.personId || item?.id || '').trim();
-    }
-    function updateAdminRoleOptions(availableRoles, selectedRole) {
-        if (!canSelectAnyPerson) return;
-        const roleEl = document.getElementById('sch_role');
-        if (!roleEl) return;
-        const currentValue = String(selectedRole || roleEl.value || '').trim();
-        const roles = Array.isArray(availableRoles) ? availableRoles : [];
-        roleEl.innerHTML = '<option value="">All Roles</option>';
-        roles.forEach((role) => {
-            const key = String(role?.key || '').trim();
-            if (!key) return;
-            const option = document.createElement('option');
-            option.value = key;
-            option.textContent = role?.label || key.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-            roleEl.appendChild(option);
-        });
-        if (currentValue && Array.from(roleEl.options).some((option) => option.value === currentValue)) {
-            roleEl.value = currentValue;
-        } else {
-            roleEl.value = '';
-        }
-        roleEl.disabled = false;
-    }
-
-    function buildLifecycleInline(event) {
-        const lifecycle = event?.classLifecycle || {};
-        const mode = String(lifecycle.registrationMode || 'term_based').trim().toLowerCase() === 'rolling' ? 'rolling' : 'term_based';
-        if (mode !== 'rolling') return '<span class="badge bg-light text-dark border">Term-Based</span>';
-        const cycleNo = Number.isFinite(Number(lifecycle.cycleNo)) && Number(lifecycle.cycleNo) > 0 ? Number(lifecycle.cycleNo) : 1;
-        const range = `${String(lifecycle.cycleStartDate || '').trim() || '?'} -> ${String(lifecycle.cycleEndDate || '').trim() || 'Open'}`;
-        const closed = lifecycle.isClosedForNewEnrollment
-            ? '<span class="badge bg-danger-subtle text-danger border border-danger-subtle ms-1">Closed Enrollment</span>'
-            : '';
-        return ''
-            + '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle me-1">Rolling</span>'
-            + '<span class="badge bg-light text-dark border me-1">Cycle #' + escapeHtml(cycleNo) + '</span>'
-            + closed
-            + '<span class="small text-muted ms-1">Cycle Window: ' + escapeHtml(range) + '</span>';
     }
 
     // --- Modal-friendly messaging helpers ---
@@ -1593,15 +1469,6 @@
 
     const SCHEDULE_ON_SCREEN_MANAGE_KEY = 'schoolMasterViewer.onScreenManageEnabled';
 
-    function readScheduleOnScreenManageEnabled() {
-        if (!canDragCreateSessions || !window.localStorage) return false;
-        try {
-            return window.localStorage.getItem(SCHEDULE_ON_SCREEN_MANAGE_KEY) === '1';
-        } catch (_) {
-            return false;
-        }
-    }
-
     function saveScheduleOnScreenManageEnabled(enabled) {
         if (!canDragCreateSessions || !window.localStorage) return;
         try {
@@ -1638,7 +1505,9 @@
         statusMetaByPersonId: {},
         errorByPersonId: {},
         loadedPersonIds: new Set(),
-        loadingPersonId: '',
+        loadingPersons: new Set(),
+        managementErrors: new Map(),
+        editReadyDurationMsByPersonId: {},
         selectedSessionKeysByPersonId: {},
         selectedDraftSessionIdsByPersonId: {},
         pendingEnrollStudentsByClassId: {},
@@ -1648,7 +1517,7 @@
         staleAfterHidden: false,
         schedulePollTimerId: null,
         schedulePollIntervalMs: 60000,
-        schedulePollInFlight: false,
+        schedulePollInFlight: null,
         remoteUpdatePending: false,
         remoteUpdateFingerprint: '',
         remoteUpdateModalDismissed: false,
@@ -1680,7 +1549,62 @@
         responsiveRangeBackup: null
     };
 
-    let scheduleHolidayFetchToken = 0;
+    // This viewer belongs to one organization for its lifetime. Never share reads between pages.
+    const pendingHolidays = new Map();
+    const scheduleReads = new Map();
+
+    function cancelScheduleReads(id, kind) {
+        const reads = scheduleReads.get(id);
+        if (!reads) return;
+        if (kind) {
+            reads.get(kind)?.abort();
+            reads.delete(kind);
+            return;
+        }
+        for (const read of reads.values()) read.abort();
+        scheduleReads.delete(id);
+        scheduleState.loadingPersons.delete(id);
+        scheduleState.sessionManagementLoadedByPersonId.delete(id);
+        scheduleState.managementErrors.delete(id);
+        if (scheduleState.pendingLoadTiming?.personId === id) scheduleState.pendingLoadTiming = null;
+    }
+
+    function beginScheduleRead(person, kind) {
+        const id = person.id;
+        cancelScheduleReads(id, kind === 'load' ? null : kind);
+        if (!scheduleReads.has(id)) scheduleReads.set(id, new Map());
+        const controller = new AbortController();
+        const range = getSchedulePersonFetchRange();
+        let role = person.selectedRole;
+        // Availability review can extend a teacher's range without opening a workspace tab.
+        const standaloneReview = kind === 'slice' && !scheduleState.persons.some(row => row.id === id);
+        const owns = () => scheduleReads.get(id)?.get(kind) === read;
+        const current = () => {
+            const now = getSchedulePersonFetchRange();
+            return owns() && (standaloneReview || scheduleState.persons.includes(person)) && role === person.selectedRole
+                && now.startDate === range.startDate && now.endDate === range.endDate;
+        };
+        const read = {
+            current, owns, range, signal: controller.signal, abort: () => controller.abort(),
+            acceptRole(nextRole) {
+                role = nextRole;
+                person.selectedRole = nextRole;
+            }
+        };
+        scheduleReads.get(id).set(kind, read);
+        return read;
+    }
+
+    function loadedScheduleMatchesSelection(personId) {
+        const load = scheduleReads.get(personId)?.get('load');
+        return !load || load.current();
+    }
+
+    function scheduleManagementReady() {
+        return isScheduleOnScreenManageEnabled()
+            && scheduleState.sessionManagementLoadedByPersonId.has(scheduleState.activePersonId)
+            && loadedScheduleMatchesSelection(scheduleState.activePersonId);
+    }
 
     function scheduleHolidayRangeKey(startDate, endDate) {
         const start = scheduleCalendarCore?.normalizeDateOnly?.(startDate) || String(startDate || '').trim();
@@ -1702,25 +1626,19 @@
     async function fetchScheduleHolidayDatesForRange(startDate, endDate) {
         const collector = window.SessionEnrollmentCalendarModal?.collectHolidayDatesForRange;
         if (typeof collector === 'function') {
-            return collector(startDate, endDate);
+            return collector(startDate, endDate, { throwOnError: true });
         }
         const start = scheduleCalendarCore?.normalizeDateOnly?.(startDate) || String(startDate || '').trim();
         const end = scheduleCalendarCore?.normalizeDateOnly?.(endDate) || String(endDate || '').trim();
         if (!start || !end) return [];
-        try {
-            const resp = await fetch(
-                `/school/schedules/api/holiday-dates?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`,
-                { headers: { Accept: 'application/json', 'X-AJAX-Request': 'true' }, credentials: 'same-origin' }
-            );
-            const data = await resp.json().catch(() => ({}));
-            const holidays = Array.isArray(data?.holidays) ? data.holidays : [];
-            return holidays
-                .map((row) => scheduleCalendarCore?.normalizeDateOnly?.(row?.date) || String(row?.date || '').trim())
-                .filter(Boolean);
-        } catch (err) {
-            console.warn('Schedule viewer holiday lookup failed', err);
-            return [];
-        }
+        const resp = await fetch(
+            `/school/schedules/api/holiday-dates?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`,
+            { headers: { Accept: 'application/json', 'X-AJAX-Request': 'true' }, credentials: 'same-origin' }
+        );
+        const data = await resp.json();
+        if (!resp.ok || !Array.isArray(data?.holidays)) throw new Error('Holiday lookup failed');
+        return data.holidays.map(row => scheduleCalendarCore?.normalizeDateOnly?.(row?.date)
+            || String(row?.date || '').trim()).filter(Boolean);
     }
 
     function getScheduleHolidayFetchRange() {
@@ -1739,13 +1657,19 @@
             scheduleState.holidayRangeKey = '';
             return;
         }
-        const cached = scheduleState.holidayDateSet;
-        if (key === scheduleState.holidayRangeKey && cached && cached.size > 0) return;
-        const token = ++scheduleHolidayFetchToken;
-        const dates = await fetchScheduleHolidayDatesForRange(range.startDate, range.endDate);
-        if (token !== scheduleHolidayFetchToken) return;
+        if (key === scheduleState.holidayRangeKey) return;
+        scheduleState.holidayDateSet = new Set();
+        scheduleState.holidayRangeKey = '';
+        if (!pendingHolidays.has(key)) {
+            pendingHolidays.set(key, fetchScheduleHolidayDatesForRange(range.startDate, range.endDate)
+                .catch(error => { console.warn('Schedule holiday lookup failed', error); return null; })
+                .finally(() => pendingHolidays.delete(key)));
+        }
+        const dates = await pendingHolidays.get(key);
+        const current = getScheduleHolidayFetchRange();
+        if (!dates || key !== scheduleHolidayRangeKey(current.startDate, current.endDate)) return;
         scheduleState.holidayRangeKey = key;
-        scheduleState.holidayDateSet = new Set((Array.isArray(dates) ? dates : []).filter(Boolean));
+        scheduleState.holidayDateSet = new Set(dates.filter(Boolean));
     }
 
     function refreshScheduleViewWithHolidays() {
@@ -2136,7 +2060,7 @@
         clearScheduleDraftBackup, getScheduleEventsForPerson, focusScheduleTimelineOnFirstStagedSession,
         promptNavigateToPartialModalWeek,
         canCreateClassFromTemplate,
-        canDragCreateSessions, isScheduleOnScreenManageEnabled, SCHEDULE_DRAGGABLE_BLOCK_SELECTOR, getEventTitle,
+        canDragCreateSessions, isScheduleOnScreenManageEnabled: scheduleManagementReady, SCHEDULE_DRAGGABLE_BLOCK_SELECTOR, getEventTitle,
         formatScheduleClockRange, timeToMinutes, calculatePosition, normalizeSessionStatus,
         sessionStatusMetaMap, getStatusMeta, activeSchedulePerson, refreshScheduleActiveView,
         loadActiveSchedulePerson, acknowledgeLocalScheduleMutation, getScheduleHolidayDatesForRender,
@@ -2319,6 +2243,9 @@
 
     function readSessionManagementPolicy(event) {
         const policy = event?.sessionManagement;
+        if (isScheduleOnScreenManageEnabled() && !event?.isDraft && (!scheduleManagementReady() || !policy)) {
+            return { canDelete: false, canChangeDate: false, canChangeTime: false, canChangeStatus: false };
+        }
         if (!policy || typeof policy !== 'object') {
             return {
                 canDelete: true,
@@ -2889,36 +2816,6 @@
         return Array.from(ids);
     }
 
-    function removeClassSessionsAcrossLoadedPersons(removedRows = []) {
-        const rows = (Array.isArray(removedRows) ? removedRows : [])
-            .map(normalizeScheduleSessionRefRow)
-            .filter((row) => row.classId && row.sessionId);
-        const touched = new Set();
-        if (!rows.length) return touched;
-        const personIds = listLoadedSchedulePersonIds();
-        personIds.forEach((personId) => {
-            const events = Array.isArray(scheduleState.eventsByPersonId[personId])
-                ? scheduleState.eventsByPersonId[personId]
-                : [];
-            const next = events.filter((ev) => {
-                if (String(ev?.eventType || '').trim().toLowerCase() !== 'class_session') return true;
-                const classId = String(ev?.classId || '').trim();
-                const sessionId = String(ev?.sessionId || '').trim();
-                const remove = rows.some((row) => {
-                    if (row.classId !== classId || row.sessionId !== sessionId) return false;
-                    if (!row.date) return true;
-                    return String(ev?.date || '').trim() === row.date;
-                });
-                return !remove;
-            });
-            if (next.length !== events.length) {
-                scheduleState.eventsByPersonId[personId] = next;
-                touched.add(personId);
-            }
-        });
-        return touched;
-    }
-
     function upsertClassSessionEventsInState(personId, events = []) {
         const pid = String(personId || '').trim();
         if (!pid) return false;
@@ -2948,32 +2845,6 @@
         });
         scheduleState.eventsByPersonId[pid] = next;
         return true;
-    }
-
-    function refreshClassSessionBlocksInViewForRefs(sessionRefs = []) {
-        const person = activeSchedulePerson();
-        if (!person?.id) return;
-        const refs = (Array.isArray(sessionRefs) ? sessionRefs : [])
-            .map(normalizeScheduleSessionRefRow)
-            .filter((row) => row.classId && row.sessionId);
-        const updateKeys = new Set(refs.map((row) => `${row.classId}::${row.sessionId}`));
-        const events = getScheduleEventsForPerson(person.id).filter((ev) => (
-            String(ev?.eventType || '').trim().toLowerCase() === 'class_session'
-            && updateKeys.has(`${String(ev?.classId || '').trim()}::${String(ev?.sessionId || '').trim()}`)
-        ));
-        if (!events.length) {
-            refreshScheduleActiveView();
-            return;
-        }
-        if (events.length > 12) {
-            refreshScheduleActiveView();
-            return;
-        }
-        let failed = false;
-        events.forEach((ev) => {
-            if (!rerenderScheduleSessionBlockFromState(ev)) failed = true;
-        });
-        if (failed) refreshScheduleActiveView();
     }
 
     async function fetchScheduleViewerSessionRefresh({ personIds = [], sessionRefs = [] } = {}) {
@@ -3014,14 +2885,9 @@
 
     async function reloadLoadedSchedulePersons(options = {}) {
         const silent = options.silent !== false;
-        const personIds = listLoadedSchedulePersonIds();
-        if (!personIds.length) return;
-        await syncScheduleHolidayDates();
-        await Promise.all(personIds.map(async (personId) => {
-            const person = scheduleState.persons.find((row) => row.id === personId)
-                || { id: personId, name: personId };
-            await loadSchedulePerson(person, { silent });
-        }));
+        const loaded = new Set(listLoadedSchedulePersonIds());
+        await forSchedulePeople(scheduleState.persons.filter(person => loaded.has(person.id)),
+            person => loadSchedulePerson(person, { silent }));
     }
 
     function resolveScheduleWorkspacePersonIds(affectedPersonIds = []) {
@@ -3039,17 +2905,18 @@
         ])];
     }
 
-    async function reloadScheduleWorkspacePersons(personIds = [], { silent = true } = {}) {
-        const targets = [...new Set(
-            (Array.isArray(personIds) ? personIds : [])
-                .map((id) => String(id || '').trim())
-                .filter(Boolean)
-        )];
-        await Promise.all(targets.map(async (personId) => {
-            const person = scheduleState.persons.find((row) => row.id === personId)
-                || { id: personId, name: personId };
-            await loadSchedulePerson(person, { silent });
-        }));
+    function canPatchScheduleEvents(person, refs, events) {
+        const existing = scheduleState.eventsByPersonId[person.id] || [];
+        if (scheduleState.errorByPersonId[person.id] || !loadedScheduleMatchesSelection(person.id) || !Array.isArray(events)) return false;
+        return refs.every(ref => {
+            const matches = event => event?.eventType === 'class_session'
+                && event.classId === ref.classId && event.sessionId === ref.sessionId;
+            const next = events.find(matches);
+            // Moves, newly visible classes and changes to report markers require a complete rebuild.
+            return next && (!ref.date || ref.date === next.date)
+                && existing.some(event => matches(event) && event.date === next.date)
+                && !existing.some(event => event?.classId === ref.classId && event.eventType === 'report_task');
+        });
     }
 
     async function applyScheduleSessionChangesInView({
@@ -3074,40 +2941,40 @@
                 .filter(Boolean)
                 .filter((id) => scheduleState.persons.some((person) => person.id === id));
             const personIds = resolveScheduleWorkspacePersonIds(affectedPersonIds);
-            const touched = removeClassSessionsAcrossLoadedPersons(removedRows);
-            let mergedEventCount = 0;
-            if (removedRows.length > 0 && personIds.length > 0) {
-                refreshScheduleActiveView();
-                await reloadLoadedSchedulePersons({ silent: true });
-                personIds.forEach((personId) => touched.add(personId));
-            } else if (upsertRows.length && personIds.length) {
+            const reload = new Set(removedRows.length ? personIds : workspaceAffectedIds);
+            const partial = upsertRows.length ? personIds.filter(id => !reload.has(id)) : [];
+            const patched = [];
+            if (partial.length) {
+                const reads = new Map(scheduleState.persons.filter(person => partial.includes(person.id))
+                    .map(person => [person.id, beginScheduleRead(person, 'patch')]));
+                let updates = [];
                 try {
-                    const refresh = await fetchScheduleViewerSessionRefresh({ personIds, sessionRefs: upsertRows });
-                    const updates = Array.isArray(refresh.updates) ? refresh.updates : [];
-                    updates.forEach((row) => {
-                        const pid = String(row?.personId || '').trim();
-                        if (!pid) return;
-                        const events = Array.isArray(row.events) ? row.events : [];
-                        mergedEventCount += events.length;
-                        if (upsertClassSessionEventsInState(pid, events)) touched.add(pid);
-                        const fp = String(row?.fingerprint || '').trim();
-                        if (fp) scheduleState.scheduleFingerprintByPersonId[pid] = fp;
-                    });
-                } catch (_) { /* fall through to reload when patch refresh fails */ }
-                if (mergedEventCount === 0) {
-                    await reloadLoadedSchedulePersons({ silent: true });
-                    personIds.forEach((personId) => touched.add(personId));
+                    const result = await fetchScheduleViewerSessionRefresh({ personIds: partial, sessionRefs: upsertRows });
+                    if (Array.isArray(result.updates)) updates = result.updates;
+                } catch (_) { /* reload each unresolved person below */ }
+                for (const id of partial) {
+                    if (!reads.get(id)?.current()) continue;
+                    const person = scheduleState.persons.find(row => row.id === id);
+                    const events = updates.find(row => row?.personId === id)?.events;
+                    if (scheduleState.loadingPersons.has(id) || !canPatchScheduleEvents(person, upsertRows, events)
+                        || !upsertClassSessionEventsInState(id, events)) {
+                        reload.add(id);
+                    } else {
+                        patched.push(person);
+                    }
                 }
             }
-            if (workspaceAffectedIds.length) {
-                await reloadScheduleWorkspacePersons(workspaceAffectedIds, { silent: true });
-                workspaceAffectedIds.forEach((personId) => touched.add(personId));
-            }
-            if (removedRows.length || upsertRows.length || touched.size) {
-                refreshScheduleActiveView();
-            }
-            const tasks = [...touched].map((personId) => acknowledgeLocalScheduleMutation({ id: personId }));
-            await Promise.all(tasks);
+            if (patched.includes(activeSchedulePerson())) refreshScheduleActiveView();
+            // Partial responses describe only the requested sessions, never the entire date range.
+            await forSchedulePeople(scheduleState.persons.filter(person => reload.has(person.id) || patched.includes(person)),
+                async person => {
+                    if (reload.has(person.id)) {
+                        if (!await loadSchedulePerson(person, { silent: true })) return;
+                        await acknowledgeLocalScheduleMutation(person, scheduleState.scheduleFingerprintByPersonId[person.id]);
+                    } else {
+                        await acknowledgeLocalScheduleMutation(person);
+                    }
+                });
         } finally {
             if (loadingToken != null && typeof window.hideLoading === 'function') {
                 window.hideLoading(loadingToken);
@@ -4966,11 +4833,6 @@
         };
     }
 
-    function bulkSelectRangeEndForProvisionalLoad(anchorDate, criteria) {
-        if (criteria.selectionMode === 'date') return normalizeBulkSelectIsoDate(criteria.stopDate);
-        return bulkSelectCountModeHorizonEnd(anchorDate);
-    }
-
     function scheduleViewRangeCoversIsoSpan(startDate, endDate) {
         const start = normalizeBulkSelectIsoDate(startDate);
         const end = normalizeBulkSelectIsoDate(endDate);
@@ -5761,25 +5623,6 @@
             });
     }
 
-    function collectSavedClassSessionsForClassInLoadedRange(classId) {
-        const person = activeSchedulePerson();
-        const cid = String(classId || '').trim();
-        if (!person?.id || !cid) return [];
-        const range = getScheduleRange();
-        const rangeStart = normalizeBulkSelectIsoDate(range.startDate);
-        const rangeEnd = normalizeBulkSelectIsoDate(range.endDate);
-        return getScheduleEventsForPerson(person.id)
-            .filter((ev) => isClassSessionScheduleEvent(ev) && ev?.isDraft !== true)
-            .filter((ev) => String(ev?.classId || '').trim() === cid)
-            .filter((ev) => {
-                const date = normalizeBulkSelectIsoDate(ev?.date);
-                if (!date) return false;
-                if (rangeStart && compareBulkSelectIsoDates(date, rangeStart) < 0) return false;
-                if (rangeEnd && compareBulkSelectIsoDates(date, rangeEnd) > 0) return false;
-                return true;
-            });
-    }
-
     function getSelectedSavedClassSessionEvents() {
         const person = activeSchedulePerson();
         if (!person?.id) return [];
@@ -6492,10 +6335,6 @@
         }
     }
 
-    function isSavedSessionBulkContextMenu(event) {
-        return isSavedSessionMultiSelectContextMenu(event);
-    }
-
     function hasScheduleWorkspaceToSave() {
         const range = getScheduleRange();
         const hasRange = Boolean(range.startDate && range.endDate);
@@ -6699,10 +6538,6 @@
         });
     }
 
-    function updateScheduleSelectedSessionControls() {
-        updateScheduleSelectionControls();
-    }
-
     function updateScheduleDraftSelectedControls() {
         updateScheduleSelectionControls();
     }
@@ -6712,12 +6547,6 @@
         if (!person?.id) return;
         scheduleState.selectedSessionKeysByPersonId[person.id] = new Set();
         scheduleState.selectedDraftSessionIdsByPersonId[person.id] = new Set();
-        refreshScheduleActiveView();
-    }
-
-    function clearActiveScheduleSessionSelection() {
-        const person = activeSchedulePerson();
-        if (person?.id) scheduleState.selectedSessionKeysByPersonId[person.id] = new Set();
         refreshScheduleActiveView();
     }
 
@@ -6839,6 +6668,9 @@
     }
 
     function removeSchedulePerson(id) {
+        cancelScheduleReads(id);
+        delete scheduleState.activeClassesByPersonId[id];
+        delete scheduleState.editReadyDurationMsByPersonId[id];
         scheduleState.persons = scheduleState.persons.filter((person) => person.id !== id);
         delete scheduleState.eventsByPersonId[id];
         delete scheduleState.statusMetaByPersonId[id];
@@ -6857,6 +6689,10 @@
     }
 
     function clearLoadedSchedules() {
+        for (const id of scheduleReads.keys()) cancelScheduleReads(id);
+        scheduleState.sessionManagementLoadedByPersonId.clear();
+        scheduleState.managementErrors.clear();
+        scheduleState.editReadyDurationMsByPersonId = {};
         scheduleState.eventsByPersonId = {};
         scheduleState.statusMetaByPersonId = {};
         scheduleState.errorByPersonId = {};
@@ -6918,7 +6754,7 @@
     function isScheduleRemoteUpdatePromptBlocked() {
         if (isScheduleDraftWorkActive()) return true;
         if (scheduleState.remoteUpdateModalOpen) return true;
-        if (scheduleState.loadingPersonId) return true;
+        if (scheduleState.loadingPersons.has(scheduleState.activePersonId)) return true;
         if (document.querySelector('.modal.show')) return true;
         const loadingEl = document.getElementById('globalLoadingModal');
         if (loadingEl?.classList.contains('is-visible')) return true;
@@ -6934,10 +6770,13 @@
 
     async function acknowledgeLocalScheduleMutation(person, fingerprintOverride = '') {
         if (!person?.id) return;
+        person = scheduleState.persons.find(row => row.id === person.id);
+        if (!person) return;
+        const read = beginScheduleRead(person, 'version');
         const override = String(fingerprintOverride || '').trim();
         if (override) {
             scheduleState.scheduleFingerprintByPersonId[person.id] = override;
-            clearRemoteUpdatePending();
+            if (person.id === scheduleState.activePersonId) clearRemoteUpdatePending();
             scheduleState.localMutationGraceUntil = Date.now() + 15000;
             return;
         }
@@ -6946,20 +6785,22 @@
         try {
             const params = buildScheduleVersionQuery(person);
             const res = await fetch(`/school/schedules/api/person-schedule-version?${params.toString()}`, {
+                signal: read.signal,
                 cache: 'no-store',
                 headers: { 'X-AJAX-Request': 'true', Accept: 'application/json' },
                 credentials: 'same-origin'
             });
             const result = await res.json().catch(() => ({}));
+            if (!read.current()) return;
             if (!res.ok || result.status !== 'success') return;
             const nextFingerprint = String(result.fingerprint || '').trim();
             if (nextFingerprint) {
                 scheduleState.scheduleFingerprintByPersonId[person.id] = nextFingerprint;
             }
-            clearRemoteUpdatePending();
+            if (person.id === scheduleState.activePersonId) clearRemoteUpdatePending();
             scheduleState.localMutationGraceUntil = Date.now() + 15000;
         } catch (error) {
-            console.warn('Schedule fingerprint sync failed', error);
+            if (read.current()) console.warn('Schedule fingerprint sync failed', error);
         }
     }
 
@@ -7063,7 +6904,7 @@
 
     async function pollScheduleVersionForActivePerson() {
         if (document.visibilityState !== 'visible') return;
-        if (scheduleState.schedulePollInFlight) return;
+        if (scheduleState.schedulePollInFlight?.current()) return;
         if (!isScheduleAutoChangeDetectorEnabled()) return;
         if (isScheduleRemoteUpdatePromptBlocked()) return;
         const person = activeSchedulePerson();
@@ -7071,16 +6912,20 @@
         const range = getSchedulePersonFetchRange();
         if (!range.startDate || !range.endDate) return;
         if (!scheduleState.loadedPersonIds.has(person.id)) return;
-        if (scheduleState.errorByPersonId[person.id]) return;
+        if (scheduleState.errorByPersonId[person.id] || !loadedScheduleMatchesSelection(person.id)) return;
 
-        scheduleState.schedulePollInFlight = true;
+        const read = beginScheduleRead(person, 'version');
+        scheduleState.schedulePollInFlight = read;
         try {
             const params = buildScheduleVersionQuery(person);
             const res = await fetch(`/school/schedules/api/person-schedule-version?${params.toString()}`, {
+                signal: read.signal,
                 headers: { 'X-AJAX-Request': 'true', Accept: 'application/json' },
                 credentials: 'same-origin'
             });
             const result = await res.json().catch(() => ({}));
+            if (!read.current() || activeSchedulePerson() !== person || !isScheduleAutoChangeDetectorEnabled()
+                || document.visibilityState !== 'visible') return;
             if (!res.ok || result.status !== 'success') return;
             const nextFingerprint = String(result.fingerprint || '').trim();
             if (!nextFingerprint) return;
@@ -7090,20 +6935,14 @@
                 return;
             }
             if (nextFingerprint === currentFingerprint) return;
-            if (isScheduleDraftWorkActive()) {
-                scheduleState.scheduleFingerprintByPersonId[person.id] = nextFingerprint;
-                return;
-            }
-            if (Number(scheduleState.localMutationGraceUntil || 0) > Date.now()) {
-                scheduleState.scheduleFingerprintByPersonId[person.id] = nextFingerprint;
-                return;
-            }
+            // Recheck after the draft/grace period. A remote change is not an acknowledgement.
+            if (isScheduleDraftWorkActive() || Number(scheduleState.localMutationGraceUntil || 0) > Date.now()) return;
             if (isScheduleRemoteUpdatePromptBlocked()) return;
             markRemoteUpdatePending(nextFingerprint);
         } catch (error) {
-            console.warn('Schedule version poll failed', error);
+            if (read.current()) console.warn('Schedule version poll failed', error);
         } finally {
-            scheduleState.schedulePollInFlight = false;
+            if (scheduleState.schedulePollInFlight === read) scheduleState.schedulePollInFlight = null;
         }
     }
 
@@ -7375,10 +7214,6 @@
     }
     if (scheduleState.horizontalSliderUserAdjusted && scheduleState.viewMode === 'timeline' && !isAdminHorizontalFortnightCompactMode('timeline')) {
         applyScheduleDayWidth(readScheduleHorizontalSliderWidth(), { mode: 'timeline' });
-    }
-
-    function readScheduleDayWidth() {
-        return readScheduleSliderValueForMode();
     }
 
     function saveScheduleDayWidth(width) {
@@ -7828,12 +7663,16 @@
     }
 
     function scheduleWeekGridLayoutAfterRender(mode) {
+        const pending = scheduleState.pendingLoadTiming;
+        const person = activeSchedulePerson();
         requestAnimationFrame(() => {
             requestAnimationFrame(() => {
+                if (person !== activeSchedulePerson()) return;
                 applyScheduleWeekGridLayout(mode);
                 syncScheduleAdminWeekRailVisibility();
-                const pendingPersonId = scheduleState.pendingLoadTiming?.personId;
-                if (pendingPersonId) finalizeScheduleLoadTimingAfterRender(pendingPersonId);
+                if (pending && scheduleState.pendingLoadTiming === pending) {
+                    finalizeScheduleLoadTimingAfterRender(pending.personId);
+                }
                 if (!scheduleState.focusStagedSessionOnNextLayout || !activePersonHasDraftStagedSessions()) return;
                 scheduleState.focusStagedSessionOnNextLayout = false;
                 const date = scheduleState.pendingStagedScrollDate || getFirstDraftStagedSessionDate(person?.id);
@@ -7871,8 +7710,11 @@
     }
 
     function scheduleLoadTimingAfterPaint(personId) {
+        const pending = scheduleState.pendingLoadTiming;
         requestAnimationFrame(() => {
-            requestAnimationFrame(() => finalizeScheduleLoadTimingAfterRender(personId));
+            requestAnimationFrame(() => {
+                if (pending && scheduleState.pendingLoadTiming === pending) finalizeScheduleLoadTimingAfterRender(personId);
+            });
         });
     }
 
@@ -7881,7 +7723,7 @@
         if (!person) return '';
         const pending = scheduleState.pendingLoadTiming;
         if (pending?.personId === person.id) {
-            const phaseLabel = scheduleState.loadingPersonId === person.id ? 'Loading…' : 'Rendering…';
+            const phaseLabel = scheduleState.loadingPersons.has(person.id) ? 'Loading…' : 'Rendering…';
             const title = 'Measuring time from schedule fetch to rendered calendar';
             return `<span class="schedule-load-duration-chip schedule-load-duration-chip--chip-row is-active" title="${escapeHtml(title)}" aria-live="polite"><i class="bi bi-stopwatch" aria-hidden="true"></i><span>${escapeHtml(phaseLabel)}</span></span>`;
         }
@@ -8008,6 +7850,7 @@
                 syncScheduleOnScreenManageRailButton();
                 const person = activeSchedulePerson();
                 if (enablingManage && person) {
+                    if (scheduleState.loadingPersons.has(person.id)) return;
                     const scheduleAlreadyLoaded = scheduleState.loadedPersonIds.has(person.id)
                         && Array.isArray(scheduleState.eventsByPersonId[person.id]);
                     if (scheduleAlreadyLoaded) {
@@ -8016,6 +7859,8 @@
                         void loadSchedulePerson(person, { showProgressModal: true });
                     }
                 } else {
+                    for (const id of scheduleReads.keys()) cancelScheduleReads(id, 'flags');
+                    scheduleState.managementErrors.clear();
                     scheduleState.sessionManagementLoadedByPersonId.clear();
                     refreshScheduleActiveView();
                 }
@@ -8467,10 +8312,6 @@
         return resolveScheduleViewMode(mode);
     }
 
-    function buildScheduleLoadedAtChipHtml() {
-        return buildScheduleLoadStatusChipsHtml();
-    }
-
     function buildScheduleLoadStatusChipsHtml() {
         const person = activeSchedulePerson();
         if (!person) return '';
@@ -8483,7 +8324,7 @@
     function buildScheduleLoadedAtRefreshChipHtml() {
         const person = activeSchedulePerson();
         if (!person) return '';
-        if (scheduleState.loadingPersonId === person.id) return '';
+        if (scheduleState.loadingPersons.has(person.id)) return '';
         if (!scheduleState.loadedPersonIds.has(person.id)) return '';
         if (scheduleState.errorByPersonId[person.id]) return '';
         const loadedAt = scheduleState.lastLoadedAtByPersonId[person.id];
@@ -9055,6 +8896,15 @@
         updateRoleOptionsForActivePerson();
         const container = document.getElementById('visualDisplayArea');
         if (!container) return;
+        document.getElementById('scheduleRulesWarning')?.remove();
+        if (person && scheduleState.managementErrors.has(person.id)) {
+            const warning = document.createElement('div');
+            warning.id = 'scheduleRulesWarning';
+            warning.className = 'alert alert-warning py-2';
+            warning.setAttribute('role', 'alert');
+            warning.textContent = 'Session edit rules could not be loaded. Turn on-screen manage off and on to retry.';
+            container.before(warning);
+        }
         if (!person) {
             document.getElementById('scheduleContainer')?.classList.add('d-none');
             document.getElementById('legendContainer').innerHTML = '';
@@ -9064,7 +8914,7 @@
             return;
         }
         document.getElementById('scheduleContainer')?.classList.remove('d-none');
-        if (scheduleState.loadingPersonId === person.id) {
+        if (scheduleState.loadingPersons.has(person.id)) {
             renderScheduleControls(normalizedScheduleViewMode());
             refreshScheduleSummary([]);
             setSchedulePrintEnabled(false);
@@ -9154,12 +9004,20 @@
             if (!event?.classId || !event?.sessionId) return;
             const policy = byKey.get(`${event.classId}::${event.sessionId}`);
             if (policy) event.sessionManagement = policy;
+            else delete event.sessionManagement;
         });
     }
 
     async function fetchSessionManagementFlagsForPerson(person, options = {}) {
         if (!person?.id) return false;
-        const range = getScheduleRange();
+        if (!isScheduleOnScreenManageEnabled()) return false;
+        if (!loadedScheduleMatchesSelection(person.id)) return loadSchedulePerson(person, options);
+        const startedAt = options.startedAt ?? performance.now();
+        const read = beginScheduleRead(person, 'flags');
+        delete scheduleState.editReadyDurationMsByPersonId[person.id];
+        const range = read.range;
+        scheduleState.sessionManagementLoadedByPersonId.delete(person.id);
+        scheduleState.managementErrors.delete(person.id);
         if (!range.startDate || !range.endDate) return false;
         const role = person.id === scheduleState.activePersonId
             ? String(selectedScheduleRole() || person.selectedRole || '').trim()
@@ -9184,7 +9042,7 @@
             });
         }
         const bumpManageLoadProgress = (progress, operation) => {
-            if (!loadingToken || typeof window.updateLoading !== 'function') return;
+            if (!read.current() || !loadingToken || typeof window.updateLoading !== 'function') return;
             window.updateLoading({ progress, operation });
         };
         const startManageLoadProgressPulse = (startProgress = 36, capProgress = 78) => {
@@ -9207,31 +9065,35 @@
             });
             if (role) params.set('role', role);
             const res = await fetch(`${SCHEDULE_PERSON_SESSION_MANAGEMENT_API}?${params.toString()}`, {
+                signal: read.signal,
                 cache: 'no-store',
                 headers: { 'X-AJAX-Request': 'true', Accept: 'application/json' },
                 credentials: 'same-origin'
             });
             stopManageLoadProgressPulse();
             const result = await res.json();
-            if (!res.ok || result.status !== 'success') {
+            if (!read.current() || !isScheduleOnScreenManageEnabled()) return false;
+            if (!res.ok || result.status !== 'success' || !Array.isArray(result.flags)) {
                 throw new Error(result.message || 'Unable to load session edit rules.');
             }
+            if (result.selectedRole && role && result.selectedRole !== role) throw new Error('Schedule role changed.');
             bumpManageLoadProgress(85, 'Applying edit rules');
             mergeSessionManagementFlagsIntoPersonEvents(person.id, result.flags);
             if (Array.isArray(result.availableRoles)) person.availableRoles = result.availableRoles;
-            if (result.selectedRole) person.selectedRole = result.selectedRole;
+            if (result.selectedRole) read.acceptRole(result.selectedRole);
             scheduleState.sessionManagementLoadedByPersonId.add(person.id);
+            scheduleState.editReadyDurationMsByPersonId[person.id] = Math.round(performance.now() - startedAt);
             bumpManageLoadProgress(95, 'Rendering');
             return true;
         } catch (error) {
-            scheduleState.errorByPersonId[person.id] = error.message || 'Unable to load session edit rules.';
+            if (read.current()) scheduleState.managementErrors.set(person.id, true);
             return false;
         } finally {
             stopManageLoadProgressPulse();
             if (ownsLoadingToken && typeof window.hideLoading === 'function') {
                 window.hideLoading(loadingToken);
             }
-            if (person.id === scheduleState.activePersonId) {
+            if (read.current() && !options.fromFullLoad && person.id === scheduleState.activePersonId) {
                 refreshScheduleActiveView();
             }
         }
@@ -9239,6 +9101,7 @@
 
     async function fetchPersonScheduleEventsForRange(person, { startDate, endDate, updatePageDateRange = false, refreshMainView = false } = {}) {
         if (!person?.id) return false;
+        person = scheduleState.persons.find(row => row.id === person.id) || person;
         const sliceStart = normalizeBulkSelectIsoDate(startDate);
         const sliceEnd = normalizeBulkSelectIsoDate(endDate);
         if (!sliceStart || !sliceEnd || compareBulkSelectIsoDates(sliceEnd, sliceStart) < 0) return false;
@@ -9246,6 +9109,7 @@
             ? String(selectedScheduleRole() || person.selectedRole || '').trim()
             : String(person.selectedRole || '').trim();
         person.selectedRole = role;
+        const read = beginScheduleRead(person, 'slice');
         const params = new URLSearchParams({
             personId: person.id,
             startDate: sliceStart,
@@ -9253,16 +9117,24 @@
             enrichment: 'minimal'
         });
         if (role) params.set('role', role);
-        const res = await fetch(`/school/schedules/api/person-schedule?${params.toString()}`, {
-            cache: 'no-store',
-            headers: { 'X-AJAX-Request': 'true', Accept: 'application/json' },
-            credentials: 'same-origin'
-        });
-        const result = await res.json();
-        const guarded = typeof window.applyGuardedApiResult === 'function'
-            ? await window.applyGuardedApiResult(result, { busyTitle: 'Schedule Load In Progress', replayTitle: 'Schedule Already Loaded' })
-            : { stop: false };
-        if (guarded.stop) return false;
+        let res, result;
+        try {
+            res = await fetch(`/school/schedules/api/person-schedule?${params.toString()}`, {
+                signal: read.signal,
+                cache: 'no-store',
+                headers: { 'X-AJAX-Request': 'true', Accept: 'application/json' },
+                credentials: 'same-origin'
+            });
+            result = await res.json();
+            if (!read.current()) return false;
+            const guarded = typeof window.applyGuardedApiResult === 'function'
+                ? await window.applyGuardedApiResult(result, { busyTitle: 'Schedule Load In Progress', replayTitle: 'Schedule Already Loaded' })
+                : { stop: false };
+            if (!read.current() || guarded.stop) return false;
+        } catch (error) {
+            if (!read.current()) return false;
+            throw error;
+        }
         if (!res.ok || result.status !== 'success') {
             throw new Error(result.message || 'Unable to load schedule.');
         }
@@ -9290,19 +9162,20 @@
             ? 'Load all schedules'
             : 'Load schedule';
         if (!(await ensureScheduleToolbarDatesValidForLoad(loadTitle))) return false;
-        const range = getScheduleRange();
-        const role = person.id === scheduleState.activePersonId ? String(selectedScheduleRole() || person.selectedRole || '').trim() : String(person.selectedRole || '').trim();
-        person.selectedRole = role;
-        scheduleState.loadingPersonId = person.id;
-        resetScheduleActiveClassFilter();
-        refreshScheduleActiveView();
+        if (!scheduleState.persons.includes(person)) return false;
+        const startedAt = performance.now();
         const isActivePerson = person.id === scheduleState.activePersonId;
-        const requestSessionManagement = (
-            isActivePerson
-            && (canDragCreateSessions || canDeleteClassSessions || canAssignSessionReports)
-            && typeof isScheduleOnScreenManageEnabled === 'function'
-            && isScheduleOnScreenManageEnabled()
-        );
+        if (isActivePerson) syncResponsiveAdminScheduleRange();
+        const role = String((isActivePerson && selectedScheduleRole()) || person.selectedRole || '').trim();
+        person.selectedRole = role;
+        const read = beginScheduleRead(person, 'load');
+        const fetchRange = read.range;
+        scheduleState.loadingPersons.add(person.id);
+        if (isActivePerson) {
+            scheduleState.pendingLoadTiming = { personId: person.id, startedAt };
+            resetScheduleActiveClassFilter();
+            refreshScheduleActiveView();
+        } else renderSchedulePersonTabs();
         let loadingToken = null;
         if (showProgressModal && typeof window.showLoading === 'function') {
             const personLabel = String(person.name || person.id || '').trim() || 'selected person';
@@ -9313,34 +9186,33 @@
                 progress: 5
             });
         } else if (!silent && typeof window.showLoading === 'function') {
-            window.showLoading(`Loading schedule for ${person.name || person.id}...`);
+            loadingToken = window.showLoading(`Loading schedule for ${person.name || person.id}...`);
         }
         try {
-            await syncScheduleHolidayDates();
-            scheduleState.pendingLoadTiming = { personId: person.id, startedAt: performance.now() };
-            if (person.id === scheduleState.activePersonId) {
-                renderScheduleControls(normalizedScheduleViewMode());
-            }
-            const fetchRange = getSchedulePersonFetchRange();
+            const holidays = syncScheduleHolidayDates();
             const params = new URLSearchParams({ personId: person.id, startDate: fetchRange.startDate, endDate: fetchRange.endDate });
             if (role) params.set('role', role);
             params.set('enrichment', 'minimal');
             const res = await fetch(`/school/schedules/api/person-schedule?${params.toString()}`, {
+                signal: read.signal,
                 cache: 'no-store',
                 headers: { 'X-AJAX-Request': 'true', Accept: 'application/json' },
                 credentials: 'same-origin'
             });
             const result = await res.json();
+            await holidays;
+            if (!read.current()) return false;
             const guarded = typeof window.applyGuardedApiResult === 'function'
                 ? await window.applyGuardedApiResult(result, { busyTitle: 'Schedule Load In Progress', replayTitle: 'Schedule Already Loaded' })
                 : { stop: false };
+            if (!read.current()) return false;
             if (guarded.stop) {
-                scheduleState.pendingLoadTiming = null;
+                if (scheduleState.pendingLoadTiming?.personId === person.id) scheduleState.pendingLoadTiming = null;
                 return false;
             }
             if (!res.ok || result.status !== 'success') throw new Error(result.message || 'Unable to load schedule.');
             if (Array.isArray(result.availableRoles)) person.availableRoles = result.availableRoles;
-            person.selectedRole = result.selectedRole || role;
+            read.acceptRole(result.selectedRole || role);
             scheduleState.eventsByPersonId[person.id] = Array.isArray(result.events) ? result.events : [];
             scheduleState.statusMetaByPersonId[person.id] = Array.isArray(result.statusMeta) ? result.statusMeta : [];
             scheduleState.activeClassesByPersonId[person.id] = Array.isArray(result.activeClasses) ? result.activeClasses : [];
@@ -9354,16 +9226,24 @@
             scheduleState.staleAfterHidden = false;
             const fingerprint = String(result.fingerprint || '').trim();
             if (fingerprint) scheduleState.scheduleFingerprintByPersonId[person.id] = fingerprint;
+            else delete scheduleState.scheduleFingerprintByPersonId[person.id];
             scheduleState.sessionManagementLoadedByPersonId.delete(person.id);
-            if (requestSessionManagement) {
-                await fetchSessionManagementFlagsForPerson(person, { loadingToken });
+            if (person.id === scheduleState.activePersonId && isScheduleOnScreenManageEnabled()) {
+                scheduleState.loadingPersons.delete(person.id);
+                refreshScheduleActiveView();
+                await fetchSessionManagementFlagsForPerson(person, { loadingToken, startedAt, fromFullLoad: true });
             }
-            clearRemoteUpdatePending();
+            if (!read.current()) return false;
+            if (person.id === scheduleState.activePersonId) clearRemoteUpdatePending();
             if (person.id === scheduleState.activePersonId) startScheduleAutoRefresh();
             return true;
         } catch (error) {
+            if (!read.current()) return false;
             scheduleState.eventsByPersonId[person.id] = [];
             scheduleState.statusMetaByPersonId[person.id] = [];
+            scheduleState.activeClassesByPersonId[person.id] = [];
+            if (person.id === scheduleState.activePersonId) scheduleState.activeClasses = [];
+            delete scheduleState.scheduleFingerprintByPersonId[person.id];
             scheduleState.errorByPersonId[person.id] = error.message || 'Unable to load schedule.';
             scheduleState.loadedPersonIds.add(person.id);
             if (person.id === scheduleState.activePersonId) stopScheduleAutoRefresh();
@@ -9371,26 +9251,33 @@
         } finally {
             const loadedPersonId = person.id;
             const activeOnComplete = loadedPersonId === scheduleState.activePersonId;
-            scheduleState.loadingPersonId = '';
-            if (showProgressModal && loadingToken && typeof window.hideLoading === 'function') {
-                window.hideLoading(loadingToken);
-            } else if (!silent && typeof window.hideLoading === 'function') {
-                window.hideLoading({ force: true });
+            if (loadingToken && typeof window.hideLoading === 'function') window.hideLoading(loadingToken);
+            if (read.current()) finishScheduleLoad(person, activeOnComplete);
+            else if (read.owns()) {
+                scheduleState.loadingPersons.delete(person.id);
+                if (scheduleState.pendingLoadTiming?.personId === person.id) scheduleState.pendingLoadTiming = null;
+                if (activeOnComplete) refreshScheduleActiveView();
             }
-            refreshScheduleActiveView();
-            if (scheduleState.pendingLoadTiming?.personId === loadedPersonId) {
-                if (!activeOnComplete) {
-                    completeScheduleLoadTiming(loadedPersonId, { phase: 'data-only' });
-                } else {
-                    const mode = normalizedScheduleViewMode();
-                    const weekGridMode = mode === 'verticalTimeline' || mode === 'timeline';
-                    if (!weekGridMode) {
-                        scheduleLoadTimingAfterPaint(loadedPersonId);
-                    }
+        }
+    }
+
+    function finishScheduleLoad(person, activeOnComplete) {
+        const loadedPersonId = person.id;
+        scheduleState.loadingPersons.delete(person.id);
+        if (activeOnComplete) refreshScheduleActiveView();
+        else renderSchedulePersonTabs();
+        if (scheduleState.pendingLoadTiming?.personId === loadedPersonId) {
+            if (!activeOnComplete) {
+                completeScheduleLoadTiming(loadedPersonId, { phase: 'data-only' });
+            } else {
+                const mode = normalizedScheduleViewMode();
+                const weekGridMode = mode === 'verticalTimeline' || mode === 'timeline';
+                if (!weekGridMode) {
+                    scheduleLoadTimingAfterPaint(loadedPersonId);
                 }
             }
-            if (scheduleState.remoteUpdatePending) void promptScheduleRemoteUpdateIfNeeded();
         }
+        if (scheduleState.remoteUpdatePending) void promptScheduleRemoteUpdateIfNeeded();
     }
 
     async function reloadActiveScheduleForViewRange(options = {}) {
@@ -9433,22 +9320,23 @@
         if (scheduleState.persons.length <= 1) return;
         if (!(await confirmDiscardPendingDraftsIfNeeded('Load all selected schedules'))) return;
         if (!(await ensureScheduleToolbarDatesValidForLoad('Load all schedules'))) return;
-        for (const person of scheduleState.persons) {
-            // eslint-disable-next-line no-await-in-loop
-            await loadSchedulePerson(person, { loadAllContext: true });
-        }
+        await forSchedulePeople(scheduleState.persons, person => loadSchedulePerson(person, {
+            loadAllContext: true, silent: person.id !== scheduleState.activePersonId
+        }));
     }
 
-    function applyScheduleRange(range) {
-        const shortcuts = global.SchoolDateRangeShortcuts;
-        if (!shortcuts) return;
-        const payload = shortcuts.datesFromRangeToken(range);
-        shortcuts.setActiveMenuOption(document.getElementById('scheduleDateRangeMenu'), payload.token);
-        if (!payload.startDate || !payload.endDate) return;
-        setDateRangeFromIso(payload.startDate, payload.endDate);
-        resetScheduleActiveClassFilter();
-        clearLoadedSchedules();
-        refreshScheduleViewWithHolidays();
+    async function forSchedulePeople(people, run) {
+        const queue = [...people];
+        const initialRange = getSchedulePersonFetchRange();
+        async function worker() {
+            while (queue.length) {
+                const range = getSchedulePersonFetchRange();
+                if (range.startDate !== initialRange.startDate || range.endDate !== initialRange.endDate) break;
+                const person = queue.shift();
+                if (scheduleState.persons.includes(person)) await run(person);
+            }
+        }
+        await Promise.all([worker(), worker(), worker()]);
     }
 
     function bindScheduleDateRangeShortcuts() {
@@ -9587,6 +9475,7 @@ if (canLoadAllSchedules) {
             return;
         }
         if (!person) return;
+        cancelScheduleReads(person.id);
         person.selectedRole = selectedScheduleRole();
         delete scheduleState.eventsByPersonId[person.id];
         delete scheduleState.statusMetaByPersonId[person.id];
@@ -9644,7 +9533,7 @@ if (canLoadAllSchedules) {
             const pending = scheduleState.pendingLoadTiming;
             if (pending
                 && pending.personId !== scheduleState.activePersonId
-                && scheduleState.loadingPersonId !== pending.personId) {
+                && !scheduleState.loadingPersons.has(pending.personId)) {
                 abandonSchedulePendingLoadTiming('active-person-changed-before-finalize');
             }
             queueScheduleWorkspaceAutoPersist();
@@ -9659,6 +9548,10 @@ if (canLoadAllSchedules) {
         ) {
             const person = scheduleState.persons.find((row) => row.id === personId);
             if (person) {
+                if (scheduleState.loadingPersons.has(person.id)) {
+                    refreshScheduleActiveView();
+                    return;
+                }
                 const scheduleAlreadyLoaded = scheduleState.loadedPersonIds.has(person.id)
                     && Array.isArray(scheduleState.eventsByPersonId[person.id]);
                 if (scheduleAlreadyLoaded) {
@@ -9834,128 +9727,6 @@ if (canLoadAllSchedules) {
         saveScheduleViewMode(verticalButton ? 'verticalTimeline' : (dayButton ? 'timeline' : 'calendar'));
         refreshScheduleActiveView();
     });
-
-    function groupDayEventsByTimeSlot(dayEvents) {
-        const groups = [];
-        let index = 0;
-        while (index < dayEvents.length) {
-            const current = dayEvents[index];
-            const slotKey = `${String(current?.start || '').trim()}|${String(current?.end || '').trim()}`;
-            const group = [current];
-            let next = index + 1;
-            while (next < dayEvents.length) {
-                const candidate = dayEvents[next];
-                const candidateKey = `${String(candidate?.start || '').trim()}|${String(candidate?.end || '').trim()}`;
-                if (candidateKey !== slotKey) break;
-                group.push(candidate);
-                next += 1;
-            }
-            groups.push(group);
-            index = next;
-        }
-        return groups;
-    }
-
-    function renderSingleDayListEventRow(ev, { hideTime = false } = {}) {
-        const scd = window.ScheduleCompletionDisplay;
-        const leaveEvent = isLeaveEvent(ev);
-        const eventTitle = isClassSessionScheduleEvent(ev) || ev?.isDraft === true
-            ? getScheduleEventCardDisplayTitle(ev)
-            : getEventTitle(ev);
-        const scan = scd ? scd.resolveScheduleCompletionScan(ev, sessionStatusMetaMap) : null;
-        const rowClasses = scd
-            ? scd.buildScheduleRowClasses(scan, `event-row ${ev?.hasOverlap ? 'overlap' : ''}`)
-            : `event-row ${ev?.hasOverlap ? 'overlap' : ''} ${leaveEvent ? 'leave-event' : ''}`;
-        const selectedClass = buildScheduleSessionSelectedClass(ev);
-        const unselectableClass = buildScheduleSessionUnselectableClass(ev);
-        const mutedClass = buildScheduleClassFilterMutedClass(ev);
-        const selectionControl = buildScheduleSelectionControlHtml(ev);
-        const scanIcon = scd ? scd.buildScheduleScanIcon(scan) : '';
-        const statusBadge = scd
-            ? scd.buildScheduleStatusBadge(scan, formatStatusLabel(ev?.status), getStatusTagStyle(ev?.status))
-            : `<span class="session-status-tag" style="${getStatusTagStyle(ev?.status)}">${escapeHtml(formatStatusLabel(ev?.status))}</span>`;
-        const makeupBadge = scd ? scd.buildMakeupRequiredBadge(ev) : '';
-        const detailsUrl = String(ev?.detailsUrl || '').trim();
-        const caseBadge = buildSessionCaseBadgeHtml(ev?.caseSummary);
-        const coTeacherBadges = buildScheduleCoTeacherBadgesHtml(ev, { inline: true });
-        const openButton = detailsUrl
-            ? `<a class="btn btn-sm btn-outline-primary event-open" href="${escapeHtml(detailsUrl)}" target="_blank" rel="noopener">Open</a>`
-            : `<span class="text-muted small">No details</span>`;
-        const timeCell = hideTime
-            ? ''
-            : `<div class="event-time">${escapeHtml(formatScheduleClockRange(ev?.start, ev?.end))}</div>`;
-        return `
-            <div class="${rowClasses}${selectedClass}${unselectableClass}${mutedClass}" ${buildScheduleSessionContextDataAttrs(ev)}${scan?.rowStyle ? ` style="${scan.rowStyle}"` : ''}>
-                <div class="schedule-scan-cell">${selectionControl}${scanIcon}</div>
-                ${timeCell}
-                <div>
-                    <div class="event-main-title">${buildReportPriorityMarker(ev)}${escapeHtml(eventTitle)}</div>
-                    <div class="event-meta-line">
-                        <span class="badge ${leaveEvent ? 'bg-warning-subtle text-warning-emphasis border border-warning-subtle' : (String(ev?.role || '').toLowerCase() === 'student' ? 'bg-primary-subtle text-primary border' : 'bg-info-subtle text-info-emphasis border')}">${escapeHtml(leaveEvent ? 'Approved Leave' : (ev?.role || '-'))}</span>
-                        ${statusBadge}
-                        ${makeupBadge}
-                        ${coTeacherBadges}
-                        ${caseBadge}
-                        <span class="text-muted">${Number(ev?.duration || 0).toFixed(2)} h</span>
-                    </div>
-                    <div class="event-meta-line">${leaveEvent ? '<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">Leave request approved and reserved on schedule</span>' : buildLifecycleInline(ev)}</div>
-                </div>
-                <div class="event-actions">${openButton}</div>
-            </div>
-        `;
-    }
-
-    function renderSingleDayListView(eventsByDate, container) {
-        const scd = window.ScheduleCompletionDisplay;
-        container.innerHTML = '';
-        const dates = Object.keys(eventsByDate || {}).sort();
-        if (!dates.length) {
-            container.innerHTML = `<div class="alert alert-light text-center border py-4 text-muted">No schedule items found for this day.</div>`;
-            return;
-        }
-
-        let html = '<div class="single-day-list">';
-        dates.forEach((dateStr) => {
-            const dayEvents = (eventsByDate[dateStr] || []).slice().sort((a, b) => {
-                const aStart = timeToMinutes(a?.start);
-                const bStart = timeToMinutes(b?.start);
-                if (aStart !== bStart) return aStart - bStart;
-                return String(a?.className || '').localeCompare(String(b?.className || ''));
-            });
-            const hasConflict = dayEvents.some((ev) => ev?.hasOverlap);
-            const daySummary = scd ? scd.summarizeDayCompletion(dayEvents, sessionStatusMetaMap) : null;
-            const completionChip = scd && daySummary ? scd.buildDayCompletionChip(daySummary) : '';
-
-            html += `
-                <div class="day-card">
-                    <div class="day-card-header ${hasConflict ? 'conflict' : ''}">
-                        ${formatScheduleDayCardDateHtml(dateStr)}
-                        <span class="d-flex align-items-center gap-2 flex-wrap justify-content-end">
-                            ${completionChip}
-                            <span class="badge ${hasConflict ? 'bg-danger' : 'bg-primary'}">${dayEvents.length} item${dayEvents.length === 1 ? '' : 's'}</span>
-                        </span>
-                    </div>
-            `;
-
-            groupDayEventsByTimeSlot(dayEvents).forEach((group) => {
-                if (group.length > 1) {
-                    const slotLabel = formatScheduleClockRange(group[0]?.start, group[0]?.end);
-                    const groupSize = Math.min(4, group.length);
-                    html += `<div class="event-row-group event-row-group--${groupSize}"><div class="event-row-group-time">${escapeHtml(slotLabel)}</div>`;
-                    group.forEach((ev) => {
-                        html += renderSingleDayListEventRow(ev, { hideTime: true });
-                    });
-                    html += '</div>';
-                    return;
-                }
-                html += renderSingleDayListEventRow(group[0]);
-            });
-
-            html += '</div>';
-        });
-        html += '</div>';
-        container.innerHTML = html;
-    }
 
     function buildScheduleWeekGridRenderOptions(mode) {
         const container = document.getElementById('visualDisplayArea');
@@ -10828,45 +10599,6 @@ if (canLoadAllSchedules) {
             await loadActiveSchedulePerson();
         } else {
             refreshScheduleActiveView();
-        }
-    }
-
-    function syncScheduleViewbarStickyTop() {
-        const header = document.getElementById('main-header');
-        if (!header) return;
-        let topPx = Math.max(0, header.getBoundingClientRect().bottom);
-        const notice = document.querySelector('.notice-bar');
-        if (notice && !notice.classList.contains('hidden')) {
-            const noticeBottom = notice.getBoundingClientRect().bottom;
-            if (Number.isFinite(noticeBottom) && noticeBottom > topPx) {
-                topPx = noticeBottom;
-            }
-        }
-        document.documentElement.style.setProperty('--schedule-viewbar-sticky-top', `${topPx.toFixed(2)}px`);
-        syncScheduleAdminWeekRailStickyTop();
-    }
-
-    function bindScheduleViewbarStickyOffset() {
-        const header = document.getElementById('main-header');
-        if (!header) return;
-        let stickyRaf = 0;
-        const scheduleSync = () => {
-            if (stickyRaf) return;
-            stickyRaf = requestAnimationFrame(() => {
-                stickyRaf = 0;
-                syncScheduleViewbarStickyTop();
-            });
-        };
-        syncScheduleViewbarStickyTop();
-        window.addEventListener('resize', scheduleSync, { passive: true });
-        window.addEventListener('scroll', scheduleSync, { passive: true });
-        header.addEventListener('transitionend', scheduleSync);
-        document.getElementById('headerCompactToggle')?.addEventListener('click', scheduleSync);
-        if (typeof ResizeObserver === 'function') {
-            const observer = new ResizeObserver(scheduleSync);
-            observer.observe(header);
-            const notice = document.querySelector('.notice-bar');
-            if (notice) observer.observe(notice);
         }
     }
 

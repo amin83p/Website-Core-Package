@@ -122,7 +122,8 @@ test('schedule events expose co-teacher card metadata and viewer wires badges', 
   assert.match(viewer, /function applyClassSessionCoTeacherChangesInView/);
   assert.match(viewer, /function patchClassSessionCoTeachersInState/);
   assert.match(viewer, /function applyScheduleSessionChangesInView/);
-  assert.match(viewer, /function removeClassSessionsAcrossLoadedPersons/);
+  assert.match(viewer, /const reload = new Set\(removedRows.length \? personIds : workspaceAffectedIds\)/);
+  assert.match(viewer, /function canPatchScheduleEvents/);
   assert.match(viewer, /function upsertClassSessionEventsInState/);
   assert.match(viewer, /SCHEDULE_REFRESH_SESSIONS_API/);
 
@@ -177,9 +178,11 @@ test('Master Schedule Viewer uses date range menu instead of collapsible quick r
   for (const view of [adminView, selfView]) {
     assert.doesNotMatch(view, /scheduleFilterCollapse/);
     assert.doesNotMatch(view, /personScheduleQuickRangeChips/);
-    assert.match(view, /personScheduleStartDateWithShortcuts/);
+    assert.match(view, /btn_scheduleDateShortcuts/);
     assert.match(view, /personScheduleDateRangeShortcuts/);
   }
+  assert.match(adminView, /personScheduleStartDateWithShortcuts/);
+  assert.match(selfView, /personSchedulePersonalDateToolbar/);
   assert.match(startShortcutsPartial, /'btn_scheduleDateShortcuts'/);
   assert.match(shortcutsPartial, /'scheduleDateRangeMenu'/);
   for (const token of rangeTokens) {
@@ -199,7 +202,7 @@ test('Master Schedule Viewer uses date range menu instead of collapsible quick r
   assert.match(core, /bindScheduleDateRangeShortcuts/);
   assert.match(core, /confirmBeforeApply/);
   assert.match(core, /Load schedule for this range/);
-  assert.match(core, /applyScheduleRange/);
+  assert.match(core, /applyScheduleDateRange\(startDate, endDate\)/);
   assert.doesNotMatch(core, /function resolveScheduleRangeDates/);
   assert.doesNotMatch(core, /function normalizeScheduleRangeToken/);
 

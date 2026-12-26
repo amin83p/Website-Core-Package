@@ -844,23 +844,51 @@ function snapshotOverlapsWindow(snapshot, window) {
   return timeRangesOverlap(snapshot.startTime, snapshot.endTime, window.startTime, window.endTime);
 }
 
-async function listApprovedSnapshotsInRange({ orgId, startDate, endDate, personId = '', reqUser } = {}) {
+// Keep approved snapshots within the calling request. Rolling balances can need
+// older dates than the displayed range, so filter windows after indexing.
+async function approvedSnapshotsByPerson(orgId, reqUser, cache) {
   const targetOrgId = toPublicId(orgId || getActiveOrgId(reqUser));
-  if (!targetOrgId) return [];
-  const rows = await schoolRepositories.leaveRequests.list({
-    query: {},
-    scope: { canViewAll: true, activeOrgId: targetOrgId },
-    skipExecutor: true
-  });
-  return (Array.isArray(rows) ? rows : [])
-    .filter((row) => idsEqual(row?.orgId, targetOrgId))
-    .map((row) => ({ row, snapshot: getActiveApprovedSnapshot(row) }))
-    .filter(({ snapshot }) => snapshot && snapshot.active !== false)
-    .filter(({ snapshot }) => !personId || idsEqual(snapshot.requesterPersonId, personId))
-    .filter(({ snapshot }) => dateRangesOverlap(snapshot.startDate, snapshot.endDate, startDate, endDate));
+  if (!targetOrgId) return new Map();
+  if (cache?.has(targetOrgId)) return cache.get(targetOrgId);
+  const load = async () => {
+    const rows = await schoolRepositories.leaveRequests.list({
+      query: { limit: 0 },
+      scope: { canViewAll: true, activeOrgId: targetOrgId },
+      skipExecutor: true
+    });
+    const index = new Map();
+    for (const row of rows || []) {
+      if (!idsEqual(row?.orgId, targetOrgId)) continue;
+      const snapshot = getActiveApprovedSnapshot(row);
+      if (!snapshot || snapshot.active === false) continue;
+      const id = toPublicId(snapshot.requesterPersonId);
+      if (!index.has(id)) index.set(id, []);
+      index.get(id).push({ row, snapshot });
+    }
+    return index;
+  };
+  const pending = load();
+  cache?.set(targetOrgId, pending);
+  try {
+    return await pending;
+  } catch (error) {
+    cache?.delete(targetOrgId);
+    throw error;
+  }
 }
 
-async function findApprovedLeaveConflicts({ orgId, windows = [], reqUser } = {}) {
+async function peopleWithApprovedLeave({ orgId, reqUser, leaveCache, startDate, endDate }) {
+  const byPerson = await approvedSnapshotsByPerson(orgId, reqUser, leaveCache);
+  const people = new Set();
+  for (const [id, rows] of byPerson) {
+    if (rows.some(({ snapshot }) => dateRangesOverlap(snapshot.startDate, snapshot.endDate, startDate, endDate))) {
+      people.add(id);
+    }
+  }
+  return people;
+}
+
+async function findApprovedLeaveConflicts({ orgId, windows = [], reqUser, leaveCache } = {}) {
   const rows = Array.isArray(windows) ? windows : [];
   const validWindows = rows
     .map((window, index) => ({
@@ -874,18 +902,11 @@ async function findApprovedLeaveConflicts({ orgId, windows = [], reqUser } = {})
     .filter((window) => window.personId && window.date);
   if (!validWindows.length) return [];
 
-  const dates = validWindows.map((window) => window.date).sort();
-  const snapshots = await listApprovedSnapshotsInRange({
-    orgId,
-    startDate: dates[0],
-    endDate: dates[dates.length - 1],
-    reqUser
-  });
+  const snapshots = await approvedSnapshotsByPerson(orgId, reqUser, leaveCache);
   const conflicts = [];
 
   validWindows.forEach((window) => {
-    snapshots.forEach(({ row, snapshot }) => {
-      if (!idsEqual(snapshot.requesterPersonId, window.personId)) return;
+    (snapshots.get(window.personId) || []).forEach(({ row, snapshot }) => {
       if (!snapshotOverlapsWindow(snapshot, window)) return;
       conflicts.push({
         sessionIndex: window.sessionIndex,
@@ -907,16 +928,12 @@ async function findApprovedLeaveConflicts({ orgId, windows = [], reqUser } = {})
   return conflicts;
 }
 
-async function getApprovedLeaveEventsForPerson({ orgId, personId, startDate, endDate, reqUser } = {}) {
+async function getApprovedLeaveEventsForPerson({ orgId, personId, startDate, endDate, reqUser, leaveCache } = {}) {
   const targetPersonId = toPublicId(personId);
   if (!targetPersonId) return [];
-  const snapshots = await listApprovedSnapshotsInRange({
-    orgId,
-    startDate,
-    endDate,
-    personId: targetPersonId,
-    reqUser
-  });
+  const index = await approvedSnapshotsByPerson(orgId, reqUser, leaveCache);
+  const snapshots = (index.get(targetPersonId) || [])
+    .filter(({ snapshot }) => dateRangesOverlap(snapshot.startDate, snapshot.endDate, startDate, endDate));
 
   const rangeStart = cleanDate(startDate) || '0000-01-01';
   const rangeEnd = cleanDate(endDate) || '9999-12-31';
@@ -985,6 +1002,7 @@ module.exports = {
   createTaskForRequest,
   syncLeaveRequestTask,
   getActiveApprovedSnapshot,
+  peopleWithApprovedLeave,
   findApprovedLeaveConflicts,
   getApprovedLeaveEventsForPerson,
   _private: {

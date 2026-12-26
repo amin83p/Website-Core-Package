@@ -3,11 +3,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
-const scheduleViewDir = path.join(root, 'packages/school/MVC/views/school/schedule');
+const { readPersonScheduleView, readMasterScheduleViewerJs, readPackageFile } = require('../packages/school/test/helpers/scheduleViewerSource');
 const person = [
-  fs.readFileSync(path.join(scheduleViewDir, 'personScheduleAdmin.ejs'), 'utf8'),
-  fs.readFileSync(path.join(scheduleViewDir, 'personScheduleSelf.ejs'), 'utf8'),
-  fs.readFileSync(path.join(root, 'packages/school/public/scripts/masterScheduleViewer.js'), 'utf8')
+  readPersonScheduleView(), readMasterScheduleViewerJs(),
+  readPackageFile('public/styles/schedule-viewer.css')
 ].join('\n');
 const hub = fs.readFileSync(path.join(root, 'packages/school/MVC/views/school/masterAcademiaHub.ejs'), 'utf8');
 const controller = fs.readFileSync(path.join(root, 'packages/school/MVC/controllers/school/scheduleController.js'), 'utf8');
@@ -18,10 +17,11 @@ assert.ok(hub.includes('report-priority-marker'), 'master hub has report marker'
 assert.ok(person.includes('bi-stars') && hub.includes('bi-stars'), 'report markers use stars icon');
 assert.ok(person.includes('@keyframes reportPriorityBlink') && hub.includes('@keyframes reportPriorityBlink'), 'both views blink report markers');
 assert.ok(person.includes('data-schedule-view-vertical') && person.includes('data-schedule-view-timeline') && person.includes('data-schedule-view-month'), 'person schedule has vertical/horizontal/month switches');
-assert.ok(person.includes("viewMode: 'verticalTimeline'"), 'person schedule defaults to vertical day view');
-assert.ok(person.includes("scheduleState.viewMode = verticalButton ? 'verticalTimeline' : (dayButton ? 'timeline' : 'calendar')"), 'person schedule toggles view mode');
+assert.match(person, /function readScheduleViewMode\(\)[\s\S]*?return 'verticalTimeline';/);
+assert.ok(person.includes('viewMode: readScheduleViewMode()'), 'person schedule restores the saved view with a vertical fallback');
+assert.ok(person.includes("saveScheduleViewMode(verticalButton ? 'verticalTimeline' : (dayButton ? 'timeline' : 'calendar'))"), 'person schedule toggles view mode');
 assert.ok(person.includes('function renderVerticalTimelineView'), 'person schedule renders vertical day columns');
-assert.ok(person.includes('id="scheduleShortcutsModal"') && person.includes('id="scheduleLegendModal"'), 'person schedule uses shortcut and legend modals');
+assert.ok(person.includes('scheduleDateRangeMenu') && person.includes('id="scheduleLegendModal"'), 'person schedule uses date shortcut menu and legend modal');
 assert.ok(person.includes('schoolMasterViewer.scheduleDayWidth'), 'person schedule persists day width');
 assert.ok(person.includes('scheduleState = {') && person.includes('id="schedulePersonTabs"') && person.includes('btn_loadAllSchedules'), 'person schedule supports multi-person tabs and bulk load');
 assert.ok(person.indexOf('for="sch_role"') < person.indexOf('id="btn_openPersonPicker"'), 'person schedule places role before select people');
@@ -42,14 +42,15 @@ assert.ok(person.includes('data-schedule-clear-all-selected') && hub.includes('d
 assert.ok(person.includes('function activeScheduleSelectedClassId') && person.includes('function canSelectScheduleSession') && person.includes('bi-check-lg') && person.includes('bi-x-lg'), 'person schedule limits selected sessions to one class with check/cross selectors');
 assert.ok(hub.includes('function activeHubScheduleSelectedClassId') && hub.includes('function canSelectHubScheduleSession') && hub.includes('bi-check-lg') && hub.includes('bi-x-lg'), 'master hub limits selected sessions to one class with check/cross selectors');
 assert.ok(person.includes('schedule-selected-count-pill') && hub.includes('hub-schedule-selected-count-pill'), 'schedule pages use enhanced selected-count pill styling');
-assert.ok(person.includes('!(selectedClassId && card)') && person.includes("card?.getAttribute('data-schedule-session-key')"), 'person schedule allows whole-card selection only after selection mode starts');
+assert.ok(person.includes('if (!input && !label && !card) return false;') && person.includes('selectedClassId && selectedClassId !== classId') && person.includes("card?.getAttribute('data-schedule-session-key')"), 'person schedule accepts card clicks and prevents mixing classes');
 assert.ok(hub.includes('!(selectedClassId && card)') && hub.includes("card?.getAttribute('data-hub-schedule-session-key')"), 'master hub allows whole-card selection only after selection mode starts');
 assert.ok(person.includes('class="schedule-visual-area"') && person.includes('max-height: none') && !person.includes('style="max-height: 800px; overflow-y: auto;"'), 'person schedule visual area avoids fixed vertical scroll box');
-assert.ok(person.includes('window.showLoading(`Loading schedule for ${person.name || person.id}...`)') && person.includes('window.hideLoading({ force: true })'), 'person schedule shows loading modal with active person name');
-assert.ok(person.includes("title: ''") && !person.includes("Browse any school person's schedule across daily"), 'person schedule suppresses page title and intro copy');
-assert.ok(person.indexOf('id="scheduleTitle"') < person.indexOf('id="scheduleHoursSummary"'), 'person schedule shows hours summary under viewing title');
-assert.ok(person.includes('function fetchSchedulePeopleForRole') && person.includes("pageSize: '100'") && person.includes("params.set('role', normalizedRole)"), 'person schedule can fetch all people for a selected role');
-assert.ok(person.includes('if (canSelectAnyPerson && selectedScheduleRole())'), 'person schedule load-all expands selected role instead of requiring manual chips');
+assert.ok(person.includes('window.showLoading(`Loading schedule for ${person.name || person.id}...`)') && person.includes('window.hideLoading(loadingToken)'), 'person schedule shows loading modal with active person name');
+assert.ok(person.includes("title: 'Master Schedule Viewer'") && !person.includes("Browse any school person's schedule across daily"), 'person schedule shows the viewer title without legacy intro copy');
+assert.match(person, /id="lbl_totalHours" class="schedule-toolbar-hours"/);
+assert.ok(person.includes('lblHours.innerHTML = renderCategoryHourTotals(events || [])'), 'toolbar totals follow the active calendar');
+assert.match(person, /function syncScheduleLoadAllButtonVisibility\(\)[\s\S]*?const show = scheduleState\.persons\.length > 1/);
+assert.match(person, /function loadAllSchedulePeople\(\)[\s\S]*?forSchedulePeople\(scheduleState\.persons, person => loadSchedulePerson\(person/);
 assert.ok(!person.includes('Total Hours By Category') && !person.includes('schedule-hours-summary-title'), 'person schedule hours summary shows only chips');
 assert.ok(!person.includes('Schedule View</div>'), 'person schedule removes extra schedule view header text');
 assert.ok(person.includes('const reportMarker = dayEvents.some(isReportScheduleEvent)'), 'person calendar marks report days');
@@ -58,6 +59,6 @@ assert.ok(hub.includes('const reportMarker = reportEvent ? buildReportPriorityMa
 assert.ok(controller.includes('const roleFilter = normalizeScheduleRole(req.query.role)'), 'schedule picker reads role query');
 assert.ok(controller.includes('row.roles.map(normalizeScheduleRole).includes(roleFilter)'), 'schedule picker filters rows by normalized role');
 assert.ok(controller.includes('items,') && controller.includes('data: items') && controller.includes('results: items'), 'schedule picker response shape remains compatible');
-assert.ok(controller.includes('function buildSoloStudentResolver') && controller.includes('getClassScheduleCapacity(classRow) !== 1'), 'schedule controller resolves one-to-one class sessions by capacity');
-assert.ok(controller.includes('soloStudentName: soloStudent?.soloStudentName ||') && controller.includes('singleStudentName: soloStudent?.soloStudentName ||'), 'schedule events expose one-to-one student name fields');
+assert.ok(controller.includes('function buildSoloStudentResolver') && controller.includes('classSessionCapacityService.resolveClassMaxCapacity(classDef) !== 1'), 'schedule controller resolves one-to-one class sessions by capacity');
+assert.ok(controller.includes('soloStudentName: resolvedSoloStudentName') && controller.includes('singleStudentName: resolvedSoloStudentName'), 'schedule events expose one-to-one student name fields');
 });

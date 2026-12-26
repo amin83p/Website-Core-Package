@@ -876,7 +876,9 @@ test('draft enrollment manage UI is wired in viewer, staging, and modals', () =>
   assert.match(modals, /scheduleEnrollQueueMinTargetHours/);
   assert.match(enroll, /status === 'draft'/);
   assert.match(enroll, /enrollLocked/);
-  assert.match(calendar, /buildScheduleDraftEnrollmentBadge/);
+  assert.match(calendar, /context\.buildReviewSessionCardHtml\(resolved \|\| event/);
+  assert.match(viewer, /buildReviewSessionCardHtml: buildScheduleReviewSessionCardHtml/);
+  assert.match(viewer, /function buildScheduleReviewSessionCardHtml[\s\S]*draftMenu\?\.buildScheduleDraftEnrollmentBadge/);
 });
 
 test('masterScheduleEnrollStudents auto-ensures program registrations without manual modal', () => {

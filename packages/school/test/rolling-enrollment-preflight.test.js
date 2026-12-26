@@ -63,11 +63,12 @@ test('draft save orchestrator validates enrollments before committing staged ses
   const orchestratorPath = path.join(__dirname, '../public/scripts/masterScheduleDraftSaveOrchestrator.js');
   const source = fs.readFileSync(orchestratorPath, 'utf8');
   const validateIdx = source.indexOf('validatePendingEnrollmentsForClassWork');
-  const commitIdx = source.indexOf('commitSessionsForClass', validateIdx);
-  const secondLoop = source.indexOf('for (const classWork of classes)', validateIdx + 1);
+  const warningIdx = source.indexOf('await confirmDraftSavePreflightWarnings', validateIdx);
+  const secondLoop = source.indexOf('for (const classWork of classes)', warningIdx);
   const commitInSecond = source.indexOf('commitSessionsForClass', secondLoop);
-  assert.ok(validateIdx > 0 && commitInSecond > validateIdx);
-  assert.match(source, /phase:\s*'preflight'/);
+  assert.ok(validateIdx > 0 && warningIdx > validateIdx && secondLoop > warningIdx && commitInSecond > secondLoop);
+  assert.match(source, /phase:\s*'all'/);
+  assert.equal(source.match(/postJson\(deps\.SCHEDULE_VALIDATE_PENDING_ENROLL_API/g)?.length, 1);
 });
 
 test('bulk delete calendar review uses compact summary panel html', () => {

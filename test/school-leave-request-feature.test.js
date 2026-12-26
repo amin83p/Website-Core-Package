@@ -117,8 +117,10 @@ test('School leave request schedule and conflict integrations are present', () =
 
   const classController = readText('packages/school/MVC/controllers/school/classController.js');
   assert.match(classController, /leaveRequestService\.findApprovedLeaveConflicts/);
-  assert.match(classController, /Approved leave request/);
-  assert.match(classController, /Student approved leave request/);
+  const conflicts = readText('packages/school/MVC/services/school/sessionConflictDetectionService.js');
+  assert.match(conflicts, /leaveRequestService\.findApprovedLeaveConflicts/);
+  assert.match(conflicts, /conflictClass: 'Approved leave request'/);
+  assert.match(conflicts, /conflictClass: 'Student approved leave request'/);
 
   const registrationService = readText('packages/school/MVC/services/school/registrationIntegrityService.js');
   assert.match(registrationService, /assertStudentLeaveDoesNotOverlapClass/);
@@ -164,7 +166,13 @@ test('School leave request form includes inline date range calendar and auto-adv
   assert.doesNotMatch(form, /showPicker/);
 });
 
-test('School leave request requester role helpers scope normal users to their own roles', async () => {
+test('School leave request requester role helpers scope normal users to their own roles', async (t) => {
+  const names = require('../packages/school/MVC/services/school/personDisplayNameService');
+  t.mock.method(names, 'resolvePersonDisplayName', async (id, options) => {
+    assert.equal(id, '144922');
+    assert.equal(options.fallback, id);
+    return 'Test Teacher';
+  });
   const service = require('../packages/school/MVC/services/school/leaveRequestService');
   const requester = {
     id: 'U-1',
@@ -182,7 +190,7 @@ test('School leave request requester role helpers scope normal users to their ow
   assert.deepEqual(service.getRequesterRoleOptions(requester), ['teacher', 'staff']);
   assert.deepEqual(await service.getSelfRequesterContext(requester), {
     requesterPersonId: '144922',
-    requesterName: 'Hossein Norouzi',
+    requesterName: 'Test Teacher',
     requesterRole: 'teacher',
     requesterRoles: ['teacher', 'staff']
   });

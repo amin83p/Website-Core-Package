@@ -9,10 +9,11 @@ function normalizeId(value) {
 
 async function ensureScheduleIndexCache(accessContext = {}) {
   if (accessContext?.scheduleIndexCache) return accessContext.scheduleIndexCache;
-  const cache = {
-    students: await schoolDataService.getStudentIndex().catch(() => ({})),
-    teachers: await schoolDataService.getTeacherIndex().catch(() => ({}))
-  };
+  const [students, teachers] = await Promise.all([
+    schoolDataService.getStudentIndex().catch(() => ({})),
+    schoolDataService.getTeacherIndex().catch(() => ({}))
+  ]);
+  const cache = { students, teachers };
   if (accessContext && typeof accessContext === 'object') {
     accessContext.scheduleIndexCache = cache;
   }

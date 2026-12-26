@@ -1,5 +1,6 @@
 'use strict';
 
+const { readScheduleClassSessions } = require('./scheduleClassSessions');
 const schoolDataService = require('./schoolDataService');
 const classEnrollmentSessionApplicabilityService = require('./classEnrollmentSessionApplicabilityService');
 const schoolPersonAccessService = require('./schoolPersonAccessService');
@@ -223,7 +224,7 @@ async function buildManageEnrollmentList({
       throw new Error(`Class not found: ${classId}`);
     }
 
-    const classSessions = await dependencies.schoolDataService.getClassSessions(classId, reqUser);
+    const classSessions = await readScheduleClassSessions(dependencies.schoolDataService, classData, classId, reqUser, accessContext);
     const selectedSessions = (Array.isArray(classSessions) ? classSessions : []).filter((session) => (
       bucket.sessionIds.has(sessionIdentity(session))
     ));
