@@ -5,6 +5,7 @@ const { requireCoreModule } = require('../services/school/schoolCoreContracts');
 const { SCHOOL_UPLOAD_FOLDERS } = require('../../config/accessConstants');
 const uploadLimitsPolicyService = require('../services/school/uploadLimitsPolicyService');
 const payItForwardService = require('../services/school/payItForwardService');
+const payItForwardGallerySettingsService = require('../services/school/payItForwardGallerySettingsService');
 const uploadFactory = requireCoreModule('MVC/middleware/upload');
 const adminAuthorityService = requireCoreModule('MVC/services/adminAuthorityService');
 
@@ -40,10 +41,16 @@ async function uploadPayItForwardMedia(req, res, next) {
     const sectionKey = kind === 'audio' ? 'payItForwardAudio' : 'payItForwardPhoto';
     let maxMb = kind === 'audio' ? 2 : 1;
     try {
-      maxMb = await uploadLimitsPolicyService.resolveMaxFileSizeMb(orgId, sectionKey);
+      if (kind === 'audio') {
+        maxMb = await payItForwardGallerySettingsService.resolveAudioMaxFileMbForOrg(orgId, maxMb);
+      } else {
+        maxMb = await uploadLimitsPolicyService.resolveMaxFileSizeMb(orgId, sectionKey);
+      }
     } catch (_) {
       maxMb = kind === 'audio' ? 2 : 1;
     }
+    req.uploadLimitMbForError = maxMb;
+    req.uploadKindForError = kind;
     const uploader = createUploader(maxMb);
     return uploader.single('file')(req, res, next);
   } catch (error) {

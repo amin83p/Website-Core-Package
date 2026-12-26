@@ -68,4 +68,14 @@ router.post('/api/media/upload',
   trackActionState(SECTION, OPERATIONS.UPDATE, { requireToken: false, keepActive: true }),
   ctrl.uploadMedia);
 
+router.get('/api/gallery-settings',
+  requireAccess(SECTION, OPERATIONS.UPDATE),
+  trackActionState(SECTION, OPERATIONS.UPDATE, { requireToken: false, keepActive: true }),
+  ctrl.getGallerySettings);
+
+router.put('/api/gallery-settings',
+  requireAccess(SECTION, OPERATIONS.UPDATE),
+  trackActionState(SECTION, OPERATIONS.UPDATE, mutationActionState),
+  ctrl.saveGallerySettings);
+
 module.exports = router;

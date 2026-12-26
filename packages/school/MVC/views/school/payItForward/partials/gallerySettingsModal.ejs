@@ -1,0 +1,83 @@
+<div class="modal fade" id="pifGallerySettingsModal" tabindex="-1" aria-labelledby="pifGallerySettingsModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title h5" id="pifGallerySettingsModalLabel">Public gallery settings</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <ul class="nav nav-tabs mb-3" id="pifGallerySettingsTabs" role="tablist">
+          <li class="nav-item" role="presentation">
+            <button class="nav-link active" id="pifGalleryTabPlaylist" data-bs-toggle="tab" data-bs-target="#pifGalleryPanePlaylist" type="button" role="tab" aria-controls="pifGalleryPanePlaylist" aria-selected="true">Playlist</button>
+          </li>
+          <li class="nav-item" role="presentation">
+            <button class="nav-link" id="pifGalleryTabTiming" data-bs-toggle="tab" data-bs-target="#pifGalleryPaneTiming" type="button" role="tab" aria-controls="pifGalleryPaneTiming" aria-selected="false">Settings</button>
+          </li>
+        </ul>
+        <div class="tab-content" id="pifGallerySettingsTabContent">
+          <div class="tab-pane fade show active" id="pifGalleryPanePlaylist" role="tabpanel" aria-labelledby="pifGalleryTabPlaylist" tabindex="0">
+            <p class="text-muted small" id="pifPlaylistLimitsHint">When at least one track is in the playlist, the public gallery plays these files in order on a loop and ignores per-entry audio.</p>
+            <div class="d-flex flex-wrap gap-2 mb-3">
+              <button type="button" class="btn btn-outline-primary btn-sm" id="pifGalleryAddFromLibrary"><i class="bi bi-collection-play me-1"></i> Add from library</button>
+              <label class="btn btn-outline-secondary btn-sm mb-0" for="pifGalleryAudioUpload">
+                <i class="bi bi-upload me-1"></i> Upload audio
+              </label>
+              <input type="file" id="pifGalleryAudioUpload" class="visually-hidden" accept="audio/*">
+            </div>
+            <ol class="list-group list-group-numbered mb-0" id="pifGalleryPlaylistList" aria-live="polite"></ol>
+            <p class="text-muted small mt-3 mb-0 d-none" id="pifGalleryPlaylistEmpty">No tracks yet. Add audio from your organization uploads.</p>
+          </div>
+          <div class="tab-pane fade" id="pifGalleryPaneTiming" role="tabpanel" aria-labelledby="pifGalleryTabTiming" tabindex="0">
+            <h3 class="h6 fw-semibold mb-2">Audio size limits</h3>
+            <p class="text-muted small">Applies to Pay It Forward audio uploads for this organization (playlist, library, and entry forms).</p>
+            <div class="row g-3 mb-4">
+              <div class="col-md-6">
+                <label class="form-label" for="pifAudioMaxFileMb">Max size per audio file (MB)</label>
+                <input type="number" class="form-control" id="pifAudioMaxFileMb" min="1" max="50" step="1">
+                <div class="form-text" id="pifAudioMaxFileMbHint"></div>
+              </div>
+              <div class="col-md-6">
+                <label class="form-label" for="pifAudioMaxPlaylistMb">Max total playlist size (MB)</label>
+                <input type="number" class="form-control" id="pifAudioMaxPlaylistMb" min="1" max="500" step="1">
+                <div class="form-text">Combined size of all tracks saved in the public gallery playlist.</div>
+              </div>
+            </div>
+            <h3 class="h6 fw-semibold mb-2">Display timing</h3>
+            <p class="text-muted small">Slideshow phase durations in milliseconds for the public <code>/pay-it-forward</code> page.</p>
+            <div class="row g-3">
+              <div class="col-md-6">
+                <label class="form-label" for="pifTimingPreShow">Pre-show delay</label>
+                <input type="number" class="form-control" id="pifTimingPreShow" min="0" max="120000" step="100">
+                <div class="form-text">Wait before highlighting the next tile.</div>
+              </div>
+              <div class="col-md-6">
+                <label class="form-label" for="pifTimingSpotlight">Spotlight duration</label>
+                <input type="number" class="form-control" id="pifTimingSpotlight" min="0" max="120000" step="100">
+                <div class="form-text">How long the tile stays highlighted.</div>
+              </div>
+              <div class="col-md-6">
+                <label class="form-label" for="pifTimingModal">Story display time</label>
+                <input type="number" class="form-control" id="pifTimingModal" min="0" max="120000" step="100">
+                <div class="form-text">Minimum time the story modal stays open during autoplay.</div>
+              </div>
+              <div class="col-md-6">
+                <label class="form-label" for="pifTimingPostClose">Gap after autoplay close</label>
+                <input type="number" class="form-control" id="pifTimingPostClose" min="0" max="120000" step="100">
+                <div class="form-text">Pause before advancing to the next story.</div>
+              </div>
+              <div class="col-md-6">
+                <label class="form-label" for="pifTimingIdleResume">Idle resume delay</label>
+                <input type="number" class="form-control" id="pifTimingIdleResume" min="0" max="120000" step="100">
+                <div class="form-text">When a viewer closes a story manually, wait before slideshow continues.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary" id="pifGallerySettingsSave" disabled>Save</button>
+      </div>
+    </div>
+  </div>
+</div>

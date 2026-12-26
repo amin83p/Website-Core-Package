@@ -30,6 +30,7 @@ test('routes and access constants wire pay it forward', () => {
   const routesJs = fs.readFileSync(path.join(ROOT, 'packages/school/MVC/routes/payItForwardRoutes.js'), 'utf8');
   assert.match(routesJs, /SCHOOL_PAY_IT_FORWARD/);
   assert.match(routesJs, /\/api\/media\/upload/);
+  assert.match(routesJs, /\/api\/gallery-settings/);
   const mainRoute = fs.readFileSync(path.join(ROOT, 'packages/school/MVC/routes/schoolMainRoute.js'), 'utf8');
   assert.match(mainRoute, /\/pay-it-forward/);
 });
@@ -95,6 +96,8 @@ test('controller exports CRUD handlers', () => {
   assert.equal(typeof ctrl.showList, 'function');
   assert.equal(typeof ctrl.createEntry, 'function');
   assert.equal(typeof ctrl.uploadMedia, 'function');
+  assert.equal(typeof ctrl.getGallerySettings, 'function');
+  assert.equal(typeof ctrl.saveGallerySettings, 'function');
 });
 
 test('pay it forward staff and public controllers enable shared message modal', () => {
@@ -113,12 +116,44 @@ test('manifest includes pay it forward seeder', () => {
   assert.match(seedTask.run, /school-pay-it-forward-section-run/);
 });
 
+test('public menu defaults include Pay it Forward after News', () => {
+  const { DEFAULT_PUBLIC_MENU_ITEMS } = require('../../../MVC/models/systemSettingsModel');
+  const newsIdx = DEFAULT_PUBLIC_MENU_ITEMS.findIndex((row) => row.id === 'news');
+  assert.ok(newsIdx >= 0);
+  const next = DEFAULT_PUBLIC_MENU_ITEMS[newsIdx + 1];
+  assert.equal(next?.href, '/pay-it-forward');
+  assert.match(String(next?.label || ''), /Pay it Forward/i);
+});
+
+test('injectMissingDefaultPublicMenuItems adds Pay it Forward to legacy menus', () => {
+  const {
+    injectMissingDefaultPublicMenuItems,
+    mergeAppSettings,
+    DEFAULTS
+  } = require('../../../MVC/models/systemSettingsModel');
+  const legacy = [
+    { id: 'home', label: 'Home', href: '/', icon: 'bi-house', visibility: 'all', target: '_self', active: true, children: [] },
+    { id: 'news', label: 'News', href: '/news', icon: 'bi-newspaper', visibility: 'all', target: '_self', active: true, children: [] },
+    { id: 'contact', label: 'Contact', href: '/contact', icon: 'bi-envelope', visibility: 'all', target: '_self', active: true, children: [] }
+  ];
+  const injected = injectMissingDefaultPublicMenuItems(legacy);
+  const newsIdx = injected.findIndex((row) => row.id === 'news');
+  assert.equal(injected[newsIdx + 1]?.href, '/pay-it-forward');
+  const merged = mergeAppSettings(DEFAULTS.app, { publicMenu: { items: legacy } });
+  assert.ok(merged.publicMenu.items.some((row) => row.href === '/pay-it-forward'));
+});
+
 test('home routes expose public pay it forward gallery', () => {
   const homeRoutes = fs.readFileSync(path.join(ROOT, 'MVC/routes/homeRoutes.js'), 'utf8');
   assert.match(homeRoutes, /\/pay-it-forward'/);
   assert.match(homeRoutes, /\/pay-it-forward\/api\/gallery'/);
   assert.match(homeRoutes, /payItForwardPublicController/);
   const publicCtrl = require('../MVC/controllers/school/payItForwardPublicController');
+  const publicCtrlSrc = fs.readFileSync(
+    path.join(ROOT, 'packages/school/MVC/controllers/school/payItForwardPublicController.js'),
+    'utf8'
+  );
+  assert.match(publicCtrlSrc, /payItForwardGallerySettingsModel/);
   assert.equal(typeof publicCtrl.showGallery, 'function');
   assert.equal(typeof publicCtrl.getGalleryPage, 'function');
 });
@@ -223,6 +258,65 @@ test('public gallery view, assets, and client autoplay hooks', () => {
   assert.match(galleryJs, /TILE_FRAME_CLASSES/);
   assert.match(galleryJs, /createParadePicker/);
   assert.doesNotMatch(galleryView, /pifStoryModalDate/);
+  assert.match(galleryView, /gallerySettings/);
+  assert.match(galleryView, /id="pifPlaylistAudio"/);
+  assert.match(galleryJs, /applyGallerySettings/);
+  assert.match(galleryJs, /isPlaylistActive/);
+  assert.match(galleryJs, /pifPlaylistAudio/);
+  assert.match(galleryJs, /state\.presentation\.modalDisplayMs/);
+});
+
+test('gallery settings service clamps presentation and normalizes playlist', async () => {
+  const settingsSvc = require('../MVC/services/school/payItForwardGallerySettingsService');
+  const model = require('../MVC/models/school/payItForwardGallerySettingsModel');
+  const resolved = settingsSvc.resolveSettings({
+    presentation: { preShowMs: 999999, modalDisplayMs: -5 },
+    audioPlaylist: [{ url: '/a.mp3', fileName: 'A' }]
+  });
+  assert.equal(resolved.presentation.preShowMs, 120000);
+  assert.equal(resolved.presentation.modalDisplayMs, 0);
+  assert.equal(resolved.audioPlaylist.length, 1);
+  assert.equal(resolved.audioPlaylist[0].fileName, 'A');
+  const empty = await settingsSvc.validateAndNormalizeInput(
+    { activeOrgId: 'ORG1', id: 'u1' },
+    { audioPlaylist: [], presentation: { postCloseMs: 1500 } }
+  );
+  assert.deepEqual(empty.audioPlaylist, []);
+  assert.equal(empty.presentation.postCloseMs, 1500);
+  const fromModel = await model.getForOrg('ORG_UNKNOWN');
+  assert.equal(fromModel.presentation.preShowMs, settingsSvc.DEFAULT_PRESENTATION.preShowMs);
+  assert.equal(resolved.audioLimits.maxFileMb, 2);
+  const withLimits = settingsSvc.resolveSettings({
+    audioLimits: { maxFileMb: 8, maxPlaylistTotalMb: 40 }
+  });
+  assert.equal(withLimits.audioLimits.maxFileMb, 8);
+  assert.equal(withLimits.audioLimits.maxPlaylistTotalMb, 40);
+  const limitsNorm = settingsSvc.normalizeAudioLimits({ maxFileMb: 99, maxPlaylistTotalMb: 1000 });
+  assert.equal(limitsNorm.maxFileMb, 50);
+  assert.equal(limitsNorm.maxPlaylistTotalMb, 500);
+});
+
+test('gallery settings modal exposes audio limit fields on settings tab', () => {
+  const modalEjs = fs.readFileSync(
+    path.join(ROOT, 'packages/school/MVC/views/school/payItForward/partials/gallerySettingsModal.ejs'),
+    'utf8'
+  );
+  assert.match(modalEjs, /pifAudioMaxFileMb/);
+  assert.match(modalEjs, /pifAudioMaxPlaylistMb/);
+  const modalJs = fs.readFileSync(path.join(ROOT, 'packages/school/public/scripts/payItForwardGallerySettingsModal.js'), 'utf8');
+  assert.match(modalJs, /audioLimits/);
+  assert.match(modalJs, /validateTrackAgainstLimits/);
+});
+
+test('staff list wires gallery settings modal on second toolbar row', () => {
+  const listEjs = fs.readFileSync(path.join(ROOT, 'packages/school/MVC/views/school/payItForward/list.ejs'), 'utf8');
+  assert.match(listEjs, /manageBtns: pifGallerySettingsManageBtns/);
+  assert.match(listEjs, /btnPifGallerySettings/);
+  assert.match(listEjs, /gallerySettingsModal/);
+  assert.match(listEjs, /modal_MediaManager/);
+  assert.match(listEjs, /payItForwardGallerySettingsModal\.js/);
+  const modalJs = fs.readFileSync(path.join(ROOT, 'packages/school/public/scripts/payItForwardGallerySettingsModal.js'), 'utf8');
+  assert.match(modalJs, /api\/gallery-settings/);
 });
 
 test('public story layouts rotate through shuffled sets without repeating at a boundary', () => {

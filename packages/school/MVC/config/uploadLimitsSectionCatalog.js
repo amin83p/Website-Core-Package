@@ -55,10 +55,10 @@ const UPLOAD_LIMIT_SECTIONS = Object.freeze([
     key: 'payItForwardAudio',
     title: 'Pay It Forward — audio',
     description: 'Audio clip attached to a Pay It Forward entry.',
-    notes: 'Applies to audio uploads on the Pay It Forward form (2 MB hard cap in controller).',
+    notes: 'Ceiling for Pay It Forward audio uploads; gallery settings cannot exceed this per file at upload time.',
     defaultMaxMb: 2,
     minMb: 1,
-    adminMaxMb: 2,
+    adminMaxMb: 50,
     order: 9
   }),
   Object.freeze({

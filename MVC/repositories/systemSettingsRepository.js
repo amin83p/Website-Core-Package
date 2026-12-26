@@ -2,52 +2,10 @@ const settingsModel = require('../models/systemSettingsModel');
 const { runByRepositoryBackend } = require('./backend/repositoryBackendSelector');
 const { getMongoCollection } = require('../infrastructure/mongo/mongoConnection');
 const { normalizeMongoDocument, deepMerge } = require('./backend/mongoRepositoryUtils');
-const uploadFolderSettingsService = require('../services/uploadFolderSettingsService');
-
 const SYSTEM_SETTINGS_SINGLETON_ID = 'system-settings';
 
 function mergeAppSettings(base = {}, incoming = {}) {
-  const defaultApp = settingsModel.DEFAULTS.app || {};
-  const defaultBrand = defaultApp.brand || {};
-  const defaultContact = defaultApp.contact || {};
-  const defaultContactPage = defaultApp.contactPage || {};
-  const stripRuntimeBackendSettings = settingsModel.stripRuntimeBackendSettings || ((app) => app || {});
-  const baseApp = stripRuntimeBackendSettings(base && typeof base === 'object' ? base : {});
-  const incomingApp = stripRuntimeBackendSettings(incoming && typeof incoming === 'object' ? incoming : {});
-  return {
-    ...defaultApp,
-    ...baseApp,
-    ...incomingApp,
-    brand: {
-      ...defaultBrand,
-      ...(baseApp.brand || {}),
-      ...(incomingApp.brand || {})
-    },
-    contact: {
-      ...defaultContact,
-      ...(baseApp.contact || {}),
-      ...(incomingApp.contact || {})
-    },
-    contactPage: {
-      ...defaultContactPage,
-      ...(baseApp.contactPage || {}),
-      ...(incomingApp.contactPage || {}),
-      highlights: Array.isArray(incomingApp.contactPage?.highlights)
-        ? incomingApp.contactPage.highlights
-        : (Array.isArray(baseApp.contactPage?.highlights) ? baseApp.contactPage.highlights : defaultContactPage.highlights),
-      processImages: Array.isArray(incomingApp.contactPage?.processImages)
-        ? incomingApp.contactPage.processImages
-        : (Array.isArray(baseApp.contactPage?.processImages) ? baseApp.contactPage.processImages : defaultContactPage.processImages)
-    },
-    uploadFolders: uploadFolderSettingsService.mergeUploadFolderSettings(
-      defaultApp.uploadFolders,
-      baseApp.uploadFolders,
-      incomingApp.uploadFolders
-    ),
-    integrationVariables: Array.isArray(incomingApp.integrationVariables)
-      ? incomingApp.integrationVariables
-      : (Array.isArray(baseApp.integrationVariables) ? baseApp.integrationVariables : [])
-  };
+  return settingsModel.mergeAppSettings(base, incoming);
 }
 
 function mergeWithDefaults(settings) {

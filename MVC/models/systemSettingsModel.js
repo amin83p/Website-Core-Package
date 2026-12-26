@@ -86,6 +86,7 @@ const DEFAULT_PUBLIC_MENU_ITEMS = [
   { id: 'home', label: 'Home', href: '/', icon: 'bi-house', visibility: 'all', target: '_self', active: true, children: [] },
   { id: 'what-i-offer', label: 'What I Offer', href: '/whatIOffer', icon: 'bi-stars', visibility: 'all', target: '_self', active: true, children: [] },
   { id: 'news', label: 'News', href: '/news', icon: 'bi-newspaper', visibility: 'all', target: '_self', active: true, children: [] },
+  { id: 'pay-it-forward', label: 'Pay it Forward', href: '/pay-it-forward', icon: 'bi-heart', visibility: 'all', target: '_self', active: true, children: [] },
   { id: 'biography', label: 'Biography', href: '/biography', icon: 'bi-person-badge', visibility: 'all', target: '_self', active: true, children: [] },
   { id: 'contact', label: 'Contact', href: '/contact', icon: 'bi-envelope', visibility: 'all', target: '_self', active: true, children: [] },
   { id: 'about', label: 'About', href: '/about', icon: 'bi-info-circle', visibility: 'all', target: '_self', active: true, children: [] },
@@ -96,6 +97,26 @@ const DEFAULT_APP_PUBLIC_MENU = {
   defaultHomePath: '/',
   items: DEFAULT_PUBLIC_MENU_ITEMS
 };
+
+function injectMissingDefaultPublicMenuItems(items = []) {
+  const list = (Array.isArray(items) ? items : []).map((row) => ({ ...(row && typeof row === 'object' ? row : {}) }));
+  const hasMenuId = (id) => list.some((row) => String(row?.id || '').trim() === id);
+  const hasMenuHref = (href) => list.some((row) => String(row?.href || '').trim() === href);
+
+  DEFAULT_PUBLIC_MENU_ITEMS.forEach((def) => {
+    const id = String(def?.id || '').trim();
+    const href = String(def?.href || '').trim();
+    if (!id || !href) return;
+    if (hasMenuId(id) || hasMenuHref(href)) return;
+    if (id === 'pay-it-forward') {
+      const newsIdx = list.findIndex((row) => String(row?.id || '').trim() === 'news');
+      list.splice(newsIdx >= 0 ? newsIdx + 1 : list.length, 0, { ...def });
+      return;
+    }
+    list.push({ ...def });
+  });
+  return list;
+}
 
 const PACKAGE_SETTINGS_DEFAULTS = packageSettingsDefaultsService.getPackageSettingsDefaults();
 
@@ -241,9 +262,10 @@ function mergeAppSettings(base = {}, incoming = {}) {
   const incomingPublicMenu = incomingApp.publicMenu && typeof incomingApp.publicMenu === 'object' && !Array.isArray(incomingApp.publicMenu)
     ? incomingApp.publicMenu
     : {};
-  const publicMenuItems = Array.isArray(incomingPublicMenu.items)
+  const configuredPublicMenuItems = Array.isArray(incomingPublicMenu.items)
     ? incomingPublicMenu.items
     : (Array.isArray(basePublicMenu.items) ? basePublicMenu.items : DEFAULT_PUBLIC_MENU_ITEMS);
+  const publicMenuItems = injectMissingDefaultPublicMenuItems(configuredPublicMenuItems);
 
   const merged = {
     ...baseApp,
@@ -400,6 +422,8 @@ async function updateSettings(newSettings, auditUser) {
 module.exports = {
   DEFAULTS,
   DEFAULT_PUBLIC_MENU_ITEMS,
+  injectMissingDefaultPublicMenuItems,
+  mergeAppSettings,
   stripRuntimeBackendSettings,
   stripMongoOnlySettings,
   readLogArchiveFromFileOnly,

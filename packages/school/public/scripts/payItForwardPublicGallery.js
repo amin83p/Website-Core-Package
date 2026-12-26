@@ -35,7 +35,17 @@
     currentModalItem: null,
     audioActivationWatchGen: 0,
     audioPendingUnmute: false,
-    galleryGestureCapture: null
+    galleryGestureCapture: null,
+    presentation: {
+      preShowMs: PRE_SHOW_MS,
+      spotlightMs: SPOTLIGHT_MS,
+      modalDisplayMs: MODAL_MS,
+      postCloseMs: POST_CLOSE_MS,
+      idleResumeMs: IDLE_RESUME_MS
+    },
+    playlistTracks: [],
+    playlistIndex: 0,
+    playlistEndedBound: false
   };
 
   const AUDIO_SESSION_KEY = 'pifGallerySoundOk';
@@ -119,6 +129,98 @@
     }
   }
 
+  function clampMsValue(value, fallback) {
+    const n = Number.parseInt(String(value), 10);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(0, Math.min(120000, n));
+  }
+
+  function applyGallerySettings(bootData) {
+    const settings = bootData?.gallerySettings && typeof bootData.gallerySettings === 'object'
+      ? bootData.gallerySettings
+      : {};
+    const pres = settings.presentation && typeof settings.presentation === 'object' ? settings.presentation : {};
+    state.presentation = {
+      preShowMs: clampMsValue(pres.preShowMs, PRE_SHOW_MS),
+      spotlightMs: clampMsValue(pres.spotlightMs, SPOTLIGHT_MS),
+      modalDisplayMs: clampMsValue(pres.modalDisplayMs, MODAL_MS),
+      postCloseMs: clampMsValue(pres.postCloseMs, POST_CLOSE_MS),
+      idleResumeMs: clampMsValue(pres.idleResumeMs, IDLE_RESUME_MS)
+    };
+    const list = Array.isArray(settings.audioPlaylist) ? settings.audioPlaylist : [];
+    state.playlistTracks = list
+      .filter((row) => row && String(row.url || '').trim())
+      .map((row) => ({
+        url: String(row.url).trim(),
+        fileName: String(row.fileName || '').trim()
+      }));
+    if (state.playlistIndex >= state.playlistTracks.length) state.playlistIndex = 0;
+  }
+
+  function isPlaylistActive() {
+    return state.playlistTracks.length > 0;
+  }
+
+  function getPlaylistAudioEl() {
+    return qs('pifPlaylistAudio');
+  }
+
+  function wirePlaylistAudioOnce() {
+    if (state.playlistEndedBound) return;
+    const audio = getPlaylistAudioEl();
+    if (!audio) return;
+    state.playlistEndedBound = true;
+    audio.addEventListener('ended', () => {
+      if (!isPlaylistActive()) return;
+      state.playlistIndex = (state.playlistIndex + 1) % state.playlistTracks.length;
+      playCurrentPlaylistTrack({ continuing: true });
+    });
+  }
+
+  function playlistSrcMatches(audio, url) {
+    const trackUrl = String(url || '').trim();
+    if (!trackUrl || !audio?.src) return false;
+    try {
+      return audio.src === new URL(trackUrl, global.location.href).href || audio.src.endsWith(trackUrl);
+    } catch (_) {
+      return audio.src.includes(trackUrl);
+    }
+  }
+
+  function playCurrentPlaylistTrack({ continuing = false } = {}) {
+    if (!isPlaylistActive() || state.audioMuted || !state.audioUnlocked) return;
+    if (state.narrationPaused && !continuing) return;
+    const track = state.playlistTracks[state.playlistIndex];
+    const audio = getPlaylistAudioEl();
+    if (!track?.url || !audio) return;
+    audio.muted = state.audioMuted;
+    audio.preload = 'auto';
+    if (!playlistSrcMatches(audio, track.url)) {
+      audio.src = track.url;
+      audio.load();
+    }
+    if (!state.autoPlay || state.narrationPaused) return;
+    const playPromise = audio.play();
+    if (playPromise && typeof playPromise.then === 'function') {
+      playPromise.then(() => {
+        persistAudioSessionUnlock();
+        updateMuteButtonUi();
+      }).catch(() => {});
+    }
+  }
+
+  function pausePlaylistAudio() {
+    getPlaylistAudioEl()?.pause();
+  }
+
+  function tryStartPlaylist() {
+    wirePlaylistAudioOnce();
+    if (!isPlaylistActive() || !state.autoPlay || state.narrationPaused || state.audioMuted || !state.audioUnlocked) {
+      return;
+    }
+    playCurrentPlaylistTrack();
+  }
+
   function clearTimers() {
     state.timers.forEach((id) => global.clearTimeout(id));
     state.timers.clear();
@@ -197,7 +299,7 @@
     runTileTransitionParade(tile);
     qs('pifMosaicWrap')?.classList.add('pif-mosaic-spotlight');
     tile.classList.add('pif-tile--spotlight');
-    await pauseMs(SPOTLIGHT_MS);
+    await pauseMs(state.presentation.spotlightMs);
   }
 
   function beginGalleryGestureCapture() {
@@ -412,6 +514,7 @@
   function markAudioUnlocked() {
     state.audioUnlocked = true;
     state.audioAutoplayBlocked = false;
+    tryStartPlaylist();
   }
 
   function removeAudioTapPrompt() {
@@ -449,9 +552,14 @@
 
   function onModalShownAudio() {
     const item = state.currentModalItem;
-    const hasAudio = Boolean(String(item?.audio?.url || '').trim());
+    const hasAudio = isPlaylistActive() || Boolean(String(item?.audio?.url || '').trim());
     removeAudioTapPrompt();
+    if (isPlaylistActive()) {
+      tryStartPlaylist();
+      updateMuteButtonUi();
+    }
     if (!hasAudio || state.audioMuted || state.narrationPaused) return;
+    if (isPlaylistActive()) return;
     const audio = qs('pifStoryModalAudio');
     if (audio && !audio.paused && audio.currentTime > 0.05 && audioMatchesItem(audio, item)) {
       updateMuteButtonUi();
@@ -485,6 +593,10 @@
       if (!isGalleryUiTarget(ev?.target)) return;
       markAudioUnlocked('page-pointer');
       if (!isStoryModalVisible() || state.narrationPaused) return;
+      if (isPlaylistActive()) {
+        tryStartPlaylist();
+        return;
+      }
       const audio = qs('pifStoryModalAudio');
       if (!audio?.src || state.audioMuted) return;
       audio.muted = false;
@@ -504,12 +616,16 @@
     const btn = qs('pifStoryModalMute');
     const icon = qs('pifStoryModalMuteIcon');
     const audio = qs('pifStoryModalAudio');
+    const playlistAudio = getPlaylistAudioEl();
     if (!btn || !icon) return;
-    const muted = state.audioMuted || !audio || !audio.src;
+    const hasOutput = isPlaylistActive()
+      ? Boolean(playlistAudio?.src || state.playlistTracks[state.playlistIndex]?.url)
+      : Boolean(audio?.src);
+    const muted = state.audioMuted || !hasOutput;
     btn.setAttribute('aria-pressed', muted ? 'true' : 'false');
     btn.classList.toggle('is-muted', muted);
     icon.className = muted ? 'bi bi-volume-mute-fill' : 'bi bi-volume-up-fill';
-    btn.title = muted ? 'Unmute story audio' : 'Mute story audio';
+    btn.title = muted ? 'Unmute gallery audio' : 'Mute gallery audio';
     btn.setAttribute('aria-label', btn.title);
   }
 
@@ -594,6 +710,17 @@
   }
 
   function prepareModalAudio(item) {
+    if (isPlaylistActive()) {
+      const storyAudio = qs('pifStoryModalAudio');
+      if (storyAudio) {
+        storyAudio.pause();
+        storyAudio.removeAttribute('src');
+        storyAudio.load();
+      }
+      showModalMuteControl(true);
+      updateMuteButtonUi();
+      return false;
+    }
     const audio = qs('pifStoryModalAudio');
     const url = String(item?.audio?.url || '').trim();
     if (!url || !audio) {
@@ -643,9 +770,9 @@
   }
 
   async function scheduleAutoplayDismiss(gen) {
-    await pauseMs(MODAL_MS);
+    await pauseMs(state.presentation.modalDisplayMs);
     if (gen !== state.presentationGen) return;
-    await waitForModalAudioEnd();
+    if (!isPlaylistActive()) await waitForModalAudioEnd();
     if (gen === state.presentationGen && state.slideshowRunning && isStoryModalVisible()) {
       closeModalForAutoplay();
     }
@@ -663,8 +790,10 @@
     const audio = qs('pifStoryModalAudio');
     if (!state.slideshowRunning) {
       audio.pause();
+      pausePlaylistAudio();
       return;
     }
+    tryStartPlaylist();
     if (!audio.ended && audio.src && !state.audioMuted) playModalAudio(true);
     void scheduleAutoplayDismiss(gen);
   }
@@ -724,7 +853,9 @@
     img.classList.remove('pif-modal-image');
     tile.prepend(img);
     if (!automatic) tile.focus({ preventScroll: true });
-    if (state.autoPlay) schedule(automatic ? POST_CLOSE_MS : IDLE_RESUME_MS, advanceQueue);
+    if (state.autoPlay) {
+      schedule(automatic ? state.presentation.postCloseMs : state.presentation.idleResumeMs, advanceQueue);
+    }
   }
 
   function onUserInteraction() {
@@ -772,6 +903,7 @@
       bumpPresentationGen();
       state.queue = [...data.items];
       state.pagination = data.pagination || null;
+      if (data.gallerySettings) applyGallerySettings({ gallerySettings: data.gallerySettings });
       state.index = 0;
       const grid = qs('pifMosaicGrid');
       if (grid) {
@@ -797,7 +929,7 @@
     armAutoplay(0);
   }
 
-  function armAutoplay(delay = PRE_SHOW_MS) {
+  function armAutoplay(delay = state.presentation.preShowMs) {
     if (!state.autoPlay || !state.queue.length) return;
     clearTimers();
     void runPreModalAutoplaySequence(state.queue[state.index], delay);
@@ -810,6 +942,8 @@
     if (state.autoPlay) {
       markAudioUnlocked('autoplay-toggle');
       armAutoplay();
+    } else {
+      pausePlaylistAudio();
     }
   }
 
@@ -822,6 +956,8 @@
       state.audioMuted = !state.audioMuted;
       if (state.audioMuted) state.audioWait?.abort();
       const audio = qs('pifStoryModalAudio');
+      const playlistAudio = getPlaylistAudioEl();
+      if (playlistAudio && isPlaylistActive()) playlistAudio.muted = state.audioMuted;
       if (audio) {
         audio.muted = state.audioMuted;
         if (!state.audioMuted && audio.src) {
@@ -829,6 +965,8 @@
           playModalAudio(true);
         }
       }
+      if (!state.audioMuted && isPlaylistActive()) tryStartPlaylist();
+      if (state.audioMuted) pausePlaylistAudio();
       updateMuteButtonUi();
     });
   }
@@ -843,6 +981,8 @@
     state.orgQuerySuffix = String(bootData.orgQuerySuffix || '');
     state.apiBase = String(bootData.apiBase || '/pay-it-forward/api/gallery');
     state.autoPlay = bootData.autoPlayDefault !== false && !state.reducedMotion;
+    applyGallerySettings(bootData);
+    wirePlaylistAudioOnce();
 
     const toggle = qs('pifAutoPlayToggle');
     if (toggle) {

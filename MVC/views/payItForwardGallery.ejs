@@ -6,6 +6,9 @@
     const pageErr = typeof pageError !== 'undefined' ? pageError : null;
     const orgSuffix = typeof orgQuerySuffix !== 'undefined' ? String(orgQuerySuffix || '') : '';
     const autoPlayOn = typeof autoPlayDefault === 'undefined' ? true : Boolean(autoPlayDefault);
+    const resolvedGallerySettings = (typeof gallerySettings !== 'undefined' && gallerySettings && typeof gallerySettings === 'object')
+      ? gallerySettings
+      : { audioPlaylist: [], presentation: {} };
   %>
   <meta http-equiv="Permissions-Policy" content="autoplay=(self)" />
   <script>
@@ -16,6 +19,7 @@
     })(window, navigator);
   </script>
   <audio id="pifStoryModalAudio" preload="none" class="pif-gallery-page-audio" playsinline controls width="120" height="32" tabindex="-1" aria-label="Story narration"></audio>
+  <audio id="pifPlaylistAudio" preload="auto" class="visually-hidden" playsinline aria-hidden="true"></audio>
 
   <div class="wod-public-topbar reveal wod-public-topbar--split pif-public-topbar">
     <a href="/" class="wod-public-back-link"><i class="bi bi-arrow-left" aria-hidden="true"></i>Back to home</a>
@@ -53,7 +57,8 @@
     pagination,
     orgQuerySuffix: orgSuffix,
     autoPlayDefault: autoPlayOn,
-    apiBase: '/pay-it-forward/api/gallery'
+    apiBase: '/pay-it-forward/api/gallery',
+    gallerySettings: resolvedGallerySettings
   }).replace(/</g, '\\u003c') %></script>
 </section>
 

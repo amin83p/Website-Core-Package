@@ -1,6 +1,8 @@
 'use strict';
 
 const payItForwardService = require('../../services/school/payItForwardService');
+const payItForwardGallerySettingsModel = require('../../models/school/payItForwardGallerySettingsModel');
+const payItForwardGallerySettingsService = require('../../services/school/payItForwardGallerySettingsService');
 const payItForwardAccessService = require('../../services/school/payItForwardAccessService');
 const uploadLimitsPolicyService = require('../../services/school/uploadLimitsPolicyService');
 const mediaLibrary = require('../../services/school/schoolDailyFeatureMediaLibraryService');
@@ -137,6 +139,7 @@ async function showList(req, res) {
       title: 'Pay It Forward Like Dina Would',
       data: entries,
       entries,
+      canManageGallerySettings: access.canUpdate,
       newUrl: 'school/pay-it-forward',
       newLabel,
       newHref: access.canCreate ? '/school/pay-it-forward/new' : '',
@@ -238,12 +241,52 @@ async function listMediaLibrary(req, res) {
   }
 }
 
+async function getGallerySettings(req, res) {
+  try {
+    const orgId = payItForwardService.getActiveOrgId(req.user);
+    const settings = await payItForwardGallerySettingsModel.getForOrg(orgId);
+    let policyAudioMaxFileMb = payItForwardGallerySettingsService.DEFAULT_AUDIO_LIMITS.maxFileMb;
+    try {
+      policyAudioMaxFileMb = await uploadLimitsPolicyService.resolveMaxFileSizeMb(orgId, 'payItForwardAudio');
+    } catch (_) { /* keep default */ }
+    return res.json({
+      status: 'success',
+      settings,
+      policyAudioMaxFileMb,
+      defaults: {
+        presentation: payItForwardGallerySettingsService.DEFAULT_PRESENTATION,
+        audioLimits: payItForwardGallerySettingsService.DEFAULT_AUDIO_LIMITS,
+        policyAudioMaxFileMb
+      }
+    });
+  } catch (error) {
+    return sendError(req, res, error, statusCode(error, 500));
+  }
+}
+
+async function saveGallerySettings(req, res) {
+  try {
+    const orgId = payItForwardService.getActiveOrgId(req.user);
+    const normalized = await payItForwardGallerySettingsService.validateAndNormalizeInput(req.user, req.body);
+    const settings = await payItForwardGallerySettingsModel.saveForOrg(
+      orgId,
+      normalized,
+      req.user?.id
+    );
+    return res.json({ status: 'success', settings });
+  } catch (error) {
+    return sendError(req, res, error, statusCode(error, 400));
+  }
+}
+
 async function uploadMedia(req, res) {
   try {
     const kind = String(req.body?.kind || req.query?.kind || 'photo').toLowerCase() === 'audio' ? 'audio' : 'photo';
     const orgId = payItForwardService.getActiveOrgId(req.user);
     const sectionKey = kind === 'audio' ? 'payItForwardAudio' : 'payItForwardPhoto';
-    const maxMb = await uploadLimitsPolicyService.resolveMaxFileSizeMb(orgId, sectionKey);
+    const maxMb = kind === 'audio'
+      ? await payItForwardGallerySettingsService.resolveAudioMaxFileMbForOrg(orgId)
+      : await uploadLimitsPolicyService.resolveMaxFileSizeMb(orgId, sectionKey);
     payItForwardService.validateUploadedFile(req.file, kind, maxMb * 1024 * 1024);
     const normalized = schoolFileService.normalizeUploadedFile(req.file, {
       kind: `pay_it_forward_${kind}`,
@@ -270,5 +313,7 @@ module.exports = {
   updateEntry,
   deleteEntry,
   listMediaLibrary,
-  uploadMedia
+  uploadMedia,
+  getGallerySettings,
+  saveGallerySettings
 };

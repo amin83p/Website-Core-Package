@@ -244,6 +244,16 @@
           "children": []
         },
         {
+          "id": "pay-it-forward",
+          "label": "Pay it Forward",
+          "href": "/pay-it-forward",
+          "icon": "bi-heart",
+          "visibility": "all",
+          "target": "_self",
+          "active": true,
+          "children": []
+        },
+        {
           "id": "pte-test",
           "label": "PTE Test",
           "href": "/pte",

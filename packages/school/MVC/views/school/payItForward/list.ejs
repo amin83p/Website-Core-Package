@@ -1,6 +1,10 @@
 <% const pifAccess = typeof payItForwardAccess !== 'undefined' ? payItForwardAccess : {};
 const listRows = (typeof data !== 'undefined' && Array.isArray(data)) ? data : (entries || []);
 const contributionHref = typeof contributionNavHref !== 'undefined' ? contributionNavHref : '/dashboard/section-nav/SCHOOL_CONTRIBUTION';
+const pifGallerySettingsManageBtns = [];
+if (typeof canManageGallerySettings !== 'undefined' && canManageGallerySettings) {
+  pifGallerySettingsManageBtns.push('<button type="button" class="btn btn-outline-primary btn-md mb-2" id="btnPifGallerySettings"><i class="bi bi-sliders me-1"></i> Public gallery settings</button>');
+}
 %>
 <% if (pifAccess.canOpenList && !pifAccess.canViewEntries) { %>
   <div class="alert alert-info mb-3">You can open Pay It Forward, but your profile does not grant list visibility (READ_ALL).</div>
@@ -19,7 +23,7 @@ const contributionHref = typeof contributionNavHref !== 'undefined' ? contributi
     '<a href="' + contributionHref + '" class="school-navigator-dashboard btn btn-filled btn-secondary btn-md mb-2"><i class="bi bi-easel me-1"></i> School Contribution</a>',
     '<a href="' + schoolSectionDashboardHref + '" class="school-navigator-dashboard btn btn-filled btn-secondary btn-md mb-2"><i class="bi bi-speedometer2 me-1"></i> School Dashboard</a>'
   ],
-  manageBtns: []
+  manageBtns: pifGallerySettingsManageBtns
 }) %>
 
 <%- include('partials/tablePages-search', {
@@ -98,5 +102,13 @@ const contributionHref = typeof contributionNavHref !== 'undefined' ? contributi
 
 <%- include('partials/tablePages-end') %>
 <%- include('../../../../../../MVC/views/partials/modal_ImageViewer') %>
+<% if (typeof canManageGallerySettings !== 'undefined' && canManageGallerySettings) { %>
+<%- include('school/payItForward/partials/gallerySettingsModal') %>
+<%- include('../../../../../../MVC/views/partials/modal_MediaManager') %>
+<% } %>
 <script src="/scripts/schoolMessageUi.js"></script>
+<% if (typeof canManageGallerySettings !== 'undefined' && canManageGallerySettings) { %>
+<script src="/scripts/schoolDailyFeatureMediaPicker.js"></script>
+<script src="/scripts/payItForwardGallerySettingsModal.js"></script>
+<% } %>
 <script src="/scripts/payItForwardListClient.js"></script>

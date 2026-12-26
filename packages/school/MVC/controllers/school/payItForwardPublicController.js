@@ -4,6 +4,7 @@ const { requireCoreModule } = require('../../services/school/schoolCoreModuleRes
 const appBrandingService = requireCoreModule('MVC/services/appBrandingService');
 const wordOfDayPolicyModel = require('../../models/school/wordOfDayPolicyModel');
 const payItForwardPublicService = require('../../services/school/payItForwardPublicService');
+const payItForwardGallerySettingsModel = require('../../models/school/payItForwardGallerySettingsModel');
 const schoolSectionSymbolService = require('../../services/school/schoolSectionSymbolService');
 
 const PAGE_CSS = 'payItForwardPublicGallery.css';
@@ -56,11 +57,13 @@ async function showGallery(req, res) {
       page: req.query?.page,
       limit: req.query?.limit
     });
+    const gallerySettings = await payItForwardGallerySettingsModel.getForOrg(orgId);
 
     const locals = await baseHtmlRenderLocals(req, {
       title: `Pay It Forward Like Dina Would - ${appBrandingService.getBrand().appName}`,
       galleryItems: page.items,
       galleryPagination: page.pagination,
+      gallerySettings,
       orgQuerySuffix,
       autoPlayDefault: true,
       pageError: page.items.length ? null : 'No photo stories are published yet. Check back after staff add entries with photos.'
@@ -81,10 +84,12 @@ async function getGalleryPage(req, res) {
       page: req.query?.page,
       limit: req.query?.limit
     });
+    const gallerySettings = await payItForwardGallerySettingsModel.getForOrg(orgId);
     return res.json({
       status: 'success',
       items: page.items,
-      pagination: page.pagination
+      pagination: page.pagination,
+      gallerySettings
     });
   } catch (error) {
     const status = Number(error?.statusCode || 500) || 500;

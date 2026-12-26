@@ -38,10 +38,16 @@ const ALLOWED_MIME_TYPES = new Set([
   'application/gzip'
 ]);
 
-function formatUploadMiddlewareError(error) {
+function formatUploadMiddlewareError(error, req) {
   if (!error) return 'Upload failed.';
   if (error instanceof multer.MulterError) {
     if (error.code === 'LIMIT_FILE_SIZE') {
+      const routeLimitMb = Number(req?.uploadLimitMbForError);
+      if (Number.isFinite(routeLimitMb) && routeLimitMb > 0) {
+        const kind = String(req?.uploadKindForError || '').toLowerCase();
+        const label = kind === 'audio' ? 'Audio' : kind === 'photo' ? 'Photo' : 'File';
+        return `${label} must be ${routeLimitMb} MB or smaller.`;
+      }
       const limitMb = Number.isFinite(Number(error.limit)) && Number(error.limit) > 0
         ? Math.round(Number(error.limit) / (1024 * 1024))
         : coreFilesService.getMaxUploadFileMb();
@@ -136,7 +142,7 @@ function upload(fixedCategory = 'misc', isDynamic = false, forceGlobal = false, 
             if (wantsJson && !res.headersSent) {
               return res.status(400).json({
                 status: 'error',
-                message: formatUploadMiddlewareError(error)
+                message: formatUploadMiddlewareError(error, req)
               });
             }
             return next(error);

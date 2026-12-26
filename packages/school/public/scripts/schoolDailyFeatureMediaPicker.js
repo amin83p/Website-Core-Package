@@ -56,13 +56,16 @@
     fd.append('file', file);
     fd.append('kind', kind);
     fd.append('entryId', entryId || 'entry_unsaved');
+    const requestHeaders = {
+      Accept: 'application/json',
+      'X-Ajax-Request': 'true',
+      ...headers
+    };
+    delete requestHeaders['Content-Type'];
+    delete requestHeaders['content-type'];
     const res = await fetch(`${apiBase}/api/media/upload?kind=${encodeURIComponent(kind)}`, {
       method: 'POST',
-      headers: {
-        Accept: 'application/json',
-        'X-Ajax-Request': 'true',
-        ...headers
-      },
+      headers: requestHeaders,
       body: fd,
       credentials: 'same-origin'
     });
