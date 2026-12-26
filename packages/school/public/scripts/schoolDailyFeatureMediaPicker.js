@@ -8,6 +8,10 @@
       apiBase: '/school/word-of-day',
       defaultFolder: DEFAULT_FOLDER
     },
+    payItForward: {
+      apiBase: '/school/pay-it-forward',
+      defaultFolder: 'school.payItForward'
+    },
     wisdomOfDay: {
       apiBase: '/school/wisdom-of-day',
       defaultFolder: DEFAULT_FOLDER
@@ -52,7 +56,7 @@
     fd.append('file', file);
     fd.append('kind', kind);
     fd.append('entryId', entryId || 'entry_unsaved');
-    const res = await fetch(`${apiBase}/api/media/upload`, {
+    const res = await fetch(`${apiBase}/api/media/upload?kind=${encodeURIComponent(kind)}`, {
       method: 'POST',
       headers: {
         Accept: 'application/json',

@@ -4,6 +4,7 @@ const schoolRepositories = require('../../repositories/school');
 const payItForwardModel = require('../../models/school/payItForwardModel');
 const payItForwardAccessService = require('./payItForwardAccessService');
 const schoolFileService = require('./schoolFileService');
+const mediaLibrary = require('./schoolDailyFeatureMediaLibraryService');
 const schoolDailyFeatureMediaRefService = require('./schoolDailyFeatureMediaRefService');
 const { requireCoreModule } = require('./schoolCoreModuleResolver');
 const { toPublicId, idsEqual } = requireCoreModule('MVC/utils/idAdapter');
@@ -129,10 +130,12 @@ async function deleteSupersededMediaKinds(existing, body, patch) {
   }));
 }
 
-function validateEntryMediaRefs(input = {}, existing = null) {
-  MEDIA_KINDS.forEach((kind) => {
-    const ref = input[kind];
-    if (!ref || typeof ref !== 'object' || !mediaRefStorageKey(ref)) return;
+async function validateEntryMediaRefs(user, input, existing = null) {
+  const changes = MEDIA_KINDS.filter((kind) => input[kind]?.url
+    && input[kind].url !== existing?.[kind]?.url).map((kind) => [kind, input[kind]]);
+  if (!changes.length) return;
+  await mediaLibrary.validatePayItForwardMedia(user, changes);
+  changes.forEach(([kind, ref]) => {
     const limit = MEDIA_LIMIT_BYTES[kind];
     const size = Number(ref.sizeBytes || 0);
     if (limit && size > limit) {
@@ -141,8 +144,6 @@ function validateEntryMediaRefs(input = {}, existing = null) {
       error.statusCode = 400;
       throw error;
     }
-    const existingRef = existing?.[kind];
-    if (existingRef && mediaRefStorageKey(existingRef) === mediaRefStorageKey(ref)) return;
   });
 }
 
@@ -209,7 +210,7 @@ async function createEntry(reqUser, body, access = null) {
       updatedBy: getActorId(reqUser)
     }
   }, { isUpdate: false });
-  validateEntryMediaRefs(payload);
+  await validateEntryMediaRefs(reqUser, payload);
   const created = await schoolRepositories.payItForward.create(payload, { orgId });
   return enrichEntry(created);
 }
@@ -228,7 +229,7 @@ async function updateEntry(reqUser, id, body, access = null) {
     throw error;
   }
   const patch = payItForwardModel.sanitizePayItForwardInput({ ...existing, ...body }, { isUpdate: true });
-  validateEntryMediaRefs(patch, existing);
+  await validateEntryMediaRefs(reqUser, patch, existing);
   const updated = await schoolRepositories.payItForward.update(id, {
     ...patch,
     audit: {

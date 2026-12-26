@@ -224,3 +224,156 @@ test('public gallery view, assets, and client autoplay hooks', () => {
   assert.match(galleryJs, /createParadePicker/);
   assert.doesNotMatch(galleryView, /pifStoryModalDate/);
 });
+
+test('public story layouts rotate through shuffled sets without repeating at a boundary', () => {
+  const scriptPath = 'public/scripts/payItForwardPublicGallery.js';
+  const stylePath = 'public/styles/payItForwardPublicGallery.css';
+  const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
+  const script = read(scriptPath);
+  const css = read(stylePath);
+  assert.equal(script, read('packages/school/' + scriptPath));
+  assert.equal(css, read('packages/school/' + stylePath));
+
+  // Exercise the actual picker without booting the DOM. Force the second shuffle
+  // to start with the last layout of the first shuffle.
+  const sandbox = { Math: Object.create(Math) };
+  sandbox.Math.random = () => 0;
+  require('node:vm').runInNewContext(script.replace(
+    "document.addEventListener('DOMContentLoaded', boot);",
+    'global.pick = pickStoryLayout;'
+  ), sandbox);
+  const layouts = ['album', 'cinema', 'letter'];
+  for (const layout of layouts) assert.ok(css.includes('[data-layout="' + layout + '"]'));
+  let previous;
+  const draw = () => {
+    const next = sandbox.pick(previous);
+    assert.notEqual(next, previous);
+    previous = next;
+    return next;
+  };
+  const first = layouts.map(draw);
+  sandbox.Math.random = () => 0.99;
+  const second = layouts.map(draw);
+  assert.notDeepEqual(first, second);
+  assert.deepEqual([...first].sort(), layouts);
+  assert.deepEqual([...second].sort(), layouts);
+});
+
+test('Pay It Forward library uses the shared picker and restricts access to media editors', async () => {
+  const { canAccessPayItForwardMedia } = require('../MVC/middleware/payItForwardUploadMiddleware');
+  assert.equal(canAccessPayItForwardMedia({ canViewEntries: true }), false);
+  assert.equal(canAccessPayItForwardMedia({ canCreate: true }), true);
+  assert.equal(canAccessPayItForwardMedia({ canUpdate: true }), true);
+  const routes = fs.readFileSync(path.join(__dirname, '../MVC/routes/payItForwardRoutes.js'), 'utf8');
+  assert.match(routes, /router.get\('\/api\/media\/library',\s*requirePayItForwardMediaUploadAccess,/);
+
+  const script = fs.readFileSync(path.join(__dirname, '../public/scripts/schoolDailyFeatureMediaPicker.js'), 'utf8');
+  let options;
+  const window = { MediaManagerModal: { open: (config) => { options = config; } } };
+  let url;
+  const fetch = async (path, request) => {
+    assert.equal(request.method, 'GET');
+    url = new URL(path, 'https://example.test');
+    return { ok: true, json: async () => ({ results: [{ name: 'voice.mp3', url: '/voice.mp3' }] }) };
+  };
+  require('node:vm').runInNewContext(script, { window, fetch, URLSearchParams });
+  let selected;
+  await window.SchoolDailyFeatureMediaPicker.openDailyMediaPicker({
+    feature: 'payItForward', kind: 'audio', onSelected: (media) => { selected = media; }
+  });
+  const { rows } = await options.onRefresh({ folder: options.defaultFolder });
+  assert.equal(url.pathname, '/school/pay-it-forward/api/media/library');
+  assert.equal(url.searchParams.get('folder'), SCHOOL_UPLOAD_FOLDERS.PAY_IT_FORWARD);
+  assert.equal(url.searchParams.get('kind'), 'audio');
+  await options.onApply(rows);
+  assert.equal(selected.source, 'library');
+  assert.equal(selected.url, '/voice.mp3');
+});
+
+test('Pay It Forward library lists only this organization and kind, and reuses both files on edit', async (t) => {
+  const core = require('../../../MVC/services/coreFilesService');
+  const service = require('../MVC/services/school/payItForwardService');
+  const repo = require('../MVC/repositories/school').payItForward;
+  const user = { activeOrgId: '42', id: '7' };
+  const root = '/uploads/ORG_42/school.payItForward/';
+  const access = { canUpdate: true, canViewEntries: true };
+  const directory = t.mock.method(core, 'listDirectoryByScope', async (opts) => {
+    assert.deepEqual(opts, { scopeKey: '42', relativeDir: SCHOOL_UPLOAD_FOLDERS.PAY_IT_FORWARD });
+    return [
+      { name: 'voice.mp3', size: 100 },
+      { name: 'image.jpg', size: 200 },
+      { name: 'folder.jpg', isDir: true },
+      { name: 'other.txt', size: 50 }
+    ];
+  });
+  const list = (kind) => ctrl.listMediaLibrary({ user, query: { kind, folder: '../unrelated' } }, { json: (data) => data });
+  const library = require('../MVC/services/school/schoolDailyFeatureMediaLibraryService');
+  for (const activeOrgId of ['', 'SYSTEM', 'GLOBAL']) {
+    await assert.rejects(library.listPayItForwardMediaLibrary({ activeOrgId }, 'photo'), { statusCode: 403 });
+  }
+  const photos = await list('photo');
+  const audio = await list('audio');
+  assert.deepEqual(photos.results.map((f) => f.url), [root + 'image.jpg']);
+  assert.deepEqual(audio.results.map((f) => f.url), [root + 'voice.mp3']);
+  assert.deepEqual(photos.folders, []);
+  const existing = { id: 'p1', orgId: '42', title: 'Story', occurredAt: '2026-01-01T00:00:00Z' };
+  t.mock.method(repo, 'getById', async () => existing);
+  t.mock.method(repo, 'update', async (id, entry) => ({ ...entry, id }));
+  const refs = {
+    photo: { url: photos.results[0].url, source: 'library', sizeBytes: 1 },
+    audio: { url: audio.results[0].url, source: 'library' }
+  };
+  const saved = await service.updateEntry(user, 'p1', refs, access);
+  assert.equal(saved.photo.sizeBytes, 200);
+  assert.equal(saved.audio.sizeBytes, 100);
+  assert.equal(saved.photo.source, 'library');
+  assert.equal(saved.audio.url, refs.audio.url);
+  assert.equal(directory.mock.callCount(), 3);
+  Object.assign(existing, saved);
+  await service.updateEntry(user, 'p1', { title: 'Updated story' }, access);
+  assert.equal(directory.mock.callCount(), 3);
+});
+
+test('Pay It Forward rejects invalid, stale and oversized library selections before saving', async (t) => {
+  const core = require('../../../MVC/services/coreFilesService');
+  const service = require('../MVC/services/school/payItForwardService');
+  const repo = require('../MVC/repositories/school').payItForward;
+  const root = '/uploads/ORG_42/school.payItForward/';
+  const create = t.mock.method(repo, 'create', async () => {});
+  t.mock.method(core, 'listDirectoryByScope', async () => [
+    { name: 'voice.mp3', size: 20 }, { name: 'big.jpg', size: 1048577 }
+  ]);
+  const save = (url) => service.createEntry({ activeOrgId: '42' }, {
+    title: 'Story', occurredAt: '2026-01-01T00:00:00Z',
+    photo: { url, source: 'library', mimeType: 'image/jpeg', sizeBytes: 1 }
+  }, { canCreate: true });
+  for (const path of [root + 'voice.mp3', root + 'gone.jpg', '/uploads/ORG_43/school.payItForward/big.jpg',
+    '/uploads/ORG_42/school/word-of-day/example.jpg', root + '../example.jpg']) {
+    await assert.rejects(save(path), /Choose a valid photo/);
+  }
+  await assert.rejects(save(root + 'big.jpg'), /1 MB/);
+  assert.equal(create.mock.callCount(), 0);
+});
+
+test('clearing one story keeps the file when a second story in the active repository uses it', async (t) => {
+  const repo = require('../MVC/repositories/school').payItForward;
+  const service = require('../MVC/services/school/payItForwardService');
+  const files = require('../MVC/services/school/schoolFileService');
+  const photo = { url: '/uploads/ORG_42/school.payItForward/keep.jpg', source: 'upload' };
+  const one = { id: 'p1', orgId: '42', title: 'A', photo };
+  const two = { id: 'p2', orgId: '42', title: 'B', photo: { ...photo, source: 'library' } };
+  t.mock.method(repo, 'getById', async () => one);
+  t.mock.method(repo, 'update', async (id, row) => ({ ...row, id }));
+  let scope;
+  t.mock.method(repo, 'list', async (opts) => {
+    scope = opts.scope;
+    return [one, two];
+  });
+  const remove = t.mock.method(files, 'deleteAttachmentFile', async () => {});
+  const updated = await service.updateEntry({ activeOrgId: '42' }, 'p1', { photo: {} }, {
+    canUpdate: true, canViewEntries: true
+  });
+  assert.deepEqual(updated.photo, {});
+  assert.equal(scope.activeOrgId, '42');
+  assert.equal(remove.mock.callCount(), 0);
+});

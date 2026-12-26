@@ -57,6 +57,11 @@ router.post('/api/:id/delete',
   trackActionState(SECTION, OPERATIONS.DELETE, { requireToken: false, keepActive: true }),
   ctrl.deleteEntry);
 
+router.get('/api/media/library',
+  requirePayItForwardMediaUploadAccess,
+  trackActionState(SECTION, OPERATIONS.UPDATE, { requireToken: false, keepActive: true }),
+  ctrl.listMediaLibrary);
+
 router.post('/api/media/upload',
   requirePayItForwardMediaUploadAccess,
   uploadPayItForwardMedia,

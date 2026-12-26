@@ -3,6 +3,7 @@
 const payItForwardService = require('../../services/school/payItForwardService');
 const payItForwardAccessService = require('../../services/school/payItForwardAccessService');
 const uploadLimitsPolicyService = require('../../services/school/uploadLimitsPolicyService');
+const mediaLibrary = require('../../services/school/schoolDailyFeatureMediaLibraryService');
 const schoolFileService = require('../../services/school/schoolFileService');
 const { requireCoreModule } = require('../../services/school/schoolCoreModuleResolver');
 const paginate = requireCoreModule('MVC/utils/paginationHelper');
@@ -227,6 +228,16 @@ async function deleteEntry(req, res) {
   }
 }
 
+async function listMediaLibrary(req, res) {
+  try {
+    const kind = String(req.query?.kind || '').toLowerCase() === 'audio' ? 'audio' : 'photo';
+    const payload = await mediaLibrary.listPayItForwardMediaLibrary(req.user, kind);
+    return res.json(payload);
+  } catch (error) {
+    return sendError(req, res, error, 400);
+  }
+}
+
 async function uploadMedia(req, res) {
   try {
     const kind = String(req.body?.kind || req.query?.kind || 'photo').toLowerCase() === 'audio' ? 'audio' : 'photo';
@@ -258,5 +269,6 @@ module.exports = {
   createEntry,
   updateEntry,
   deleteEntry,
+  listMediaLibrary,
   uploadMedia
 };

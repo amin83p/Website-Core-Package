@@ -6,7 +6,7 @@
   let csrf = '';
   let maxPhotoBytes = 1048576;
   let maxAudioBytes = 2097152;
-  let uploading = false;
+  let mediaBusy = false;
   let saving = false;
 
   function qs(id) {
@@ -108,11 +108,12 @@
       if (kind === 'photo') syncPhotoViewButton();
       return;
     }
+    const name = `<div class="text-break mt-1">${escapeHtml(media.fileName || '')}</div>`;
     if (kind === 'photo') {
-      box.innerHTML = `<img src="${escapeHtml(media.url)}" alt="" class="rounded border mt-1" style="max-height:100px;">`;
+      box.innerHTML = `<img src="${escapeHtml(media.url)}" alt="" class="rounded border mt-1" style="max-height:100px;max-width:100%;">${name}`;
       syncPhotoViewButton();
     } else {
-      box.innerHTML = `<audio controls src="${escapeHtml(media.url)}" class="w-100 mt-1"></audio>`;
+      box.innerHTML = `<audio controls src="${escapeHtml(media.url)}" class="w-100 mt-1"></audio>${name}`;
     }
   }
 
@@ -129,16 +130,49 @@
     return id || 'entry_unsaved';
   }
 
-  function clearMedia(kind) {
-    if (kind === 'photo') {
-      photo = {};
-      if (qs('pifPhotoFile')) qs('pifPhotoFile').value = '';
-    } else {
-      audio = {};
-      if (qs('pifAudioFile')) qs('pifAudioFile').value = '';
+  function validateSize(kind, bytes) {
+    const limit = kind === 'photo' ? maxPhotoBytes : maxAudioBytes;
+    if (bytes > limit) {
+      throw new Error(`${kind === 'photo' ? 'Photo' : 'Audio'} must be ${limit / 1048576} MB or smaller.`);
     }
+  }
+
+  function applyMedia(kind, media) {
+    validateSize(kind, media.sizeBytes);
+    if (kind === 'photo') photo = media;
+    else audio = media;
+    qs(kind === 'photo' ? 'pifPhotoFile' : 'pifAudioFile').value = '';
     syncHiddenInputs();
-    setMediaPreview(kind, {});
+    setMediaPreview(kind, media);
+  }
+
+  async function openMediaLibrary(kind) {
+    if (saving || mediaBusy) return;
+    mediaBusy = true;
+    syncBusyState();
+    try {
+      const picker = global.SchoolDailyFeatureMediaPicker;
+      if (!picker?.openDailyMediaPicker) throw new Error('Media library is not available.');
+      await picker.openDailyMediaPicker({
+        feature: 'payItForward',
+        kind,
+        apiHeaders,
+        entryId: resolveEntryIdForUpload(),
+        onSelected: (ref) => applyMedia(kind, ref)
+      });
+    } catch (error) {
+      await showAlert('Media library', error.message || 'Unable to open media library.', 'error');
+    } finally {
+      mediaBusy = false;
+      syncBusyState();
+    }
+  }
+
+  function syncBusyState() {
+    const busy = mediaBusy || saving;
+    qs('payItForwardForm').querySelectorAll('input[type="file"], button:not(#pifViewPhotoBtn)').forEach((control) => {
+      control.disabled = busy;
+    });
   }
 
   async function readResponsePayload(res) {
@@ -152,22 +186,18 @@
   }
 
   async function uploadFile(file, kind) {
-    const limit = kind === 'photo' ? maxPhotoBytes : maxAudioBytes;
-    if (file.size > limit) {
-      const mb = Math.max(1, Math.round(limit / (1024 * 1024)));
-      throw new Error(`${kind === 'photo' ? 'Photo' : 'Audio'} must be ${mb} MB or smaller.`);
-    }
+    validateSize(kind, file.size);
     const fd = new FormData();
     fd.append('file', file);
     fd.append('kind', kind);
     fd.append('entryId', resolveEntryIdForUpload());
-    const res = await fetch('/school/pay-it-forward/api/media/upload', {
+    const res = await fetch(`/school/pay-it-forward/api/media/upload?kind=${kind}`, {
       method: 'POST',
       headers: apiHeaders(),
       body: fd
     });
     const data = await readResponsePayload(res);
-    if (!res.ok) throw new Error(data.message || 'Upload failed.');
+    if (!res.ok || !data.media?.url) throw new Error(data.message || 'Upload failed.');
     const media = data.media || {};
     if (!media.source) media.source = 'upload';
     return media;
@@ -190,25 +220,20 @@
   function bindFileInput(kind, inputId) {
     const input = qs(inputId);
     if (!input) return;
-    input.addEventListener('change', () => {
-      const file = input.files && input.files[0];
-      if (!file) return;
-      void (async () => {
-        if (uploading) return;
-        uploading = true;
-        try {
-          const media = await uploadFile(file, kind);
-          if (kind === 'photo') photo = media;
-          else audio = media;
-          syncHiddenInputs();
-          setMediaPreview(kind, media);
-        } catch (error) {
-          input.value = '';
-          await showAlert('Upload failed', error.message || 'Unable to upload file.', 'error');
-        } finally {
-          uploading = false;
-        }
-      })();
+    input.addEventListener('change', async () => {
+      const file = input.files?.[0];
+      if (!file || mediaBusy || saving) return;
+      mediaBusy = true;
+      syncBusyState();
+      try {
+        applyMedia(kind, await uploadFile(file, kind));
+      } catch (error) {
+        input.value = '';
+        await showAlert('Upload failed', error.message || 'Unable to upload file.', 'error');
+      } finally {
+        mediaBusy = false;
+        syncBusyState();
+      }
     });
   }
 
@@ -223,7 +248,7 @@
   }
 
   async function runSave(form) {
-    if (saving) return;
+    if (saving || mediaBusy) return;
     const occurredEl = qs('pifOccurredAt');
     const occurredHidden = qs('pifOccurredAtSubmit');
     const rawOccurred = String(occurredEl?.value || '').trim();
@@ -242,23 +267,11 @@
     }
 
     saving = true;
-    const saveBtn = qs('pifSaveBtn');
-    if (saveBtn) saveBtn.disabled = true;
+    syncBusyState();
 
     try {
-      const photoFile = qs('pifPhotoFile')?.files?.[0];
-      const audioFile = qs('pifAudioFile')?.files?.[0];
-      if (photoFile) {
-        photo = await uploadFile(photoFile, 'photo');
-        syncHiddenInputs();
-        setMediaPreview('photo', photo);
-      }
-      if (audioFile) {
-        audio = await uploadFile(audioFile, 'audio');
-        setMediaPreview('audio', audio);
-      }
+      // File selection uploads once. Saving submits only the current references.
       syncHiddenInputs();
-
       const res = await fetch(form.action, {
         method: 'POST',
         headers: apiHeaders({ 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }),
@@ -284,7 +297,7 @@
       await showAlert('Save failed', err.message || 'Save failed.', 'error');
     } finally {
       saving = false;
-      if (saveBtn) saveBtn.disabled = false;
+      syncBusyState();
     }
   }
 
@@ -308,17 +321,19 @@
 
     bindFileInput('photo', 'pifPhotoFile');
     bindFileInput('audio', 'pifAudioFile');
-    qs('pifClearPhotoBtn')?.addEventListener('click', () => clearMedia('photo'));
-    qs('pifClearAudioBtn')?.addEventListener('click', () => clearMedia('audio'));
+    qs('pifPickPhotoLibraryBtn')?.addEventListener('click', () => openMediaLibrary('photo'));
+    qs('pifClearPhotoBtn')?.addEventListener('click', () => applyMedia('photo', {}));
+    qs('pifPickAudioLibraryBtn')?.addEventListener('click', () => openMediaLibrary('audio'));
+    qs('pifClearAudioBtn')?.addEventListener('click', () => applyMedia('audio', {}));
     qs('pifViewPhotoBtn')?.addEventListener('click', () => openImageViewer(photo));
 
     const form = qs('payItForwardForm');
     const occurredEl = qs('pifOccurredAt');
-  const isNewEntry = !String(form?.getAttribute('data-entry-id') || '').trim();
+    const isNewEntry = !String(form?.getAttribute('data-entry-id') || '').trim();
     if (occurredEl && isNewEntry && !String(occurredEl.value || '').trim()) {
       occurredEl.value = datetimeLocalNow();
     }
-    if (form) initFormSubmit(form);
+    if (form && qs('pifSaveBtn')) initFormSubmit(form);
   }
 
   global.PayItForwardForm = { init };

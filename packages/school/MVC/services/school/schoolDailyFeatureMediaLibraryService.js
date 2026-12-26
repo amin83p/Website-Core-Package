@@ -8,6 +8,8 @@ const coreFilesService = requireCoreModule('MVC/services/coreFilesService');
 const uploadStorage = requireCoreModule('MVC/services/uploadStorageService');
 const settingService = requireCoreModule('MVC/services/settingService');
 
+const { SCHOOL_UPLOAD_FOLDERS } = require('../../../config/accessConstants');
+const ROOT_PAY_IT_FORWARD = SCHOOL_UPLOAD_FOLDERS.PAY_IT_FORWARD;
 const ROOT_WORD_OF_DAY = 'school/word-of-day';
 const ROOT_WISDOM_OF_DAY = 'school/wisdom-of-day';
 
@@ -112,6 +114,57 @@ function buildLibraryRow(entry = {}, scopeKey = '', currentFolder = '') {
     uploadDate: entry.modified ? new Date(entry.modified).toISOString() : '',
     source: 'daily_feature_library'
   };
+}
+
+// Pay It Forward uploads use one flat folder, separate from the two daily features.
+// Never let the picker folder parameter choose the directory or organization.
+function payItForwardScope(user) {
+  const scopeKey = resolveOrgScopeKey(user);
+  if (!scopeKey || scopeKey.toUpperCase() === 'GLOBAL') {
+    throw Object.assign(new Error('Select an organization to browse Pay It Forward media.'), { statusCode: 403 });
+  }
+  return scopeKey;
+}
+
+async function listPayItForwardFiles(scopeKey) {
+  const files = await coreFilesService.listDirectoryByScope({ scopeKey, relativeDir: ROOT_PAY_IT_FORWARD });
+  return files.filter((file) => file && !file.isDir && file.name && !/[\\/]/.test(file.name))
+    .map((file) => buildLibraryRow({ ...file, url: '' }, scopeKey, ROOT_PAY_IT_FORWARD));
+}
+
+async function listPayItForwardMediaLibrary(user, kind) {
+  const files = await listPayItForwardFiles(payItForwardScope(user));
+  const results = files.filter((file) => fileMatchesMediaKind(file, kind))
+    .sort((a, b) => b.uploadDate.localeCompare(a.uploadDate));
+  return {
+    status: 'success',
+    results,
+    folders: [],
+    currentFolder: ROOT_PAY_IT_FORWARD,
+    parentFolder: '',
+    defaultFolder: ROOT_PAY_IT_FORWARD,
+    defaults: { pageSize: resolveDefaultPageSize() },
+    message: results.length ? '' : 'No matching Pay It Forward files found.'
+  };
+}
+
+async function validatePayItForwardMedia(user, changes) {
+  // Only recheck storage when adding a library reference. Unchanged media on a
+  // text-only edit and files just returned by the uploader need no directory scan.
+  const scopeKey = payItForwardScope(user);
+  const files = changes.some(([, ref]) => ref.source === 'library')
+    ? await listPayItForwardFiles(scopeKey) : [];
+  const prefix = `${buildScopeUploadPrefix(scopeKey)}/${ROOT_PAY_IT_FORWARD}/`;
+  for (const [kind, ref] of changes) {
+    const name = ref.url.slice(prefix.length);
+    const scoped = ref.url.startsWith(prefix) && name && !/^[.]+$|[\\/?#]|%2f|%5c|%2e/i.test(name);
+    const library = ref.source === 'library';
+    const file = library ? files.find((row) => row.url === ref.url) : { name, mimeType: ref.mimeType };
+    if (!scoped || !file || !fileMatchesMediaKind(file, kind)) {
+      throw Object.assign(new Error(`Choose a valid ${kind} from this organization's Pay It Forward uploads.`), { statusCode: 400 });
+    }
+    if (library) ref.sizeBytes = file.size;
+  }
 }
 
 async function listDailyFeatureMediaLibrary({ user, folder = '', mediaKind = 'any' } = {}) {
@@ -255,6 +308,8 @@ module.exports = {
   ROOT_WISDOM_OF_DAY,
   DAILY_MEDIA_ROOTS,
   listDailyFeatureMediaLibrary,
+  listPayItForwardMediaLibrary,
+  validatePayItForwardMedia,
   mediaRefFromLibraryRow,
   assertLibraryMediaRefAllowed,
   resolveLibraryFolder,

@@ -2,7 +2,8 @@
 
 const wordOfDayModel = require('../../models/school/wordOfDayModel');
 const wisdomOfDayModel = require('../../models/school/wisdomOfDayModel');
-const payItForwardModel = require('../../models/school/payItForwardModel');
+const schoolRepositories = require('../../repositories/school');
+const { SCOPE_MODES } = require('./schoolDataScopeBuilder');
 const schoolFileService = require('./schoolFileService');
 const { requireCoreModule } = require('./schoolCoreContracts');
 const { idsEqual } = requireCoreModule('MVC/utils/idAdapter');
@@ -23,10 +24,14 @@ async function countMediaRefUsage(orgId, storageKey, { excludeEntryId = '' } = {
   const [wordRows, wisdomRows, payItForwardRows] = await Promise.all([
     wordOfDayModel.getWordOfDayEntriesByOrg(orgId).catch(() => []),
     wisdomOfDayModel.getWisdomOfDayEntriesByOrg(orgId).catch(() => []),
-    payItForwardModel.getPayItForwardEntriesByOrg(orgId).catch(() => [])
+    // The active backend can be MongoDB. A failed lookup must not authorize deletion.
+    schoolRepositories.payItForward.list({
+      scope: { activeOrgId: orgId, scopeMode: SCOPE_MODES.ORG_WIDE, canViewAll: false, denyAll: false },
+      projection: { id: 1, orgId: 1, photo: 1, audio: 1 }
+    })
   ]);
   let count = 0;
-  const all = [...(wordRows || []), ...(wisdomRows || []), ...(payItForwardRows || [])];
+  const all = [...(wordRows || []), ...(wisdomRows || []), ...(payItForwardRows.items || payItForwardRows)];
   for (const row of all) {
     if (!row) continue;
     if (excludeEntryId && idsEqual(row.id, excludeEntryId)) continue;
@@ -37,7 +42,7 @@ async function countMediaRefUsage(orgId, storageKey, { excludeEntryId = '' } = {
 
 async function deleteAttachmentFileIfUnreferenced(ref, { orgId, excludeEntryId = '' } = {}) {
   const key = storageKeyForRef(ref);
-  if (!key) return false;
+  if (!key || !orgId) return false;
   const usage = await countMediaRefUsage(orgId, key, { excludeEntryId });
   if (usage > 0) return false;
   await schoolFileService.deleteAttachmentFile(ref).catch(() => {});

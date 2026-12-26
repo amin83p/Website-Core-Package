@@ -4,54 +4,31 @@
   const PRE_SHOW_MS = 2000;
   const SPOTLIGHT_MS = 2200;
   const MODAL_MS = 10000;
-  const PARADE_TILE_MS = 1080;
-  const PARADE_TILE_SETTLE_MS = 360;
-  const MODAL_HERO_LOOP_MS = 5200;
-  const MODAL_STEP_PAUSE_MS = 520;
-  const TILE_FX_CLASSES = [
-    'pif-tile-fx-shine-mirror',
-    'pif-tile-fx-paint-down',
-    'pif-tile-fx-paint-up',
-    'pif-tile-fx-paint-left',
-    'pif-tile-fx-paint-right',
-    'pif-tile-fx-diagonal-wipe',
-    'pif-tile-fx-iris-reveal',
-    'pif-tile-fx-glass-shimmer',
-    'pif-tile-fx-velvet-glow',
-    'pif-tile-fx-twin-shine'
-  ];
-  const TILE_FRAME_CLASSES = [
-    'pif-frame-aurora',
-    'pif-frame-gold-pulse',
-    'pif-frame-neon-dash',
-    'pif-frame-soft-frost',
-    'pif-frame-ribbon',
-    'pif-frame-elegant'
-  ];
+  const TILE_FX_CLASSES = ['pif-tile-fx-shine', 'pif-tile-fx-shine-mirror', 'pif-tile-fx-paint-down'];
+  const TILE_FRAME_CLASSES = ['pif-frame-gold', 'pif-frame-rose', 'pif-frame-sage'];
   const POST_CLOSE_MS = 2000;
   const IDLE_RESUME_MS = 5000;
-  const IMAGE_LOAD_TIMEOUT_MS = 8000;
-  const MODAL_SWAP_MS = 360;
+  const pickStoryLayout = createParadePicker(['album', 'cinema', 'letter']);
+  const pickTileEffect = createParadePicker(TILE_FX_CLASSES);
+  const pickTileFrame = createParadePicker(TILE_FRAME_CLASSES);
 
   const state = {
     queue: [],
     index: 0,
     autoPlay: true,
-    loadComplete: false,
     pagination: null,
     orgQuerySuffix: '',
     apiBase: '/pay-it-forward/api/gallery',
     reloading: false,
     timers: new Set(),
     modalInstance: null,
-    userInteractedAt: 0,
-    advanceAfterIdle: false,
+    slideshowRunning: false,
+    narrationPaused: false,
     modalCloseReason: null,
     audioMuted: false,
     reducedMotion: false,
-    exhausted: false,
     presentationGen: 0,
-    modalHeroInterval: null,
+    audioWait: null,
     audioUnlockBound: false,
     audioAutoplayBlocked: false,
     audioUnlocked: false,
@@ -147,7 +124,7 @@
     state.timers.clear();
     stopTileParade();
     clearTileSpotlight();
-    stopModalHeroLoop();
+    state.audioWait?.abort();
   }
 
   function clearTileParadeClasses(tile) {
@@ -155,13 +132,6 @@
     tile.classList.remove('pif-tile-parade-active', ...TILE_FX_CLASSES);
     const border = tile.querySelector('.pif-tile-parade-border');
     border?.classList.remove(...TILE_FRAME_CLASSES);
-    const img = tile.querySelector('img');
-    if (img) {
-      img.style.animation = 'none';
-      img.style.clipPath = '';
-      void img.offsetWidth;
-      img.style.animation = '';
-    }
   }
 
   function shuffleList(list) {
@@ -193,23 +163,11 @@
     };
   }
 
-  function restartTileFxAnimation(tile) {
-    const img = tile?.querySelector('img');
-    const sheen = tile?.querySelector('.pif-tile-parade-sheen');
-    [img, sheen, tile].forEach((node) => {
-      if (!node) return;
-      node.style.animation = 'none';
-      void node.offsetWidth;
-      node.style.animation = '';
-    });
-    void tile.offsetWidth;
-  }
-
   function stopTileParade() {
     const wrap = qs('pifMosaicWrap');
     const grid = qs('pifMosaicGrid');
     wrap?.classList.remove('pif-mosaic-parade');
-    grid?.querySelectorAll('.pif-tile').forEach((tile) => clearTileParadeClasses(tile));
+    grid?.querySelectorAll('.pif-tile-parade-active').forEach(clearTileParadeClasses);
   }
 
   function clearTileSpotlight() {
@@ -221,89 +179,25 @@
     });
   }
 
-  function scrollTileIntoView(tile) {
-    if (!tile) return;
-    const prefersReduced = state.reducedMotion;
-    try {
-      tile.scrollIntoView({
-        behavior: prefersReduced ? 'auto' : 'smooth',
-        block: 'center',
-        inline: 'center'
-      });
-    } catch (_) {
-      tile.scrollIntoView(true);
-    }
-    if (!prefersReduced) {
-      schedule(120, () => {
-        tile.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
-      });
-    }
+  // Highlight only the upcoming tile. The delay stays constant even with 24 stories.
+  function runTileTransitionParade(tile) {
+    tile.querySelector('.pif-tile-parade-border')?.classList.add(pickTileFrame());
+    tile.classList.add('pif-tile-parade-active', pickTileEffect());
+    qs('pifMosaicWrap')?.classList.add('pif-mosaic-parade');
   }
 
-  async function runNextItemSpotlight(gen, entryId) {
-    const wrap = qs('pifMosaicWrap');
-    const grid = qs('pifMosaicGrid');
-    if (!wrap || !grid || !entryId) return;
-    if (state.reducedMotion) {
-      const tileReduced = grid.querySelector(`[data-entry-id="${CSS.escape(String(entryId))}"]`);
-      if (tileReduced) scrollTileIntoView(tileReduced);
-      return;
-    }
-
-    clearTileSpotlight();
-    stopTileParade();
-    const tile = grid.querySelector(`[data-entry-id="${CSS.escape(String(entryId))}"]`);
+  async function runNextItemSpotlight(entryId) {
+    if (state.reducedMotion) return;
+    const tile = qs('pifMosaicGrid')?.querySelector(`[data-entry-id="${CSS.escape(String(entryId))}"]`);
     if (!tile) return;
-
-    setActiveTile(entryId);
-    wrap.classList.add('pif-mosaic-spotlight');
+    const bounds = tile.getBoundingClientRect();
+    if (bounds.top < 64 || bounds.bottom > global.innerHeight) {
+      tile.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    runTileTransitionParade(tile);
+    qs('pifMosaicWrap')?.classList.add('pif-mosaic-spotlight');
     tile.classList.add('pif-tile--spotlight');
-    void tile.offsetWidth;
-    scrollTileIntoView(tile);
-    await pauseMs(320);
-    if (gen !== state.presentationGen) return;
-    scrollTileIntoView(tile);
     await pauseMs(SPOTLIGHT_MS);
-    if (gen !== state.presentationGen) return;
-    clearTileSpotlight();
-  }
-
-  async function runTileTransitionParade(gen) {
-    const wrap = qs('pifMosaicWrap');
-    const grid = qs('pifMosaicGrid');
-    if (!wrap || !grid || state.reducedMotion) return;
-    const tiles = [...grid.querySelectorAll('.pif-tile')];
-    if (!tiles.length) return;
-
-    stopTileParade();
-    wrap.classList.add('pif-mosaic-parade');
-    const pickFx = createParadePicker(TILE_FX_CLASSES);
-    const pickFrame = createParadePicker(TILE_FRAME_CLASSES);
-    const usedFx = [];
-    const usedFrames = [];
-    let lastFx = '';
-    let lastFrame = '';
-
-    for (let i = 0; i < tiles.length; i += 1) {
-      if (gen !== state.presentationGen) break;
-      tiles.forEach((tile) => clearTileParadeClasses(tile));
-      const tile = tiles[i];
-      const fxClass = pickFx(lastFx);
-      const frameClass = pickFrame(lastFrame);
-      lastFx = fxClass;
-      lastFrame = frameClass;
-      usedFx.push(fxClass);
-      usedFrames.push(frameClass);
-      const border = tile.querySelector('.pif-tile-parade-border');
-      border?.classList.add(frameClass);
-      tile.classList.add('pif-tile-parade-active', fxClass);
-      restartTileFxAnimation(tile);
-      await pauseMs(PARADE_TILE_MS);
-      if (gen !== state.presentationGen) break;
-      await pauseMs(PARADE_TILE_SETTLE_MS);
-    }
-
-    stopTileParade();
   }
 
   function beginGalleryGestureCapture() {
@@ -329,14 +223,14 @@
       markAudioUnlocked('gallery-gesture');
       finish('gesture');
     };
+    state.galleryGestureCapture = { promise, finish };
     if (state.audioUnlocked) {
       finish('already-unlocked');
     } else {
       document.addEventListener('pointerdown', onGesture, true);
       document.addEventListener('keydown', onGesture, true);
     }
-    state.galleryGestureCapture = { promise, finish };
-    return state.galleryGestureCapture;
+    return { promise, finish };
   }
 
   function endGalleryGestureCapture(reason) {
@@ -369,23 +263,16 @@
     global.requestAnimationFrame(tick);
   }
 
-  function runPreModalAutoplaySequence(fn, { entryId } = {}) {
-    const targetEntryId = entryId || state.queue[state.index]?.id;
+  async function runPreModalAutoplaySequence(item, delay) {
     const gen = state.presentationGen;
     const capture = beginGalleryGestureCapture();
-    void (async () => {
-      await runTileTransitionParade(gen);
-      if (gen !== state.presentationGen) return;
-      await runNextItemSpotlight(gen, targetEntryId);
-      if (gen !== state.presentationGen) return;
-      await pauseMs(PRE_SHOW_MS);
-      if (gen !== state.presentationGen) return;
-      endGalleryGestureCapture('pre-modal-opening');
-      if (gen !== state.presentationGen) return;
-      await capture.promise;
-      if (gen !== state.presentationGen) return;
-      fn();
-    })();
+    await pauseMs(delay);
+    if (gen !== state.presentationGen) return;
+    await runNextItemSpotlight(item.id);
+    if (gen !== state.presentationGen) return;
+    endGalleryGestureCapture('pre-modal-opening');
+    await capture.promise;
+    if (gen === state.presentationGen) openStoryModal(item);
   }
 
   function bumpPresentationGen() {
@@ -408,36 +295,35 @@
   }
 
   function runTypewriter(el, fullText, gen) {
-    const full = String(fullText || '').trim();
-    if (!el || !full) return Promise.resolve();
-    if (gen !== state.presentationGen) return Promise.resolve();
-    if (state.reducedMotion) {
-      el.textContent = full;
-      el.classList.remove('daily-public-typewriter-active');
-      return Promise.resolve();
-    }
+    // Reserve the final line breaks so the title and photograph stay still while typing.
+    const full = fullText.trim();
+    const typed = document.createElement('span');
+    const remaining = document.createElement('span');
+    remaining.style.visibility = 'hidden';
+    remaining.textContent = full;
     el.setAttribute('aria-label', full);
-    el.textContent = '';
-    el.classList.add('daily-public-typewriter-active');
+    el.replaceChildren(typed, remaining);
+    const body = el.closest('.pif-modal-body');
     const stepMs = charsPerMs(full);
     return new Promise((resolve) => {
       let index = 0;
       const tick = () => {
-        if (gen !== state.presentationGen) {
-          el.classList.remove('daily-public-typewriter-active');
-          resolve();
-          return;
-        }
-        if (index > full.length) {
-          el.classList.remove('daily-public-typewriter-active');
-          resolve();
-          return;
-        }
-        el.textContent = full.slice(0, index);
+        if (gen !== state.presentationGen) return resolve();
         index += 1;
+        typed.textContent = full.slice(0, index);
+        remaining.textContent = full.slice(index);
+        if (index % 12 === 0 || index === full.length) {
+          const overflow = typed.getBoundingClientRect().bottom - body.getBoundingClientRect().bottom;
+          if (overflow > 0) body.scrollTop += overflow + 32;
+        }
+        if (index >= full.length) {
+          showFullCaption();
+          resolve();
+          return;
+        }
         schedule(stepMs, tick);
       };
-      tick();
+      schedule(450, tick);
     });
   }
 
@@ -458,10 +344,9 @@
       .replace(/"/g, '&quot;');
   }
 
-  function variantClass(item) {
-    const v = String(item?.layoutVariant || 'sm').toLowerCase();
-    if (v === 'lg' || v === 'md') return `pif-tile--${v}`;
-    return 'pif-tile--sm';
+  function storyNumber(index) {
+    const { currentPage, limit } = paginationMeta();
+    return String((currentPage - 1) * limit + index + 1).padStart(2, '0');
   }
 
   function setActiveTile(entryId) {
@@ -473,27 +358,31 @@
     if (tile) tile.classList.add('pif-tile--active');
   }
 
-  function buildTileButton(item, staggerIndex) {
+  function buildTileButton(item, index) {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = `pif-tile ${variantClass(item)}`;
+    btn.className = 'pif-tile';
     btn.dataset.entryId = String(item.id || '');
-    btn.style.animationDelay = `${Math.min(staggerIndex * 45, 400)}ms`;
+    btn.setAttribute('aria-haspopup', 'dialog');
     btn.innerHTML = `
       <span class="pif-tile-parade-border" aria-hidden="true"></span>
       <span class="pif-tile-parade-sheen" aria-hidden="true"></span>
-      <span class="pif-tile-shine" aria-hidden="true"></span>
-      <img src="${escapeHtml(item.photo?.url || '')}" alt="" loading="lazy" decoding="async">
-      <span class="pif-tile-overlay">${escapeHtml(item.title || '')}</span>
-      ${item?.audio?.url ? '<span class="pif-tile-audio-badge" aria-hidden="true"><i class="bi bi-volume-up-fill"></i></span>' : ''}
+      <img src="${escapeHtml(item.photo?.url || '')}" alt="" loading="${index < 5 ? 'eager' : 'lazy'}" decoding="async">
+      <span class="pif-tile-overlay">
+        <span class="pif-tile-number">Story ${storyNumber(index)}</span>
+        <span class="pif-tile-title">${escapeHtml(item.title || 'Pay It Forward')}</span>
+        <span class="pif-tile-open" aria-hidden="true"><i class="bi bi-arrow-up-right"></i></span>
+      </span>
+      ${item?.audio?.url ? '<span class="pif-tile-audio-badge"><i class="bi bi-soundwave" aria-hidden="true"></i><span class="visually-hidden">With narration</span></span>' : ''}
     `;
+    const img = btn.querySelector('img');
+    img.onload = () => img.classList.add('is-loaded');
+    img.onerror = () => { img.hidden = true; };
     btn.addEventListener('click', () => {
       onUserInteraction();
       markAudioUnlocked('tile-click');
-      const idx = state.queue.findIndex((row) => String(row.id) === String(item.id));
-      if (idx >= 0) state.index = idx;
-      state.advanceAfterIdle = true;
-      openStoryModal(item, { manual: true, fromUserGesture: true });
+      state.index = index;
+      openStoryModal(item, { manual: true });
     });
     return btn;
   }
@@ -503,38 +392,6 @@
     if (!grid || !Array.isArray(items) || !items.length) return;
     items.forEach((item, offset) => {
       grid.appendChild(buildTileButton(item, startIndex + offset));
-    });
-  }
-
-  function waitForInitialImages(done) {
-    const grid = qs('pifMosaicGrid');
-    if (!grid) {
-      done();
-      return;
-    }
-    const imgs = [...grid.querySelectorAll('img')];
-    if (!imgs.length) {
-      done();
-      return;
-    }
-    let pending = imgs.length;
-    let finished = false;
-    const finish = () => {
-      if (finished) return;
-      finished = true;
-      done();
-    };
-    schedule(IMAGE_LOAD_TIMEOUT_MS, finish);
-    const tick = () => {
-      pending -= 1;
-      if (pending <= 0) finish();
-    };
-    imgs.forEach((img) => {
-      if (img.complete) tick();
-      else {
-        img.addEventListener('load', tick, { once: true });
-        img.addEventListener('error', tick, { once: true });
-      }
     });
   }
 
@@ -552,12 +409,9 @@
     return state.modalInstance;
   }
 
-  function markAudioUnlocked(source) {
-    const wasUnlocked = state.audioUnlocked;
+  function markAudioUnlocked() {
     state.audioUnlocked = true;
     state.audioAutoplayBlocked = false;
-    if (!wasUnlocked) {
-    }
   }
 
   function removeAudioTapPrompt() {
@@ -597,17 +451,12 @@
     const item = state.currentModalItem;
     const hasAudio = Boolean(String(item?.audio?.url || '').trim());
     removeAudioTapPrompt();
-    if (!hasAudio || state.audioMuted) return;
+    if (!hasAudio || state.audioMuted || state.narrationPaused) return;
     const audio = qs('pifStoryModalAudio');
     if (audio && !audio.paused && audio.currentTime > 0.05 && audioMatchesItem(audio, item)) {
       updateMuteButtonUi();
       return;
     }
-    prepareModalAudio(item);
-    if (audio && !audio.paused && audio.currentTime > 0.05 && audioMatchesItem(audio, item)) {
-      return;
-    }
-    if (audio) audio.currentTime = 0;
     tryNavigationAudioUnlock();
     playModalAudio(state.audioUnlocked || Boolean(navigator.userActivation?.isActive), {
       allowMutedFallback: !state.audioUnlocked
@@ -617,7 +466,7 @@
   }
 
   function onModalShown() {
-    startModalHeroLoop();
+    qs('pifStoryModal').querySelector('.pif-modal-body').scrollTop = 0;
     onModalShownAudio();
   }
 
@@ -635,7 +484,7 @@
     const unlock = (ev) => {
       if (!isGalleryUiTarget(ev?.target)) return;
       markAudioUnlocked('page-pointer');
-      if (!isStoryModalVisible()) return;
+      if (!isStoryModalVisible() || state.narrationPaused) return;
       const audio = qs('pifStoryModalAudio');
       if (!audio?.src || state.audioMuted) return;
       audio.muted = false;
@@ -661,41 +510,7 @@
     btn.classList.toggle('is-muted', muted);
     icon.className = muted ? 'bi bi-volume-mute-fill' : 'bi bi-volume-up-fill';
     btn.title = muted ? 'Unmute story audio' : 'Mute story audio';
-  }
-
-  function triggerModalHeroShine() {
-    const wrap = qs('pifStoryModalImageWrap');
-    if (!wrap || state.reducedMotion || !wrap.classList.contains('is-hero-active')) return;
-    wrap.classList.remove('is-hero-shine-play');
-    void wrap.offsetWidth;
-    wrap.classList.add('is-hero-shine-play');
-  }
-
-  function setModalImageHeroActive(active) {
-    const wrap = qs('pifStoryModalImageWrap');
-    if (!wrap) return;
-    wrap.classList.toggle('is-hero-active', Boolean(active));
-    if (active && !state.reducedMotion) triggerModalHeroShine();
-    else wrap.classList.remove('is-hero-shine-play');
-  }
-
-  function startModalHeroLoop() {
-    stopModalHeroLoop();
-    if (state.reducedMotion) return;
-    state.modalHeroInterval = global.setInterval(() => {
-      if (!isStoryModalVisible()) {
-        stopModalHeroLoop();
-        return;
-      }
-      triggerModalHeroShine();
-    }, MODAL_HERO_LOOP_MS);
-  }
-
-  function stopModalHeroLoop() {
-    if (state.modalHeroInterval != null) {
-      global.clearInterval(state.modalHeroInterval);
-      state.modalHeroInterval = null;
-    }
+    btn.setAttribute('aria-label', btn.title);
   }
 
   function stopModalAudio() {
@@ -708,19 +523,12 @@
     const muteBtn = qs('pifStoryModalMute');
     muteBtn?.classList.add('d-none');
     removeAudioTapPrompt();
-    setModalImageHeroActive(false);
-    stopModalHeroLoop();
   }
 
   function showModalMuteControl(show) {
     const muteBtn = qs('pifStoryModalMute');
     if (show) muteBtn?.classList.remove('d-none');
     else muteBtn?.classList.add('d-none');
-  }
-
-  function logAudioPlayAttempt(audio, phase) {
-    if (!audio) return;
-    const rect = audio.getBoundingClientRect();
   }
 
   function shouldAttemptAudiblePlay(fromUserIntent) {
@@ -730,9 +538,11 @@
   function playModalAudio(fromUserIntent = false, { allowMutedFallback = true, skipLayoutWait = false } = {}) {
     const audio = qs('pifStoryModalAudio');
     if (!audio || !audio.src || state.audioMuted) return;
-    if (!isStoryModalVisible()) return;
+    if (!isStoryModalVisible() || state.narrationPaused) return;
+    const gen = state.presentationGen;
     const runAttempt = () => {
       const attemptPlay = () => {
+        if (gen !== state.presentationGen || state.narrationPaused) return;
         const tryAudible = shouldAttemptAudiblePlay(fromUserIntent);
         if (state.audioMuted) {
           audio.muted = true;
@@ -742,7 +552,8 @@
           audio.muted = true;
         } else {
           audio.muted = false;
-        }        const playPromise = audio.play();
+        }
+        const playPromise = audio.play();
         if (playPromise && typeof playPromise.then === 'function') {
           playPromise.then(() => {
             if (audio.muted && !state.audioMuted) {
@@ -761,7 +572,8 @@
               bindAudioGestureUnlock();
               if (allowMutedFallback && !state.audioMuted && !audio.muted) {
                 audio.pause();
-                audio.muted = true;                audio.play().then(() => {
+                audio.muted = true;
+                audio.play().then(() => {
                   state.audioPendingUnmute = true;
                   bindAudioGestureUnlock();
                 }).catch((muteErr) => {
@@ -777,14 +589,8 @@
       }
       whenAudioLayoutReady(audio, attemptPlay);
     };
-    if (audio.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) {
-      runAttempt();
-      return;
-    }
-    audio.addEventListener('canplay', runAttempt, { once: true });
-    try {
-      audio.load();
-    } catch (_) { /* ignore */ }
+    // play() waits for media data. Calling load() again here can cancel a slow download.
+    runAttempt();
   }
 
   function prepareModalAudio(item) {
@@ -796,192 +602,71 @@
     }
     showModalMuteControl(true);
     audio.preload = 'auto';
-    let resolved = url;
-    try {
-      resolved = new URL(url, global.location.href).href;
-    } catch (_) { /* keep raw */ }
-    if (audio.src !== resolved) {
-      audio.pause();
-      audio.src = url;
-      audio.currentTime = 0;
-    }
+    audio.src = url;
     audio.muted = state.audioMuted;
     updateMuteButtonUi();
-    try {
-      audio.load();
-    } catch (_) { /* ignore */ }
     return true;
   }
 
-  function waitForModalAudioPlayStart(gen) {
+  function waitForModalAudioEnd() {
     const audio = qs('pifStoryModalAudio');
-    const url = String(audio?.src || '').trim();
-    if (!audio || !url || state.audioMuted) return Promise.resolve();
-    if (!audio.paused && audio.currentTime > 0.01) return Promise.resolve();
+    if (!audio?.src || audio.error || audio.paused || audio.ended || state.audioMuted) return;
+    const controller = new AbortController();
+    state.audioWait = controller;
     return new Promise((resolve) => {
-      const finish = (reason) => {
-        resolve();
-      };
-      if (gen !== state.presentationGen) {
-        finish('cancelled');
-        return;
-      }
-      const onPlaying = () => finish('playing');
-      audio.addEventListener('playing', onPlaying, { once: true });
-      schedule(300000, () => finish('wait-timeout'));
-    });
-  }
-
-  function waitForModalAudioEnd(gen) {
-    const audio = qs('pifStoryModalAudio');
-    const url = String(audio?.src || '').trim();
-    if (!audio || !url) return Promise.resolve();
-    return new Promise((resolve) => {
-      const finish = (reason) => {
-        resolve();
-      };
-      if (gen !== state.presentationGen) {
-        finish('cancelled');
-        return;
-      }
-      if (audio.ended) {
-        finish('already-ended');
-        return;
-      }
-      const onEnded = () => finish('ended');
-      audio.addEventListener('ended', onEnded, { once: true });
-      const onMeta = () => {
-        const dur = Number(audio.duration);
-        if (Number.isFinite(dur) && dur > 0) {
-          schedule(Math.ceil(dur * 1000) + 900, () => finish('duration-fallback'));
-        }
-      };
-      audio.addEventListener('loadedmetadata', onMeta, { once: true });
-      if (audio.readyState >= 1) onMeta();
-      schedule(900000, () => finish('timeout'));
+      const finish = () => controller.abort();
+      const { signal } = controller;
+      signal.addEventListener('abort', resolve, { once: true });
+      audio.addEventListener('ended', finish, { signal });
+      audio.addEventListener('error', finish, { signal });
+      // Bound a stalled recording without replaying short clips after the text appears.
+      const remaining = audio.duration - audio.currentTime;
+      schedule(Number.isFinite(remaining) ? Math.max(0, remaining * 1000) + 2000 : 60000, finish);
     });
   }
 
   function isStoryModalVisible() {
-    const el = qs('pifStoryModal');
-    return Boolean(el?.classList.contains('show'));
+    return Boolean(qs('pifStoryModal')?.classList.contains('show'));
   }
 
-  function playModalStageEnter() {
-    const stage = qs('pifStoryModalStage');
-    if (!stage || state.reducedMotion) return;
-    stage.classList.remove('pif-modal-stage--swap-out', 'pif-modal-stage--swap-in');
-    void stage.offsetWidth;
-    stage.classList.add('pif-modal-stage--swap-in');
-    stage.addEventListener('animationend', () => {
-      stage.classList.remove('pif-modal-stage--swap-in');
-    }, { once: true });
+  function updatePlaybackButton() {
+    const button = qs('pifStoryPlayback');
+    button.title = state.slideshowRunning ? 'Pause slideshow' : 'Play slideshow';
+    button.setAttribute('aria-label', button.title);
+    button.querySelector('i').className = state.slideshowRunning ? 'bi bi-pause-fill' : 'bi bi-play-fill';
   }
 
-  function applyModalMedia(item) {
-    const img = qs('pifStoryModalImage');
-    setModalImageHeroActive(false);
-    if (img) {
-      img.classList.remove('is-visible');
-      img.src = item?.photo?.url || '';
-      img.alt = item?.title ? `Photo for ${item.title}` : 'Pay it forward story photo';
-      const reveal = () => {
-        img.classList.add('is-visible');
-        setModalImageHeroActive(true);
-      };
-      if (img.complete) reveal();
-      else {
-        img.addEventListener('load', reveal, { once: true });
-        img.addEventListener('error', reveal, { once: true });
-      }
-    }
-    setActiveTile(item?.id);
-    const audio = qs('pifStoryModalAudio');
-    if (audio) {
-      audio.pause();
-    }
-    prepareModalAudio(item);
-    setModalImageHeroActive(true);
-  }
-
-  async function runModalSwapIfNeeded(stage, gen) {
-    if (!stage || !isStoryModalVisible() || state.reducedMotion) {
-      playModalStageEnter();
-      return;
-    }
-    stage.classList.remove('pif-modal-stage--swap-in');
-    stage.classList.add('pif-modal-stage--swap-out');
-    await pauseMs(MODAL_SWAP_MS);
-    if (gen !== state.presentationGen) return;
-    stage.classList.remove('pif-modal-stage--swap-out');
-    void stage.offsetWidth;
-    stage.classList.add('pif-modal-stage--swap-in');
-    await new Promise((resolve) => {
-      stage.addEventListener('animationend', resolve, { once: true });
-      schedule(560, resolve);
-    });
-    stage.classList.remove('pif-modal-stage--swap-in');
-  }
-
-  async function typeModalCopy(item, gen, { immediate = false } = {}) {
-    const title = qs('pifStoryModalTitle');
+  function showFullCaption() {
     const caption = qs('pifStoryModalCaption');
-    const fullTitle = String(item?.title || '').trim();
-    const fullCaption = String(item?.content || '').trim();
-    if (immediate || state.reducedMotion) {
-      if (title) title.textContent = fullTitle;
-      if (caption) caption.textContent = fullCaption;
-      title?.classList.remove('daily-public-typewriter-active');
-      caption?.classList.remove('daily-public-typewriter-active');
-      return;
-    }
-    if (title) title.textContent = '';
-    if (caption) caption.textContent = '';
-    await pauseMs(MODAL_STEP_PAUSE_MS);
-    await runTypewriter(title, fullTitle, gen);
-    if (gen !== state.presentationGen) return;
-    await pauseMs(MODAL_STEP_PAUSE_MS);
-    await runTypewriter(caption, fullCaption, gen);
+    caption.removeAttribute('aria-label');
+    caption.textContent = state.currentModalItem.content || '';
   }
 
-  async function scheduleAutoplayDismiss(item, gen) {
-    if (!state.autoPlay || gen !== state.presentationGen) return;
-    const hasAudio = Boolean(String(item?.audio?.url || '').trim());
-    if (hasAudio && !state.audioMuted) {
-      playModalAudio(state.audioUnlocked);
-      await waitForModalAudioPlayStart(gen);
-      await waitForModalAudioEnd(gen);
-    } else {
-      await pauseMs(MODAL_MS);
-    }
+  async function scheduleAutoplayDismiss(gen) {
+    await pauseMs(MODAL_MS);
     if (gen !== state.presentationGen) return;
-    if (!isStoryModalVisible()) return;
-    closeModalForAutoplay();
+    await waitForModalAudioEnd();
+    if (gen === state.presentationGen && state.slideshowRunning && isStoryModalVisible()) {
+      closeModalForAutoplay();
+    }
   }
 
-  async function presentModalItem(item, { manual = false } = {}) {
-    const stage = qs('pifStoryModalStage');
+  function toggleStoryPlayback() {
     const gen = bumpPresentationGen();
-    const swapping = Boolean(stage && isStoryModalVisible() && !state.reducedMotion && !manual);
-
-    applyModalMedia(item);
-    if (swapping) {
-      await runModalSwapIfNeeded(stage, gen);
-    } else {
-      await runModalSwapIfNeeded(null, gen);
-    }
-    if (gen !== state.presentationGen) return;
-
-    await pauseMs(MODAL_STEP_PAUSE_MS);
-    await typeModalCopy(item, gen, { immediate: manual });
-    if (gen !== state.presentationGen) return;
-
-    if (manual) {
+    clearTimers();
+    state.slideshowRunning = !state.slideshowRunning;
+    state.autoPlay = state.slideshowRunning;
+    qs('pifAutoPlayToggle').checked = state.autoPlay;
+    state.narrationPaused = !state.slideshowRunning;
+    showFullCaption();
+    updatePlaybackButton();
+    const audio = qs('pifStoryModalAudio');
+    if (!state.slideshowRunning) {
+      audio.pause();
       return;
     }
-    if (state.autoPlay && !state.reducedMotion) {
-      await scheduleAutoplayDismiss(item, gen);
-    }
+    if (!audio.ended && audio.src && !state.audioMuted) playModalAudio(true);
+    void scheduleAutoplayDismiss(gen);
   }
 
   function closeModalForAutoplay() {
@@ -990,61 +675,61 @@
     if (modal) modal.hide();
   }
 
-  function openStoryModal(item, { manual = false, fromUserGesture = false } = {}) {
-    if (!item) return;
+  async function openStoryModal(item, { manual = false } = {}) {
     const modal = getModalInstance();
-    if (!modal) return;
-    state.currentModalItem = item;
-    scheduleNavigationUnlockAttempts();
+    if (!item || !modal) return;
+    const gen = bumpPresentationGen();
     clearTimers();
-    if (manual) {
-      state.modalCloseReason = 'user';
-      state.advanceAfterIdle = false;
-    } else {
-      state.modalCloseReason = null;
-    }
-    const visible = isStoryModalVisible();
-    if (fromUserGesture) {
-      markAudioUnlocked('open-gesture');
-    }
-    if (!visible) modal.show();
-    else {
-      onModalShown();
-    }
-    void presentModalItem(item, { manual });
+    state.currentModalItem = item;
+    state.slideshowRunning = !manual;
+    state.narrationPaused = false;
+    state.modalCloseReason = null;
+    updatePlaybackButton();
+
+    const el = qs('pifStoryModal');
+    el.dataset.layout = pickStoryLayout(el.dataset.layout);
+    const total = state.pagination?.totalItems || state.queue.length;
+    qs('pifStoryPosition').textContent = `Story ${storyNumber(state.index)} of ${String(total).padStart(2, '0')}`;
+    const title = qs('pifStoryModalTitle');
+    title.textContent = item.title || 'Pay It Forward';
+    title.classList.toggle('is-long', title.textContent.length > 55);
+    // Borrow the existing photo so opening a story never downloads the same file twice.
+    const img = qs('pifMosaicGrid').children[state.index].querySelector('img');
+    img.loading = 'eager';
+    img.alt = `Photo for ${title.textContent}`;
+    img.classList.add('pif-modal-image');
+    qs('pifStoryModalImageWrap').appendChild(img);
+    const caption = qs('pifStoryModalCaption');
+    const animate = !manual && !state.reducedMotion && item.content?.trim();
+    const typing = animate ? runTypewriter(caption, item.content, gen) : showFullCaption();
+    setActiveTile(item.id);
+    prepareModalAudio(item);
+    scheduleNavigationUnlockAttempts();
+    modal.show();
+    if (manual) return;
+    await typing;
+    if (gen === state.presentationGen) void scheduleAutoplayDismiss(gen);
   }
 
   function onModalHidden() {
     bumpPresentationGen();
+    clearTimers();
     setActiveTile(null);
     stopModalAudio();
-    const reason = state.modalCloseReason;
+    const automatic = state.modalCloseReason === 'autoplay';
     state.modalCloseReason = null;
-    if (!state.autoPlay || state.reducedMotion) return;
-    if (reason === 'user' || state.advanceAfterIdle) {
-      state.advanceAfterIdle = false;
-      scheduleIdleResume();
-      return;
-    }
-    runPreModalAutoplaySequence(() => advanceQueue());
+    const tile = qs('pifMosaicGrid').children[state.index];
+    const img = qs('pifStoryModalImageWrap').querySelector('img');
+    img.alt = '';
+    img.classList.remove('pif-modal-image');
+    tile.prepend(img);
+    if (!automatic) tile.focus({ preventScroll: true });
+    if (state.autoPlay) schedule(automatic ? POST_CLOSE_MS : IDLE_RESUME_MS, advanceQueue);
   }
 
   function onUserInteraction() {
-    state.userInteractedAt = Date.now();
     bumpPresentationGen();
     clearTimers();
-  }
-
-  function scheduleIdleResume() {
-    schedule(IDLE_RESUME_MS, () => {
-      if (!state.autoPlay) return;
-      if (Date.now() - state.userInteractedAt < IDLE_RESUME_MS - 50) return;
-      if (state.advanceAfterIdle) {
-        advanceQueue();
-      } else {
-        armAutoplay();
-      }
-    });
   }
 
   function paginationMeta() {
@@ -1061,7 +746,7 @@
   function galleryPageUrl(pageNum) {
     const page = Math.max(1, Math.floor(Number(pageNum) || 1));
     const suffix = String(state.orgQuerySuffix || '');
-    const pageQuery = `page=${encodeURIComponent(page)}`;
+    const pageQuery = `page=${encodeURIComponent(page)}&limit=${paginationMeta().limit}`;
     if (!suffix) return `/pay-it-forward?${pageQuery}`;
     return `/pay-it-forward${suffix}&${pageQuery}`;
   }
@@ -1070,22 +755,16 @@
     if (state.reloading) return;
     state.reloading = true;
     clearTimers();
-    const modal = getModalInstance();
-    if (modal) {
-      try {
-        state.modalCloseReason = 'autoplay';
-        modal.hide();
-      } catch (_) { /* ignore */ }
-    }
-    const { currentPage, hasMore, totalPages } = paginationMeta();
-    const pageCount = state.queue.length;
+    const gen = state.presentationGen;
+    const { currentPage, hasMore, totalPages, limit } = paginationMeta();
     const targetPage = (hasMore && currentPage < totalPages) ? currentPage + 1 : 1;
     const suffix = String(state.orgQuerySuffix || '');
     const qsPart = suffix ? (suffix.startsWith('?') ? `${suffix}&` : `?${suffix}&`) : '?';
-    const fetchUrl = `${state.apiBase}${qsPart}page=${encodeURIComponent(targetPage)}`;
+    const fetchUrl = `${state.apiBase}${qsPart}page=${encodeURIComponent(targetPage)}&limit=${limit}`;
     try {
       const res = await global.fetch(fetchUrl, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
       const data = await res.json();
+      if (gen !== state.presentationGen) return;
       if (!res.ok || data.status === 'error' || !Array.isArray(data.items)) {
         throw new Error(data.message || 'gallery fetch failed');
       }
@@ -1094,59 +773,44 @@
       state.queue = [...data.items];
       state.pagination = data.pagination || null;
       state.index = 0;
-      state.exhausted = false;
-      state.reloading = false;
       const grid = qs('pifMosaicGrid');
       if (grid) {
         grid.innerHTML = '';
         appendItems(state.queue, 0);
       }
-      const wrap = qs('pifMosaicWrap');
-      waitForInitialImages(() => {
-        if (wrap) wrap.classList.add('is-ready');
-        global.history.replaceState({}, '', galleryPageUrl(targetPage));
-        armAutoplay();
-      });
+      global.history.replaceState({}, '', galleryPageUrl(targetPage));
+      armAutoplay(0);
     } catch (err) {
+      if (gen === state.presentationGen) global.location.assign(galleryPageUrl(targetPage));
+    } finally {
       state.reloading = false;
-      global.location.assign(galleryPageUrl(targetPage));
     }
   }
 
   function advanceQueue() {
-    if (!state.autoPlay || state.exhausted) return;
-    state.index += 1;
-    if (state.index >= state.queue.length) {
-      state.exhausted = true;
-      runPreModalAutoplaySequence(() => navigateAfterFullCycle());
+    if (!state.autoPlay || !state.queue.length) return;
+    if (state.index + 1 >= state.queue.length) {
+      void navigateAfterFullCycle();
       return;
     }
-    const item = state.queue[state.index];
-    runPreModalAutoplaySequence(() => openStoryModal(item, { manual: false }), { entryId: item?.id });
+    state.index += 1;
+    armAutoplay(0);
   }
 
-  function armAutoplay() {
-    if (!state.autoPlay || !state.loadComplete || state.reducedMotion || state.exhausted) return;
-    if (!state.queue.length) return;
+  function armAutoplay(delay = PRE_SHOW_MS) {
+    if (!state.autoPlay || !state.queue.length) return;
     clearTimers();
-    const item = state.queue[state.index];
-    runPreModalAutoplaySequence(() => {
-      openStoryModal(item, { manual: false });
-    }, { entryId: item?.id });
+    void runPreModalAutoplaySequence(state.queue[state.index], delay);
   }
 
   function onAutoPlayToggleChange(checked) {
+    bumpPresentationGen();
     state.autoPlay = Boolean(checked);
+    clearTimers();
     if (state.autoPlay) {
       markAudioUnlocked('autoplay-toggle');
+      armAutoplay();
     }
-    clearTimers();
-    stopModalAudio();
-    if (!state.autoPlay) return;
-    if (isStoryModalVisible()) playModalAudio(true);
-    state.exhausted = false;
-    state.reloading = false;
-    armAutoplay();
   }
 
   function wireMuteButton() {
@@ -1156,6 +820,7 @@
       ev.preventDefault();
       ev.stopPropagation();
       state.audioMuted = !state.audioMuted;
+      if (state.audioMuted) state.audioWait?.abort();
       const audio = qs('pifStoryModalAudio');
       if (audio) {
         audio.muted = state.audioMuted;
@@ -1177,7 +842,7 @@
     state.pagination = bootData.pagination || null;
     state.orgQuerySuffix = String(bootData.orgQuerySuffix || '');
     state.apiBase = String(bootData.apiBase || '/pay-it-forward/api/gallery');
-    state.autoPlay = bootData.autoPlayDefault !== false;
+    state.autoPlay = bootData.autoPlayDefault !== false && !state.reducedMotion;
 
     const toggle = qs('pifAutoPlayToggle');
     if (toggle) {
@@ -1188,6 +853,7 @@
       });
     }
 
+    qs('pifStoryPlayback')?.addEventListener('click', toggleStoryPlayback);
     wireMuteButton();
     bindAudioGestureUnlock();
     beginGalleryGestureCapture();
@@ -1200,21 +866,10 @@
       }, { once: true });
     }
 
-    const wrap = qs('pifMosaicWrap');
-    if (!state.queue.length) {
-      if (wrap) wrap.classList.add('is-ready');
-      return;
-    }
-
+    if (!state.queue.length) return;
     appendItems(state.queue, 0);
     consumeBootUserActivation();
-    state.loadComplete = true;
-    if (state.autoPlay && !state.reducedMotion && state.queue.length) {
-      armAutoplay();
-    }
-    waitForInitialImages(() => {
-      if (wrap) wrap.classList.add('is-ready');
-    });
+    armAutoplay();
 
     const modalEl = qs('pifStoryModal');
     if (modalEl) {
@@ -1222,7 +877,6 @@
         if (state.modalCloseReason === 'autoplay') return;
         onUserInteraction();
         state.modalCloseReason = 'user';
-        state.advanceAfterIdle = true;
       }, { capture: true });
     }
   }
