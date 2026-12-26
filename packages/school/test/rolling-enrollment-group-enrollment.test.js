@@ -3,10 +3,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const viewSource = fs.readFileSync(
-  path.join(__dirname, '../MVC/views/school/class/rollingEnrollment.ejs'),
-  'utf8'
-);
+const { readSchoolViewSource } = require('./helpers/scheduleViewerSource');
+const viewSource = readSchoolViewSource('school/class/rollingEnrollment.ejs');
 const belowHeadingSource = fs.readFileSync(
   path.join(__dirname, '../MVC/views/school/class/rollingEnrollmentBelowHeading.ejs'),
   'utf8'
@@ -230,10 +228,10 @@ test('enrollment success paths finalize workflow modals before success message',
 });
 
 test('program registration shortcut retry hides shortcut modal on normal path', () => {
-  const retryFn = viewSource.slice(
-    viewSource.indexOf('async function retryProgramRegistrationShortcutEligibility('),
-    viewSource.indexOf('function mergeRollingPrerequisiteSlice(')
-  );
+  const retryStart = viewSource.indexOf('onRetryFinalized: async function');
+  assert.ok(retryStart >= 0);
+  const retryFn = viewSource.slice(retryStart, viewSource.indexOf('ProgramRegistrationShortcut.install()', retryStart));
+  assert.match(retryFn, /await refreshRollingEligibility\(\)/);
   assert.match(retryFn, /programShortcutModal\?\.hide\(\)/);
   assert.match(retryFn, /await hideBootstrapModalAndWait\(programShortcutModalEl\)/);
   assert.match(retryFn, /cleanupRollingModalLayer\(\)/);
@@ -359,9 +357,10 @@ test('new enrollment modal freezes and shows waiting overlay during submit', () 
     viewSource.indexOf('async function proceedWithEnrollmentAfterAlignment('),
     viewSource.indexOf('function formatAccountLabel(')
   );
-  assert.match(proceedFn, /beginEnrollmentModalWork\('Checking enrollment eligibility\.\.\.'\)/);
+  assert.match(proceedFn, /const busyLabel = [\s\S]*'Checking enrollment eligibility\.\.\.'/);
+  assert.match(proceedFn, /beginEnrollmentModalWork\(busyLabel\)/);
   assert.match(proceedFn, /await refreshRollingEligibility\(\)/);
-  assert.match(proceedFn, /showBusy\('Saving enrollment\.\.\.'\)/);
+  assert.match(proceedFn, /showBusy\([^;]*'Saving enrollment\.\.\.'\)/);
   assert.match(proceedFn, /endEnrollmentModalWork\(\)/);
 
   const addPeriodFn = viewSource.slice(

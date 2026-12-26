@@ -101,12 +101,11 @@ test('resolveEachStudentTargetPersonIds prefers stored targetStudentIds over ses
   assert.deepEqual(personIds, ['STU-1', 'STU-2']);
 });
 
-test('resolveEachStudentTargetPersonIds falls back to enrollment when targetStudentIds are empty', async () => {
-  const personIds = await reportRosterService.resolveEachStudentTargetPersonIds({
+test('explicitly cleared targets stay empty, missing targets fall back to enrollment', async () => {
+  const options = {
     assignment: {
       reportScope: 'each_student',
-      sessionId: 'SES-1',
-      targetStudentIds: []
+      sessionId: 'SES-1'
     },
     classData,
     sessions: [{
@@ -116,8 +115,11 @@ test('resolveEachStudentTargetPersonIds falls back to enrollment when targetStud
     }],
     reqUser,
     resolveEnrollmentPersonIds: async () => ['STU-ENROLLMENT']
-  });
-  assert.deepEqual(personIds, ['STU-ENROLLMENT']);
+  };
+  assert.deepEqual(await reportRosterService.resolveEachStudentTargetPersonIds(options), ['STU-ENROLLMENT']);
+  assert.deepEqual(await reportRosterService.resolveEachStudentTargetPersonIds({
+    ...options, assignment: { ...options.assignment, targetStudentIds: [] }
+  }), []);
 });
 
 test('validateAssignmentCrossEntityContext succeeds for each_student when enrollment exists but session roster is empty', async (t) => {

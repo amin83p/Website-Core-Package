@@ -54,12 +54,13 @@ test('DIVISION scope uses assignment mode with linked personId and userId', () =
   assert.equal(scope.denyAll, false);
 });
 
-test('OWNER scope uses creator userId only', () => {
+test('OWNER scope carries the creator user ID and the linked subject person ID', () => {
   const scope = buildSchoolListScope(baseUser(), { accessContext: { scopeId: 'SCP_OWNER' } });
   assert.equal(scope.scopeMode, SCOPE_MODES.OWNER);
   assert.equal(scope.userId, 'USER_1');
   assert.equal(scope.ownerScoped, true);
-  assert.equal(scope.personId, null);
+  assert.equal(scope.personId, 'PERSON_1');
+  assert.equal(scope.canViewAll, false);
 });
 
 test('USER scope denies all reads', () => {

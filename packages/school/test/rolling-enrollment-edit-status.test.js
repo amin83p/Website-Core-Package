@@ -6,10 +6,8 @@ const path = require('node:path');
 const applicabilityService = require('../MVC/services/school/classEnrollmentSessionApplicabilityService');
 const attendanceMatrixMetricsService = require('../MVC/services/school/attendanceMatrixMetricsService');
 
-const viewSource = fs.readFileSync(
-  path.join(__dirname, '../MVC/views/school/class/rollingEnrollment.ejs'),
-  'utf8'
-);
+const { readSchoolViewSource } = require('./helpers/scheduleViewerSource');
+const viewSource = readSchoolViewSource('school/class/rollingEnrollment.ejs');
 const controllerSource = fs.readFileSync(
   path.join(__dirname, '../MVC/controllers/school/classRollingEnrollmentController.js'),
   'utf8'

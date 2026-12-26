@@ -63,12 +63,13 @@ test('buildConflictBlockingMessage summarizes conflicts', () => {
     {
       date: '2026-01-05',
       teacherName: 'Jane Doe',
+      proposedTime: '09:30 - 10:30',
       conflictClass: 'Math 101',
       existTime: '09:00 - 10:00'
     }
   ]);
   assert.match(message, /Scheduling conflicts detected/);
-  assert.match(message, /Jane Doe overlaps Math 101/);
+  assert.match(message, /2026-01-05: New session 09:30 - 10:30 conflicts with Math 101 \(09:00 - 10:00\)/);
 });
 
 test('dedupeSessionConflictRows removes duplicate conflict rows', () => {

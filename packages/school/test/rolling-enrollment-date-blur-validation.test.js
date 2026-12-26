@@ -34,7 +34,10 @@ test('date blur validation returns focus to the invalid date and avoids follow-u
   assert.match(handler, /setEnrollmentDateValidationState\(null\)/);
   assert.match(focus, /input\.isConnected && !input\.disabled/);
   assert.match(focus, /input\.focus\(\)/);
-  assert.match(handler, /refreshRollingEligibility\(\)/);
+  assert.match(handler, /refreshRollingEligibilityOnDateChange\(changedInput\?\.id/);
+  const refresh = functionSource('refreshRollingEligibilityOnDateChange', 'applyRollingEligibilityPayload');
+  assert.match(refresh, /changedInputId === 'inp_startDate'[\s\S]*await refreshRollingPrerequisites\(\)/);
+  assert.match(refresh, /await refreshRollingScheduleConflicts\(\)/);
   assert.match(handler, /scheduleAlignmentRefresh\(\)/);
   assert.match(validation, /endDate < startDate/);
   assert.match(validation, /Enrollment end date cannot be before the enrollment start date/);

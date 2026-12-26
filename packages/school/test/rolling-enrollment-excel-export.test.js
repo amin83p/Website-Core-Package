@@ -163,7 +163,7 @@ test('workbook builds enrollment columns without attendance day columns', async 
   assert.equal(sheet.getCell(headerRow + 1, 2).value, 1);
   assert.equal(sheet.getCell(headerRow + 1, 5).value, '2026-01-15');
   assert.equal(sheet.getCell(headerRow + 1, 6).value, 'Target-based');
-  assert.equal(sheet.getCell(headerRow + 1, 7).value, '40');
+  assert.equal(sheet.getCell(headerRow + 1, 7).value, '40 Sessions');
   assert.equal(sheet.getCell(headerRow + 1, 8).value, '12');
   assert.equal(sheet.getCell(headerRow + 1, 9).value, '28');
   assert.equal(sheet.getCell(headerRow + 1, 11).value, 'Active');
@@ -171,7 +171,7 @@ test('workbook builds enrollment columns without attendance day columns', async 
 
   assert.equal(sheet.getCell(headerRow + 2, 1).value, 'Self Fund');
   assert.equal(sheet.getCell(headerRow + 2, 6).value, '2026-07-24');
-  assert.equal(sheet.getCell(headerRow + 2, 7).value, '20');
+  assert.equal(sheet.getCell(headerRow + 2, 7).value, '20 Sessions');
   assert.equal(String(sheet.getCell(headerRow + 2, 10).value), '2026-07-20\nSES_99');
   assert.equal(sheet.getCell(headerRow + 2, 11).value, 'Completed');
   assert.equal(sheet.getCell(headerRow + 2, 12).value, 'draft');

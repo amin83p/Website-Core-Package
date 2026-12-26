@@ -9,6 +9,21 @@ function readPackageFile(relPath) {
   return fs.readFileSync(path.join(packageRoot, relPath), 'utf8');
 }
 
+// Follow the partials the page actually includes, retaining the include sites for wiring checks.
+function readSchoolViewSource(relativePath, seen = new Set()) {
+  const file = path.resolve(packageRoot, 'MVC/views', relativePath);
+  if (seen.has(file)) return '';
+  seen.add(file);
+  const source = fs.readFileSync(file, 'utf8');
+  const nested = [];
+  for (const [, name] of source.matchAll(/<%-\s*include\(['"]([^'"]+)['"]/g)) {
+    if (!name.startsWith('school/') && !name.startsWith('.')) continue;
+    const child = name.startsWith('.') ? path.resolve(path.dirname(file), name) : name;
+    nested.push(readSchoolViewSource(child + '.ejs', seen));
+  }
+  return [source, ...nested].join('\n');
+}
+
 function readMasterScheduleViewerJs() {
   return [
     readPackageFile('public/scripts/masterScheduleViewer.js'),
@@ -61,6 +76,7 @@ function readPersonScheduleView() {
 }
 
 module.exports = {
+  readSchoolViewSource,
   readMasterScheduleViewerJs,
   readPersonScheduleAdminView,
   readPersonScheduleSelfView,
