@@ -10,11 +10,11 @@
   const severityLabel = severityLabels[severity] || 'Notice';
   const safeUser = (typeof user !== 'undefined' && user) ? user : null;
 %>
-<div class="container py-5 app-error-surface header-broadcast-notice-page">
+<div class="home-pro public-content app-error-surface header-broadcast-notice-page">
 
-  <div class="dash-hero mb-4 d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
+  <div class="site-notice-heading mb-4 d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
     <div>
-      <h1 class="page-heading size-lg mb-1"><%= typeof title !== 'undefined' ? title : 'Site Notice' %></h1>
+      <h1 class="home-title mb-1"><%= typeof title !== 'undefined' ? title : 'Site Notice' %></h1>
       <div class="text-muted error-page-lead">
         Full text of the announcement shown in the site header.
       </div>
@@ -38,8 +38,7 @@
 
   <div class="row g-4 align-items-stretch">
     <div class="col-lg-4">
-      <div class="module-card h-100 d-flex flex-column justify-content-center text-center p-5 header-broadcast-notice-visual header-broadcast-notice-visual-<%= severity %>">
-        <div class="module-accent"></div>
+      <div class="site-notice-card h-100 d-flex flex-column justify-content-center text-center p-5 header-broadcast-notice-visual header-broadcast-notice-visual-<%= severity %>">
         <div class="error-status-icon header-broadcast-notice-icon" aria-hidden="true">
           <i class="bi bi-megaphone-fill"></i>
         </div>
@@ -49,8 +48,7 @@
     </div>
 
     <div class="col-lg-8">
-      <div class="module-card h-100 header-broadcast-notice-panel header-broadcast-notice-panel-<%= severity %>">
-        <div class="module-accent"></div>
+      <div class="site-notice-card h-100 header-broadcast-notice-panel header-broadcast-notice-panel-<%= severity %>">
         <h4 class="fw-bold mb-3">Message</h4>
         <div class="header-broadcast-notice-body" role="document">
           <%= messageText %>

@@ -29,7 +29,10 @@ function testHomeIntegration() {
   const index = fs.readFileSync(path.join(repoRoot, 'MVC', 'views', 'index.ejs'), 'utf8');
   assert.match(index, /wisdomOfDay\/partials\/widget/);
   assert.match(index, /home-daily-widgets/);
-  assert.match(index, /wotd-home-pte-banner/);
+  assert.match(index, /wisdomOfDayWidgetVariant: 'banner'/);
+  assert.match(homeCtrl, /homePage\.css/);
+  const homeStyles = fs.readFileSync(path.join(repoRoot, 'public', 'styles', 'homePage.css'), 'utf8');
+  assert.match(homeStyles, /wotd-home-pte-banner/);
   const widget = fs.readFileSync(
     path.join(repoRoot, 'packages', 'school', 'MVC', 'views', 'school', 'wisdomOfDay', 'partials', 'widget.ejs'),
     'utf8'

@@ -15,6 +15,8 @@ const wordOfDayController = require('./wordOfDayController');
 const wordOfDayAccessService = require('../../services/school/wordOfDayAccessService');
 const uploadStorageService = requireCoreModule('MVC/services/uploadStorageService');
 const { resolveDailyFeaturePublicOrgId } = require('../../services/school/dailyFeaturePublicOrgResolver');
+const dailyPublicStyleService = require('../../services/school/dailyPublicStyleService');
+const { createStyleHandler } = require('./dailyPublicStyleController');
 
 const WORD_OF_DAY_PUBLIC_PAGE_CSS = 'wordOfDayPublicPage.css';
 const FUTURE_DATE_MESSAGE = 'Future words are not published yet. You can browse today and previous days.';
@@ -99,9 +101,10 @@ async function baseHtmlRenderLocals(req, extra = {}) {
     difficultyLabels: wordOfDayModel.DIFFICULTY_LABELS,
     wordOfDayUiConstants,
     wordOfDaySectionIcon,
-    pageCss: WORD_OF_DAY_PUBLIC_PAGE_CSS,
+    pageCss: [WORD_OF_DAY_PUBLIC_PAGE_CSS, 'dailyPublicStyles.css'],
     pageScript: 'wordOfDayPublicClient.js',
-    extraPageScripts: ['dailyPublicPageAudioAutoplay.js', 'dailyPublicPageReveal.js'],
+    extraPageScripts: ['dailyPublicPageAudioAutoplay.js', 'dailyPublicPageReveal.js',
+      ...(extra.dailyStyle?.editor ? ['dailyPublicStyles.js'] : [])],
     ...extra
   };
 }
@@ -157,14 +160,6 @@ async function resolveRequestedDateKey(req) {
   return resolved;
 }
 
-async function resolveCanExportWordOfDaySocialImage(req, { entry, dateKey, todayKey }) {
-  if (!req.user || !entry || String(dateKey || '') !== String(todayKey || '')) {
-    return false;
-  }
-  const access = await wordOfDayAccessService.buildWordOfDayAccess(req.user, req.ip);
-  return wordOfDayAccessService.canExportWordOfDaySocialImage(access);
-}
-
 async function loadDailyDetail(req, dateKey) {
   const orgId = await resolvePublicOrgId(req);
   if (!orgId) {
@@ -200,6 +195,7 @@ async function showToday(req, res) {
 }
 
 async function showByDate(req, res) {
+  res.setHeader('Cache-Control', 'private, no-store');
   try {
     const dateKey = await resolveRequestedDateKey(req);
     if (!dateKey) return sendError(req, res, { message: 'Invalid date.', statusCode: 400 }, 400);
@@ -230,11 +226,10 @@ async function showByDate(req, res) {
 
     const detailOrgQuerySuffix = buildOrgQuery(detail.orgId, globalPolicy);
     const detailDateNav = buildDateNavigation(dateKey, detailOrgQuerySuffix, todayKey);
-    const canExportWordOfDaySocialImage = await resolveCanExportWordOfDaySocialImage(req, {
-      entry: detail?.entry,
-      dateKey,
-      todayKey
-    });
+    const access = req.user ? await wordOfDayAccessService.getWordOfDayAccessForRequest(req) : null;
+    const canExportWordOfDaySocialImage = Boolean(detail?.entry && dateKey === todayKey
+      && wordOfDayAccessService.canExportWordOfDaySocialImage(access));
+    const dailyStyle = await dailyPublicStyleService.forDisplay('word', dateKey, access);
 
     let pageError = null;
     if (!detail?.entry) {
@@ -250,6 +245,7 @@ async function showByDate(req, res) {
     }
 
     const pageLocals = await baseHtmlRenderLocals(req, {
+      dailyStyle,
       title: detail?.entry?.word
         ? `${detail.entry.word} — Word of the Day`
         : `Word of the Day - ${appBrandingService.getBrand().appName}`,
@@ -365,6 +361,7 @@ async function postPageVisit(req, res) {
 }
 
 module.exports = {
+  postStyle: createStyleHandler('word', wordOfDayAccessService.getWordOfDayAccessForRequest, resolvePublicTodayKey),
   showToday,
   showByDate,
   getReactionSummary,

@@ -1,0 +1,71 @@
+/* Shared by the homepage and the news feed. */
+.home-news-heading,
+.news-story-footer,
+.news-card-kicker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem;
+}
+.home-news-heading { align-items: end; margin-bottom: 1.6rem; }
+.home-news-heading a { color: var(--home-primary); text-decoration: none; font-weight: 750; }
+.home-news-heading a:hover { text-decoration: underline; text-underline-offset: .25em; }
+.home-news-heading i, .news-story-footer i { margin-left: .35rem; }
+.news-card-grid {
+  display: grid;
+  gap: 1.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+}
+.news-story-card { min-width: 0; }
+.news-story-link {
+  background: #fff;
+  border: 1px solid var(--home-border);
+  border-radius: 1rem;
+  color: var(--home-ink);
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  text-decoration: none;
+  transition: border-color .15s;
+}
+.news-story-link:is(:hover,:focus-visible) { border-color: var(--home-primary); color: var(--home-primary); }
+.news-story-image { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+.news-story-placeholder { display: none; }
+.news-story-body { flex: 1; display: flex; flex-direction: column; padding: 1.35rem; gap: .9rem; }
+.news-card-kicker span {
+  color: var(--home-primary);
+  font-size: .72rem;
+  font-weight: 800;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+}
+.news-card-kicker small, .news-story-footer { color: var(--home-muted); font-size: .82rem; }
+.news-story-body h3 { font-size: 1.23rem; font-weight: 800; letter-spacing: -.025em; line-height: 1.35; margin: 0; }
+.news-story-body p {
+  color: var(--home-muted);
+  display: -webkit-box;
+  font-size: .95rem;
+  line-height: 1.65;
+  margin: 0 0 .3rem;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.news-story-footer { border-top: 1px solid var(--home-border); padding-top: 1rem; margin-top: auto; }
+.news-story-footer span:last-child { font-weight: 800; color: var(--home-primary); }
+@media (min-width: 768px) {
+  .news-card-grid:has(.news-story-image) .news-story-placeholder:first-child {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 16 / 9;
+    background: var(--home-soft);
+    color: var(--home-primary);
+    font-size: 3.5rem;
+  }
+  .home-news .news-story-card:only-child .news-story-link { flex-direction: row; align-items: center; }
+  .home-news .news-story-card:only-child .news-story-image { width: 38%; align-self: stretch; }
+  .home-news .news-story-card:only-child .news-story-body { padding: 2rem; }
+  .home-news .news-story-card:only-child h3 { font-size: clamp(1.4rem, 2.2vw, 2rem); }
+}

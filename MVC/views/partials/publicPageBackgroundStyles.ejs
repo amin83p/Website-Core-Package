@@ -5,18 +5,14 @@ html.pte-public-root,
 html.pte-public-root body.pte-public-body,
 html.home-public-root,
 html.home-public-root body.home-public-body {
-  background:
-    radial-gradient(circle at 8% 5%, rgba(29, 95, 184, 0.16), transparent 28%),
-    radial-gradient(circle at 92% 4%, rgba(8, 127, 140, 0.16), transparent 26%),
-    radial-gradient(circle at 9% 44%, rgba(29, 95, 184, 0.08), transparent 24%),
-    radial-gradient(circle at 91% 72%, rgba(8, 127, 140, 0.1), transparent 28%),
-    linear-gradient(135deg, #f8fbff 0%, #eef8f5 52%, #ffffff 100%);
+  background: white;
   min-height: 100%;
 }
 
 body.pte-public-body.home-public-body {
-  background-attachment: fixed;
-  color: #17223b;
+  --header-shadow: 0 1px 0 #e3e9ee;
+  --footer-bg: #0b2035;
+  color: #0c2339;
 }
 
 main.pte-public-main.home-public-main {
@@ -28,48 +24,37 @@ main.pte-public-main.home-public-main {
 }
 
 .home-pro {
-  --home-primary: #0a66c2;
-  --home-primary-dark: #094d92;
-  --home-ink: #17223b;
-  --home-muted: #5c687d;
-  --home-border: #dbe3ee;
+  --home-primary: #006e68;
+  --home-primary-dark: #0c2339;
+  --home-ink: #0c2339;
+  --home-muted: #4d6072;
+  --home-border: #dce5e9;
   --home-surface: #ffffff;
-  --home-soft: #f4f8fc;
+  --home-soft: #edf7f5;
   font-family: 'Manrope', 'Segoe UI', sans-serif;
   isolation: isolate;
   padding-top: clamp(1rem, 2.5vw, 1.75rem);
   position: relative;
 }
 
-.home-pro::before {
-  background:
-    radial-gradient(circle at 8% 5%, rgba(29, 95, 184, 0.16), transparent 28%),
-    radial-gradient(circle at 92% 4%, rgba(8, 127, 140, 0.16), transparent 26%),
-    radial-gradient(circle at 9% 44%, rgba(29, 95, 184, 0.08), transparent 24%),
-    radial-gradient(circle at 91% 72%, rgba(8, 127, 140, 0.1), transparent 28%),
-    linear-gradient(135deg, #f8fbff 0%, #eef8f5 52%, #ffffff 100%);
-  bottom: calc(-1 * clamp(2rem, 5vw, 4.5rem));
+.home-pro[data-daily-style]:not([data-daily-style="classic"]) {
+  margin-top: 1.5rem;
+  padding: clamp(.9rem, 3vw, 2rem);
+}
+
+.home-pro[data-daily-style]:not([data-daily-style="classic"])::before {
   content: "";
-  left: 50%;
-  pointer-events: none;
   position: absolute;
-  top: 0;
-  transform: translateX(-50%);
-  width: 100vw;
+  inset: 0;
+  border-radius: 1rem;
+  pointer-events: none;
   z-index: -1;
 }
 
-.home-pro .reveal {
-  opacity: 0;
-  transform: translateY(14px);
-  animation: wodPublicFadeUp 0.55s ease forwards;
-}
-
-@keyframes wodPublicFadeUp {
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+@media (max-width: 767.98px) {
+  html body.home-public-body main.container.home-public-main { width: 100%; max-width: 36rem; padding-inline: 1.25rem; }
+  main.home-public-main .home-pro { padding-top: 2.5rem; }
+  main.home-public-main .home-pro[data-daily-style] { margin-top: 1.2rem; padding-top: 1.4rem; }
 }
 
 /* Staged content reveal (Word / Wisdom of the Day public pages) */
@@ -122,7 +107,7 @@ main.pte-public-main.home-public-main {
   border: 1px solid rgba(10, 102, 194, 0.22);
   border-radius: 999px;
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.65) inset;
-  color: var(--home-primary, #0a66c2);
+  color: var(--home-primary, #006e68);
   display: inline-flex;
   font-size: 0.82rem;
   font-weight: 700;
@@ -137,7 +122,7 @@ main.pte-public-main.home-public-main {
 .wotd-public-source-link:focus-visible {
   background: linear-gradient(135deg, rgba(10, 102, 194, 0.16), rgba(8, 127, 140, 0.12));
   border-color: rgba(10, 102, 194, 0.38);
-  color: var(--home-primary-dark, #094d92);
+  color: var(--home-primary-dark, #0c2339);
   transform: translateY(-1px);
 }
 

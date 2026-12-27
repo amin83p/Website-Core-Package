@@ -192,6 +192,34 @@
             <div class="settings-card-body repeatable-body" id="homeHighlightRows"></div>
           </section>
 
+          <section class="settings-card" id="home-news">
+            <div class="settings-card-header">
+              <div>
+                <h2><i class="bi bi-newspaper text-primary me-2"></i>Homepage news</h2>
+                <p>Show the latest published articles each visitor can read. Hiding this section leaves the news page available.</p>
+              </div>
+            </div>
+            <div class="settings-card-body">
+              <div class="row g-3">
+                <div class="col-sm-6">
+                  <label class="form-label fw-bold" for="homeNewsEnabled">Show news on the homepage</label>
+                  <select class="form-select" id="homeNewsEnabled" data-content-path="home.news.enabled">
+                    <option value="true">On</option>
+                    <option value="false">Off</option>
+                  </select>
+                </div>
+                <div class="col-sm-6">
+                  <label class="form-label fw-bold" for="homeNewsCount">Maximum articles</label>
+                  <select class="form-select" id="homeNewsCount" data-content-path="home.news.count">
+                    <% for (let count = 1; count <= 12; count++) { %>
+                      <option value="<%= count %>"><%= count %></option>
+                    <% } %>
+                  </select>
+                </div>
+              </div>
+            </div>
+          </section>
+
           <section class="settings-card">
             <div class="settings-card-header">
               <div>
@@ -884,6 +912,7 @@
 <%- include('../partials/modal_MediaManager') %>
 
 <style>
+  #home-news { scroll-margin-top: calc(var(--header-height, 110px) + var(--notice-height, 40px) + 1rem); }
   .public-page-content-settings .form-container {
     background: #ffffff;
     border: 1px solid #e3e8ef;

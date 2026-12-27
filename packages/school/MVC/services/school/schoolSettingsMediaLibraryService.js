@@ -4,7 +4,6 @@ const path = require('path');
 const crypto = require('crypto');
 const { requireCoreModule } = require('./schoolCoreContracts');
 
-const coreFilesService = requireCoreModule('MVC/services/coreFilesService');
 const uploadStorage = requireCoreModule('MVC/services/uploadStorageService');
 
 const IMAGE_EXTENSIONS = new Set([
@@ -93,7 +92,7 @@ function buildParentFolder(currentFolder = '') {
 async function listMediaLibrary({ user, folder = DEFAULT_FOLDER } = {}) {
   const scopeKey = resolveScopeKey(user);
   const currentFolder = normalizeFolder(folder);
-  const entries = await coreFilesService.listDirectoryByScope({
+  const entries = await uploadStorage.listDirectory({
     scopeKey,
     relativeDir: currentFolder
   });

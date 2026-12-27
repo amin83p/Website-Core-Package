@@ -5,6 +5,7 @@ const symbolRepository = require('../repositories/symbolRepository');
 const coreFilesService = require('../services/coreFilesService');
 const appBrandingService = require('../services/appBrandingService');
 const publicPageContentSettingsDataService = require('../services/publicPageContentSettingsDataService');
+const newsStoryService = require('../services/newsStoryService');
 
 const ALLOWED_IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif']);
 
@@ -29,6 +30,15 @@ async function getHome(req, res) {
     homeShowcaseItems = Array.isArray(homeContent?.imageShowcase) ? homeContent.imageShowcase : [];
   } catch (error) {
     console.error('Public page content load error:', error);
+  }
+
+  let homeNews = [];
+  if (homeContent?.news?.enabled) {
+    try {
+      homeNews = await newsStoryService.latestForHome(req.user, homeContent.news.count);
+    } catch (error) {
+      console.error('Homepage news load error:', error);
+    }
   }
 
   if (homeShowcaseItems.length) {
@@ -174,9 +184,11 @@ async function getHome(req, res) {
     htmlClass: 'pte-public-root home-public-root',
     bodyClass: 'pte-public-body home-public-body public-zoom-centered-body',
     mainClass: 'container pte-public-main home-public-main',
+    pageCss: homeNews.length ? ['homePage.css', 'newsCards.css'] : 'homePage.css',
     user: req.user || null,
     publicPageContent,
     homeContent,
+    homeNews,
     heroSlides,
     homeShowcaseItems,
     buyMeACoffeeQr,
@@ -191,7 +203,10 @@ async function getHome(req, res) {
     wordOfDaySectionIcon,
     wisdomOfDaySectionIcon,
     pageScript: homePageScript,
-    extraPageScript: (homeWordOfDayEntry && homeWisdomOfDayEntry) ? 'wisdomOfDayPublicClient.js' : ''
+    extraPageScripts: [
+      ...(homeWordOfDayEntry && homeWisdomOfDayEntry ? ['wisdomOfDayPublicClient.js'] : []),
+      'homePage.js'
+    ]
   });
 }
 

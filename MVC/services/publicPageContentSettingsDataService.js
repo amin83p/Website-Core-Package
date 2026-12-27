@@ -3,6 +3,7 @@ const { SINGLETON_ID } = require('../models/publicPageContentSettingModel');
 
 const DEFAULT_PUBLIC_PAGE_CONTENT = Object.freeze({
   home: {
+    news: { enabled: true, count: 3 },
     hero: {
       eyebrow: 'Integrated Systems + AI Automation',
       title: 'We build integrated software systems that automate workflows and speed up execution.',
@@ -663,8 +664,13 @@ function normalizeHome(rawHome = {}, options = {}) {
   const runtime = options.runtime === true;
   const input = isPlainObject(rawHome) ? rawHome : {};
   const base = DEFAULT_PUBLIC_PAGE_CONTENT.home;
+  const count = Number(input.news?.count);
 
   return {
+    news: {
+      enabled: cleanBoolean(input.news?.enabled, base.news.enabled),
+      count: Number.isInteger(count) && count >= 1 && count <= 12 ? count : base.news.count
+    },
     hero: normalizeHero(input.hero, base.hero),
     highlights: normalizeHighlights(input.highlights, base.highlights, runtime),
     imageShowcase: normalizeOrderedRows(input.imageShowcase, base.imageShowcase, (row, index) => {

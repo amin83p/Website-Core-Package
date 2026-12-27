@@ -1,0 +1,43 @@
+@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap');
+
+body.public-form-body {
+  --header-shadow: 0 1px 0 #e3e9ee;
+  --footer-bg: #0b2035;
+  background: white;
+}
+.public-form-body main {
+  color: #0c2339;
+  font-family: Manrope, 'Segoe UI', sans-serif;
+  overflow-wrap: anywhere;
+}
+.public-form-body :is(.public-join-card, .form-container) {
+  background: white;
+  border: 1px solid #dce5e9;
+  border-radius: 1rem;
+  box-shadow: none;
+}
+.public-join-card > .card-header {
+  border-radius: 1rem 1rem 0 0;
+}
+.public-form-body .unsubscribe-hero {
+  max-width: 720px;
+  margin-inline: auto;
+  background: #edf7f5;
+  border-radius: 1rem;
+}
+.public-form-body .text-primary { color: #006e68 !important; }
+.public-form-body .bg-primary-subtle { background: #edf7f5 !important; }
+.public-form-body :is(h1, .public-join-card h3) {
+  font-weight: 800;
+  color: #0c2339;
+  letter-spacing: -.04em;
+}
+.public-form-body :is(.form-control, .form-select):focus {
+  border-color: #006e68;
+  box-shadow: 0 0 0 .2rem #edf7f5;
+}
+.public-form-body main .btn-primary { background: #0c2339; border-color: #0c2339; }
+.public-form-body main .btn-primary:hover { background: #006e68; border-color: #006e68; }
+@media (max-width: 767.98px) {
+  html body.public-form-body main.container { width: 100%; max-width: 36rem; padding-inline: 1.25rem; }
+}

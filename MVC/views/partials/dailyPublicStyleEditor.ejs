@@ -1,0 +1,16 @@
+<form class="daily-style-editor" data-style-editor data-date="<%= editor.dateKey %>"
+  action="/<%= editor.page %>-of-the-day/api/style<%= orgQuerySuffix %>" method="post">
+  <div class="daily-style-picker">
+    <label for="dailyStyleChoice"><i class="bi bi-palette" aria-hidden="true"></i> Page style</label>
+    <select id="dailyStyleChoice" class="form-select form-select-sm" name="style">
+      <% for (const [key, label] of Object.entries(editor.catalog)) { %>
+        <option value="<%= key %>" <%= key === dailyStyle.current ? 'selected' : '' %>><%= label %><%= key === editor.automatic ? ' (automatic)' : '' %></option>
+      <% } %>
+    </select>
+  </div>
+  <div class="daily-style-actions">
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-style-cancel data-no-wait="true" disabled>Cancel preview</button>
+    <button type="submit" class="btn btn-sm btn-primary" data-no-wait="true" disabled>Apply for everyone</button>
+  </div>
+  <span class="daily-style-status" role="status">Live for <%= editor.dateKey %> · <%= editor.catalog[dailyStyle.current] %></span>
+</form>

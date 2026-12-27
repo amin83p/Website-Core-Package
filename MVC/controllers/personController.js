@@ -360,6 +360,8 @@ async function deletePerson(req, res) {
 async function showRegisterForm(req, res) {
   res.render('person/personForm', {
     title: 'Register',
+    bodyClass: 'public-zoom-centered-body public-form-body',
+    pageCss: 'publicForms.css',
     includeModal: false,
     person: null,
     user: null,
@@ -416,6 +418,8 @@ async function unlinkUserFromPerson(req, res) {
 
 async function showPublicJoinForm(req, res) {
   return res.render('person/publicJoin', {
+    bodyClass: 'public-zoom-centered-body public-form-body',
+    pageCss: 'publicForms.css',
     title: 'Join Us',
     person: {},
     user: null,

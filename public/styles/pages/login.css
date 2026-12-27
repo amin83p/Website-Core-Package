@@ -1,21 +1,16 @@
-/* ==========================================================================
-   Login — home page shell; styled sign-in card only
-   ========================================================================== */
+@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap');
 
-/* Match home page background (index.ejs pte/home public theme) */
-html.pte-public-root.login-page-html,
-html.pte-public-root.login-page-html body.pte-public-body.home-public-body.login-page-body {
-  background:
-    radial-gradient(circle at 8% 5%, rgba(29, 95, 184, 0.16), transparent 28%),
-    radial-gradient(circle at 92% 4%, rgba(8, 127, 140, 0.16), transparent 26%),
-    radial-gradient(circle at 9% 44%, rgba(29, 95, 184, 0.08), transparent 24%),
-    radial-gradient(circle at 91% 72%, rgba(8, 127, 140, 0.1), transparent 28%),
-    linear-gradient(135deg, #f8fbff 0%, #eef8f5 52%, #ffffff 100%);
-  min-height: 100%;
+body.login-page-body {
+  --header-shadow: 0 1px 0 #e3e9ee;
+  --footer-bg: #0b2035;
+  background: white;
 }
 
-body.pte-public-body.home-public-body.login-page-body {
-  background-attachment: fixed;
+.login-page-main {
+  --color-primary: #006e68;
+  --color-primary-ghost: #edf7f5;
+  color: #0c2339;
+  font-family: Manrope, 'Segoe UI', sans-serif;
 }
 
 main.pte-public-main.home-public-main.login-page-main {
@@ -31,20 +26,16 @@ main.pte-public-main.home-public-main.login-page-main {
 
 .login-scene {
   width: min(980px, 100%);
-  animation: loginSceneEnter 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: loginSceneEnter 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .login-card {
   display: grid;
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
-  border-radius: 28px;
+  border-radius: 1.1rem;
   overflow: hidden;
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  box-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.65) inset,
-    0 28px 60px -20px rgba(29, 95, 184, 0.22),
-    0 12px 32px -16px rgba(15, 23, 42, 0.12);
-  background: #fff;
+  border: 1px solid #dce5e9;
+  background: white;
 }
 
 .login-hero {
@@ -55,32 +46,7 @@ main.pte-public-main.home-public-main.login-page-main {
   flex-direction: column;
   justify-content: center;
   overflow: hidden;
-  background:
-    linear-gradient(145deg, rgba(0, 123, 255, 0.92) 0%, rgba(13, 71, 161, 0.95) 48%, rgba(30, 27, 75, 0.98) 100%);
-}
-
-.login-hero::before {
-  content: "";
-  position: absolute;
-  width: 320px;
-  height: 320px;
-  border-radius: 50%;
-  top: -120px;
-  right: -80px;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.22) 0%, transparent 68%);
-  animation: loginOrbFloat 14s ease-in-out infinite;
-}
-
-.login-hero::after {
-  content: "";
-  position: absolute;
-  width: 240px;
-  height: 240px;
-  border-radius: 50%;
-  bottom: -60px;
-  left: -40px;
-  background: radial-gradient(circle, rgba(56, 189, 248, 0.35) 0%, transparent 70%);
-  animation: loginOrbFloat 18s ease-in-out infinite reverse;
+  background: #0c2339;
 }
 
 .login-hero-inner {
@@ -94,15 +60,7 @@ main.pte-public-main.home-public-main.login-page-main {
   margin-bottom: 1.75rem;
 }
 
-.login-logo-ring {
-  position: absolute;
-  inset: -14px;
-  border-radius: 24px;
-  background: conic-gradient(from 210deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.45));
-  opacity: 0.55;
-  filter: blur(8px);
-  animation: loginRingPulse 4s ease-in-out infinite;
-}
+.login-logo-ring { display: none; }
 
 .login-logo-frame {
   position: relative;
@@ -245,24 +203,10 @@ main.pte-public-main.home-public-main.login-page-main {
   font-weight: 700;
   letter-spacing: 0.02em;
   border: none;
-  background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-primary-dark) 100%);
-  box-shadow: 0 12px 28px -8px rgba(0, 123, 255, 0.55);
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  background: #006e68;
 }
 
-.login-submit-btn::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(105deg, transparent 40%, rgba(255, 255, 255, 0.35) 50%, transparent 60%);
-  transform: translateX(-120%);
-  animation: loginBtnShimmer 5s ease-in-out infinite;
-}
-
-.login-submit-btn:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 16px 32px -10px rgba(0, 123, 255, 0.6);
-}
+.login-submit-btn:hover { background: #0c2339; }
 
 .login-divider {
   display: flex;
@@ -308,21 +252,6 @@ main.pte-public-main.home-public-main.login-page-main {
     opacity: 1;
     transform: translateY(0) scale(1);
   }
-}
-
-@keyframes loginOrbFloat {
-  0%, 100% { transform: translate(0, 0) scale(1); }
-  50% { transform: translate(12px, -18px) scale(1.06); }
-}
-
-@keyframes loginRingPulse {
-  0%, 100% { opacity: 0.45; transform: scale(1); }
-  50% { opacity: 0.75; transform: scale(1.03); }
-}
-
-@keyframes loginBtnShimmer {
-  0%, 70%, 100% { transform: translateX(-120%); }
-  85% { transform: translateX(120%); }
 }
 
 @keyframes loginFadeIn {
@@ -384,7 +313,10 @@ main.pte-public-main.home-public-main.login-page-main {
   box-shadow: 0 16px 32px -10px rgba(25, 135, 84, 0.5);
 }
 
+.login-panel a:not(.btn) { color: var(--color-primary); }
+
 @media (max-width: 767.98px) {
+  html body.login-page-body main.container { width: 100%; max-width: 36rem; padding-inline: 1.25rem; }
   .login-card {
     grid-template-columns: 1fr;
   }
@@ -399,11 +331,7 @@ main.pte-public-main.home-public-main.login-page-main {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .login-scene,
-  .login-hero::before,
-  .login-hero::after,
-  .login-logo-ring,
-  .login-submit-btn::after {
+  .login-scene {
     animation: none;
   }
 }

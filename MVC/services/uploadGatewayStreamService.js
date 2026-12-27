@@ -1,8 +1,12 @@
 'use strict';
 
+const { pipeline } = require('node:stream/promises');
+const { setTimeout: delay } = require('node:timers/promises');
 const uploadPathUtils = require('../utils/uploadPathUtils');
 const {
   getGatewayBaseUrl,
+  getGatewayTimeoutMs,
+  isRailwayProxyMode,
   isBrowserUnsafeGatewayBaseUrl,
   getUploadRemoteReadMode
 } = require('../utils/uploadModeUtils');
@@ -16,10 +20,19 @@ function shouldRedirectRemoteUploadRead() {
   return getUploadRemoteReadMode() !== 'proxy';
 }
 
+function requestUploadPath(req) {
+  const pathname = String(req.originalUrl || req.url || '').split(/[?#]/, 1)[0];
+  const relative = uploadPathUtils.extractRelativeUploadPath(pathname);
+  // Only accept individual filename components. Never let URL normalization
+  // move a gateway request outside its original upload folder.
+  if (relative.split('/').some(part => /^(?:\.|%2e){1,2}$|%2f|%5c/i.test(part))) return '';
+  return relative;
+}
+
 function buildPublicGatewayUploadUrlFromRequest(req = {}) {
   const baseUrl = getGatewayBaseUrl();
   if (!baseUrl || isBrowserUnsafeGatewayBaseUrl(baseUrl)) return '';
-  const relative = uploadPathUtils.extractRelativeUploadPath(req.originalUrl || req.url || '');
+  const relative = requestUploadPath(req);
   if (!relative) return '';
   const encoded = relative.split('/').filter(Boolean).map((part) => {
     let decoded = part;
@@ -53,6 +66,7 @@ function mimeTypeForUploadRelativePath(relativePath = '') {
   if (lower.endsWith('.png')) return 'image/png';
   if (lower.endsWith('.gif')) return 'image/gif';
   if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.avif')) return 'image/avif';
   if (lower.endsWith('.ico')) return 'image/x-icon';
   if (lower.endsWith('.jfif') || lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
   return '';
@@ -74,8 +88,42 @@ function parseUploadsRelativePath(relativePath = '') {
   return null;
 }
 
+// Public images have the same static URL that redirect mode uses. Stream that
+// resource on our origin instead of making a signed file-manager POST per photo.
+async function proxyPublicImage(url, res) {
+  const signal = AbortSignal.timeout(getGatewayTimeoutMs());
+  for (let attempt = 0; ; attempt++) {
+    const response = await fetch(url, {
+      redirect: 'manual',
+      headers: { Accept: 'image/*', 'X-Public-Image-Proxy': '1' },
+      signal
+    });
+    const type = (response.headers.get('content-type') || '').split(';')[0].trim();
+    if (response.status === 200 && /^image\//i.test(type) && response.body) {
+      res.setHeader('Content-Type', type);
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      return pipeline(response.body, res);
+    }
+    await response.body?.cancel();
+    const retryAfter = response.headers.get('retry-after');
+    if (!attempt && [429, 502, 503, 504].includes(response.status)) {
+      const waitMs = retryAfter == null ? 1500 : /^\d+$/.test(retryAfter)
+        ? Number(retryAfter) * 1000 : Date.parse(retryAfter) - Date.now();
+      if (waitMs >= 0 && waitMs <= 10000) {
+        await delay(waitMs, undefined, { signal });
+        if (res.destroyed) return;
+        continue;
+      }
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    if (retryAfter) res.setHeader('Retry-After', retryAfter);
+    const status = response.status === 429 ? 429 : response.status >= 400 && response.status < 500 ? 404 : 502;
+    return res.status(status).send('Image unavailable');
+  }
+}
+
 async function streamUploadFromGateway(req, res) {
-  const relative = uploadPathUtils.extractRelativeUploadPath(req.originalUrl || req.url || '');
+  const relative = requestUploadPath(req);
   if (!relative) {
     res.status(404).send('Not found');
     return;
@@ -91,6 +139,7 @@ async function streamUploadFromGateway(req, res) {
   // iframe/CORS policy even though the image would load in a normal page.
   const forcePreviewStream = String(req.query?.preview || '').trim() === '1';
   const forceSameOriginStream = forcePreviewStream || isBrowserStreamableMediaPath(relative);
+  const mediaMime = mimeTypeForUploadRelativePath(relative);
   if (shouldRedirectRemoteUploadRead() && !forceSameOriginStream) {
     const remoteUrl = buildPublicGatewayUploadUrlFromRequest(req);
     if (remoteUrl) {
@@ -100,6 +149,13 @@ async function streamUploadFromGateway(req, res) {
   }
 
   try {
+    if (!forceSameOriginStream && isRailwayProxyMode() && mediaMime.startsWith('image/')
+        && !req.headers?.['x-public-image-proxy']) {
+      const url = buildPublicGatewayUploadUrlFromRequest(req);
+      if (url && new URL(url).host !== req.headers?.host) {
+        return await proxyPublicImage(url, res);
+      }
+    }
     let decodedRelativePath = String(parsed.relativePath || '');
     try {
       decodedRelativePath = decodeURIComponent(decodedRelativePath);
@@ -108,11 +164,11 @@ async function streamUploadFromGateway(req, res) {
     }
     const downloaded = await downloadRemoteUploadFile(parsed.scopeKey, decodedRelativePath);
     const buffer = Buffer.from(await downloaded.blob.arrayBuffer());
-    const mediaMime = mimeTypeForUploadRelativePath(relative);
     res.setHeader('Content-Type', mediaMime || downloaded.mimeType || 'application/octet-stream');
     res.setHeader('Cache-Control', 'public, max-age=3600');
     return res.status(200).send(buffer);
   } catch (error) {
+    if (res.destroyed || res.headersSent) return;
     console.warn('[UploadGatewayStream] Failed to stream upload:', error?.message || error);
     const isProd = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
     if (isProd) {

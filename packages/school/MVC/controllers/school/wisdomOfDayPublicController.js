@@ -14,6 +14,8 @@ const wisdomOfDayController = require('./wisdomOfDayController');
 const wisdomOfDayAccessService = require('../../services/school/wisdomOfDayAccessService');
 const uploadStorageService = requireCoreModule('MVC/services/uploadStorageService');
 const { resolveDailyFeaturePublicOrgId } = require('../../services/school/dailyFeaturePublicOrgResolver');
+const dailyPublicStyleService = require('../../services/school/dailyPublicStyleService');
+const { createStyleHandler } = require('./dailyPublicStyleController');
 
 const WISDOM_OF_DAY_PUBLIC_PAGE_CSS = 'wisdomOfDayPublicPage.css';
 const FUTURE_DATE_MESSAGE = 'Future words are not published yet. You can browse today and previous days.';
@@ -96,9 +98,10 @@ async function baseHtmlRenderLocals(req, extra = {}) {
     user: req.user || null,
     wisdomOfDayUiConstants,
     wisdomOfDaySectionIcon,
-    pageCss: WISDOM_OF_DAY_PUBLIC_PAGE_CSS,
+    pageCss: [WISDOM_OF_DAY_PUBLIC_PAGE_CSS, 'dailyPublicStyles.css'],
     pageScript: 'wisdomOfDayPublicClient.js',
-    extraPageScripts: ['dailyPublicPageAudioAutoplay.js', 'dailyPublicPageReveal.js'],
+    extraPageScripts: ['dailyPublicPageAudioAutoplay.js', 'dailyPublicPageReveal.js',
+      ...(extra.dailyStyle?.editor ? ['dailyPublicStyles.js'] : [])],
     ...extra
   };
 }
@@ -154,14 +157,6 @@ async function resolveRequestedDateKey(req) {
   return resolved;
 }
 
-async function resolveCanExportWisdomOfDaySocialImage(req, { entry, dateKey, todayKey }) {
-  if (!req.user || !entry || String(dateKey || '') !== String(todayKey || '')) {
-    return false;
-  }
-  const access = await wisdomOfDayAccessService.buildWisdomOfDayAccess(req.user, req.ip);
-  return wisdomOfDayAccessService.canExportWisdomOfDaySocialImage(access);
-}
-
 async function loadDailyDetail(req, dateKey) {
   const orgId = await resolvePublicOrgId(req);
   if (!orgId) {
@@ -197,6 +192,7 @@ async function showToday(req, res) {
 }
 
 async function showByDate(req, res) {
+  res.setHeader('Cache-Control', 'private, no-store');
   try {
     const dateKey = await resolveRequestedDateKey(req);
     if (!dateKey) return sendError(req, res, { message: 'Invalid date.', statusCode: 400 }, 400);
@@ -227,11 +223,10 @@ async function showByDate(req, res) {
 
     const detailOrgQuerySuffix = buildOrgQuery(detail.orgId, globalPolicy);
     const detailDateNav = buildDateNavigation(dateKey, detailOrgQuerySuffix, todayKey);
-    const canExportWisdomOfDaySocialImage = await resolveCanExportWisdomOfDaySocialImage(req, {
-      entry: detail?.entry,
-      dateKey,
-      todayKey
-    });
+    const access = req.user ? await wisdomOfDayAccessService.getWisdomOfDayAccessForRequest(req) : null;
+    const canExportWisdomOfDaySocialImage = Boolean(detail?.entry && dateKey === todayKey
+      && wisdomOfDayAccessService.canExportWisdomOfDaySocialImage(access));
+    const dailyStyle = await dailyPublicStyleService.forDisplay('wisdom', dateKey, access);
 
     let pageError = null;
     if (!detail?.entry) {
@@ -247,6 +242,7 @@ async function showByDate(req, res) {
     }
 
     const pageLocals = await baseHtmlRenderLocals(req, {
+      dailyStyle,
       title: detail?.entry?.quoteText
         ? `${detail.entry.quoteText} — Wisdom of the Day`
         : `Wisdom of the Day - ${appBrandingService.getBrand().appName}`,
@@ -362,6 +358,7 @@ async function postPageVisit(req, res) {
 }
 
 module.exports = {
+  postStyle: createStyleHandler('wisdom', wisdomOfDayAccessService.getWisdomOfDayAccessForRequest, resolvePublicTodayKey),
   showToday,
   showByDate,
   getReactionSummary,

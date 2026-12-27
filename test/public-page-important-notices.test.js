@@ -41,12 +41,13 @@ test('home route and public view are wired for Important Notices', () => {
   assert.match(view, /pte-public-page/);
   assert.match(view, /importantNoticesContent/);
   assert.match(view, /offer-hero-top pte-hero-copy/);
-  assert.match(view, /pte-hero-copy h1/);
+  assert.match(view, /importantNoticesTitle" class="home-title/);
   assert.match(view, /notices-toc/);
-  assert.match(view, /important-notices-public-body/);
-  assert.match(view, /important-notices-page::before/);
-  assert.match(view, /linear-gradient\(135deg, #f8fbff/);
-  assert.doesNotMatch(view, /background-attachment:\s*fixed/);
+  assert.match(view, /home-pro public-content/);
+  const styles = readText('public/styles/publicPages.css');
+  assert.match(styles, /\.notices-item:target/);
+  assert.match(styles, /scroll-margin-top: var\(--anchor-offset\)/);
+  assert.doesNotMatch(styles, /background-attachment:\s*fixed/);
 
   const branding = readText('MVC/services/appBrandingService.js');
   assert.match(branding, /\/important-notices/);

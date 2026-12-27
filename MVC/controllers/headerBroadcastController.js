@@ -20,6 +20,8 @@ function getSiteNoticePage(req, res) {
     critical: 'Critical Notice'
   };
   return res.render('headerBroadcastNotice', {
+    pageCss: ['homePage.css', 'publicPages.css'],
+    bodyClass: 'public-zoom-centered-body',
     title: severityTitles[notice.severity] || 'Site Notice',
     notice,
     user: req.user || null

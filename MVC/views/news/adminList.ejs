@@ -20,13 +20,17 @@
 
 <%- include('../partials/tablePages-start', {
   title: 'Manage News',
+  sectionsPageClass: 'news-management',
   newUrl: newUrl, 
   newLabel: newLabel,
   user: user,
   tableName: tableName,
   print: true,
   btn_export: true,
-  manageBtns: ['<a href="/dashboard" class="btn btn-filled btn-secondary btn-md mb-2"><i class="bi bi-speedometer2 me-1"></i> New Dashboard</a>']
+  manageBtns: [
+    '<a href="/dashboard" class="btn btn-filled btn-secondary btn-md mb-2"><i class="bi bi-speedometer2 me-1"></i> New Dashboard</a>',
+    '<a href="/news/center" class="btn btn-outline-secondary mb-2">News Center</a>'
+  ]
 }) %>
 
 <%- include('../partials/tablePages-search', {
@@ -68,7 +72,7 @@
           %>
           <tr>
             <td>
-                <div class="fw-bold text-truncate" style="max-width: 350px;" title="<%= safeTitle %>">
+                <div class="fw-bold news-row-title" title="<%= safeTitle %>">
                     <%= safeTitle %>
                 </div>
             </td>

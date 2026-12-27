@@ -1,5 +1,9 @@
 <%- include('./partials/publicPageBackgroundStyles') %>
-<section class="pte-public-page home-pro home-pte-page wotd-public-page">
+<section class="pte-public-page home-pro home-pte-page wotd-public-page"
+  data-daily-style="<%= typeof dailyStyle !== 'undefined' && dailyStyle ? dailyStyle.current : 'classic' %>">
+  <% if (typeof dailyStyle !== 'undefined' && dailyStyle?.editor) { %>
+    <%- include('./partials/dailyPublicStyleEditor', { editor: dailyStyle.editor }) %>
+  <% } %>
   <%
     const detail = (typeof wisdomOfDayDetail !== 'undefined' && wisdomOfDayDetail) ? wisdomOfDayDetail : null;
     const entry = detail && detail.entry ? detail.entry : null;
@@ -73,7 +77,7 @@
       <p class="text-muted mb-0"><%= pageErr %></p>
     </section>
   <% } else if (entry) { %>
-    <div class="wotd-public-shell">
+    <div class="wotd-public-shell daily-sheet">
       <header class="wotd-public-hero-band" aria-labelledby="wodPublicTitle">
         <%- include('../../packages/school/MVC/views/school/partials/dailyFeatureKicker', {
         dailyFeatureKickerLabel: 'Wisdom of the Day',
@@ -86,8 +90,8 @@
         <% } %>
       </header>
 
-      <div class="wotd-public-layout<%= photoUrl ? ' wotd-public-layout--with-photo' : '' %>">
-        <div class="wotd-public-layout-visual">
+      <div class="daily-content wotd-public-layout<%= photoUrl ? ' wotd-public-layout--with-photo' : '' %>">
+        <div class="wotd-public-layout-visual daily-feature">
           <% if (photoUrl) { %>
             <figure class="wotd-public-hero-figure">
               <button type="button" class="wotd-public-photo-btn" data-wotd-photo-open data-url="<%= photoUrl %>" data-filename="<%= entry.photo.fileName || entry.quoteText %>" data-mime="<%= entry.photo.mimeType || 'image/jpeg' %>" aria-label="Open illustration full size">
@@ -96,7 +100,7 @@
             </figure>
           <% } %>
 
-          <div class="wotd-public-hero-main">
+          <div class="wotd-public-hero-main daily-title">
             <div class="wotd-public-word-row">
               <h1 id="wodPublicTitle" class="wotd-public-word<%= wodWordIsPhrase ? ' wotd-public-word--phrase' : ' wotd-public-word--single' %>" lang="en"><%= entry.quoteText %></h1>
               <button type="button" class="wotd-speak-btn" data-wotd-speak data-speak-text="<%= entry.quoteText %>" aria-label="Read word aloud">

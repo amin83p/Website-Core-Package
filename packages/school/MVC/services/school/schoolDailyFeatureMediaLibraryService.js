@@ -4,7 +4,6 @@ const path = require('path');
 const crypto = require('crypto');
 const { requireCoreModule } = require('./schoolCoreContracts');
 
-const coreFilesService = requireCoreModule('MVC/services/coreFilesService');
 const uploadStorage = requireCoreModule('MVC/services/uploadStorageService');
 const settingService = requireCoreModule('MVC/services/settingService');
 
@@ -101,7 +100,7 @@ function buildLibraryRow(entry = {}, scopeKey = '', currentFolder = '') {
   const folder = normalizeRelativeFolder(currentFolder);
   const uploadPath = `${buildScopeUploadPrefix(scopeKey)}/${[folder, fileName].filter(Boolean).join('/')}`.replace(/\/+/g, '/');
   const digest = crypto.createHash('md5').update(uploadPath).digest('hex');
-  const webUrl = cleanText(entry.url) || encodeUploadWebPath(uploadPath);
+  const webUrl = encodeUploadWebPath(uploadPath);
   return {
     id: `LIB_${digest}`,
     name: fileName,
@@ -127,9 +126,9 @@ function payItForwardScope(user) {
 }
 
 async function listPayItForwardFiles(scopeKey) {
-  const files = await coreFilesService.listDirectoryByScope({ scopeKey, relativeDir: ROOT_PAY_IT_FORWARD });
+  const files = await uploadStorage.listDirectory({ scopeKey, relativeDir: ROOT_PAY_IT_FORWARD });
   return files.filter((file) => file && !file.isDir && file.name && !/[\\/]/.test(file.name))
-    .map((file) => buildLibraryRow({ ...file, url: '' }, scopeKey, ROOT_PAY_IT_FORWARD));
+    .map((file) => buildLibraryRow(file, scopeKey, ROOT_PAY_IT_FORWARD));
 }
 
 async function listPayItForwardMediaLibrary(user, kind) {
@@ -196,7 +195,7 @@ async function listDailyFeatureMediaLibrary({ user, folder = '', mediaKind = 'an
   for (const folderToken of candidateFolders) {
     if (!isFolderUnderAllowedRoots(folderToken)) continue;
     // eslint-disable-next-line no-await-in-loop
-    const listed = await coreFilesService.listDirectoryByScope({
+    const listed = await uploadStorage.listDirectory({
       scopeKey,
       relativeDir: normalizeRelativeFolder(folderToken)
     }).catch(() => null);

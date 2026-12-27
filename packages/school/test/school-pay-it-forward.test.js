@@ -385,13 +385,13 @@ test('Pay It Forward library uses the shared picker and restricts access to medi
 });
 
 test('Pay It Forward library lists only this organization and kind, and reuses both files on edit', async (t) => {
-  const core = require('../../../MVC/services/coreFilesService');
+  const storage = require('../../../MVC/services/uploadStorageService');
   const service = require('../MVC/services/school/payItForwardService');
   const repo = require('../MVC/repositories/school').payItForward;
   const user = { activeOrgId: '42', id: '7' };
   const root = '/uploads/ORG_42/school.payItForward/';
   const access = { canUpdate: true, canViewEntries: true };
-  const directory = t.mock.method(core, 'listDirectoryByScope', async (opts) => {
+  const directory = t.mock.method(storage, 'listDirectory', async (opts) => {
     assert.deepEqual(opts, { scopeKey: '42', relativeDir: SCHOOL_UPLOAD_FOLDERS.PAY_IT_FORWARD });
     return [
       { name: 'voice.mp3', size: 100 },
@@ -429,12 +429,12 @@ test('Pay It Forward library lists only this organization and kind, and reuses b
 });
 
 test('Pay It Forward rejects invalid, stale and oversized library selections before saving', async (t) => {
-  const core = require('../../../MVC/services/coreFilesService');
+  const storage = require('../../../MVC/services/uploadStorageService');
   const service = require('../MVC/services/school/payItForwardService');
   const repo = require('../MVC/repositories/school').payItForward;
   const root = '/uploads/ORG_42/school.payItForward/';
   const create = t.mock.method(repo, 'create', async () => {});
-  t.mock.method(core, 'listDirectoryByScope', async () => [
+  t.mock.method(storage, 'listDirectory', async () => [
     { name: 'voice.mp3', size: 20 }, { name: 'big.jpg', size: 1048577 }
   ]);
   const save = (url) => service.createEntry({ activeOrgId: '42' }, {

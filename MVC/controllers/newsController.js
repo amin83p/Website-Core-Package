@@ -1,5 +1,8 @@
 // MVC/controllers/newsController.js
 const crypto = require('crypto');
+const { normalizeNewsItem, toStory } = require('../services/newsStoryService');
+const securityService = require('../services/security');
+const { SECTIONS, OPERATIONS } = require('../../config/accessConstants');
 const dataService = require('../services/dataService');
 const coreFilesService = require('../services/coreFilesService');
 const fs = require('fs').promises;
@@ -134,48 +137,6 @@ function calculateReadTime(htmlContent) {
     const wordCount = text ? text.split(/\s+/).length : 0;
     const minutes = Math.ceil(wordCount / 200);
     return minutes < 1 ? "< 1m" : `${minutes}m`;
-}
-
-function normalizeNewsItem(item = {}) {
-    const source = item && typeof item === 'object' ? item : {};
-    const meta = source.meta && typeof source.meta === 'object' ? source.meta : {};
-    const content = source.content && typeof source.content === 'object' ? source.content : {};
-    const audit = source.audit && typeof source.audit === 'object' ? source.audit : {};
-    const author = meta.author && typeof meta.author === 'object' ? meta.author : {};
-    const publishDate = meta.publishDate || audit.createDateTime || audit.createDate || source.createdAt || new Date().toISOString();
-    const title = String(meta.title || source.title || source.name || 'Untitled News').trim() || 'Untitled News';
-    const rawVisibility = String(source.visibility || '').trim().toLowerCase();
-    const rawStatus = String(source.status || '').trim().toLowerCase();
-    const id = source.id || (source._id && typeof source._id.toString === 'function' ? source._id.toString() : source._id) || '';
-
-    return {
-        ...source,
-        id,
-        visibility: ['public', 'users', 'org'].includes(rawVisibility) ? rawVisibility : 'public',
-        status: ['published', 'draft', 'archived'].includes(rawStatus)
-            ? rawStatus
-            : (source.active === false ? 'archived' : 'draft'),
-        meta: {
-            ...meta,
-            title,
-            slug: meta.slug || source.slug || '',
-            category: meta.category || source.category || 'General',
-            tags: Array.isArray(meta.tags)
-                ? meta.tags
-                : String(source.tags || '').split(',').map((tag) => tag.trim()).filter(Boolean),
-            author: {
-                ...author,
-                displayName: author.displayName || source.authorName || 'System'
-            },
-            publishDate
-        },
-        content: {
-            ...content,
-            featuredImage: ensureRootRelativeWebPath(content.featuredImage || source.featuredImage || ''),
-            summary: content.summary || source.summary || '',
-            body: normalizeNewsHtmlAssetUrls(content.body || source.body || source.htmlContent || '')
-        }
-    };
 }
 
 function cleanNewsString(value, max = 260) {
@@ -452,10 +413,11 @@ async function feed(req, res) {
             searchFields: 'meta.title,meta.category,content.summary,meta.tags,meta.author.displayName' 
         };
         const pagedNews = await dataService.fetchDataPaged('news', query, req.user);
-        const data = (Array.isArray(pagedNews?.rows) ? pagedNews.rows : []).map(normalizeNewsItem);
+        const data = (Array.isArray(pagedNews?.rows) ? pagedNews.rows : []).map(toStory);
         const pagination = pagedNews?.pagination || null;
 
         res.render('news/feed', {
+            pageCss: ['newsPage.css', 'newsCards.css'],
             title: 'News & Updates',
             newsList: data,
             pagination,
@@ -498,7 +460,7 @@ async function viewArticle(req, res) {
         const user = req.user || null;
         
         // 1. Fetch All News
-        const allNews = (await dataService.getAccessibleNews(user)).map(normalizeNewsItem);
+        const allNews = (await dataService.getAccessibleNews(user)).map(item => normalizeNewsItem(item));
         
         // 2. Find Current Article
         let item = allNews.find(n => n.id === slugOrId || n.meta.slug === slugOrId);
@@ -538,6 +500,7 @@ async function viewArticle(req, res) {
             .map(wrapper => wrapper.doc);
 
         res.render('news/article', {
+            pageCss: 'newsPage.css',
             title: item.meta.title,
             article: item,
             latestNews,
@@ -564,10 +527,13 @@ async function listAdmin(req, res) {
         if (!Number.isFinite(query.limit) || query.limit <= 0) query.limit = 20;
 
         const pagedNews = await dataService.fetchDataPaged('news', query, req.user);
-        const data = (Array.isArray(pagedNews?.rows) ? pagedNews.rows : []).map(normalizeNewsItem);
+        const data = (Array.isArray(pagedNews?.rows) ? pagedNews.rows : []).map(item => normalizeNewsItem(item));
         const pagination = pagedNews?.pagination || null;
 
         res.render('news/adminList', {
+            pageCss: 'newsPage.css',
+            bodyClass: 'news-admin-body',
+            mainClass: 'container news-admin-main',
             title: 'Manage News',
             data,
             tableName: 'News_Management',
@@ -622,6 +588,7 @@ async function previewDraft(req, res) {
 
         res.set('X-Robots-Tag', 'noindex, nofollow');
         res.render('news/article', {
+            pageCss: 'newsPage.css',
             title: `${synthetic.meta.title} (Preview)`,
             article: synthetic,
             latestNews: [],
@@ -663,6 +630,9 @@ async function showForm(req, res) {
         }
 
         res.render('news/form', {
+            pageCss: 'newsPage.css',
+            bodyClass: 'news-admin-body',
+            mainClass: 'container news-admin-main',
             title: id ? 'Edit News' : 'Compose News',
             item,
             recoverableBodyImages: recoverableBodyImages || [],
@@ -883,16 +853,36 @@ async function showCenter(req, res) {
             {
                 priority: 40,
                 title: 'Engagement Stats',
-                description: 'Article engagement analytics area (currently pending).',
+                description: 'Choose an article in the news list to review visits and readership.',
                 href: '/news/manage',
-                buttonLabel: 'Feature Pending',
+                buttonLabel: 'View article stats',
                 icon: 'bi-bar-chart-line-fill',
                 subtleClass: 'bg-info-subtle text-info',
-                buttonClass: 'btn btn-light border text-muted'
+                buttonClass: 'btn btn-primary'
             }
         ].sort((a, b) => (Number(a.priority || 0) - Number(b.priority || 0)));
 
+        const settingsAccess = await securityService.evaluateAccess({
+            user: req.user,
+            sectionId: SECTIONS.SYSTEM_SETTINGS,
+            operationId: OPERATIONS.UPDATE,
+            ipAddress: req.ip
+        }).catch(() => null);
+        if (settingsAccess?.allowed) {
+            dashboardSections.push({
+                priority: 50,
+                title: 'Homepage news',
+                description: 'Show or hide news on the homepage and choose how many articles appear.',
+                href: '/systemSettings/public-pages#home-news',
+                buttonLabel: 'Homepage settings',
+                icon: 'bi-house-gear'
+            });
+        }
+
         res.render('news/center', {
+            pageCss: 'newsPage.css',
+            bodyClass: 'news-admin-body',
+            mainClass: 'container news-admin-main',
             title: 'News Command Center',
             dashboardSections,
             user: req.user
@@ -1118,6 +1108,7 @@ async function showStats(req, res) {
         const wordCount = articleText ? articleText.split(/\s+/).length : 0;
 
         const chartData = {
+            simulated: !logs.length,
             dates: dates,
             views: viewHistory
         };
@@ -1133,6 +1124,7 @@ async function showStats(req, res) {
         const recentViewers = await enrichVisitLogNames(visitLogPage.rows, req.user, { articleVisibility: visibility });
 
         res.render('news/stats', {
+            pageCss: 'newsPage.css',
             title: 'News Analytics',
             article: item,
             stats,

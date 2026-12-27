@@ -16,6 +16,7 @@ router.get('/word-of-the-day', wordOfDayPublicController.showToday);
 router.get('/word-of-the-day/api/:entryId/summary', wordOfDayPublicController.getReactionSummary);
 router.post('/word-of-the-day/api/reaction', wordOfDayPublicController.postReaction);
 router.post('/word-of-the-day/api/page-visit', wordOfDayPublicController.postPageVisit);
+router.post('/word-of-the-day/api/style', requireAuth, wordOfDayPublicController.postStyle);
 router.get('/word-of-the-day/api/social-export-image', requireAuth, wordOfDayPublicController.getSocialExportImage);
 router.get('/word-of-the-day/:dateKey', wordOfDayPublicController.showByDate);
 
@@ -23,6 +24,7 @@ router.get('/wisdom-of-the-day', wisdomOfDayPublicController.showToday);
 router.get('/wisdom-of-the-day/api/:entryId/summary', wisdomOfDayPublicController.getReactionSummary);
 router.post('/wisdom-of-the-day/api/reaction', wisdomOfDayPublicController.postReaction);
 router.post('/wisdom-of-the-day/api/page-visit', wisdomOfDayPublicController.postPageVisit);
+router.post('/wisdom-of-the-day/api/style', requireAuth, wisdomOfDayPublicController.postStyle);
 router.get('/wisdom-of-the-day/api/social-export-image', requireAuth, wisdomOfDayPublicController.getSocialExportImage);
 router.get('/wisdom-of-the-day/:dateKey', wisdomOfDayPublicController.showByDate);
 
@@ -34,6 +36,7 @@ router.get(['/about', 'aboutus', 'about-us'], async (req, res, next)=>{
         const publicPageContent = await publicPageContentSettingsDataService.getPublicPageContentModel();
         res.render('about',{
             title: 'About Us',
+            pageCss: ['homePage.css', 'publicPages.css'],
             htmlClass: 'pte-public-root',
             bodyClass: 'pte-public-body public-zoom-centered-body',
             mainClass: 'container pte-public-main about-public-main',
@@ -50,6 +53,7 @@ router.get(['/important-notices', '/importantNotices'], async (req, res, next) =
         const publicPageContent = await publicPageContentSettingsDataService.getPublicPageContentModel();
         res.render('importantNotices', {
             title: 'Important Notices',
+            pageCss: ['homePage.css', 'publicPages.css'],
             htmlClass: 'pte-public-root',
             bodyClass: 'pte-public-body public-zoom-centered-body important-notices-public-body',
             mainClass: 'container pte-public-main important-notices-public-main',
@@ -67,6 +71,7 @@ router.get(['/whatWeOffer', '/whatIOffer'], async (req, res, next)=>{
         const publicPageContent = await publicPageContentSettingsDataService.getPublicPageContentModel();
         res.render('whatIOffer',{
             title: 'Projects',
+            pageCss: ['homePage.css', 'publicPages.css'],
             htmlClass: 'pte-public-root',
             bodyClass: 'pte-public-body public-zoom-centered-body projects-public-body',
             mainClass: 'container pte-public-main projects-public-main',
@@ -82,6 +87,7 @@ router.get(['/whatWeOffer', '/whatIOffer'], async (req, res, next)=>{
 router.get(['/biography', '/bio'], (req, res)=>{
     res.render('biography',{
         title: 'My Bio - Amin Paknejad',
+        pageCss: ['homePage.css', 'publicPages.css'],
         htmlClass: 'pte-public-root',
         bodyClass: 'pte-public-body public-zoom-centered-body',
         mainClass: 'container pte-public-main',

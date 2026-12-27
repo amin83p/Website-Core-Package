@@ -7,6 +7,8 @@ async function showPtePublicJoinForm(req, res) {
   if (currentUser) {
     const joinState = await ptePublicJoinService.resolvePtePublicJoinState(currentUser);
     return res.render('person/publicJoin', {
+      bodyClass: 'public-zoom-centered-body public-form-body',
+      pageCss: 'publicForms.css',
       title: 'Join PTE Public Practice',
       person: {},
       user: currentUser,
@@ -42,6 +44,8 @@ async function showPtePublicJoinForm(req, res) {
   }
 
   return res.render('person/publicJoin', {
+    bodyClass: 'public-zoom-centered-body public-form-body',
+    pageCss: 'publicForms.css',
     title: 'Join PTE Practice',
     person: {},
     user: null,

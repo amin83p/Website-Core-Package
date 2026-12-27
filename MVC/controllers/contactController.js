@@ -85,6 +85,7 @@ async function showContactPage(req, res) {
   return res.render('contact/contact', {
     title: 'Contact Us',
     includeModal: true,
+    pageCss: ['homePage.css', 'publicPages.css'],
     htmlClass: 'pte-public-root',
     bodyClass: 'pte-public-body public-zoom-centered-body contact-public-body',
     mainClass: 'container pte-public-main contact-public-main',

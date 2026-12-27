@@ -1,0 +1,231 @@
+/* Public information pages share homePage.css for typography, actions and spacing. */
+body.public-zoom-centered-body {
+  --header-shadow: 0 1px 0 #e3e9ee;
+  --footer-bg: #0b2035;
+  background: white;
+}
+body.public-zoom-centered-body main.container { padding-block: 0 clamp(3rem, 6vw, 5rem); }
+.public-content {
+  --panel-space: clamp(1.25rem, 3vw, 2.25rem);
+  --anchor-offset: calc(var(--header-height, 90px) + var(--notice-height, 0px) + 1.5rem);
+}
+.public-content [id] { scroll-margin-top: var(--anchor-offset); }
+.public-content .pte-hero-intro, .bio-hero, .site-notice-heading {
+  padding-block: clamp(2.25rem, 5vw, 4.75rem);
+}
+.public-content .pte-hero-intro, .offer-grid {
+  display: grid;
+  align-items: center;
+  gap: var(--column-gap);
+}
+.public-content .pte-hero-intro { border-bottom: 1px solid var(--home-border); }
+.public-content .pte-hero-copy { max-width: 49rem; }
+.public-content .pte-hero-copy p { margin-top: 1.25rem; font-size: 1.04rem; max-width: 62ch; }
+.public-content .pte-highlight-row {
+  background: var(--home-soft);
+  border-radius: 1rem;
+  padding: .6rem var(--panel-space);
+  counter-reset: highlights;
+}
+.public-content .pte-highlight-row:not(:has(.pte-highlight-chip)) { display: none; }
+.public-content .pte-highlight-chip {
+  padding-block: 1.15rem;
+  display: grid;
+  grid-template-columns: 2.6rem minmax(0, 1fr);
+  row-gap: .3rem;
+  counter-increment: highlights;
+}
+.public-content .pte-highlight-chip::before {
+  content: counter(highlights, decimal-leading-zero);
+  grid-row: span 2;
+  color: var(--home-primary);
+  font: 600 .95rem/1.7 ui-monospace, Consolas, monospace;
+}
+.public-content .pte-highlight-chip + .pte-highlight-chip { border-top: 1px solid #cee3df; }
+.public-content .pte-highlight-chip span { font-size: .93rem; color: var(--home-muted); }
+.public-content .pte-section-heading { max-width: 50rem; margin-bottom: 1.75rem; }
+.public-content :is(.offer-direct-header, .contact-direct-header, .about-role-title-wrap) {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+}
+.public-content :is(.about-field-icon, .about-role-mark, .home-icon, .offer-direct-mark, .contact-direct-mark, .contact-method-icon, .pte-feature-icon, .pte-package-card-icon) {
+  display: grid;
+  place-items: center;
+  width: 2.9rem;
+  aspect-ratio: 1;
+  flex: none;
+  font-size: 1.35rem;
+  color: var(--home-primary);
+  background: var(--home-soft);
+  border-radius: .75rem;
+}
+.public-content :is(.home-card, .about-role-card, .contact-panel, .notices-card, .site-notice-card, .pte-feature-card, .pte-package-card) {
+  padding: var(--panel-space);
+  border: 1px solid var(--home-border);
+  border-radius: 1rem;
+  background: white;
+}
+.public-content :is(.offer-direct-kicker, .contact-direct-kicker, .contact-method-label, .notices-category, .pte-package-category) {
+  display: block;
+  font-size: .75rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: .1em;
+  color: var(--home-primary);
+  margin-bottom: .4rem;
+}
+.public-content :is(.offer-points, .about-bullet-list, .bio-bullet-list) {
+  padding-left: 1.2rem;
+  margin: 1.25rem 0 0;
+  color: var(--home-muted);
+  line-height: 1.7;
+}
+.public-content li + li { margin-top: .55rem; }
+.public-content li::marker { color: var(--home-primary); }
+.public-content :is(.offer-tags, .about-attachments-list, .notices-resource-links, .notices-toc-list) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem;
+}
+.public-content :is(.offer-tags span, .home-tag-grid span, .bio-role-badge, .about-role-focus) {
+  background: var(--home-soft);
+  border-radius: .5rem;
+  color: var(--home-primary);
+  font-size: .9rem;
+  font-weight: 700;
+  padding: .45rem .75rem;
+}
+.public-content :is(.bio-role-head, .about-role-head, .contact-fileRow) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.public-content :is(.bio-role-meta, .about-role-meta, .about-media-note, .contact-fileSize, figcaption) {
+  font-size: .9rem;
+  color: var(--home-muted);
+  margin-top: .4rem;
+}
+.public-content :is(.about-attachment-link, .notices-resource-link, .notices-toc a, .contact-method-value a, .contact-method-action, .pte-path-link, .pte-back-link) {
+  font-weight: 700;
+  color: var(--home-primary);
+  text-underline-offset: .25em;
+  text-decoration: none;
+}
+.public-content a:not(.btn):hover { text-decoration: underline; }
+.public-content :is(.offer-resume, .home-card-emphasis, .contact-direct-title-card, .notices-resources) {
+  background: var(--home-soft);
+  border: none;
+  border-radius: 1rem;
+  padding: var(--panel-space);
+}
+.public-content :is(.offer-direct-mark, .contact-direct-mark, .home-card-emphasis .home-tag-grid span) { background: white; }
+.public-content :is(.offer-resume, .home-card, .notices-card, .site-notice-card) h2 { font-size: clamp(1.4rem, 2vw, 1.8rem); }
+.public-content :is(.offer-note, .home-step-item) h4 { font-size: 1.05rem; font-weight: 800; }
+.public-content .text-primary { color: var(--home-primary) !important; }
+
+/* Selected projects and employment history */
+.offer-grid { align-items: start; }
+.offer-item {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr);
+  gap: 1rem;
+  border-top: 1px solid var(--home-border);
+  padding: 1.6rem 0;
+}
+.offer-item-no { font: 600 1rem/1.6 ui-monospace, Consolas, monospace; color: var(--home-primary); }
+.offer-note { padding-top: 1.5rem; margin-top: 1.5rem; border-top: 1px solid #cee3df; }
+.offer-service-panel { margin-top: var(--section-gap); }
+.about-field-grid, .contact-experience-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 1rem;
+}
+.about-field-item {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  font-weight: 700;
+  padding: 1rem;
+  border: 1px solid var(--home-border);
+  border-radius: .85rem;
+}
+.about-role-card + .about-role-card { margin-top: 1.75rem; }
+.about-role-head { padding-bottom: 1.4rem; border-bottom: 1px solid var(--home-border); margin-bottom: 1.4rem; }
+.about-role-card .about-bullet-list { margin-top: 0; }
+.about-role-summary, .about-attachments-card { margin-top: 1.5rem; }
+.about-attachments-title { margin-bottom: .65rem; font-weight: 800; }
+.about-media-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.about-media-item-featured, .about-media-item:only-child { grid-column: 1 / -1; }
+.about-media-col:has([data-count="0"]) { display: none; }
+.about-content-col:has(+ .about-media-col [data-count="0"]) { width: 100%; }
+.about-image-btn { width: 100%; padding: 0; border: 0; border-radius: .8rem; overflow: hidden; background: var(--home-soft); }
+.about-placeholder-img { width: 100%; aspect-ratio: 16 / 10; object-fit: contain; }
+.about-image-fallback { display: grid; place-items: center; min-height: 8rem; color: var(--home-primary); }
+.about-placeholder-text { display: none; }
+.biography-portfolio .home-stat-row { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 1.25rem; }
+.biography-portfolio .home-stat-chip { display: block; text-align: left; }
+.biography-portfolio .home-stat-value { font-size: .96rem; }
+.biography-portfolio .home-icon { margin-bottom: 1.25rem; }
+.biography-portfolio :is(.home-panel, .home-card) .home-step-item { grid-template-columns: 2.7rem minmax(0, 1fr); }
+.bio-fact-row { margin-top: 1.2rem; }
+.bio-fact-label { display: block; font-size: .85rem; color: var(--home-muted); }
+.bio-fact-value { font-weight: 700; }
+
+/* Notices and resource links */
+.notices-toc { margin-block: 2rem; }
+.notices-toc .notices-toc-title { font-size: 1.2rem; margin-bottom: 1rem; }
+.notices-toc .notices-toc-list { list-style: none; padding: 0; }
+.notices-toc-list li + li { margin: 0; }
+.notices-toc a, .notices-resource-link, .about-attachment-link {
+  display: inline-flex;
+  align-items: center;
+  gap: .65rem;
+  padding: .6rem .9rem;
+  border: 1px solid var(--home-border);
+  border-radius: .55rem;
+  background: white;
+}
+.notices-list { display: grid; gap: 1.5rem; }
+.notices-item:target { border-color: var(--home-primary); }
+.notices-effective { font-size: .88rem; }
+.notices-item .notices-summary { font-weight: 700; color: var(--home-ink); margin-block: 1.3rem; }
+.notices-body { max-width: 82ch; }
+.notices-item .notices-item-link { margin-top: 1.25rem; color: var(--home-primary); border-color: currentColor; }
+.notices-item .notices-item-link:hover { background: var(--home-primary); color: white; }
+.notices-resources { margin-top: 2rem; }
+.site-notice-heading .btn-primary { background: var(--home-ink); border-color: var(--home-ink); }
+.header-broadcast-notice-body { white-space: pre-wrap; line-height: 1.8; }
+.site-notice-card.header-broadcast-notice-visual { background: var(--home-soft); }
+.site-notice-card .header-broadcast-notice-icon { color: var(--home-primary); font-size: 2.75rem; }
+.header-broadcast-notice-visual-critical .header-broadcast-notice-icon { color: #ab293a; }
+
+/* Contact form, file list and follow-up */
+.contact-form :is(.form-control, .form-select) { border-radius: .6rem; padding: .75rem; }
+.contact-form :is(.form-control, .form-select):focus { border-color: var(--home-primary); box-shadow: 0 0 0 .2rem var(--home-soft); }
+.contact-form .form-label { font-size: .9rem; font-weight: 700; }
+.contact-page .contact-panel .btn { border-radius: .55rem; font-weight: 700; padding: .7rem 1rem; }
+.contact-method-item, .contact-fileRow { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--home-border); }
+.contact-page .contact-method-item { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .5rem 1rem; }
+.contact-method-action { grid-column: 2; font-size: .88rem; }
+.contact-method-body, .contact-fileMeta { min-width: 0; }
+.contact-experience-item img { width: 100%; aspect-ratio: 16 / 10; object-fit: contain; background: var(--home-soft); border-radius: .75rem; }
+.contact-status:empty { display: none; }
+.contact-status:not(:empty) { background: #edf7f5; padding: 1rem; border-radius: .6rem; color: #155954; }
+.contact-status[data-type="error"] { color: #8a1e2c; background: #fff0ed; }
+.contact-refCode { font: 700 1.2rem/1.7 monospace; overflow-wrap: anywhere; }
+
+@media (min-width: 992px) {
+  .public-content .pte-hero-intro:has(.pte-highlight-chip), .offer-grid {
+    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  }
+}
+@media (max-width: 767.98px) {
+  html body.public-zoom-centered-body main.container { width: 100%; max-width: 36rem; padding-inline: 1.25rem; }
+  .public-content .pte-highlight-chip { grid-template-columns: 2rem minmax(0, 1fr); }
+  .about-media-grid { grid-template-columns: 1fr; }
+  .public-content .about-role-mark { display: none; }
+  .public-content .pte-final-actions .btn { flex: auto; }
+}

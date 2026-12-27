@@ -1,0 +1,110 @@
+.pte-practice .pte-showcase-block:not(:has(.carousel-item)) { display: none; }
+.pte-practice .pte-showcase-block, .pte-package-list-section { margin-top: var(--section-gap); }
+.pte-practice .pte-showcase-image {
+  width: 100%;
+  height: clamp(14rem, 44vw, 32rem);
+  object-fit: contain;
+  background: #f3f7f8;
+  border-radius: 1rem;
+}
+.pte-practice .pte-image-caption { font-weight: 700; margin-top: 1rem; }
+.pte-practice .pte-image-caption small { display: block; color: var(--home-muted); font-weight: 500; }
+.pte-feature-showcase, .pte-practice .pte-info-section, .pte-skill-slide, .pte-packages-hero {
+  display: grid;
+  gap: 2rem;
+  align-items: start;
+}
+.pte-practice .pte-feature-focus-card, .pte-package-join-banner {
+  padding: var(--panel-space);
+  border-radius: 1rem;
+  background: var(--home-ink);
+  color: white;
+}
+.pte-feature-focus-copy > span, .pte-feature-focus-icon { color: #86e1d6; }
+.pte-feature-focus-icon, .pte-skill-icon { font-size: 2rem; margin-bottom: 1rem; }
+.pte-feature-focus-card .pte-feature-focus-copy p, .pte-package-join-banner p { color: #c8dae5; }
+.pte-feature-focus-copy h3 { margin-top: .65rem; }
+.pte-practice .pte-feature-grid, .pte-practice .pte-path-list, .pte-package-grid, .pte-package-intro {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1.2rem;
+}
+.pte-practice .pte-feature-card { padding: 1.45rem; }
+.pte-practice .pte-feature-card:is(:focus, .is-feature-active) { border-color: var(--home-primary); background: var(--home-soft); }
+.pte-practice .pte-feature-icon { margin-bottom: 1rem; }
+.pte-practice .pte-path-item { padding-top: 1.5rem; border-top: 1px solid var(--home-border); }
+.pte-practice .pte-path-step { color: var(--home-primary); font: 600 1rem monospace; margin-bottom: 1rem; }
+.pte-practice .pte-path-link { display: inline-block; margin-top: 1rem; }
+.pte-info-points { list-style: none; margin-top: 1rem; padding: 0; }
+.pte-info-points li { display: flex; gap: .75rem; }
+.pte-info-points i, .pte-skill-icon { color: var(--home-primary); }
+.pte-practice .pte-type-card + .pte-type-card { border-top: 1px solid #cee3df; padding-top: 1rem; margin-top: 1rem; }
+.pte-skills-header, .pte-skills-metrics, .pte-skill-task-head, .pte-package-card-top,
+.pte-package-join-banner, .pte-package-notice {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+.pte-skills-metrics strong, .pte-package-intro strong { display: block; color: var(--home-primary); font-size: 1.2rem; }
+.pte-skill-showcase .pte-skill-tabs { position: static; flex-wrap: wrap; justify-content: flex-start; gap: .5rem; margin: 1rem 0; }
+.pte-skill-showcase .pte-skill-tabs [data-bs-target] {
+  width: auto;
+  height: auto;
+  text-indent: 0;
+  margin: 0;
+  padding: .6rem .9rem;
+  display: flex;
+  gap: .5rem;
+  color: var(--home-primary);
+  background: var(--home-soft);
+  border: 0;
+  border-radius: .55rem;
+  font-weight: 700;
+  opacity: 1;
+}
+.pte-skill-showcase .pte-skill-tabs .active { background: var(--home-primary); color: white; }
+.pte-skill-slide, .pte-package-intro, .pte-package-empty {
+  border-radius: 1rem;
+  padding: var(--panel-space);
+  background: var(--home-soft);
+}
+.pte-skill-slide { padding-bottom: 5rem; }
+.pte-skill-task-head { padding-bottom: .7rem; border-bottom: 1px solid #cee3df; }
+.pte-skill-task { display: flex; align-items: baseline; gap: .85rem; }
+.pte-skill-task span { color: var(--home-primary); font-weight: 700; }
+.pte-skill-showcase .pte-skill-control {
+  inset: auto 1.25rem 1.25rem auto;
+  width: 2.5rem;
+  height: 2.5rem;
+  background: var(--home-ink);
+  border-radius: 50%;
+  opacity: 1;
+}
+.pte-skill-showcase .pte-skill-control-prev { right: 4.25rem; }
+.pte-skill-control span { width: 1rem; }
+.pte-packages-hero { align-items: center; padding-block: clamp(2rem, 5vw, 4rem); }
+.pte-packages-hero-copy { order: -1; max-width: 50rem; }
+.pte-packages-hero-image { width: 100%; border-radius: 1rem; }
+.pte-back-link { display: inline-block; margin-bottom: 2rem; }
+.pte-package-join-banner, .pte-package-notice { margin-top: 1.5rem; }
+.pte-package-notice { justify-content: flex-start; border-left: .25rem solid var(--home-primary); padding: 1rem; }
+.pte-package-notice-danger { border-color: #a42637; }
+.pte-package-notice-warning { border-color: #c98321; }
+.pte-package-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr)); }
+.pte-package-card { display: flex; flex-direction: column; gap: 1.4rem; }
+.pte-package-card-price { font-weight: 800; color: var(--home-primary); }
+.pte-package-meta > div { display: flex; gap: .7rem; margin-bottom: .5rem; }
+.pte-package-chips, .pte-package-role-row { display: flex; flex-wrap: wrap; gap: .5rem; }
+.pte-package-chips span, .pte-package-role-row span { font-size: .85rem; padding: .5rem; background: var(--home-soft); border-radius: .5rem; }
+.pte-package-role-row i { margin-right: .45rem; }
+.pte-package-card-action { margin-top: auto; }
+.pte-package-card-action .btn, .pte-package-join-banner .btn { background: var(--home-ink); color: white; font-weight: 700; padding: .8rem 1.1rem; }
+.pte-package-join-banner .btn { background: white; color: var(--home-ink); }
+.pte-package-card-action .btn:hover, .pte-package-join-banner .btn:hover { color: white; background: var(--home-primary); }
+@media (min-width: 992px) {
+  .pte-feature-showcase, .pte-skill-slide { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); }
+  .pte-practice .pte-info-section, .pte-packages-hero:has(img) { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+  .pte-practice .pte-feature-focus-card { position: sticky; top: var(--anchor-offset); }
+}

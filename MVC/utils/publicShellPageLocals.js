@@ -1,6 +1,6 @@
 /**
  * Shared layout locals for login, password reset, 404, and styled error pages.
- * Keeps home gradient background + auth card styling consistent.
+ * Keeps the public background and authentication cards consistent.
  */
 function getPublicShellPageLocals(overrides = {}) {
   return {

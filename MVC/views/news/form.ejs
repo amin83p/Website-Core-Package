@@ -1,5 +1,9 @@
 <% 
   const isEdit = !!(item && item.id);
+  const publishDate = new Date(item?.meta?.publishDate || Date.now());
+  const publishDateInput = Number.isFinite(publishDate.getTime())
+    ? new Date(publishDate.getTime() - publishDate.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+    : '';
   const catList = typeof categories !== 'undefined' ? categories : [];
   const existingOrgs = (item && item.targetOrgIds) ? item.targetOrgIds : [];
   const articleAttachments = (item && item.attachments) ? item.attachments : [];
@@ -25,7 +29,8 @@
 <link href="https://cdn.jsdelivr.net/npm/quill@1.3.6/dist/quill.snow.css" rel="stylesheet">
 <%- include('partials/newsArticleBodyStyles') %>
 
-<div class="sections-page">
+<div class="sections-page news-editor">
+  <a class="news-back-link" href="/news/manage"><i class="bi bi-arrow-left"></i> Manage news</a>
   <div class="d-flex align-items-center justify-content-between mb-4">
     <h1 class="page-heading size-md m-0">
       <%= isEdit ? 'Edit Article' : 'Compose Article' %>
@@ -118,9 +123,9 @@
                         </select>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label small fw-bold">Publish Date</label>
-                        <input type="datetime-local" name="publishDate" class="form-control" 
-                               value="<%= (item && item.meta.publishDate) ? new Date(item.meta.publishDate).toISOString().slice(0, 16) : new Date().toISOString().slice(0, 16) %>">
+                        <label class="form-label small fw-bold" for="newsPublishDate">Publish Date</label>
+                        <input type="datetime-local" id="newsPublishDate" name="publishDate" class="form-control"
+                               value="<%= publishDateInput %>">
                     </div>
                     <hr>
                     <div class="d-grid gap-2">

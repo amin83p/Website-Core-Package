@@ -174,6 +174,8 @@ exports.showUnsubscribePage = (req, res) => {
   return res.render('newsletter/unsubscribe', 
     {   
         title: 'Unsubscribe',
+        bodyClass: 'public-zoom-centered-body public-form-body',
+        pageCss: 'publicForms.css',
         email: req.params?.id || '',
         homeUrl: req.params?.id ? '/newsletter/admin' :req.referer,
         includeModal: true,

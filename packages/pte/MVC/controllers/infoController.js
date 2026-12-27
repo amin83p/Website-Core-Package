@@ -20,6 +20,7 @@ async function showPteTestInfo(req, res) {
       title: 'PTE Practice App',
       includeModal: false,
       htmlClass: 'pte-public-root',
+      pageCss: ['homePage.css', 'publicPages.css', 'pteLanding.css'],
       bodyClass: 'pte-public-body public-zoom-centered-body',
       mainClass: 'container pte-public-main',
       user,
@@ -42,6 +43,7 @@ async function showPublicPackages(req, res) {
     return res.render('pte/publicPackages', {
       title: 'PTE Public Packages',
       includeModal: false,
+      pageCss: ['homePage.css', 'publicPages.css', 'pteLanding.css'],
       bodyClass: 'public-zoom-centered-body',
       user: req.user || null,
       page: packagePage,

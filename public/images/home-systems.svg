@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 640 420" fill="none">
+  <defs>
+    <radialGradient id="sky" cy=".42" r=".75">
+      <stop stop-color="#155b6a"/>
+      <stop offset="1" stop-color="#071c32"/>
+    </radialGradient>
+    <linearGradient id="glass" x2=".85" y2="1">
+      <stop stop-color="#56e5d1" stop-opacity=".88"/>
+      <stop offset=".5" stop-color="#179ca7" stop-opacity=".62"/>
+      <stop offset="1" stop-color="#347dd6" stop-opacity=".6"/>
+    </linearGradient>
+    <linearGradient id="edge">
+      <stop stop-color="#188798"/>
+      <stop offset=".49" stop-color="#41e2cc"/>
+      <stop offset=".52" stop-color="#1a96b2"/>
+      <stop offset="1" stop-color="#275487"/>
+    </linearGradient>
+    <pattern id="grid" width="60" height="34" patternUnits="userSpaceOnUse">
+      <path d="M0 17 30 0 60 17 30 34Z" stroke="#93e9e1" stroke-width=".6" opacity=".18"/>
+      <circle cx="30" r="1" fill="#b5fff0" opacity=".55"/>
+    </pattern>
+    <filter id="blur" x="-100%" y="-100%" width="300%" height="300%">
+      <feGaussianBlur stdDeviation="9"/>
+    </filter>
+    <g id="port">
+      <circle r="12" stroke="#62d9d1" stroke-opacity=".55" fill="#11384a"/>
+      <circle r="5" fill="#92ffec"/>
+    </g>
+    <g id="routes" stroke="#52cfcb" stroke-width="1.5" stroke-linejoin="round">
+      <path d="M0 58 110 120H176L260 168M0 175H82L197 239M0 350 100 294H167L242 252"/>
+      <path d="M82 175 148 138M100 294V230L44 198" stroke-dasharray="3 5"/>
+      <use xlink:href="#port" x="110" y="120"/>
+      <use xlink:href="#port" x="82" y="175"/>
+      <use xlink:href="#port" x="100" y="294"/>
+    </g>
+    <path id="plate" d="M-146 8Q-160 0-146-8L-15-82Q0-90 15-82L146-8Q160 0 146 8L15 82Q0 90-15 82Z"/>
+    <g id="layer" stroke-width="1.5">
+      <path d="M-153 0V11Q-153 15-146 19L-15 93Q0 101 15 93L146 19Q153 15 153 11V0" fill="url(#edge)" stroke="#6edcdf"/>
+      <use xlink:href="#plate" fill="url(#glass)" stroke="#a0f7f5"/>
+      <use xlink:href="#plate" transform="scale(.87)" stroke="#c8ffff" opacity=".42"/>
+    </g>
+    <style>
+      #code, #learning { display: none }
+      #code:target, #learning:target { display: inline }
+      :target ~ #network { display: none }
+    </style>
+  </defs>
+  <rect width="640" height="420" fill="url(#sky)"/>
+  <rect width="640" height="420" fill="url(#grid)"/>
+  <use xlink:href="#routes"/>
+  <use xlink:href="#routes" transform="translate(640 400) rotate(180)"/>
+  <g transform="translate(320 200)">
+    <use xlink:href="#plate" y="106" fill="#030e2b" filter="url(#blur)"/>
+    <use xlink:href="#layer" y="78"/>
+    <use xlink:href="#plate" y="58" fill="#48ffdc" opacity=".42" filter="url(#blur)"/>
+    <use xlink:href="#layer" y="8"/>
+    <use xlink:href="#plate" y="-12" fill="#2bfde2" opacity=".48" filter="url(#blur)"/>
+    <path d="M-146-62V78M146-62V78M0 22V163" stroke="#a8fff2" stroke-dasharray="4 5"/>
+    <use xlink:href="#layer" y="-62"/>
+    <g transform="translate(0 -62) scale(1 .6)" stroke="#eafffc" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+      <path id="code" d="M-36-32-72 0-36 32M36-32 72 0 36 32M14-47-14 47"/>
+      <path id="learning" d="M-78-8 0-48 78-8 0 32ZM-48 8V34L0 58 48 34V8M76-8V30"/>
+      <g id="network">
+        <path d="M-55 0 0-48 55 0 0 48ZM-55 0H55M0-48V48"/>
+        <g fill="#eafffc" stroke="none">
+          <circle r="12" cx="-55"/><circle r="12" cx="55"/><circle r="12" cy="-48"/><circle r="12" cy="48"/>
+          <circle r="14"/>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>
