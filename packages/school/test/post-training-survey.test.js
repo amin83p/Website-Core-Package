@@ -542,6 +542,10 @@ test('Open Survey uses new-tab links and respects the survey status', () => {
   }
   syncOpenSurveyLink(link, { surveyId: 'survey-1', surveyStatus: 'completed', canAdminEditCompletedSurvey: true });
   assert.match(attributes.get('href'), /mode=admin_edit$/);
+  syncOpenSurveyLink(link, { surveyId: 'survey-1', surveyStatus: 'in_progress', canAdminEditCompletedSurvey: true });
+  assert.match(attributes.get('href'), /mode=admin_edit$/);
+  syncOpenSurveyLink(link, { surveyId: 'survey-1', surveyStatus: 'in_progress', canAdminEditCompletedSurvey: false });
+  assert.match(attributes.get('href'), /mode=collect$/);
   for (const status of ['draft', 'closed']) {
     syncOpenSurveyLink(link, { surveyId: 'survey-1', surveyStatus: status });
     assert.equal(attributes.has('href'), false);

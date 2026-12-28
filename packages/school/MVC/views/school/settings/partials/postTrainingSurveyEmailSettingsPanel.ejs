@@ -2,17 +2,8 @@
 <% const ptsEmailSettingsInModal = typeof ptsEmailSettingsModal !== 'undefined' && ptsEmailSettingsModal === true; %>
 <% const surveyAccessPolicy = (typeof postTrainingSurveyAccessPolicy !== 'undefined' && postTrainingSurveyAccessPolicy) || { validityDays: 14, authentication: { enabled: false, fields: [] } }; %>
 <% const surveyAccessFields = (typeof postTrainingSurveyAccessFieldCatalog !== 'undefined' && Array.isArray(postTrainingSurveyAccessFieldCatalog)) ? postTrainingSurveyAccessFieldCatalog : []; %>
-<section class="school-settings-panel card border-0 shadow-sm" id="post-training-survey-email-settings" role="tabpanel" aria-labelledby="settings-tab-post-training-survey-email-settings" tabindex="0"<%= ptsEmailSettingsInModal ? '' : ' hidden' %>>
-  <header class="school-settings-panel-header card-header px-4 py-3">
-    <div class="d-flex align-items-center gap-3">
-      <span class="school-settings-nav-icon"><i class="bi bi-shield-check" aria-hidden="true"></i></span>
-      <div>
-        <h2 class="h5 fw-bold mb-1">Post Training Survey Email Settings</h2>
-        <p class="small text-muted mb-0">Manage survey link validity, recipient verification, and the minimum rating for SWAG.</p>
-      </div>
-    </div>
-  </header>
-  <div class="card-body p-4">
+<% const emailEmbedded = typeof embedded !== 'undefined' && embedded === true; %>
+<% if (!emailEmbedded) { %><section class="school-settings-panel card border-0 shadow-sm" id="post-training-survey-email-settings" role="tabpanel" aria-labelledby="settings-tab-post-training-survey-email-settings" tabindex="0"<%= ptsEmailSettingsInModal ? '' : ' hidden' %>><header class="school-settings-panel-header card-header px-4 py-3"><div class="d-flex align-items-center gap-3"><span class="school-settings-nav-icon"><i class="bi bi-shield-check" aria-hidden="true"></i></span><div><h2 class="h5 fw-bold mb-1">Post Training Survey Email Settings</h2><p class="small text-muted mb-0">Manage survey link validity, recipient verification, and the minimum rating for SWAG.</p></div></div></header><div class="card-body p-4"><% } else { %><div class="pts-settings-subsection"><h3 class="h6 fw-bold mb-2"><i class="bi bi-shield-check me-2 text-primary" aria-hidden="true"></i>Links, verification &amp; SWAG</h3><% } %>
     <div class="alert alert-info border-0 mb-4">
       These settings apply to Post Training Survey links for the active organization. Changes to validity are applied when an existing link is opened.
     </div>
@@ -70,5 +61,4 @@
         </div>
       <% } %>
     </form>
-  </div>
-</section>
+<% if (!emailEmbedded) { %></div></section><% } else { %></div><% } %>

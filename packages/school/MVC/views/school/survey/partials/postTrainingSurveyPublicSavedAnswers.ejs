@@ -1,0 +1,37 @@
+<% const answerRows = Array.isArray(savedAnswers) ? savedAnswers : []; %>
+<% const questionRows = Array.isArray(questions) ? questions : []; %>
+<% const answerMap = new Map(answerRows.map((row) => [String(row.questionId || ''), row])); %>
+<% const sectionWrap = typeof wrapInSection === 'undefined' || wrapInSection !== false; %>
+<% const headingText = typeof heading !== 'undefined' && heading ? heading : 'Your saved responses'; %>
+<% if (sectionWrap) { %>
+<section class="pts-survey-page pts-saved-answers-review mb-4" aria-labelledby="ptsSavedAnswersTitle">
+  <header class="pts-survey-hero">
+    <div class="pts-public-kicker">Post Training Survey</div>
+    <h2 id="ptsSavedAnswersTitle" class="h4 fw-bold mb-2"><%= headingText %></h2>
+    <% if (typeof intro !== 'undefined' && intro) { %><p class="mb-0"><%= intro %></p><% } %>
+  </header>
+<% } else if (typeof intro !== 'undefined' && intro) { %>
+  <p class="text-muted small mb-3"><%= intro %></p>
+<% } %>
+  <ol class="list-group list-group-flush border rounded-3 shadow-sm pts-saved-answers-review">
+    <% questionRows.forEach((question, index) => {
+      const saved = answerMap.get(String(question.id || ''));
+      if (!saved) return;
+      let display = String(saved.value || '').trim();
+      if (!display && saved.mark != null) display = String(saved.mark);
+      if (question.answerType === 'yes_no') {
+        display = display === 'yes' ? 'Yes' : display === 'no' ? 'No' : display;
+      }
+    %>
+      <li class="list-group-item d-flex flex-wrap justify-content-between gap-2 py-3">
+        <span class="fw-semibold"><span class="text-muted me-2"><%= index + 1 %>.</span><%= question.prompt %></span>
+        <span class="badge text-bg-light border fs-6"><%= display || '—' %><% if (question.answerType === 'rating_10' && display) { %><span class="text-muted">/10</span><% } %></span>
+      </li>
+      <% if (saved.comment) { %>
+        <li class="list-group-item pt-0 pb-3 border-0 text-muted small"><%= saved.comment %></li>
+      <% } %>
+    <% }); %>
+  </ol>
+<% if (sectionWrap) { %>
+</section>
+<% } %>

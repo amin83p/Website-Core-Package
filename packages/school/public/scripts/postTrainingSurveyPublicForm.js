@@ -93,6 +93,7 @@
   }
 
   function initSurveyForm(form) {
+    const readOnly = boot.readOnlyQuestionnaire === true || form.dataset.ptsReadonly === 'true';
     const fields = [...form.querySelectorAll('[data-question]')].map((field, index) => ({
       field,
       question: boot.questionnaire.questions[index],
@@ -147,10 +148,10 @@
         if (!saved) return;
         const textInput = field.querySelector('textarea[data-answer]');
         if (textInput) {
-          textInput.value = String(saved.value || '');
+          textInput.value = String(saved.value || saved.mark || '');
           return;
         }
-        const value = String(saved.value || '');
+        const value = String(saved.value || saved.mark || '');
         const radio = [...field.querySelectorAll('[data-answer]')].find((el) => String(el.value) === value);
         if (radio) radio.checked = true;
         if (comment && saved.comment) {
@@ -160,6 +161,12 @@
       syncAnswers();
     }
     applyDraftAnswers();
+
+    if (readOnly) {
+      form.querySelectorAll('input, textarea, button').forEach((el) => { el.disabled = true; });
+      syncAnswers();
+      return;
+    }
 
     form.addEventListener('input', syncAnswers);
     form.addEventListener('change', syncAnswers);
@@ -299,12 +306,30 @@
     let selection;
     let revision = boot.draftRevision;
 
+    async function confirmStaffBelowMinimum(stepLabel) {
+      if (!boot.staffSwagBelowMinimum) return true;
+      const mark = boot.overallMark != null ? `${boot.overallMark}/10` : 'the recorded average';
+      const minimum = boot.minimumSwagAverageMark != null ? `${boot.minimumSwagAverageMark}` : 'the org minimum';
+      const answer = await window.showMessageModal({
+        title: 'SWAG below minimum',
+        message: `The survey average (${mark}) is below ${minimum}. Continue to ${stepLabel}?`,
+        icon: 'warning',
+        html: false,
+        buttons: [{ text: 'Cancel', class: 'btn-outline-secondary' }, { text: 'Continue', class: 'btn-primary' }]
+      });
+      return answer === 'Continue';
+    }
+
     function showAddress(show) {
       form.hidden = show;
       addressForm.hidden = !show;
       swagIntro.hidden = show;
       deliveryIntro.hidden = !show;
       title.textContent = show ? 'Delivery address' : 'Choose your SWAG';
+      document.querySelectorAll('.pts-steps li').forEach((step, index) => {
+        if (index === Number(show)) step.setAttribute('aria-current', 'step');
+        else step.removeAttribute('aria-current');
+      });
       title.focus();
     }
 
@@ -350,6 +375,11 @@
       selectedItemLabel.textContent = card.querySelector('[data-swag-item-name]').textContent.trim();
       selectedOptionsLabel.textContent = options.join(' · ');
       selectedOptionsLabel.hidden = !options.length;
+      const photo = document.getElementById('ptsDeliveryPhoto');
+      const source = card.querySelector('.pts-swag-photo:not([hidden]) img')?.src;
+      photo.hidden = !source;
+      photo.onerror = () => { photo.hidden = true; };
+      if (source) photo.src = source;
     }
 
     async function finishSwag(payload) {
@@ -387,12 +417,6 @@
         if (field) field.value = String(draft[name]);
       }
       applySelectionSummary(radio, card);
-      if (draft.deliveryAddress && addressForm) {
-        for (const [key, value] of Object.entries(draft.deliveryAddress)) {
-          const field = addressForm.querySelector(`[name="${CSS.escape(String(key))}"]`);
-          if (field) field.value = String(value || '');
-        }
-      }
       if (draft.showAddressPage === true) showAddress(true);
     }
     applyDraftSwag();
@@ -441,6 +465,7 @@
         }
       }
       applySelectionSummary(item, card);
+      if (!(await confirmStaffBelowMinimum('delivery address'))) return '';
       await persistSwagDraft({ showAddressPage: true });
       showAddress(true);
       return '';
@@ -452,10 +477,12 @@
         await window.showMessageModal({ title: 'Post Training Survey', message: 'Your progress was saved.', icon: 'success', html: false });
         return '';
       }
-      const incomplete = [...addressForm.querySelectorAll('input[required]')].find((field) => !field.value.trim());
+      const incomplete = [...addressForm.querySelectorAll('[required]')].find((field) => !field.value.trim() || !field.validity.valid);
       if (incomplete) {
-        throw invalid('Enter the street address, city, and country.', incomplete);
+        throw invalid(incomplete.name === 'postalCode' ? 'Enter a Canadian postal code such as T5J 0N3.'
+          : 'Enter your street address and choose a province or territory and city.', incomplete);
       }
+      if (!(await confirmStaffBelowMinimum('submit this SWAG selection'))) return '';
       if (!boot.publicInvitation) await persistSwagDraft({ showAddressPage: true });
       return finishSwag({ ...selection, deliveryAddress: Object.fromEntries(new FormData(addressForm)) });
     });

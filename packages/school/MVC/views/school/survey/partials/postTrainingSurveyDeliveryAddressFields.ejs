@@ -1,8 +1,44 @@
-<div class="row g-3">
-  <% fields.forEach((field) => { const id = fieldPrefix + field.key; %>
+<%
+  const asset = typeof staticAssetUrl === 'function' ? staticAssetUrl : path => path;
+  const foreign = address?.country && !/^(ca|can|canada)$/i.test(address.country.trim());
+  const saved = foreign ? {} : address || {};
+  const provinceOptions = fields.find(field => field.key === 'province').options;
+  const region = Object.keys(provinceOptions).find(code =>
+    code === saved.province?.toUpperCase() ||
+    provinceOptions[code].localeCompare(saved.province || '', 'en-CA', { sensitivity: 'base' }) === 0);
+%>
+<% if (foreign) { %>
+  <p class="alert alert-warning">We only ship within Canada. Please enter a Canadian delivery address.</p>
+<% } %>
+<div class="row g-3" data-canadian-address>
+  <% fields.forEach((field) => {
+    const id = fieldPrefix + field.key;
+    const autocomplete = allowShippingAutofill ? 'shipping ' + field.autocomplete : 'off';
+  %>
     <div class="<%= ['line1', 'line2'].includes(field.key) ? 'col-12' : 'col-12 col-sm-6' %>">
       <label class="form-label" for="<%= id %>"><%= field.label %><% if (!field.required) { %> <span class="text-body-secondary fw-normal">(optional)</span><% } %></label>
-      <input class="form-control" id="<%= id %>" name="<%= field.key %>" value="<%= address?.[field.key] || '' %>" maxlength="<%= field.maxLength %>" autocomplete="<%= allowShippingAutofill ? 'shipping ' + field.autocomplete : 'off' %>" <%= field.required ? 'required' : '' %>>
+      <% if (field.key === 'province') { %>
+        <select class="form-select" id="<%= id %>" name="province" autocomplete="<%= autocomplete %>" required>
+          <option value="">Select province or territory</option>
+          <% Object.entries(provinceOptions).forEach(([code, name]) => { %>
+            <option value="<%= name %>" data-cities="<%= asset('/scripts/canadianCities/' + code + '.json') %>" <%= code === region ? 'selected' : '' %>><%= name %></option>
+          <% }); %>
+        </select>
+      <% } else if (field.key === 'city') { %>
+        <button type="button" class="btn btn-link btn-sm float-end p-0" data-city-filter-toggle aria-controls="<%= id %>Filter" aria-expanded="false" hidden>Filter list</button>
+        <input class="form-control mb-2" id="<%= id %>Filter" data-city-filter type="search" aria-label="Filter city or community list" autocomplete="off" placeholder="Type part of the name" hidden>
+        <select class="form-select" id="<%= id %>" name="city" autocomplete="<%= autocomplete %>" required disabled>
+          <option value="">Choose a province first</option>
+          <% if (region && saved.city) { %><option selected><%= saved.city %></option><% } %>
+        </select>
+        <button type="button" class="btn btn-link p-0" data-retry-cities hidden>Retry loading cities</button>
+      <% } else if (field.key === 'country') { %>
+        <input class="form-control" id="<%= id %>" name="country" value="Canada" readonly autocomplete="off">
+      <% } else { %>
+        <input class="form-control" id="<%= id %>" name="<%= field.key %>" value="<%= saved[field.key] || '' %>" maxlength="<%= field.maxLength %>" autocomplete="<%= autocomplete %>" <%= field.required ? 'required' : '' %> <% if (field.key === 'postalCode') { %>placeholder="T5J 0N3" autocapitalize="characters" pattern="<%= field.pattern %>"<% } %>>
+      <% } %>
     </div>
   <% }); %>
 </div>
+<small class="d-block mt-3 text-body-secondary">Community lists adapted from <a href="https://www.geonames.org/" target="_blank" rel="noopener noreferrer">GeoNames</a> under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>.</small>
+<script src="<%= asset('/scripts/postTrainingSurveyAddress.js') %>" defer></script>

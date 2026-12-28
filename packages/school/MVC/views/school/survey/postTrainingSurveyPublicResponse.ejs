@@ -3,16 +3,26 @@
   const isPreview = typeof preview !== 'undefined' && preview;
   const items = typeof swagItems === 'undefined' ? [] : swagItems;
   const showSwag = items.length > 0 || ctx.swagUnavailable === true;
-  const showQuestions = !showSwag && !ctx.expired && (isPreview || ctx.verified) && (
+  const studentQuestionnaireLocked = ctx.studentQuestionnaireLocked === true;
+  const questionnaireReviewRequired = ctx.questionnaireReviewRequired === true;
+  const savedDraftAnswers = typeof draftAnswers !== 'undefined' && Array.isArray(draftAnswers) ? draftAnswers : [];
+  const readOnlyQuestionnaire = !showSwag && !ctx.expired && !questionnaireReviewRequired && (isPreview || ctx.verified)
+    && studentQuestionnaireLocked && savedDraftAnswers.length > 0;
+  const showEditableQuestions = !showSwag && !ctx.expired && !questionnaireReviewRequired && (isPreview || ctx.verified)
+    && !studentQuestionnaireLocked && (
     !ctx.completed || ctx.allowCompletedQuestionnaire === true || ctx.allowReviewQuestionnaire === true
   );
+  const showQuestions = showEditableQuestions || readOnlyQuestionnaire;
+  const showSavedAnswersOnSwag = showSwag && !questionnaireReviewRequired && (isPreview || ctx.verified)
+    && savedDraftAnswers.length > 0 && Boolean(ctx.questionnaire);
   const reviewOnlyQuestions = ctx.allowReviewQuestionnaire === true && ctx.allowCompletedQuestionnaire !== true;
   const hasAssistedSurveyId = typeof assistedSurveyId !== 'undefined' && assistedSurveyId;
   const showAssigneeContact = !isPreview && !hasAssistedSurveyId && ctx.showAssigneeContact === true;
   const questions = showQuestions ? (ctx.questionnaire?.questions || []) : [];
   const bootJson = JSON.stringify({
     preview: isPreview,
-    questionnaire: showQuestions ? ctx.questionnaire : null,
+    questionnaire: (showQuestions || showSavedAnswersOnSwag) ? ctx.questionnaire : null,
+    readOnlyQuestionnaire: readOnlyQuestionnaire || showSavedAnswersOnSwag,
     completionApiUrl: typeof completionApiUrl !== 'undefined' ? completionApiUrl : '',
     verificationApiUrl: typeof verificationApiUrl !== 'undefined' ? verificationApiUrl : '',
     swagApiUrl: typeof swagApiUrl !== 'undefined' ? swagApiUrl : '',
@@ -24,19 +34,42 @@
     draftRevision: typeof draftRevision !== 'undefined' ? draftRevision : '',
     draftAnswers: typeof draftAnswers !== 'undefined' && Array.isArray(draftAnswers) ? draftAnswers : [],
     swagDraftSaveApiUrl: typeof swagDraftSaveApiUrl !== 'undefined' ? swagDraftSaveApiUrl : '',
-    draftSwag: typeof draftSwag !== 'undefined' && draftSwag && typeof draftSwag === 'object' ? draftSwag : null
+    draftSwag: typeof draftSwag !== 'undefined' && draftSwag && typeof draftSwag === 'object' ? draftSwag : null,
+    staffSwagBelowMinimum: typeof isStaffAssisted !== 'undefined' && isStaffAssisted === true
+      && typeof swagMeetsMinimum !== 'undefined' && swagMeetsMinimum === false,
+    minimumSwagAverageMark: typeof minimumSwagAverageMark !== 'undefined' && minimumSwagAverageMark != null
+      ? minimumSwagAverageMark : null,
+    overallMark: ctx.overallMark != null ? ctx.overallMark : null
   }).replace(/</g, '\\u003c');
 %>
 <% if (verify) { %>
   <%- include('partials/postTrainingSurveyVerification', { ctx, isPreview }) %>
 <% } %>
 
-<% if (!verify && showSwag) { %>
+<% if (!verify && questionnaireReviewRequired) { %>
+  <section class="pts-public-shell" aria-labelledby="ptsPublicTitle">
+    <header class="pts-public-hero">
+      <div class="pts-public-kicker">Post Training Survey</div>
+      <h1 id="ptsPublicTitle" tabindex="-1">Survey update required</h1>
+    </header>
+    <div class="pts-public-content">
+      <p class="mb-3">The survey questions were updated after your answers were saved. You cannot change your responses from this link.</p>
+      <p class="mb-0">Please contact your training team<% if (ctx.assigneeContact?.email) { %> at <a href="mailto:<%= ctx.assigneeContact.email %>"><%= ctx.assigneeContact.email %></a><% } else { %> for help<% } %>.</p>
+    </div>
+  </section>
+<% } else if (!verify && showSwag) { %>
   <%- include('partials/postTrainingSurveyPublicSwag', {
     items,
     isPreview,
     questionsUrl: typeof publicQuestionsUrl !== 'undefined' && publicQuestionsUrl
-      ? publicQuestionsUrl : typeof assistedQuestionsUrl !== 'undefined' ? assistedQuestionsUrl : ''
+      ? publicQuestionsUrl : typeof assistedQuestionsUrl !== 'undefined' ? assistedQuestionsUrl : '',
+    swagMeetsMinimum: typeof swagMeetsMinimum === 'undefined' || swagMeetsMinimum !== false,
+    isStaffAssisted: typeof isStaffAssisted !== 'undefined' && isStaffAssisted === true,
+    minimumSwagAverageMark: typeof minimumSwagAverageMark !== 'undefined' ? minimumSwagAverageMark : null,
+    overallMark: ctx.overallMark,
+    showSavedAnswersReview: showSavedAnswersOnSwag,
+    savedAnswersQuestions: showSavedAnswersOnSwag ? ctx.questionnaire.questions : [],
+    savedAnswers: showSavedAnswersOnSwag ? savedDraftAnswers : []
   }) %>
   <% if (items.some((item) => item.images.length)) { %>
     <%- include('partials/modal_ImageViewer') %>
@@ -67,8 +100,12 @@
     </header>
 
     <% if (questions.length) { %>
-      <form class="pts-survey-layout" id="ptsPublicSurveyForm" method="post" novalidate>
+      <form class="pts-survey-layout" id="ptsPublicSurveyForm" method="post" novalidate<%= readOnlyQuestionnaire ? ' data-pts-readonly="true"' : '' %>>
+        <% if (readOnlyQuestionnaire) { %>
+          <p class="alert alert-light border mb-0 mx-3 mx-md-0">Your answers are saved and cannot be changed here. Continue to the SWAG step if prompted, or contact your training team for help.</p>
+        <% } %>
         <aside class="pts-public-progress" aria-label="Survey progress">
+          <i class="bi bi-list-check pts-progress-icon" aria-hidden="true"></i>
           <label for="ptsPublicProgress">Questions answered</label>
           <output id="ptsPublicProgressCount" aria-hidden="true">0 of <%= questions.length %></output>
           <progress id="ptsPublicProgress" max="<%= questions.length %>" value="0"></progress>
@@ -87,7 +124,7 @@
               <fieldset class="pts-public-question" data-question>
                 <legend id="<%= key %>Legend"><span class="pts-question-number"><%= index + 1 %></span><span class="pts-question-prompt"><%= question.prompt %></span></legend>
                 <% if (question.answerType === 'text') { %>
-                  <textarea class="form-control" data-answer rows="3" maxlength="4000" aria-labelledby="<%= key %>Legend" required></textarea>
+                  <textarea class="form-control" placeholder="Write your answer here" data-answer rows="3" maxlength="4000" aria-labelledby="<%= key %>Legend" required></textarea>
                 <% } else { %>
                   <div class="<%= rating ? 'pts-rating-grid' : binary ? 'pts-choice-list pts-choice-list-binary' : 'pts-choice-list' %>">
                     <% options.forEach((option, optionIndex) => { const id = key + 'Option' + optionIndex; %>
@@ -108,8 +145,7 @@
               </fieldset>
             <% }); %>
           </div>
-          <div class="pts-public-actions pts-survey-submit pts-assisted-actions">
-            <div class="pts-assisted-actions-start"></div>
+          <div class="pts-public-actions pts-survey-submit pts-assisted-actions"<%= readOnlyQuestionnaire ? ' hidden' : '' %>>
             <div class="pts-assisted-actions-end d-flex flex-wrap gap-2">
               <% if (reviewOnlyQuestions && typeof assistedSwagPageUrl !== 'undefined' && assistedSwagPageUrl) { %>
                 <a href="<%= assistedSwagPageUrl %>" class="btn btn-primary" data-pts-flush-survey-draft="true">Continue to SWAG <i class="bi bi-arrow-right" aria-hidden="true"></i></a>

@@ -90,10 +90,12 @@ test('identity values normalize and compare all selected fields', () => {
 
 test('settings UI and Mongo index declarations are registered', () => {
   const catalog = fs.readFileSync(path.join(__dirname, '..', 'MVC', 'config', 'schoolSettingsCatalog.js'), 'utf8');
+  const wrapper = fs.readFileSync(path.join(__dirname, '..', 'MVC', 'views', 'school', 'settings', 'partials', 'postTrainingSurveySettingsPanel.ejs'), 'utf8');
   const panel = fs.readFileSync(path.join(__dirname, '..', 'MVC', 'views', 'school', 'settings', 'partials', 'postTrainingSurveyEmailSettingsPanel.ejs'), 'utf8');
   const script = fs.readFileSync(path.join(__dirname, '..', 'public', 'scripts', 'postTrainingSurveyEmailSettings.js'), 'utf8');
   const indexes = require('../config/mongoIndexes');
-  assert.match(catalog, /post-training-survey-email-settings/);
+  assert.match(catalog, /post-training-survey-settings/);
+  assert.match(wrapper, /post-training-survey-settings/);
   assert.match(panel, /postTrainingSurveyValidityDays/);
   assert.match(panel, /postTrainingSurveyAuthenticationEnabled/);
   assert.match(panel, /postTrainingSurveyMinimumSwagAverageMark/);

@@ -10,7 +10,7 @@ const accessPolicyService = require('./postTrainingSurveyAccessPolicyService');
 const schoolPostTrainingSurveyQuestionnaireModel = require('../../models/school/schoolPostTrainingSurveyQuestionnaireModel');
 const postTrainingSurveyQuestionnaireService = require('./postTrainingSurveyQuestionnaireService');
 const swagService = require('./postTrainingSurveySwagService');
-const { normalizeDeliveryAddress, requireDeliveryAddress } = require('../../models/school/postTrainingSurveyDeliveryAddress');
+const { requireDeliveryAddress } = require('../../models/school/postTrainingSurveyDeliveryAddress');
 const schoolPersonAccessService = require('./schoolPersonAccessService');
 const schoolDataService = require('./schoolDataService');
 const { requireCoreModule, constants } = require('./schoolCoreContracts');
@@ -347,6 +347,20 @@ function publicDraft(survey) {
     revision: '', questionnaireVersion: response.questionnaireVersion, answers: response.answers,
     pendingResponse: response, swagItemIds: response.swagOffer.itemIds, swagDraft: null
   };
+}
+
+function studentQuestionnaireCommitted(survey) {
+  return Boolean(publicDraft(survey)?.pendingResponse);
+}
+
+function storedAnswersMatchCommitted(pendingResponse, studentResponse, questionnaire) {
+  if (!pendingResponse || !studentResponse) return false;
+  if (Number(pendingResponse.questionnaireVersion) !== Number(studentResponse.questionnaireVersion)) {
+    return false;
+  }
+  const previous = normalizePartialSurveyAnswers({ answers: pendingResponse.answers }, questionnaire);
+  const incoming = normalizePartialSurveyAnswers({ answers: studentResponse.answers }, questionnaire);
+  return oldAnswersMatch(previous, incoming, questionnaire);
 }
 
 function reopenLegacyPending(survey) {
@@ -892,7 +906,11 @@ function normalizePartialSurveyAnswers(body, questionnaire) {
     const questionId = text(row?.questionId);
     const question = byId.get(questionId);
     if (!question || (row.answerType && row.answerType !== 'draft' && row.answerType !== question.answerType)) continue;
-    const value = text(row?.value).slice(0, 4000);
+    let value = text(row?.value).slice(0, 4000);
+    if (!value && question.answerType === 'rating_10') {
+      const mark = Number(row?.mark);
+      if (Number.isFinite(mark) && mark >= 1 && mark <= 10) value = String(Math.round(mark));
+    }
     if (!value) continue;
     if (question.answerType === 'rating_10' && !/^(?:[1-9]|10)$/.test(value)) continue;
     if (question.answerType === 'yes_no' && !['yes', 'no'].includes(value)) continue;
@@ -1059,6 +1077,13 @@ async function completePublicSurvey(token, req, body = {}) {
   if (isCompleted(scope)) return completionResult(scope, token, true);
   const questionnaire = await loadQuestionnaireForOrg(row.orgId);
   const studentResponse = postTrainingSurveyQuestionnaireService.validateSubmissionPayload(questionnaire, body);
+  const committed = publicDraft(survey)?.pendingResponse;
+  if (committed) {
+    if (!storedAnswersMatchCommitted(committed, studentResponse, questionnaire)) {
+      throw invitationError('Your survey answers are already saved and cannot be changed.', 403);
+    }
+    return completionResult(scope, token, hasPendingSwag(scope));
+  }
   const candidates = survey.offerSwagAfterCompletion && swagService.surveyMeetsSwagMinimum(policy, studentResponse)
     ? await swagService.listAvailableItems(row.orgId, survey.eligibleSwagIds)
     : [];
@@ -1115,7 +1140,10 @@ async function getPublicSwagContext(token, req) {
   const questionnaire = await loadQuestionnaireForOrg(scope.row.orgId);
   const questionnaireChanged = postTrainingSurveyQuestionnaireService.buildPublicQuestionnairePayload(questionnaire).version
     !== draft.pendingResponse.questionnaireVersion;
-  if (questionnaireChanged) return { questionnaireChanged };
+  if (questionnaireChanged) {
+    const assigneeContact = await resolveAssigneeContact(scope.survey, scope.organizationContext);
+    return { questionnaireReviewRequired: true, assigneeContact };
+  }
   const itemIds = scope.survey.offerSwagAfterCompletion && swagService.surveyMeetsSwagMinimum(scope.policy, draft.pendingResponse)
     ? draft.swagItemIds.filter((id) => scope.survey.eligibleSwagIds.includes(id))
     : [];
@@ -1134,8 +1162,8 @@ async function submitPublicSwag(token, req, body = {}) {
   const nextUrl = publicResponseUrl(token);
   if (isCompleted(scope)) return { nextUrl };
   const swag = await getPublicSwagContext(token, req);
-  if (!swag || swag.questionnaireChanged) {
-    throw invitationError('Review your survey questions before completing the SWAG step.');
+  if (!swag || swag.questionnaireReviewRequired) {
+    throw invitationError('Contact your training team before completing the SWAG step.');
   }
   const selection = body.skip === true || !swag.items.length ? null : swagService.buildSelection(swag.items, body);
   const deliveryAddress = selection ? requireDeliveryAddress(body.deliveryAddress) : null;
@@ -1160,7 +1188,9 @@ async function savePublicSwagDraft(token, req, body = {}) {
   const scope = await loadPublicSurveyScope(token);
   assertVerified(scope, req, token);
   const swag = await getPublicSwagContext(token, req);
-  if (!swag || swag.questionnaireChanged) throw invitationError('Review your survey questions before choosing SWAG.');
+  if (!swag || swag.questionnaireReviewRequired) {
+    throw invitationError('Contact your training team before choosing SWAG.');
+  }
   const item = swag.items.find(({ id }) => id === text(body.itemId));
   if (!item) throw invitationError('Choose an available item.');
   const sizeId = text(body.sizeId) || (item.sizes.length === 1 ? item.sizes[0].id : '');
@@ -1172,8 +1202,7 @@ async function savePublicSwagDraft(token, req, body = {}) {
   const savedAt = new Date().toISOString();
   const deliveryAddress = body.deliveryAddress === undefined
     ? undefined
-    : normalizeDeliveryAddress(body.deliveryAddress, { partial: true });
-  if (deliveryAddress === null) throw invitationError('Enter a valid delivery address.', 400);
+    : requireDeliveryAddress(body.deliveryAddress, { partial: true });
   await responseRepository.updateResponse(scope.survey.id, scope.row.orgId, (current) => {
     assertDraftWrite(scope, current, body.revision);
     const draft = publicDraft(current);
@@ -1199,6 +1228,9 @@ async function savePublicSurveyProgress(token, req, body = {}) {
   const scope = await loadPublicSurveyScope(token);
   const { row, survey } = scope;
   assertVerified(scope, req, token);
+  if (studentQuestionnaireCommitted(survey)) {
+    throw invitationError('Your survey answers are already saved and cannot be changed.', 403);
+  }
   const questionnaire = postTrainingSurveyQuestionnaireService.buildPublicQuestionnairePayload(
     await loadQuestionnaireForOrg(row.orgId)
   );
@@ -1240,6 +1272,7 @@ async function getPublicResponseContext(token, req) {
   const verified = isPublicSessionVerified(scope, req, token);
   const completed = isCompleted(scope);
   const pendingSwag = hasPendingSwag(scope);
+  const studentQuestionnaireLocked = verified && !completed && studentQuestionnaireCommitted(survey);
   const showAssigneeContact = completed;
   let questionnaire = null;
   if (verified && !completed) {
@@ -1254,6 +1287,25 @@ async function getPublicResponseContext(token, req) {
   const assigneeContact = showAssigneeContact
     ? await resolveAssigneeContact(survey, organizationContext)
     : null;
+  let draftAnswers = [];
+  let answerSource = [];
+  if (inviteDraft) {
+    answerSource = inviteDraft.answers?.length
+      ? inviteDraft.answers
+      : (inviteDraft.pendingResponse?.answers || []);
+  }
+  if (!answerSource.length && !completed && survey?.studentResponse?.answers?.length) {
+    answerSource = survey.studentResponse.answers;
+  }
+  if (!answerSource.length && !completed && survey?.assistedCollectDraft?.answers?.length) {
+    answerSource = survey.assistedCollectDraft.answers;
+  }
+  if (answerSource.length) {
+    const orgQuestionnaire = await loadQuestionnaireForOrg(row.orgId);
+    const questionnairePayload = questionnaire
+      || postTrainingSurveyQuestionnaireService.buildPublicQuestionnairePayload(orgQuestionnaire);
+    draftAnswers = normalizePartialSurveyAnswers({ answers: answerSource }, questionnairePayload);
+  }
   if (verified && questionnaire && !completed) {
     try {
       await recordPublicSurveyEngagement(row.surveyId, row.orgId, {
@@ -1273,6 +1325,7 @@ async function getPublicResponseContext(token, req) {
     authenticationRequired,
     verified,
     pendingSwag,
+    studentQuestionnaireLocked,
     showAssigneeContact,
     assigneeContact,
     questionnaire,
@@ -1281,7 +1334,7 @@ async function getPublicResponseContext(token, req) {
     swagDeliveryAddressSaved: Boolean(swagOffer?.deliveryAddress),
     verificationFields: accessPolicyService.getVerificationFields(policy),
     draftRevision: inviteDraft?.revision || '',
-    draftAnswers: questionnaire ? normalizePartialSurveyAnswers({ answers: inviteDraft?.answers }, questionnaire) : []
+    draftAnswers
   };
 }
 
@@ -1311,5 +1364,6 @@ module.exports = {
   resolveRecipientPersonId,
   selectRecipientEmails,
   isValidDeliveryEmail,
-  recordPublicSurveyEngagement
+  recordPublicSurveyEngagement,
+  studentQuestionnaireCommitted
 };

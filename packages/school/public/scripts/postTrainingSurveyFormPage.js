@@ -9,10 +9,10 @@
       event.preventDefault();
       event.stopPropagation();
       if (submit.disabled) return;
-      const incomplete = [...form.querySelectorAll('input[required]')].find((field) => !field.value.trim());
+      const incomplete = [...form.querySelectorAll('[required]')].find((field) => !field.value.trim() || !field.validity.valid);
       submit.disabled = true;
       try {
-        if (incomplete) throw new Error('Enter the street address, city, and country.');
+        if (incomplete) throw new Error('Enter your street address, Canadian province or territory, city and postal code.');
         const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || '';
         const response = await fetch(form.dataset.apiUrl, {
           method: 'POST',

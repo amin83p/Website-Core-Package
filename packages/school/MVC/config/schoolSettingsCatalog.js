@@ -121,18 +121,11 @@ const SCHOOL_SETTINGS_GROUPS = Object.freeze([
     order: 49
   }),
   Object.freeze({
-    key: 'post-training-survey-delivery-defaults',
-    title: 'Post Training Survey Delivery Defaults',
-    description: 'Default delivery methods and attempt limits for new post-training surveys.',
-    icon: 'bi-send',
+    key: 'post-training-survey-settings',
+    title: 'Post Training Survey',
+    description: 'Delivery defaults, survey links, verification, and SWAG eligibility for post-training surveys.',
+    icon: 'bi-ui-checks',
     order: 48.35
-  }),
-  Object.freeze({
-    key: 'post-training-survey-email-settings',
-    title: 'Post Training Survey Email Settings',
-    description: 'Set survey-link validity and optional recipient identity verification.',
-    icon: 'bi-shield-check',
-    order: 48.4
   }),
   Object.freeze({
     key: 'school-email-templates',

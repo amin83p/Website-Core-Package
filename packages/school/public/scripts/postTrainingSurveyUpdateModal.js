@@ -107,7 +107,7 @@
     const status = String(surveyStatus || '').trim().toLowerCase();
     const canOpen = Boolean(id) && ['new', 'read', 'in_progress', 'completed'].includes(status);
     if (canOpen) {
-      const mode = status === 'completed' && canAdminEditCompletedSurvey === true ? 'admin_edit' : 'collect';
+      const mode = canAdminEditCompletedSurvey === true ? 'admin_edit' : 'collect';
       link.setAttribute('href', `/school/post-training-surveys/${encodeURIComponent(id)}/assisted-response?mode=${mode}`);
     } else {
       link.removeAttribute('href');

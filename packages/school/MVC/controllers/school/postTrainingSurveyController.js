@@ -555,7 +555,7 @@ function renderStudentSurvey(req, res, responseContext, options = {}) {
     user: surveyUser,
     bodyClass: `${shell.bodyClass} pts-public`,
     mainClass: `${shell.mainClass} pts-public-main`,
-    pageCss: [shell.pageCss, 'postTrainingSurveyPublicPage.css'],
+    pageCss: [shell.pageCss, 'siteTheme.css', 'postTrainingSurveyPublicPage.css'],
     pageScript: 'postTrainingSurveyPublicForm.js',
     includeModal: true,
     verify,
@@ -577,10 +577,13 @@ function renderStudentSurvey(req, res, responseContext, options = {}) {
     assistedSwagPageUrl: assistedId
       ? postTrainingSurveyAssistedResponseService.assistedResponseSwagUrl(assistedId, assistedMode)
       : '',
-    publicQuestionsUrl: token ? `${surveyUrl}?step=questions` : '',
+    publicQuestionsUrl: token && !responseContext.studentQuestionnaireLocked ? `${surveyUrl}?step=questions` : '',
     progressSaveApiUrl: assistedId
       ? `/school/post-training-surveys/api/${encodeURIComponent(assistedId)}/assisted-response/save-progress`
-      : (token ? `${surveyUrl}/save-progress` : ''),
+      : (token && !responseContext.studentQuestionnaireLocked ? `${surveyUrl}/save-progress` : ''),
+    swagMeetsMinimum: responseContext.swagMeetsMinimum !== false,
+    minimumSwagAverageMark: responseContext.minimumSwagAverageMark ?? null,
+    isStaffAssisted: Boolean(assistedId),
     swagDraftSaveApiUrl: assistedId
       ? `/school/post-training-surveys/api/${encodeURIComponent(assistedId)}/assisted-response/save-swag-draft`
       : (token ? `${surveyUrl}/save-swag-draft` : ''),
@@ -652,8 +655,9 @@ function renderSurveyLinkError(req, res, error) {
 exports.showPublicSurveyResponse = async (req, res) => {
   try {
     const responseContext = await postTrainingSurveyEmailDeliveryService.getPublicResponseContext(req.params.token, req);
+    const tokenPath = `${postTrainingSurveyEmailDeliveryService.PUBLIC_RESPONSE_PATH}${encodeURIComponent(req.params.token)}`;
     if (responseContext.pendingSwag && responseContext.verified && req.query?.step !== 'questions') {
-      return res.redirect(`${postTrainingSurveyEmailDeliveryService.PUBLIC_RESPONSE_PATH}${encodeURIComponent(req.params.token)}/swag`);
+      return res.redirect(`${tokenPath}/swag`);
     }
     return renderStudentSurvey(req, res, responseContext);
   } catch (error) {
@@ -666,14 +670,29 @@ exports.showPublicSurveySwag = async (req, res) => {
     const swag = await postTrainingSurveyEmailDeliveryService.getPublicSwagContext(req.params.token, req);
     const surveyUrl = `${postTrainingSurveyEmailDeliveryService.PUBLIC_RESPONSE_PATH}${encodeURIComponent(req.params.token)}`;
     if (!swag) return res.redirect(surveyUrl);
-    if (swag.questionnaireChanged) return res.redirect(`${surveyUrl}?step=questions`);
+    if (swag.questionnaireReviewRequired) {
+      return renderStudentSurvey(req, res, {
+        completed: false,
+        verified: true,
+        questionnaireReviewRequired: true,
+        assigneeContact: swag.assigneeContact || null
+      });
+    }
+    const responseContext = await postTrainingSurveyEmailDeliveryService.getPublicResponseContext(
+      req.params.token,
+      req
+    );
     return renderStudentSurvey(req, res, {
+      ...responseContext,
       completed: false,
       verified: true,
+      studentQuestionnaireLocked: true,
       overallMark: swag.overallMark,
       draftRevision: swag.draftRevision,
       publicSwagDraft: swag.draftSwag,
-      swagUnavailable: !swag.items.length
+      swagUnavailable: !swag.items.length,
+      swagMeetsMinimum: true,
+      isStaffAssisted: false
     }, { swagItems: swag.items });
   } catch (error) {
     return renderSurveyLinkError(req, res, error);
@@ -972,7 +991,10 @@ exports.showAssistedSwag = async (req, res) => {
         overallMark: swag.overallMark,
         assistedMode: mode,
         assistedSwagDraft: swag.assistedSwagDraft || null,
-        publicSwagDraft: swag.publicSwagDraft || swag.assistedSwagDraft || null
+        publicSwagDraft: swag.publicSwagDraft || swag.assistedSwagDraft || null,
+        swagMeetsMinimum: swag.swagMeetsMinimum !== false,
+        minimumSwagAverageMark: swag.minimumSwagAverageMark ?? null,
+        isStaffAssisted: true
       },
       { swagItems: swag.items, assistedSurveyId: id }
     );

@@ -11,7 +11,7 @@ const postTrainingSurveySwagService = require('./postTrainingSurveySwagService')
 const postTrainingSurveySwagDeliveryService = require('./postTrainingSurveySwagDeliveryService');
 const schoolPostTrainingSurveyQuestionnaireModel = require('../../models/school/schoolPostTrainingSurveyQuestionnaireModel');
 const responseRepository = require('../../repositories/school/postTrainingSurveyResponseRepository');
-const { normalizeDeliveryAddress, requireDeliveryAddress } = require('../../models/school/postTrainingSurveyDeliveryAddress');
+const { requireDeliveryAddress } = require('../../models/school/postTrainingSurveyDeliveryAddress');
 
 const MODES = Object.freeze({
   COLLECT: 'collect',
@@ -419,10 +419,9 @@ async function completeAssistedResponse(surveyId, orgId, reqUser, body = {}, opt
   const questionnaireDoc = await schoolPostTrainingSurveyQuestionnaireModel.getQuestionnaireForOrg(orgId);
   const questionnaire = postTrainingSurveyQuestionnaireService.buildPublicQuestionnairePayload(questionnaireDoc);
   const studentResponse = postTrainingSurveyQuestionnaireService.validateSubmissionPayload(questionnaire, body);
-  const policy = await postTrainingSurveyAccessPolicyService.getPolicyForOrg(orgId);
   const swagService = postTrainingSurveySwagService;
   const completedAt = studentResponse.submittedAt;
-  const candidates = swagService.surveyMeetsSwagMinimum(policy, studentResponse) && survey.offerSwagAfterCompletion
+  const candidates = survey.offerSwagAfterCompletion
     ? await swagService.listAvailableItems(orgId, survey.eligibleSwagIds)
     : [];
   const completionSource = mode === MODES.ADMIN_EDIT ? 'admin_edit' : 'staff_assisted';
@@ -490,11 +489,7 @@ async function completeAssistedResponse(surveyId, orgId, reqUser, body = {}, opt
     throw error;
   }
   const updated = await postTrainingSurveyService.getSurveyForEdit(surveyId, orgId, reqUser, ipAddress);
-  const swagEligible = saved.offerSwagAfterCompletion
-    && candidates.some((item) => saved.eligibleSwagIds.includes(item.id));
-  const continueToSwag = mode === MODES.ADMIN_EDIT
-    ? swagEligible
-    : hasPendingAssistedSwag(saved);
+  const continueToSwag = hasPendingAssistedSwag(saved);
   if (mode === MODES.COLLECT) {
     const total = (questionnaire.questions || []).length;
     const swagPending = hasPendingAssistedSwag(saved);
@@ -533,11 +528,7 @@ function hasAssistedSwagStep(survey, mode) {
 }
 
 async function listAssistedSwagItems(survey, mode) {
-  const policy = await postTrainingSurveyAccessPolicyService.getPolicyForOrg(survey.orgId);
-  const responseForMinimum = swagStepResponse(survey);
-  if (!survey.offerSwagAfterCompletion || !postTrainingSurveySwagService.surveyMeetsSwagMinimum(policy, responseForMinimum)) {
-    return [];
-  }
+  if (!survey.offerSwagAfterCompletion) return [];
   const assigned = survey.eligibleSwagIds || [];
   let itemIds = assigned;
   if (mode !== MODES.ADMIN_EDIT) {
@@ -556,13 +547,18 @@ async function getAssistedSwagContext(surveyId, orgId, reqUser, options = {}) {
   const survey = await postTrainingSurveyService.getSurveyById(surveyId, orgId, reqUser, { ipAddress: options.ipAddress });
   if (mode === MODES.ADMIN_EDIT) await assertAssistedAccess(reqUser, survey, mode, options.ipAddress);
   if (!hasAssistedSwagStep(survey, mode)) return null;
+  const policy = await postTrainingSurveyAccessPolicyService.getPolicyForOrg(survey.orgId);
+  const responseForMinimum = swagStepResponse(survey);
   const items = await listAssistedSwagItems(survey, mode);
   const draft = resolveAssistedSwagDraft(survey);
   const assistedSwagDraft = items.some((item) => item.id === draft?.itemId) ? draft : null;
   const overallMark = swagStepOverallMark(survey);
+  const swagMeetsMinimum = postTrainingSurveySwagService.surveyMeetsSwagMinimum(policy, responseForMinimum);
   return {
     items,
     overallMark,
+    swagMeetsMinimum,
+    minimumSwagAverageMark: policy.minimumSwagAverageMark,
     assistedSwagDraft,
     publicSwagDraft: assistedSwagDraft
   };
@@ -610,8 +606,7 @@ async function saveAssistedSwagDraft(surveyId, orgId, reqUser, body = {}, option
   }
   const deliveryAddress = body.deliveryAddress === undefined
     ? undefined
-    : normalizeDeliveryAddress(body.deliveryAddress, { partial: true });
-  if (deliveryAddress === null) throw Object.assign(new Error('Enter a valid delivery address.'), { statusCode: 400 });
+    : requireDeliveryAddress(body.deliveryAddress, { partial: true });
   const savedAt = new Date().toISOString();
   const baselineMark = swagStepOverallMark(survey);
   const saved = await responseRepository.updateResponse(survey.id, orgId, (current) => {

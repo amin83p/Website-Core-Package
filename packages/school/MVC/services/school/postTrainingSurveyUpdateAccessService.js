@@ -43,7 +43,11 @@ async function evaluateSurveyUpdateAccess(user, surveyRow, ipAddress = '') {
   bag.canEditSurveyUpdateTimestamp = canManage;
   bag.canManageSurveyUpdateReasons = canManage;
   bag.canManageSurveySwagDelivery = canManage;
-  bag.canAdminEditCompletedSurvey = canManage && normalizeText(surveyRow.status).toLowerCase() === 'completed';
+  const status = normalizeText(surveyRow.status).toLowerCase();
+  const hasSubmittedResponse = Boolean(surveyRow.studentResponse?.submittedAt);
+  bag.canAdminEditCompletedSurvey = canManage && (
+    status === 'completed' || (status === 'in_progress' && hasSubmittedResponse)
+  );
   return bag;
 }
 

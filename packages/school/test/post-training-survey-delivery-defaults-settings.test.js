@@ -59,7 +59,9 @@ test('settings catalog, routes, panel, and dirty-save script are wired', () => {
   const panel = fs.readFileSync(path.join(ROOT, 'MVC', 'views', 'school', 'settings', 'partials', 'postTrainingSurveyDeliveryDefaultsSettingsPanel.ejs'), 'utf8');
   const script = fs.readFileSync(path.join(ROOT, 'public', 'scripts', 'postTrainingSurveyDeliveryDefaultsSettings.js'), 'utf8');
   const plannerSrc = fs.readFileSync(path.join(ROOT, 'MVC', 'services', 'school', 'postTrainingSurveyPlannerService.js'), 'utf8');
-  assert.match(catalog, /post-training-survey-delivery-defaults/);
+  const wrapper = fs.readFileSync(path.join(ROOT, 'MVC', 'views', 'school', 'settings', 'partials', 'postTrainingSurveySettingsPanel.ejs'), 'utf8');
+  assert.match(catalog, /post-training-survey-settings/);
+  assert.match(wrapper, /post-training-survey-settings/);
   assert.match(routes, /post-training-survey-delivery-defaults/);
   assert.match(panel, /btnSavePostTrainingSurveyDeliveryDefaults/);
   assert.match(panel, /ptsDeliveryDefault_<%= channel %>_attempts/);

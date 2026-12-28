@@ -2361,8 +2361,7 @@
         </div>
       </section>
 
-      <%- include('partials/postTrainingSurveyDeliveryDefaultsSettingsPanel', { canUpdate: canUpdateFlag, actionStateId, postTrainingSurveyDeliveryDefaultsPolicy: (typeof postTrainingSurveyDeliveryDefaultsPolicy !== 'undefined' ? postTrainingSurveyDeliveryDefaultsPolicy : {}) }) %>
-      <%- include('partials/postTrainingSurveyEmailSettingsPanel', { canUpdate: canUpdateFlag, actionStateId, postTrainingSurveyAccessPolicy: (typeof postTrainingSurveyAccessPolicy !== 'undefined' ? postTrainingSurveyAccessPolicy : {}), postTrainingSurveyAccessFieldCatalog: (typeof postTrainingSurveyAccessFieldCatalog !== 'undefined' ? postTrainingSurveyAccessFieldCatalog : []) }) %>
+      <%- include('partials/postTrainingSurveySettingsPanel', { canUpdate: canUpdateFlag, actionStateId, postTrainingSurveyDeliveryDefaultsPolicy: (typeof postTrainingSurveyDeliveryDefaultsPolicy !== 'undefined' ? postTrainingSurveyDeliveryDefaultsPolicy : {}), postTrainingSurveyAccessPolicy: (typeof postTrainingSurveyAccessPolicy !== 'undefined' ? postTrainingSurveyAccessPolicy : {}), postTrainingSurveyAccessFieldCatalog: (typeof postTrainingSurveyAccessFieldCatalog !== 'undefined' ? postTrainingSurveyAccessFieldCatalog : []) }) %>
       <%- include('partials/schoolEmailTemplatesPanel', { canUpdate: canUpdateFlag, actionStateId, schoolEmailTemplateCatalog: (typeof schoolEmailTemplateCatalog !== 'undefined' ? schoolEmailTemplateCatalog : []) }) %>
     </main>
   </div>

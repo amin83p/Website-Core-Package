@@ -1,12 +1,28 @@
+<% const staffBelowMinimum = typeof isStaffAssisted !== 'undefined' && isStaffAssisted && typeof swagMeetsMinimum !== 'undefined' && swagMeetsMinimum === false; %>
+<% const swagMinimumMark = typeof minimumSwagAverageMark !== 'undefined' && minimumSwagAverageMark != null ? minimumSwagAverageMark : null; %>
+<% const swagOverallMark = typeof overallMark !== 'undefined' && overallMark != null ? overallMark : null; %>
+<% const savedAnswersModal = showSavedAnswersReview === true; %>
 <section class="pts-survey-page pts-fulfillment-page" aria-labelledby="ptsPublicTitle">
   <header class="pts-survey-hero">
     <div class="pts-public-kicker">Post Training Survey<% if (isPreview) { %> <span class="pts-public-preview">Preview</span><% } %></div>
     <h1 id="ptsPublicTitle" tabindex="-1"><%= items.length ? 'Choose your SWAG' : 'SWAG unavailable' %></h1>
     <p id="ptsSwagIntro"><%= usesSampleItems
       ? 'The catalog has no active items. Choose a sample to try the delivery address step.'
-      : items.length ? 'Choose one item below.' : 'The assigned items are no longer available. You can still submit your feedback.' %></p>
-    <p id="ptsDeliveryIntro" hidden>Enter the address where you’d like your item delivered.</p>
+      : items.length ? 'Choose one item as a thank you for your feedback, or skip this step.' : 'The assigned items are no longer available. You can still submit your feedback.' %></p>
+    <p id="ptsDeliveryIntro" hidden>Where should we send your item? We currently ship within Canada only.</p>
+    <% if (items.length) { %>
+      <ol class="pts-steps" aria-label="SWAG delivery steps">
+        <li aria-current="step"><i class="bi bi-gift" aria-hidden="true"></i>Selection</li>
+        <li><i class="bi bi-truck" aria-hidden="true"></i>Delivery</li>
+      </ol>
+    <% } %>
   </header>
+
+  <% if (staffBelowMinimum) { %>
+    <div class="alert alert-warning mx-3 mx-md-0" id="ptsSwagBelowMinimumAlert" role="status">
+      The survey average<%= swagOverallMark != null ? ' (' + swagOverallMark + '/10)' : '' %> is below the org minimum<%= swagMinimumMark != null ? ' (' + swagMinimumMark + ')' : '' %>. SWAG is usually not offered at this score. Proceed only if you intend to make an exception.
+    </div>
+  <% } %>
 
   <form id="ptsPublicSwagForm" method="post" novalidate>
     <fieldset class="pts-swag-grid">
@@ -65,7 +81,12 @@
       <% }); %>
     </fieldset>
     <div class="pts-public-actions pts-survey-submit pts-fulfillment-actions pts-assisted-actions">
-      <div class="pts-assisted-actions-start">
+      <div class="pts-assisted-actions-start d-flex flex-wrap gap-2">
+        <% if (savedAnswersModal) { %>
+          <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#ptsSavedAnswersModal" data-no-wait="true">
+            <i class="bi bi-card-checklist" aria-hidden="true"></i> Your saved responses
+          </button>
+        <% } %>
         <% if (questionsUrl) { %>
           <a href="<%= questionsUrl %>" class="btn btn-outline-secondary" data-pts-save-swag-draft="true"><i class="bi bi-arrow-left" aria-hidden="true"></i> Back to questions</a>
         <% } %>
@@ -81,6 +102,7 @@
 
   <form class="pts-delivery-layout" id="ptsPublicSwagAddressForm" method="post" novalidate hidden>
     <aside class="pts-delivery-summary" aria-label="Selected item">
+      <img id="ptsDeliveryPhoto" alt="" hidden>
       <i class="bi bi-gift pts-delivery-icon" aria-hidden="true"></i>
       <div>
         <h2>Selected item</h2>
@@ -89,11 +111,22 @@
       </div>
     </aside>
     <div class="pts-delivery-panel">
+      <% if (staffBelowMinimum) { %>
+        <div class="alert alert-warning" id="ptsSwagAddressBelowMinimumAlert" role="status">
+          Confirm again: the recorded average<%= swagOverallMark != null ? ' (' + swagOverallMark + '/10)' : '' %> is below the SWAG minimum<%= swagMinimumMark != null ? ' (' + swagMinimumMark + ')' : '' %>.
+        </div>
+      <% } %>
+      <h2 class="pts-address-heading"><i class="bi bi-geo-alt" aria-hidden="true"></i> Shipping details</h2>
       <%- include('postTrainingSurveyDeliveryAddressFields', {
-        fields: deliveryAddressFields, fieldPrefix: 'ptsDelivery_', address: null, allowShippingAutofill: !isPreview
+        fields: deliveryAddressFields, fieldPrefix: 'ptsDelivery_', address: typeof draftSwag !== 'undefined' ? draftSwag?.deliveryAddress : null, allowShippingAutofill: !isPreview
       }) %>
       <div class="pts-public-actions pts-survey-submit pts-fulfillment-actions pts-assisted-actions">
         <div class="pts-assisted-actions-start d-flex flex-wrap gap-2">
+          <% if (savedAnswersModal) { %>
+            <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#ptsSavedAnswersModal" data-no-wait="true">
+              <i class="bi bi-card-checklist" aria-hidden="true"></i> Your saved responses
+            </button>
+          <% } %>
           <button type="button" class="btn btn-outline-secondary" id="ptsSwagBack"><i class="bi bi-arrow-left" aria-hidden="true"></i> Back to items</button>
           <% if (questionsUrl) { %>
             <a href="<%= questionsUrl %>" class="btn btn-outline-secondary" data-pts-save-swag-draft="true">Back to questions</a>
@@ -108,4 +141,25 @@
       </div>
     </div>
   </form>
+
+  <% if (savedAnswersModal) { %>
+    <div class="modal fade" id="ptsSavedAnswersModal" tabindex="-1" aria-labelledby="ptsSavedAnswersModalTitle" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h2 class="modal-title h5 fw-bold mb-0" id="ptsSavedAnswersModalTitle">Your saved responses</h2>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <%- include('postTrainingSurveyPublicSavedAnswers', {
+              questions: typeof savedAnswersQuestions !== 'undefined' ? savedAnswersQuestions : [],
+              savedAnswers: typeof savedAnswers !== 'undefined' ? savedAnswers : [],
+              wrapInSection: false,
+              intro: 'These scores are saved. You cannot change them from this link.'
+            }) %>
+          </div>
+        </div>
+      </div>
+    </div>
+  <% } %>
 </section>
