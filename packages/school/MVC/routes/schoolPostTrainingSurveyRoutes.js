@@ -217,6 +217,11 @@ router.post('/api/:id/mark-read',
   trackActionState(SURVEYS, OPERATIONS.READ, mutation),
   ctrl.markReadApi);
 
+router.get('/new',
+  requireAccess(SURVEYS, OPERATIONS.CREATE),
+  trackActionState(SURVEYS, OPERATIONS.CREATE, { requireToken: false, keepActive: true }),
+  ctrl.showNewForm);
+
 router.get('/:id/assisted-response/swag',
   requireAccess(SURVEYS, OPERATIONS.READ),
   trackActionState(SURVEYS, OPERATIONS.READ),

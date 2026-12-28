@@ -55,4 +55,4 @@ Timeline routes require `SCHOOL_STUDENTS` with `READ_ALL`, consistent with stude
 
 ## Student File Management
 
-The hub includes the same partials and delegates the **Timeline** quick action to `StudentFileTimeline.openForStudent` using the active profile. Banner link: `/school/student-timeline`.
+The hub includes the same partials and delegates the **Timeline** quick action to `StudentFileTimeline.openForStudent` using the active profile. Header toolbar (second row, top right): `/school/student-timeline`.

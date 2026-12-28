@@ -10,7 +10,7 @@ const templateService = require('../MVC/services/school/schoolEmailTemplateServi
 const { sanitizeEmailHtml, safeUploadUrl } = require('../MVC/services/school/schoolEmailTemplateHtmlSanitizer');
 const seedService = require('../MVC/services/school/postTrainingSurveyEmailTemplateSeedService');
 const indexes = require('../config/mongoIndexes');
-const { prepareEmailHtmlForInAppPreview } = require('../../../MVC/utils/brandedEmailLayout');
+const { prepareEmailHtmlForInAppPreview, prepareEmailHtmlForDelivery } = require('../../../MVC/utils/brandedEmailLayout');
 
 test('school email registry exposes Post Training Survey student email catalog', () => {
   const catalog = registry.getCatalog();
@@ -51,9 +51,18 @@ test('school email in-app preview keeps upload images same-origin', () => {
     '<img src="/uploads/ORG_900000/school/settings/email_templates/Screenshot 2026-12-05 133938.png"><img src="https://old.example/uploads/GLOBAL/logo/Original/Logo1.png">',
     'http://127.0.0.1:3001'
   );
-  assert.match(html, /http:\/\/127\.0\.0\.1:3001\/uploads\/ORG_900000\/school\/settings\/email_templates\/Screenshot 2026-12-05 133938\.png\?preview=1/);
+  assert.match(html, /http:\/\/127\.0\.0\.1:3001\/uploads\/ORG_900000\/school\/settings\/email_templates\/Screenshot%202026-12-05%20133938\.png\?preview=1/);
   assert.match(html, /http:\/\/127\.0\.0\.1:3001\/uploads\/GLOBAL\/logo\/Original\/Logo1\.png\?preview=1/);
   assert.equal(html.split('preview=1').length - 1, 2);
+});
+
+test('school email delivery encodes spaces in upload image URLs', () => {
+  const html = prepareEmailHtmlForDelivery(
+    '<img src="/uploads/ORG_900000/school/settings/email_templates/Screenshot 2026-12-05 133938.png" alt="Hero">',
+    'https://school.example'
+  );
+  assert.match(html, /https:\/\/school\.example\/uploads\/ORG_900000\/school\/settings\/email_templates\/Screenshot%202026-12-05%20133938\.png/);
+  assert.doesNotMatch(html, /Screenshot 2026-12-05 133938/);
 });
 
 test('school email service validates, sanitizes, and previews scoped template content', () => {

@@ -21,12 +21,7 @@
           <h5 class="modal-title fw-bold mb-1" id="postTrainingSurveyUpdateModalTitle">Add Updates/Actions to Survey</h5>
           <div class="small text-muted" id="ptsSurveyUpdateContextLabel">Record an outreach action or send the survey invitation.</div>
         </div>
-        <div class="d-flex align-items-center gap-2 flex-shrink-0 ms-auto">
-          <button type="button" class="btn btn-sm btn-outline-primary" id="btnPtsViewSurveyTimeline">
-            <i class="bi bi-clock-history me-1" aria-hidden="true"></i>View Timeline
-          </button>
-          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-        </div>
+        <button type="button" class="btn-close flex-shrink-0 ms-auto" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
         <div class="mb-3">
@@ -96,12 +91,17 @@
         </button>
         <div id="ptsUpdateClosedNotice" class="alert alert-secondary d-none mb-0" role="status">This survey is closed. Updates cannot be recorded.</div>
       </div>
-      <div class="modal-footer bg-light flex-wrap gap-2 justify-content-between align-items-center">
-        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-        <div class="d-flex flex-wrap gap-2 justify-content-end ms-auto align-items-center">
+      <div class="modal-footer bg-light flex-column align-items-stretch gap-0 p-0">
+        <div class="pts-survey-primary-actions d-flex flex-wrap gap-2 p-3 border-top border-bottom bg-white justify-content-center justify-content-md-end">
           <a class="btn btn-outline-primary d-none" id="ptsOpenAssistedSurvey" target="_blank" rel="noopener noreferrer" data-no-wait="true">
             <i class="bi bi-ui-checks me-1" aria-hidden="true"></i>Open Survey<span class="visually-hidden"> (opens in a new tab)</span>
           </a>
+          <button type="button" class="btn btn-outline-primary" id="btnPtsViewSurveyTimeline">
+            <i class="bi bi-clock-history me-1" aria-hidden="true"></i>View Timeline
+          </button>
+        </div>
+        <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center p-3">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
           <button type="button" class="btn btn-primary" id="ptsUpdateSaveAction">
             <i class="bi bi-save me-1" aria-hidden="true"></i>Save
           </button>
@@ -115,11 +115,13 @@
   <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
     <div class="modal-content">
       <div class="modal-header bg-light">
-        <div>
+        <div class="w-100 pe-2">
           <h5 class="modal-title fw-bold" id="ptsSurveyEmailPreviewTitle">Preview Survey Email</h5>
-          <div class="small text-muted" id="ptsSurveyEmailPreviewTo"></div>
+          <label class="form-label fw-semibold small mb-1 mt-2" for="ptsSurveyEmailRecipientInput">To</label>
+          <input type="email" class="form-control" id="ptsSurveyEmailRecipientInput" autocomplete="email" placeholder="recipient@example.com">
+          <div class="form-text" id="ptsSurveyEmailRecipientHint">You can use any delivery address. The student’s saved emails are listed below when available.</div>
         </div>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        <button type="button" class="btn-close flex-shrink-0" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
         <div class="card border-0 shadow-sm mb-3">
@@ -136,6 +138,16 @@
             <div class="fw-semibold" id="ptsSurveyEmailPreviewSubject"></div>
           </div>
         </div>
+        <div class="alert alert-info py-2 px-3 small mb-3" id="ptsSurveyEmailLinkNotice" role="note">
+          Some email providers and security filters block or break survey links inside messages. If the button in the email does not work, copy the survey link below and paste it into the student’s browser.
+        </div>
+        <div class="input-group mb-3" id="ptsSurveyEmailLinkCopyGroup">
+          <input type="text" class="form-control font-monospace small" id="ptsSurveyEmailPreviewLink" readonly aria-label="Survey invitation link">
+          <button type="button" class="btn btn-outline-primary" id="ptsSurveyEmailCopyLink">
+            <i class="bi bi-link-45deg me-1" aria-hidden="true"></i>Copy survey link
+          </button>
+        </div>
+        <p class="small text-muted mb-3 d-none" id="ptsSurveyEmailLinkCopyHint" role="status">A sendable survey link is available after you open a new email preview for sending.</p>
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
           <div class="small fw-bold text-muted text-uppercase">HTML preview</div>
           <div class="btn-group btn-group-sm" role="group" aria-label="Preview screen size">

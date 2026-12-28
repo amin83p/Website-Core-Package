@@ -108,29 +108,11 @@
     });
   }
 
-  function bindNewSurvey() {
-    const btn = document.getElementById('btnPtsNewSurvey');
-    if (!btn || !getComposer()) return;
-    btn.addEventListener('click', () => {
-      const modal = window.bootstrap?.Modal?.getOrCreateInstance(
-        document.getElementById('postTrainingSurveyStudentSearchModal')
-      );
-      if (modal) modal.show();
-    });
-    getComposer().bindStudentSearchModal(async (studentId, studentName) => {
-      await getComposer().openSurveyHubForStudent(studentId, studentName);
-    });
-  }
-
   document.addEventListener('DOMContentLoaded', () => {
     bindStudentOpenLinks();
     bindMarkReadActions();
     bindDeleteActions();
     bindTimelineActions();
     bindRowStudentNavigation();
-    bindNewSurvey();
-    if (getComposer() && !document.getElementById('ptsSurveyFormBoot')) {
-      getComposer().bindComposerEvents();
-    }
   });
 })();

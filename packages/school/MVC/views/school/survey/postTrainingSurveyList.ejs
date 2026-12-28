@@ -26,7 +26,7 @@
     '<a href="' + schoolEngagementDashboardHref + '" class="school-navigator-dashboard btn btn-filled btn-secondary btn-md"><i class="bi bi-bag-heart me-1"></i> School Engagement</a>'
   ],
   optionalLeadingBtns: (typeof canCreateSurvey !== 'undefined' && canCreateSurvey)
-    ? ['<button type="button" class="btn btn-filled btn-add btn-md me-2 mb-2" id="btnPtsNewSurvey"><i class="bi bi-plus-circle me-1"></i> New Survey</button>']
+    ? ['<a href="/school/post-training-surveys/new" class="btn btn-filled btn-add btn-md me-2 mb-2"><i class="bi bi-plus-circle me-1"></i> New Survey</a>']
     : [],
   optionalToolbarSecondRow: ptsEmailTemplatesSecondRow
 }) %>
@@ -39,10 +39,6 @@
 }) %>
 
 <%- include('school/survey/partials/postTrainingSurveyModalStyles') %>
-<%- include('school/survey/partials/postTrainingSurveyComposerModal') %>
-<%- include('school/survey/partials/postTrainingSurveyStudentSearchModal') %>
-<%- include('school/survey/partials/postTrainingSurveyViewerModal') %>
-<%- include('school/survey/partials/postTrainingSurveyPickerModal') %>
 <div class="table-scroll-wrapper" data-floating-row-actions="true">
   <table class="table-responsive size-md" id="first-table">
     <thead>

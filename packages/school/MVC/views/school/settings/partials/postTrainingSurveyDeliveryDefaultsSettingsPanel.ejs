@@ -1,0 +1,60 @@
+<% const canUpdateFlag = typeof canUpdate !== 'undefined' && canUpdate === true; %>
+<% const deliveryPolicy = (typeof postTrainingSurveyDeliveryDefaultsPolicy !== 'undefined' && postTrainingSurveyDeliveryDefaultsPolicy)
+  ? postTrainingSurveyDeliveryDefaultsPolicy
+  : { deliveryMethods: [], usesCustomDefaults: false }; %>
+<% const deliveryRows = Array.isArray(deliveryPolicy.deliveryMethods) ? deliveryPolicy.deliveryMethods : []; %>
+<% const deliveryLabels = { email: 'Email', phone: 'Phone', in_person: 'In Person' }; %>
+<section class="school-settings-panel card border-0 shadow-sm" id="post-training-survey-delivery-defaults" role="tabpanel" aria-labelledby="settings-tab-post-training-survey-delivery-defaults" tabindex="0" hidden>
+  <header class="school-settings-panel-header card-header px-4 py-3">
+    <div class="d-flex align-items-center gap-3">
+      <span class="school-settings-nav-icon"><i class="bi bi-send" aria-hidden="true"></i></span>
+      <div>
+        <h2 class="h5 fw-bold mb-1">Post Training Survey Delivery Defaults</h2>
+        <p class="small text-muted mb-0">Default delivery methods and attempt limits for new surveys in this organization.</p>
+      </div>
+    </div>
+  </header>
+  <div class="card-body p-4">
+    <p class="small text-muted">
+      These defaults apply when staff create a new post-training survey. Existing surveys keep the delivery settings saved on each record.
+    </p>
+    <form id="postTrainingSurveyDeliveryDefaultsForm" novalidate>
+      <input type="hidden" name="actionStateId" value="<%= typeof actionStateId !== 'undefined' ? actionStateId : '' %>">
+      <input type="hidden" name="deliveryMethodsJson" id="postTrainingSurveyDeliveryDefaultsJson" value="">
+      <div class="table-responsive">
+        <table class="table table-sm align-middle school-settings-table" id="postTrainingSurveyDeliveryDefaultsTable">
+          <thead class="table-light">
+            <tr>
+              <th>Method</th>
+              <th class="text-center" style="width:6rem;">Enabled</th>
+              <th style="min-width:8rem;">Max attempts</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% deliveryRows.forEach((row) => {
+              const channel = String(row.channel || '').trim();
+              const label = deliveryLabels[channel] || channel;
+            %>
+              <tr data-delivery-channel="<%= channel %>">
+                <td class="fw-semibold"><%= label %></td>
+                <td class="text-center">
+                  <input class="form-check-input pts-delivery-default-enabled" type="checkbox" data-channel="<%= channel %>" id="ptsDeliveryDefault_<%= channel %>_enabled" <%= row.enabled !== false ? 'checked' : '' %> <%= canUpdateFlag ? '' : 'disabled' %>>
+                </td>
+                <td>
+                  <input class="form-control form-control-sm pts-delivery-default-attempts" type="number" min="0" max="99" step="1" data-channel="<%= channel %>" id="ptsDeliveryDefault_<%= channel %>_attempts" value="<%= row.maxAttempts %>" <%= canUpdateFlag ? '' : 'disabled' %>>
+                </td>
+              </tr>
+            <% }); %>
+          </tbody>
+        </table>
+      </div>
+      <% if (canUpdateFlag) { %>
+        <div class="d-flex justify-content-end mt-4">
+          <button class="btn btn-primary" type="submit" id="btnSavePostTrainingSurveyDeliveryDefaults" disabled data-no-wait="true">
+            <i class="bi bi-save me-1"></i>Save Delivery Defaults
+          </button>
+        </div>
+      <% } %>
+    </form>
+  </div>
+</section>

@@ -1,0 +1,85 @@
+{
+  "byOrgId": {
+    "ORG_TEST_DELIVERY_1798428065475": {
+      "deliveryMethods": [
+        {
+          "channel": "email",
+          "enabled": true,
+          "maxAttempts": 4,
+          "sortOrder": 0
+        },
+        {
+          "channel": "phone",
+          "enabled": true,
+          "maxAttempts": 2,
+          "sortOrder": 1
+        },
+        {
+          "channel": "in_person",
+          "enabled": false,
+          "maxAttempts": 1,
+          "sortOrder": 2
+        }
+      ],
+      "usesCustomDefaults": true,
+      "audit": {
+        "lastUpdateUser": "TESTER",
+        "lastUpdateDateTime": "2026-12-28T03:21:05.486Z"
+      }
+    },
+    "ORG_TEST_DELIVERY_1798428078262": {
+      "deliveryMethods": [
+        {
+          "channel": "email",
+          "enabled": true,
+          "maxAttempts": 4,
+          "sortOrder": 0
+        },
+        {
+          "channel": "phone",
+          "enabled": true,
+          "maxAttempts": 2,
+          "sortOrder": 1
+        },
+        {
+          "channel": "in_person",
+          "enabled": false,
+          "maxAttempts": 1,
+          "sortOrder": 2
+        }
+      ],
+      "usesCustomDefaults": true,
+      "audit": {
+        "lastUpdateUser": "TESTER",
+        "lastUpdateDateTime": "2026-12-28T03:21:18.268Z"
+      }
+    },
+    "ORG_TEST_DELIVERY_1798428095543": {
+      "deliveryMethods": [
+        {
+          "channel": "email",
+          "enabled": true,
+          "maxAttempts": 4,
+          "sortOrder": 0
+        },
+        {
+          "channel": "phone",
+          "enabled": true,
+          "maxAttempts": 2,
+          "sortOrder": 1
+        },
+        {
+          "channel": "in_person",
+          "enabled": false,
+          "maxAttempts": 1,
+          "sortOrder": 2
+        }
+      ],
+      "usesCustomDefaults": true,
+      "audit": {
+        "lastUpdateUser": "TESTER",
+        "lastUpdateDateTime": "2026-12-28T03:21:35.550Z"
+      }
+    }
+  }
+}

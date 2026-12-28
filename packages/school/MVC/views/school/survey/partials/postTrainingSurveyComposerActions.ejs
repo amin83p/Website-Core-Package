@@ -1,56 +1,67 @@
 <% const _ptsFormContext = (typeof ptsFormContext !== 'undefined') ? ptsFormContext : 'modal'; %>
 <% const _ptsListUrl = (typeof ptsListUrl !== 'undefined') ? ptsListUrl : '/school/post-training-surveys'; %>
 <% if (_ptsFormContext === 'page') { %>
-  <div class="d-flex flex-wrap align-items-center gap-2 mt-4 pt-3 border-top pts-survey-form-actions">
-    <a href="<%= _ptsListUrl %>" class="btn btn-outline-secondary pts-btn-back">Back to list</a>
-    <a class="btn btn-outline-primary d-none" id="ptsOpenSurveyFromForm" target="_blank" rel="noopener noreferrer" data-no-wait="true">
-      <i class="bi bi-ui-checks me-1" aria-hidden="true"></i>Open Survey<span class="visually-hidden"> (opens in a new tab)</span>
-    </a>
-    <button type="button" class="btn btn-outline-primary d-none pts-survey-page-timeline-btn">
-      <i class="bi bi-clock-history me-1" aria-hidden="true"></i> View Timeline
-    </button>
-    <button type="button" class="btn btn-primary d-none" id="ptsComposerAddUpdate">
-      <i class="bi bi-journal-plus me-1" aria-hidden="true"></i> Add Updates/Actions to Survey
-    </button>
-    <button type="button" class="btn btn-outline-secondary d-none" id="ptsMarkSurveyClosed">
-      Mark this survey as Closed
-    </button>
-    <button type="button" class="btn pts-btn-delete ms-auto d-none" id="ptsComposerDelete">
-      <i class="bi bi-trash me-1" aria-hidden="true"></i> Delete
-    </button>
-    <button type="button" class="btn pts-btn-save-draft" id="ptsComposerSaveDraft" disabled>
-      <i class="bi bi-save me-1" aria-hidden="true"></i> Save Draft
-    </button>
-    <button type="button" class="btn pts-btn-save-assign" id="ptsComposerSaveAssign" disabled>
-      <i class="bi bi-check2-circle me-1" aria-hidden="true"></i> Save &amp; Assign
-    </button>
-    <button type="button" class="btn btn-primary pts-btn-save d-none" id="ptsComposerSave" disabled>
-      <i class="bi bi-save me-1" aria-hidden="true"></i> Save
-    </button>
+  <div class="pts-survey-form-actions mt-4 pt-3 border-top">
+    <div class="pts-survey-primary-actions d-flex flex-wrap gap-2 mb-3 justify-content-center justify-content-md-start">
+      <button type="button" class="btn btn-primary d-none" id="ptsComposerAddUpdate">
+        <i class="bi bi-journal-plus me-1" aria-hidden="true"></i> Add Updates/Actions to Survey
+      </button>
+      <a class="btn btn-outline-primary d-none" id="ptsOpenSurveyFromForm" target="_blank" rel="noopener noreferrer" data-no-wait="true">
+        <i class="bi bi-ui-checks me-1" aria-hidden="true"></i>Open Survey<span class="visually-hidden"> (opens in a new tab)</span>
+      </a>
+      <button type="button" class="btn btn-outline-primary d-none pts-survey-page-timeline-btn">
+        <i class="bi bi-clock-history me-1" aria-hidden="true"></i>View Timeline
+      </button>
+    </div>
+    <div class="pts-survey-secondary-actions d-flex flex-wrap align-items-center gap-2">
+      <a href="<%= _ptsListUrl %>" class="btn btn-outline-secondary pts-btn-back">Back to list</a>
+      <button type="button" class="btn btn-outline-secondary d-none" id="ptsMarkSurveyClosed">
+        Mark this survey as Closed
+      </button>
+      <button type="button" class="btn pts-btn-delete ms-auto d-none" id="ptsComposerDelete">
+        <i class="bi bi-trash me-1" aria-hidden="true"></i> Delete
+      </button>
+      <button type="button" class="btn pts-btn-save-draft" id="ptsComposerSaveDraft" disabled>
+        <i class="bi bi-save me-1" aria-hidden="true"></i> Save Draft
+      </button>
+      <button type="button" class="btn pts-btn-save-assign" id="ptsComposerSaveAssign" disabled>
+        <i class="bi bi-check2-circle me-1" aria-hidden="true"></i> Save &amp; Assign
+      </button>
+      <button type="button" class="btn btn-primary pts-btn-save d-none" id="ptsComposerSave" disabled>
+        <i class="bi bi-save me-1" aria-hidden="true"></i> Save
+      </button>
+    </div>
   </div>
 <% } else { %>
-  <div class="modal-footer pts-survey-modal-footer flex-wrap pts-survey-form-actions">
-    <button type="button" class="btn btn-outline-secondary" id="ptsComposerCancel">Cancel</button>
-    <button type="button" class="btn btn-outline-primary d-none pts-survey-page-timeline-btn">
-      <i class="bi bi-clock-history me-1" aria-hidden="true"></i> View Timeline
-    </button>
-    <button type="button" class="btn btn-primary d-none" id="ptsComposerAddUpdate">
-      <i class="bi bi-journal-plus me-1" aria-hidden="true"></i> Add Updates/Actions to Survey
-    </button>
-    <button type="button" class="btn btn-outline-secondary d-none" id="ptsMarkSurveyClosed">
-      Mark this survey as Closed
-    </button>
-    <button type="button" class="btn pts-btn-delete ms-auto d-none" id="ptsComposerDelete">
-      <i class="bi bi-trash me-1" aria-hidden="true"></i> Delete
-    </button>
-    <button type="button" class="btn pts-btn-save-draft" id="ptsComposerSaveDraft" disabled>
-      <i class="bi bi-save me-1" aria-hidden="true"></i> Save Draft
-    </button>
-    <button type="button" class="btn pts-btn-save-assign" id="ptsComposerSaveAssign" disabled>
-      <i class="bi bi-check2-circle me-1" aria-hidden="true"></i> Save &amp; Assign
-    </button>
-    <button type="button" class="btn btn-primary pts-btn-save d-none" id="ptsComposerSave" disabled>
-      <i class="bi bi-save me-1" aria-hidden="true"></i> Save
-    </button>
+  <div class="modal-footer pts-survey-modal-footer flex-column align-items-stretch gap-0 p-0 pts-survey-form-actions">
+    <div class="pts-survey-primary-actions d-flex flex-wrap gap-2 p-3 border-top border-bottom bg-light justify-content-center justify-content-md-end w-100">
+      <button type="button" class="btn btn-primary d-none" id="ptsComposerAddUpdate">
+        <i class="bi bi-journal-plus me-1" aria-hidden="true"></i> Add Updates/Actions to Survey
+      </button>
+      <a class="btn btn-outline-primary d-none" id="ptsOpenSurveyFromForm" target="_blank" rel="noopener noreferrer" data-no-wait="true">
+        <i class="bi bi-ui-checks me-1" aria-hidden="true"></i>Open Survey<span class="visually-hidden"> (opens in a new tab)</span>
+      </a>
+      <button type="button" class="btn btn-outline-primary d-none pts-survey-page-timeline-btn">
+        <i class="bi bi-clock-history me-1" aria-hidden="true"></i>View Timeline
+      </button>
+    </div>
+    <div class="pts-survey-secondary-actions d-flex flex-wrap gap-2 justify-content-between align-items-center p-3 w-100">
+      <button type="button" class="btn btn-outline-secondary" id="ptsComposerCancel">Cancel</button>
+      <button type="button" class="btn btn-outline-secondary d-none" id="ptsMarkSurveyClosed">
+        Mark this survey as Closed
+      </button>
+      <button type="button" class="btn pts-btn-delete ms-auto d-none" id="ptsComposerDelete">
+        <i class="bi bi-trash me-1" aria-hidden="true"></i> Delete
+      </button>
+      <button type="button" class="btn pts-btn-save-draft" id="ptsComposerSaveDraft" disabled>
+        <i class="bi bi-save me-1" aria-hidden="true"></i> Save Draft
+      </button>
+      <button type="button" class="btn pts-btn-save-assign" id="ptsComposerSaveAssign" disabled>
+        <i class="bi bi-check2-circle me-1" aria-hidden="true"></i> Save &amp; Assign
+      </button>
+      <button type="button" class="btn btn-primary pts-btn-save d-none" id="ptsComposerSave" disabled>
+        <i class="bi bi-save me-1" aria-hidden="true"></i> Save
+      </button>
+    </div>
   </div>
 <% } %>

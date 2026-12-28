@@ -57,6 +57,7 @@ const wisdomOfDayPolicyService = require('../../services/school/wisdomOfDayPolic
 const wisdomOfDayAccessService = require('../../services/school/wisdomOfDayAccessService');
 const schoolEmailTemplateRegistry = require('../../services/school/schoolEmailTemplateRegistry');
 const postTrainingSurveyAccessPolicyService = require('../../services/school/postTrainingSurveyAccessPolicyService');
+const postTrainingSurveyDeliveryDefaultsPolicyModel = require('../../models/school/postTrainingSurveyDeliveryDefaultsPolicyModel');
 
 const CONDUCT_LEVEL_CODES = Object.freeze(
   (conductRatingScalePolicyModel.DEFAULT_POLICY?.levels || []).map((row) => String(row.code))
@@ -446,6 +447,7 @@ async function loadSettingsPageData(req) {
     uploadLimitsPolicy,
     schedulingTimePolicy,
     postTrainingSurveyAccessPolicy,
+    postTrainingSurveyDeliveryDefaultsPolicy,
     canUpdate,
     canConfigureWordOfDay,
     canConfigureWisdomOfDay
@@ -467,6 +469,7 @@ async function loadSettingsPageData(req) {
     uploadLimitsPolicyModel.getPolicyForOrg(activeOrgId),
     schedulingTimePolicyModel.getPolicyForOrg(activeOrgId),
     postTrainingSurveyAccessPolicyService.getPolicyForOrg(activeOrgId),
+    postTrainingSurveyDeliveryDefaultsPolicyModel.getPolicyForOrg(activeOrgId),
     userCanUpdateSchoolSettings(req.user, req.ip),
     wordOfDayAccessService.userCanConfigureWordOfDay(req.user, req.ip),
     wisdomOfDayAccessService.userCanConfigureWisdomOfDay(req.user, req.ip)
@@ -590,6 +593,7 @@ async function loadSettingsPageData(req) {
     statutoryHolidaySchemes,
     postTrainingSurveyAccessPolicy,
     postTrainingSurveyAccessFieldCatalog: postTrainingSurveyAccessPolicyService.getFieldCatalog(),
+    postTrainingSurveyDeliveryDefaultsPolicy,
     studentAttendanceReportTemplateLabel: studentAttendanceReportLabels.reportTemplateLabel,
     studentAttendanceReportTemplateCapabilities: studentAttendanceReportLabels.reportTemplateCapabilities,
     studentAttendanceReportOverallLabel: studentAttendanceReportLabels.overallReportTemplateLabel,
@@ -1314,6 +1318,40 @@ async function getPostTrainingSurveyAccessPolicy(req, res) {
   }
 }
 
+async function getPostTrainingSurveyDeliveryDefaultsPolicy(req, res) {
+  try {
+    const activeOrgId = activeOrgIdOrThrow(req.user);
+    const policy = await postTrainingSurveyDeliveryDefaultsPolicyModel.getPolicyForOrg(activeOrgId);
+    return res.json({ status: 'success', policy });
+  } catch (error) {
+    return res.status(Number(error?.statusCode) || 500).json({
+      status: 'error',
+      message: error?.message || 'Failed to load Post Training Survey delivery defaults.'
+    });
+  }
+}
+
+async function savePostTrainingSurveyDeliveryDefaultsPolicy(req, res) {
+  try {
+    const activeOrgId = activeOrgIdOrThrow(req.user);
+    const policy = await postTrainingSurveyDeliveryDefaultsPolicyModel.savePolicyForOrg(
+      activeOrgId,
+      req.body || {},
+      req.user?.id || req.user?.userId || 'system'
+    );
+    return res.json({
+      status: 'success',
+      message: 'Post Training Survey delivery defaults were updated.',
+      policy
+    });
+  } catch (error) {
+    return res.status(Number(error?.statusCode) || 400).json({
+      status: 'error',
+      message: error?.message || 'Failed to save Post Training Survey delivery defaults.'
+    });
+  }
+}
+
 async function savePostTrainingSurveyAccessPolicy(req, res) {
   try {
     const activeOrgId = activeOrgIdOrThrow(req.user);
@@ -1371,6 +1409,8 @@ module.exports = {
   saveSchedulingTimePolicy,
   getPostTrainingSurveyAccessPolicy,
   savePostTrainingSurveyAccessPolicy,
+  getPostTrainingSurveyDeliveryDefaultsPolicy,
+  savePostTrainingSurveyDeliveryDefaultsPolicy,
   saveSessionAccessPolicy,
   previewSessionAccessTestNotification,
   sendSessionAccessTestNotification,

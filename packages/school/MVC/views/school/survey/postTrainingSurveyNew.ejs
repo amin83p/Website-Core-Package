@@ -1,0 +1,57 @@
+<% const surveyRow = survey && typeof survey === 'object' ? survey : {}; %>
+<% const showComposer = typeof showComposerForm !== 'undefined' && showComposerForm === true; %>
+<% const _surveyUpdateReasons = (typeof surveyUpdateReasons !== 'undefined' && Array.isArray(surveyUpdateReasons)) ? surveyUpdateReasons : []; %>
+<% const _notesByOutcome = (typeof notesByOutcome !== 'undefined' && notesByOutcome && typeof notesByOutcome === 'object') ? notesByOutcome : { in_progress: [], completed: [], closed: [] }; %>
+<% const _canManageSurveyUpdateReasons = typeof canManageSurveyUpdateReasons !== 'undefined' && canManageSurveyUpdateReasons === true; %>
+<% const formBootJson = JSON.stringify({
+  survey: surveyRow,
+  surveyUpdateReasons: _surveyUpdateReasons,
+  notesByOutcome: _notesByOutcome,
+  canManageSurveyUpdateReasons: _canManageSurveyUpdateReasons,
+  actionStateId: typeof actionStateId !== 'undefined' ? actionStateId : '',
+  isCreate: true
+}).replace(/</g, '\\u003c'); %>
+
+<%- include('school/survey/partials/postTrainingSurveyModalStyles') %>
+
+<div class="sections-page school-pts-survey-detail-page school-pts-survey-new-page">
+  <%- include('school/partials/schoolRoleFormPageHeader', {
+    isEdit: false,
+    newHeading: 'New Post Training Survey',
+    listUrl: '/school/post-training-surveys',
+    backLabel: 'Back to surveys',
+    headerIcon: 'bi-ui-checks'
+  }) %>
+
+  <% if (!showComposer) { %>
+    <%- include('school/survey/partials/postTrainingSurveyStudentSearchPanel') %>
+  <% } else { %>
+    <div class="form-container wide pts-survey-page-form pts-survey-modal" style="max-width: 1400px;">
+      <div class="mb-3">
+        <span class="pts-status-chip pts-page-status-chip pts-status-chip--draft"><i class="bi bi-pencil-square" aria-hidden="true"></i><span class="pts-page-status-label">Draft</span></span>
+      </div>
+      <%- include('school/survey/partials/postTrainingSurveyComposerFields', { ptsFormContext: 'page', ptsSectionsStartOpen: true }) %>
+      <%- include('school/survey/partials/postTrainingSurveyComposerActions', { ptsFormContext: 'page', ptsListUrl: '/school/post-training-surveys' }) %>
+      <script type="application/json" id="ptsSurveyFormBoot"><%- formBootJson %></script>
+    </div>
+  <% } %>
+</div>
+
+<% if (showComposer) { %>
+  <%- include('school/survey/partials/postTrainingSurveyUpdateModal') %>
+  <%- include('school/attendance/partials/attendanceExcuseReasonPickerModal', {
+    canManageAttendanceExcuseReasons: _canManageSurveyUpdateReasons
+  }) %>
+<% } %>
+
+<script src="/scripts/schoolMessageUi.js"></script>
+<script src="/scripts/schoolModalStack.js"></script>
+<% if (showComposer) { %>
+  <script src="/scripts/attendanceExcuseReasonPickerClient.js"></script>
+  <script src="/scripts/notificationCenterEmailPreviewDevices.js"></script>
+  <script src="/scripts/postTrainingSurveyUpdateModal.js"></script>
+  <script src="/scripts/postTrainingSurveyComposer.js"></script>
+  <script src="/scripts/postTrainingSurveyFormPage.js"></script>
+<% } else { %>
+  <script src="/scripts/postTrainingSurveyNewPage.js"></script>
+<% } %>

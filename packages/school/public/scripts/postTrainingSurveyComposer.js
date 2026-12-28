@@ -252,11 +252,14 @@
     renderComposerFormFields(survey.assigneePersonId || '');
     updateComposerChrome();
     const newId = String(survey.id || state.surveyId || '').trim();
-    if (newId && global.history && typeof global.history.replaceState === 'function') {
-      const path = '/school/post-training-surveys/' + encodeURIComponent(newId);
-      if (global.location.pathname !== path) {
-        global.history.replaceState({}, '', path);
-      }
+    if (!newId) return;
+    const path = '/school/post-training-surveys/' + encodeURIComponent(newId);
+    if (/\/post-training-surveys\/new\/?$/i.test(String(global.location.pathname || ''))) {
+      global.location.assign(path);
+      return;
+    }
+    if (global.history && typeof global.history.replaceState === 'function' && global.location.pathname !== path) {
+      global.history.replaceState({}, '', path);
     }
   }
 
@@ -906,9 +909,13 @@
     }
   }
 
+  function resolveSurveyStatusToken(survey) {
+    return String(survey?.displayStatus || survey?.status || '').toLowerCase();
+  }
+
   function applySurveyToState(survey) {
     state.surveyId = String(survey?.id || '');
-    state.surveyStatus = String(survey?.status || '');
+    state.surveyStatus = resolveSurveyStatusToken(survey);
     state.studentId = String(survey?.studentId || state.studentId || '');
     state.studentName = String(survey?.studentNameSnapshot || state.studentName || '');
     state.enrollments = cloneEnrollments(survey?.enrollments);
@@ -1024,9 +1031,42 @@
     return 'Saving and assigning survey…';
   }
 
+  function includedEnrollmentCount() {
+    readFormIntoState();
+    return state.enrollments.filter((row) => row.included !== false).length;
+  }
+
+  function focusComposerNotesForEnrollmentGap() {
+    const notesSection = document.getElementById('ptsSectionNotesTitle')?.closest('details');
+    if (notesSection && !notesSection.open) notesSection.open = true;
+    const notesEl = document.getElementById('ptsComposerNotes');
+    notesEl?.focus();
+    notesEl?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+
+  async function ensureAssignAllowedWithoutEnrollments() {
+    if (includedEnrollmentCount() > 0) return true;
+    readFormIntoState();
+    if (String(state.notes || '').trim()) return true;
+    const message = 'This student has no class enrollments included on the survey. Add notes describing their class history or other context so the assignee knows how to proceed.';
+    if (messageModalReady()) {
+      await global.showMessageModal({
+        title: 'Notes required',
+        icon: 'warning',
+        message,
+        buttons: [{ text: 'Add notes', class: 'btn-primary' }]
+      });
+    } else {
+      await showToast(message, 'warning');
+    }
+    focusComposerNotesForEnrollmentGap();
+    return false;
+  }
+
   async function saveComposer(saveMode, options) {
     options = options || {};
     if (!state.studentId) throw new Error('Student is required.');
+    if (saveMode === 'assign' && !(await ensureAssignAllowedWithoutEnrollments())) return;
     const loadingToken = beginSurveyOperation(saveOperationLabel(saveMode), saveOperationNote(saveMode));
     try {
       const body = buildSaveBody(saveMode);
@@ -1313,12 +1353,20 @@
     });
   }
 
+  function loadComposerOptionsForOpenSections() {
+    const assigneeSection = document.getElementById('ptsSectionAssigneeTitle')?.closest('details');
+    if (assigneeSection?.open) void loadAssigneeOptions();
+    const swagSection = document.getElementById('ptsSectionSwagTitle')?.closest('details');
+    if (swagSection?.open) void loadSwagOptions();
+  }
+
   async function mountSurveyFormPage(boot) {
     const root = document.getElementById('ptsComposerForm');
     if (!root) return;
     state.inlinePageMode = true;
     const payload = boot && typeof boot === 'object' ? boot : {};
     const survey = payload.survey && typeof payload.survey === 'object' ? payload.survey : {};
+    const isCreate = payload.isCreate === true || !String(survey.id || '').trim();
     applySurveyToState(survey);
     state.surveyUpdateReasons = Array.isArray(payload.surveyUpdateReasons) ? payload.surveyUpdateReasons : [];
     state.notesByOutcome = normalizeNotesByOutcome(payload.notesByOutcome);
@@ -1333,6 +1381,8 @@
       renderComposerFormFields(survey.assigneePersonId || '');
       installSurveyUpdateModalIfNeeded();
       installSurveyReasonPickerIfNeeded();
+      updateComposerChrome();
+      if (isCreate) loadComposerOptionsForOpenSections();
     } catch (err) {
       await showToast(err.message || 'Unable to load survey form.', 'danger');
     }
@@ -1567,7 +1617,10 @@
   global.postTrainingSurveyComposer = {
     openComposerForStudent,
     openComposerForSurvey,
-    submitComposer: (opts) => saveComposer('assign', opts),
+    submitComposer: async (opts) => {
+      if (!(await ensureAssignAllowedWithoutEnrollments())) return;
+      return saveComposer('assign', opts);
+    },
     openViewerStub,
     openPicker: (surveys, studentId, studentName) => {
       persistHubStudentContext(studentId, studentName);

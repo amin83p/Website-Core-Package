@@ -3,6 +3,55 @@
 (function (global) {
   const API_BASE = '/school/post-training-surveys/api';
   const DEVICE_WIDTHS = { desktop: '1200px', tablet: '768px', mobile: '390px' };
+  const EMAIL_RECIPIENT_STORAGE_PREFIX = 'pts-email-recipient::';
+
+  function recipientStorageKey(surveyId) {
+    return EMAIL_RECIPIENT_STORAGE_PREFIX + String(surveyId || '').trim();
+  }
+
+  function loadStoredRecipientEmails(surveyId) {
+    try {
+      const raw = global.sessionStorage?.getItem(recipientStorageKey(surveyId));
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.map((email) => String(email || '').trim()).filter(Boolean) : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveStoredRecipientEmails(surveyId, emails) {
+    try {
+      const list = (Array.isArray(emails) ? emails : []).map((email) => String(email || '').trim()).filter(Boolean);
+      if (!list.length) {
+        global.sessionStorage?.removeItem(recipientStorageKey(surveyId));
+        return;
+      }
+      global.sessionStorage?.setItem(recipientStorageKey(surveyId), JSON.stringify(list));
+    } catch (_) {
+      // Ignore storage errors.
+    }
+  }
+
+  function isValidRecipientEmail(value) {
+    return /^[^\s@,<>]+@[^\s@,<>]+\.[^\s@,<>]+$/.test(String(value || '').trim());
+  }
+
+  function parseRecipientInputValue(value) {
+    return String(value || '')
+      .split(/[;,]/)
+      .map((part) => part.trim())
+      .filter(Boolean);
+  }
+
+  function readRecipientInputEmails() {
+    const input = document.getElementById('ptsSurveyEmailRecipientInput');
+    return parseRecipientInputValue(input?.value);
+  }
+
+  function formatRecipientInput(emails) {
+    return (Array.isArray(emails) ? emails : []).map((email) => String(email || '').trim()).filter(Boolean).join(', ');
+  }
 
   function pad2(n) { return String(n).padStart(2, '0'); }
   function toDatetimeLocalValue(iso) {
@@ -304,17 +353,32 @@
     }
     return output;
   }
+  function applyRecipientEmailsToContext(ctx, emails) {
+    const list = (Array.isArray(emails) ? emails : []).map((email) => String(email || '').trim()).filter(Boolean);
+    ctx.recipientEmails = list;
+    const input = document.getElementById('ptsSurveyEmailRecipientInput');
+    if (input && document.activeElement !== input) {
+      input.value = formatRecipientInput(list);
+    }
+    if (ctx.cfg?.surveyId) saveStoredRecipientEmails(ctx.cfg.surveyId, list);
+    syncPreviewModalSendControls(ctx.cfg?.emailStatus);
+  }
+
   function renderPreviewRecipients(ctx) {
     const picker = document.getElementById('ptsSurveyEmailRecipientPicker');
     const container = document.getElementById('ptsSurveyEmailRecipientOptions');
     const selectAll = document.getElementById('ptsSurveyEmailSelectAll');
+    const recipientInput = document.getElementById('ptsSurveyEmailRecipientInput');
     const options = ctx.preview.recipientOptions || ctx.recipientEmails;
     picker.hidden = options.length < 2 || ctx.preview.previewOnly === true;
+    const stored = ctx.cfg?.surveyId ? loadStoredRecipientEmails(ctx.cfg.surveyId) : [];
+    if (stored.length && !ctx.preview.previewOnly) {
+      ctx.recipientEmails = stored;
+    }
     const updateSelection = () => {
-      setText('ptsSurveyEmailPreviewTo', ctx.recipientEmails.length ? `To: ${ctx.recipientEmails.join(', ')}` : 'Choose a recipient');
       selectAll.checked = options.length > 0 && ctx.recipientEmails.length === options.length;
       selectAll.indeterminate = ctx.recipientEmails.length > 0 && ctx.recipientEmails.length < options.length;
-      syncPreviewModalSendControls(ctx.cfg.emailStatus);
+      syncPreviewModalSendControls(ctx.cfg?.emailStatus);
     };
     const inputs = options.map((email, index) => {
       const wrapper = document.createElement('div');
@@ -333,7 +397,8 @@
       return input;
     });
     const readSelection = () => {
-      ctx.recipientEmails = inputs.filter((input) => input.checked).map((input) => input.value);
+      const selected = inputs.filter((input) => input.checked).map((input) => input.value);
+      applyRecipientEmailsToContext(ctx, selected);
       updateSelection();
     };
     for (const input of inputs) input.addEventListener('change', readSelection);
@@ -342,7 +407,51 @@
       readSelection();
     };
     container.replaceChildren(...inputs.map((input) => input.parentElement));
+    if (recipientInput) {
+      recipientInput.value = formatRecipientInput(ctx.recipientEmails);
+      recipientInput.disabled = Boolean(ctx.busy || ctx.copyWritten || ctx.preview.previewOnly);
+      recipientInput.oninput = () => {
+        applyRecipientEmailsToContext(ctx, readRecipientInputEmails());
+        const typed = readRecipientInputEmails();
+        for (const input of inputs) {
+          input.checked = typed.length === 1 && typed[0].toLowerCase() === String(input.value).toLowerCase();
+        }
+        updateSelection();
+      };
+    }
     updateSelection();
+  }
+
+  function syncPreviewSurveyLink(preview) {
+    const linkInput = document.getElementById('ptsSurveyEmailPreviewLink');
+    const copyBtn = document.getElementById('ptsSurveyEmailCopyLink');
+    const copyGroup = document.getElementById('ptsSurveyEmailLinkCopyGroup');
+    const hint = document.getElementById('ptsSurveyEmailLinkCopyHint');
+    const surveyLink = String(preview?.surveyLink || '').trim();
+    const canCopyLink = preview?.canCopyLink === true && Boolean(surveyLink);
+    if (linkInput) linkInput.value = surveyLink;
+    if (copyGroup) copyGroup.classList.toggle('d-none', !surveyLink);
+    if (copyBtn) copyBtn.disabled = !canCopyLink;
+    if (hint) hint.classList.toggle('d-none', canCopyLink || preview?.previewOnly !== true);
+  }
+
+  async function copyPreviewSurveyLink() {
+    const ctx = getPreviewModalEl()?._ptsSurveyEmailPreviewCtx || {};
+    const preview = ctx.preview || {};
+    const link = String(preview.surveyLink || document.getElementById('ptsSurveyEmailPreviewLink')?.value || '').trim();
+    if (!link || preview.canCopyLink === false) return;
+    const button = document.getElementById('ptsSurveyEmailCopyLink');
+    if (button) button.disabled = true;
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard is not available in this browser.');
+      await navigator.clipboard.writeText(link);
+      if (typeof ctx.cfg?.showToast === 'function') await ctx.cfg.showToast('Survey link copied.', 'success');
+      else await showSurveyMessage('Survey link copied. Paste it into the student’s browser if the email button does not work.', 'success', 'Survey Email');
+    } catch (error) {
+      await showSurveyMessage(error.message || 'Unable to copy the survey link.', 'danger', 'Survey Email');
+    } finally {
+      if (button) button.disabled = preview.canCopyLink === false;
+    }
   }
   async function fillEmailPreview(preview, cfg) {
     const iframe = document.getElementById('ptsSurveyEmailPreviewFrame');
@@ -354,9 +463,10 @@
     }
     const schedule = document.getElementById('ptsSurveyEmailScheduleAt'); if (schedule) schedule.value = preview.sendAtDefaultLocal || toDatetimeLocalValue(Date.now() + 3600000);
     const modal = getPreviewModalEl();
-    const ctx = { cfg, preview, recipientEmails: preview.recipientEmails || (preview.to ? [preview.to] : []) };
+    const ctx = { cfg, preview, recipientEmails: preview.recipientEmails || (preview.to ? [preview.to.split(',')[0].trim()] : []) };
     if (modal) modal._ptsSurveyEmailPreviewCtx = ctx;
     renderPreviewRecipients(ctx);
+    syncPreviewSurveyLink(preview);
     const copy = document.getElementById('ptsSurveyEmailCopyForClient');
     if (copy) copy.disabled = preview.canCopy === false;
     const copyHint = document.getElementById('ptsSurveyEmailCopyHint');
@@ -434,8 +544,17 @@
   async function sendEmail(sendNow) {
     const ctx = getPreviewModalEl()?._ptsSurveyEmailPreviewCtx || {}; const cfg = ctx.cfg || {}; const preview = ctx.preview || {};
     const errorEl = document.getElementById('ptsSurveyEmailPreviewError'); const scheduleInput = document.getElementById('ptsSurveyEmailScheduleAt'); showError(errorEl, '');
-    if (!cfg.surveyId || !preview.draftId || preview.previewOnly || ctx.busy || ctx.copyWritten || !ctx.recipientEmails.length) return;
-    const body = { draftId: preview.draftId, sendNow: sendNow === true, recipientEmails: ctx.recipientEmails };
+    const recipientEmails = readRecipientInputEmails().length
+      ? readRecipientInputEmails()
+      : (ctx.recipientEmails || []);
+    if (!recipientEmails.length || recipientEmails.some((email) => !isValidRecipientEmail(email))) {
+      await showSurveyMessage('Enter a valid recipient email address before sending.', 'warning', 'Survey Email');
+      return;
+    }
+    if (!cfg.surveyId || !preview.draftId || preview.previewOnly || ctx.busy || ctx.copyWritten) return;
+    ctx.recipientEmails = recipientEmails;
+    saveStoredRecipientEmails(cfg.surveyId, recipientEmails);
+    const body = { draftId: preview.draftId, sendNow: sendNow === true, recipientEmails };
     if (!sendNow) { if (!scheduleInput?.value) { await showSurveyMessage('Choose a date and time to schedule this email.', 'warning', 'Schedule Survey Email'); return; } body.sendAtLocal = scheduleInput.value; }
     const noteText = String(document.getElementById('ptsUpdateNotes')?.value || '').trim();
     if (noteText) body.notes = noteText;
@@ -507,6 +626,7 @@
     document.getElementById('ptsSurveyEmailSendNow')?.addEventListener('click', () => void sendEmail(true));
     document.getElementById('ptsSurveyEmailSchedule')?.addEventListener('click', () => void sendEmail(false));
     document.getElementById('ptsSurveyEmailCopyForClient')?.addEventListener('click', () => { void copyEmailPreviewForClient(); });
+    document.getElementById('ptsSurveyEmailCopyLink')?.addEventListener('click', () => { void copyPreviewSurveyLink(); });
     document.querySelectorAll('[data-pts-email-device]').forEach((button) => button.addEventListener('click', () => devicePreview(button.getAttribute('data-pts-email-device'))));
   }
   function installWhenReady() {

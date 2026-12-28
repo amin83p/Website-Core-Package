@@ -8,6 +8,7 @@ const postTrainingSurveyActivityService = require('./postTrainingSurveyActivityS
 const postTrainingSurveyUpdateAccessService = require('./postTrainingSurveyUpdateAccessService');
 const postTrainingSurveyDeleteAccessService = require('./postTrainingSurveyDeleteAccessService');
 const postTrainingSurveyQuestionnaireAccessService = require('./postTrainingSurveyQuestionnaireAccessService');
+const postTrainingSurveyDeliveryDefaultsPolicyModel = require('../../models/school/postTrainingSurveyDeliveryDefaultsPolicyModel');
 const {
   POST_TRAINING_SURVEY_UPDATE_CHANNELS,
   POST_TRAINING_SURVEY_UPDATE_OUTCOMES
@@ -88,6 +89,27 @@ function listSwagImages(row) {
   return url ? [{ url, mimeType: '' }] : [];
 }
 
+function hasPendingSwagCompletion(survey) {
+  if (!survey || typeof survey !== 'object') return false;
+  if (normalizeText(survey.status).toLowerCase() === 'closed') return false;
+  const invite = survey.publicInviteDraft;
+  if (invite && typeof invite === 'object') {
+    const swagIds = Array.isArray(invite.swagItemIds) ? invite.swagItemIds : [];
+    if (invite.pendingResponse && swagIds.length) return true;
+  }
+  const offer = survey.studentResponse?.swagOffer;
+  if (survey.offerSwagAfterCompletion === false || !offer) return false;
+  if (normalizeText(offer.status).toLowerCase() !== 'pending') return false;
+  const itemIds = Array.isArray(offer.itemIds) ? offer.itemIds : [];
+  return itemIds.length > 0 && !normalizeText(offer.selection?.itemId);
+}
+
+function effectiveSurveyStatus(survey) {
+  const raw = normalizeText(survey?.status).toLowerCase();
+  if (raw === 'completed' && hasPendingSwagCompletion(survey)) return 'in_progress';
+  return raw || 'new';
+}
+
 function statusLabel(status) {
   const token = normalizeText(status).toLowerCase();
   if (token === 'draft') return 'Draft';
@@ -143,6 +165,15 @@ function countIncludedEnrollments(enrollments) {
   return (Array.isArray(enrollments) ? enrollments : []).filter((row) => row?.included !== false).length;
 }
 
+const ASSIGN_WITHOUT_ENROLLMENT_NOTES_MESSAGE = 'Add notes describing the student’s class history or context so the assignee can handle this survey without enrollments listed in the app.';
+
+function validateSurveyAssignEnrollmentRules(mode, includedCount, notesText) {
+  if (mode !== 'assign' || includedCount >= 1) return;
+  if (!normalizeText(notesText)) {
+    throw new Error(ASSIGN_WITHOUT_ENROLLMENT_NOTES_MESSAGE);
+  }
+}
+
 function countIncludedInstructors(programs) {
   let count = 0;
   (Array.isArray(programs) ? programs : []).forEach((program) => {
@@ -175,7 +206,7 @@ function resolveSurveyListCapabilities(row, reqUser, readAll = false) {
   const actorPersonId = getActorPersonId(reqUser);
   const { isCreator, isAssignee, isParticipant } = resolveSurveyParticipantRole(row, actorPersonId);
   const canView = Boolean(readAll || isParticipant);
-  const status = normalizeText(row?.status).toLowerCase();
+  const status = effectiveSurveyStatus(row);
   const editable = POST_TRAINING_SURVEY_EDITABLE_STATUSES.includes(status);
   const canManage = readAll || isParticipant;
   const terminalView = ['read', 'completed', 'closed'].includes(status);
@@ -229,10 +260,12 @@ function decorateListRow(row, capabilities = null, reqUser = null, updateAccess 
   const includedEnrollmentCount = countIncludedEnrollments(enrollments) || countIncludedInstructors(programs);
   const notesPreview = normalizeText(row?.notes).slice(0, 120);
   const caps = capabilities && typeof capabilities === 'object' ? capabilities : {};
-  const statusTheme = statusPresentation(row.status);
+  const displayStatus = effectiveSurveyStatus(row);
+  const statusTheme = statusPresentation(displayStatus);
   return {
     ...row,
-    statusLabel: statusLabel(row.status),
+    displayStatus,
+    statusLabel: statusLabel(displayStatus),
     statusChipClass: statusTheme.chipClass,
     statusIconClass: statusTheme.iconClass,
     createdDateTimeLabel: formatSurveyCreatedDateTimeLabel(created, reqUser),
@@ -387,12 +420,23 @@ function parseProgramsFromBody(body = {}) {
   return (Array.isArray(programs) ? programs : []).map(normalizeProgramRow);
 }
 
+function hasDeliveryMethodsInBody(body = {}) {
+  if (Array.isArray(body.deliveryMethods)) return true;
+  const json = parseJsonField(body, 'deliveryMethodsJson', null);
+  return Array.isArray(json);
+}
+
 function parseDeliveryMethodsFromBody(body = {}) {
   const raw = parseJsonField(body, 'deliveryMethods', null);
   if (Array.isArray(raw)) return normalizeDeliveryMethods(raw);
   const json = parseJsonField(body, 'deliveryMethodsJson', null);
   if (Array.isArray(json)) return normalizeDeliveryMethods(json);
   return defaultDeliveryMethods();
+}
+
+async function resolveDeliveryMethodsForSave(orgId, body) {
+  if (hasDeliveryMethodsInBody(body)) return parseDeliveryMethodsFromBody(body);
+  return postTrainingSurveyDeliveryDefaultsPolicyModel.getDeliveryMethodsForOrg(orgId);
 }
 
 function parseEligibleSwagIdsFromBody(body = {}) {
@@ -533,7 +577,7 @@ async function buildSurveyPayload(orgId, body, reqUser, { mode = 'assign', curre
   if (mode === 'assign') {
     const assigneePersonId = toPublicId(body.assigneePersonId);
     if (!assigneePersonId) throw new Error('Select a staff assignee for follow-up.');
-    if (includedCount < 1) throw new Error('Include at least one class enrollment on the survey.');
+    validateSurveyAssignEnrollmentRules(mode, includedCount, body.notes);
   }
 
   const studentName = current ? current.studentNameSnapshot : await resolvePersonDisplayName(reqUser, student.personId, studentId);
@@ -568,7 +612,7 @@ async function buildSurveyPayload(orgId, body, reqUser, { mode = 'assign', curre
     notes: normalizeText(body.notes),
     offerSwagAfterCompletion: offerSwag,
     eligibleSwagIds,
-    deliveryMethods: parseDeliveryMethodsFromBody(body),
+    deliveryMethods: await resolveDeliveryMethodsForSave(orgId, body),
     enrollments
   };
   if (!currentStatus) {
@@ -645,8 +689,21 @@ async function deleteSurvey(surveyId, orgId, reqUser, ipAddress) {
   return current;
 }
 
+async function reconcileCompletedSurveyWithPendingSwag(surveyId, row, reqUser) {
+  if (normalizeText(row?.status).toLowerCase() !== 'completed' || !hasPendingSwagCompletion(row)) {
+    return row;
+  }
+  const userId = String(reqUser?.id || reqUser?.userId || 'SYSTEM');
+  return schoolDataService.updateData('postTrainingSurveys', surveyId, {
+    status: 'in_progress',
+    completedAt: '',
+    audit: { ...row.audit, lastUpdateUser: userId }
+  }, reqUser);
+}
+
 async function getSurveyForEdit(surveyId, orgId, reqUser, ipAddress) {
-  const row = await getSurveyById(surveyId, orgId, reqUser, { enforceParticipantAccess: false, ipAddress });
+  let row = await getSurveyById(surveyId, orgId, reqUser, { enforceParticipantAccess: false, ipAddress });
+  row = await reconcileCompletedSurveyWithPendingSwag(surveyId, row, reqUser);
   const readAll = await userHasReadAll(reqUser, ipAddress);
   await assertSurveyParticipantAccess(row, reqUser, ipAddress, readAll);
   const capabilities = resolveSurveyListCapabilities(row, reqUser, readAll);
@@ -849,6 +906,8 @@ module.exports = {
   POST_TRAINING_SURVEY_DELETABLE_STATUSES,
   statusLabel,
   statusPresentation,
+  hasPendingSwagCompletion,
+  effectiveSurveyStatus,
   deliveryChannelLabel,
   resolveSurveyListCapabilities,
   assertSurveyParticipantAccess,
@@ -874,5 +933,7 @@ module.exports = {
   formatSurveyCreatedDateTimeLabel,
   resolveSaveMode,
   resolveSurveyStatusForSave,
-  assertSaveModeAllowed
+  assertSaveModeAllowed,
+  validateSurveyAssignEnrollmentRules,
+  ASSIGN_WITHOUT_ENROLLMENT_NOTES_MESSAGE
 };

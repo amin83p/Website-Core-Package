@@ -4,7 +4,8 @@ const schoolDataService = require('./schoolDataService');
 const schoolPersonAccessService = require('./schoolPersonAccessService');
 const termRegistrationViewService = require('./termRegistrationViewService');
 const { buildClassEnrollmentRows } = require('./studentAcademicOverviewService');
-const { defaultDeliveryMethods, normalizeEnrollmentRow } = require('../../models/school/schoolPostTrainingSurveyModel');
+const { normalizeEnrollmentRow } = require('../../models/school/schoolPostTrainingSurveyModel');
+const postTrainingSurveyDeliveryDefaultsPolicyModel = require('../../models/school/postTrainingSurveyDeliveryDefaultsPolicyModel');
 const { filterClassEnrollmentsForHubListing } = require('./hubEnrollmentListingVisibilityService');
 const { requireCoreModule } = require('./schoolCoreContracts');
 const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
@@ -67,7 +68,7 @@ async function buildComposerPayload(studentId, reqUser) {
     studentId: normalizedStudentId,
     studentName,
     enrollments,
-    deliveryMethods: defaultDeliveryMethods()
+    deliveryMethods: await postTrainingSurveyDeliveryDefaultsPolicyModel.getDeliveryMethodsForOrg(activeOrgId)
   };
 }
 

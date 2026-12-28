@@ -45,12 +45,38 @@ function resolveBrand() {
   }
 }
 
+function encodeUploadUrlPath(uploadPath = '') {
+  const raw = String(uploadPath || '').trim();
+  if (!raw) return raw;
+  const uploadsMatch = raw.match(/^(\/uploads\/)(.+)$/i);
+  if (!uploadsMatch) return raw;
+  const queryIndex = uploadsMatch[2].indexOf('?');
+  const pathPart = queryIndex >= 0 ? uploadsMatch[2].slice(0, queryIndex) : uploadsMatch[2];
+  const queryPart = queryIndex >= 0 ? uploadsMatch[2].slice(queryIndex) : '';
+  const encodedPath = pathPart.split('/').filter(Boolean).map((segment) => {
+    let decoded = segment;
+    try {
+      decoded = decodeURIComponent(segment);
+    } catch (_) {
+      decoded = segment;
+    }
+    return encodeURIComponent(decoded);
+  }).join('/');
+  return `${uploadsMatch[1]}${encodedPath}${queryPart}`;
+}
+
 function resolveAbsoluteAssetUrl(path = '', baseUrl = '') {
   const token = String(path || '').trim();
   if (!token) return '';
-  if (/^https?:\/\//i.test(token)) return token;
+  if (/^https?:\/\//i.test(token)) {
+    const uploadsMatch = token.match(/^(https?:\/\/[^/]+)(\/uploads\/.+)$/i);
+    if (uploadsMatch) {
+      return `${uploadsMatch[1]}${encodeUploadUrlPath(uploadsMatch[2])}`;
+    }
+    return token;
+  }
   const origin = String(baseUrl || '').trim().replace(/\/$/, '');
-  const relative = token.startsWith('/') ? token : `/${token}`;
+  const relative = encodeUploadUrlPath(token.startsWith('/') ? token : `/${token}`);
   return origin ? `${origin}${relative}` : relative;
 }
 
@@ -261,14 +287,35 @@ function injectEmailPreviewBaseHref(html = '', baseHref = '') {
  * Rewrites upload/logo asset URLs for in-app iframe preview (srcdoc) so images load from the
  * same host the user is browsing, not a mismatched APP_PUBLIC_URL.
  */
+/**
+ * Rewrites relative /uploads/ asset URLs to absolute public URLs for outbound email
+ * (no base64 inlining and no preview query flags).
+ */
+function prepareEmailHtmlForDelivery(html = '', publicOrigin = '') {
+  const origin = String(publicOrigin || '').trim().replace(/\/$/, '');
+  let doc = String(html || '');
+  if (!doc || !origin) return doc;
+  const absoluteUpload = (assetPath) => `${origin}${encodeUploadUrlPath(assetPath)}`;
+  doc = doc.replace(
+    /\bsrc=(["'])(\/uploads\/[^"']+)\1/gi,
+    (_, quote, assetPath) => `src=${quote}${absoluteUpload(assetPath)}${quote}`
+  );
+  doc = doc.replace(
+    /\bsrc=(["'])https?:\/\/[^"']+(\/uploads\/[^"']+)\1/gi,
+    (_, quote, assetPath) => `src=${quote}${absoluteUpload(assetPath)}${quote}`
+  );
+  return doc;
+}
+
 function prepareEmailHtmlForInAppPreview(html = '', previewOrigin = '') {
   const origin = String(previewOrigin || '').trim().replace(/\/$/, '');
   let doc = String(html || '');
   if (!doc || !origin) return doc;
   const previewAssetUrl = (assetPath) => {
-    if (/[?&]preview=1(?:&|$)/i.test(assetPath)) return `${origin}${assetPath}`;
-    const separator = assetPath.includes('?') ? '&' : '?';
-    return `${origin}${assetPath}${separator}preview=1`;
+    const encodedPath = encodeUploadUrlPath(assetPath);
+    if (/[?&]preview=1(?:&|$)/i.test(encodedPath)) return `${origin}${encodedPath}`;
+    const separator = encodedPath.includes('?') ? '&' : '?';
+    return `${origin}${encodedPath}${separator}preview=1`;
   };
   doc = doc.replace(/\bsrc=(["'])(\/uploads\/[^"']+)\1/gi, (_, quote, assetPath) => `src=${quote}${previewAssetUrl(assetPath)}${quote}`);
   doc = doc.replace(/\bsrc=(["'])(\/[^"']+)\1/gi, (_, quote, assetPath) => `src=${quote}${origin}${assetPath}${quote}`);
@@ -288,9 +335,11 @@ module.exports = {
   EMAIL_CONTAINER_WIDTH,
   NC_EMAIL_CLASSES,
   escapeHtml,
+  encodeUploadUrlPath,
   resolveAbsoluteAssetUrl,
   injectEmailPreviewBaseHref,
   prepareEmailHtmlForInAppPreview,
+  prepareEmailHtmlForDelivery,
   buildEmailButton,
   buildBrandedEmailLayout
 };

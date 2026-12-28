@@ -319,6 +319,57 @@ function buildSurveyUpdateActivityEntry(payload, reqUser) {
   });
 }
 
+function buildSurveyInvitationOpenedEntry({ tokenId, at } = {}) {
+  const id = normalizeText(tokenId);
+  if (!id) return null;
+  return normalizeActivityLogEntry({
+    at: normalizeText(at) || new Date().toISOString(),
+    type: 'survey_invitation_opened',
+    actorUserId: 'STUDENT',
+    actorName: 'Student',
+    title: 'Survey link opened',
+    detail: 'Student opened the survey invitation link.',
+    updateChannel: 'email',
+    email: { attemptId: id, status: 'opened' },
+    changes: []
+  });
+}
+
+function buildSurveyStartedEntry({ tokenId, at } = {}) {
+  const id = normalizeText(tokenId);
+  if (!id) return null;
+  return normalizeActivityLogEntry({
+    at: normalizeText(at) || new Date().toISOString(),
+    type: 'survey_started',
+    actorUserId: 'STUDENT',
+    actorName: 'Student',
+    title: 'Survey started',
+    detail: 'Student accessed the survey questionnaire.',
+    updateChannel: 'email',
+    email: { attemptId: id, status: 'started' },
+    changes: []
+  });
+}
+
+function buildSurveyAuthFailedEntry({ tokenId, at, reason, locked } = {}) {
+  const id = normalizeText(tokenId);
+  if (!id) return null;
+  const detail = locked === true
+    ? 'Identity verification failed and the survey link is temporarily locked.'
+    : (normalizeText(reason) || 'Identity verification failed.');
+  return normalizeActivityLogEntry({
+    at: normalizeText(at) || new Date().toISOString(),
+    type: 'survey_auth_failed',
+    actorUserId: 'STUDENT',
+    actorName: 'Student',
+    title: locked === true ? 'Survey access locked' : 'Survey verification failed',
+    detail,
+    updateChannel: 'email',
+    email: { attemptId: id, status: 'auth_failed', error: detail },
+    changes: []
+  });
+}
+
 function buildSurveyEmailActivityEntry(payload, reqUser) {
   const status = normalizeText(payload?.status).toLowerCase() || 'queued';
   const templateName = normalizeText(payload?.templateName) || 'Email template';
@@ -389,6 +440,9 @@ module.exports = {
   buildAssigneeChangedActivityEntry,
   buildSurveyUpdateActivityEntry,
   buildSurveyEmailActivityEntry,
+  buildSurveyInvitationOpenedEntry,
+  buildSurveyStartedEntry,
+  buildSurveyAuthFailedEntry,
   buildSemanticChanges,
   synthesizeLegacyEvents,
   updateChannelLabel

@@ -43,6 +43,8 @@ const schoolDataService = require('../MVC/services/school/schoolDataService');
 const schoolPersonAccessService = require('../MVC/services/school/schoolPersonAccessService');
 const questionnaireAccess = require('../MVC/services/school/postTrainingSurveyQuestionnaireAccessService');
 const surveyDeleteAccess = require('../MVC/services/school/postTrainingSurveyDeleteAccessService');
+const assistedResponseService = require('../MVC/services/school/postTrainingSurveyAssistedResponseService');
+const postTrainingSurveySwagService = require('../MVC/services/school/postTrainingSurveySwagService');
 const surveyServiceSrc = fs.readFileSync(
   path.join(ROOT, 'MVC', 'services', 'school', 'postTrainingSurveyService.js'),
   'utf8'
@@ -214,6 +216,21 @@ test('parseEnrollmentsFromBody reads enrollmentsJson from composer save payload'
   assert.equal(rows.length, 1);
   assert.equal(rows[0].classTitle, 'Algebra');
   assert.equal(rows[0].teacherName, 'Taylor');
+});
+
+test('assign without enrollments requires notes instead of blocking outright', () => {
+  assert.throws(
+    () => surveyService.validateSurveyAssignEnrollmentRules('assign', 0, '   '),
+  );
+  assert.throws(
+    () => surveyService.validateSurveyAssignEnrollmentRules('assign', 0, ''),
+    /notes describing/i
+  );
+  surveyService.validateSurveyAssignEnrollmentRules('assign', 0, 'Student completed training off-system in 2024.');
+  surveyService.validateSurveyAssignEnrollmentRules('assign', 1, '');
+  surveyService.validateSurveyAssignEnrollmentRules('draft', 0, '');
+  assert.match(composerJs, /ensureAssignAllowedWithoutEnrollments/);
+  assert.doesNotMatch(surveyServiceSrc, /Include at least one class enrollment on the survey/);
 });
 
 test('survey service labels delivery channels and modes', () => {
@@ -430,6 +447,38 @@ test('survey list view exposes row actions and student open control', () => {
   assert.match(listJs, /timeline\/load-options/);
   assert.match(listJs, /post-training-surveys\/api/);
   assert.match(listJs, /\/timeline/);
+  assert.match(listView, /href="\/school\/post-training-surveys\/new"/);
+  assert.doesNotMatch(listView, /postTrainingSurveyStudentSearchModal/);
+  assert.doesNotMatch(listView, /postTrainingSurveyComposerModal/);
+  assert.doesNotMatch(listJs, /btnPtsNewSurvey/);
+  assert.match(surveyRoutes, /router\.get\('\/new'/);
+  assert.match(surveyRoutes, /showNewForm/);
+  assert.match(controllerSrc, /exports\.showNewForm/);
+});
+
+test('new survey form page uses inline student search and composer form', () => {
+  const newView = fs.readFileSync(
+    path.join(ROOT, 'MVC', 'views', 'school', 'survey', 'postTrainingSurveyNew.ejs'),
+    'utf8'
+  );
+  const newPageJs = fs.readFileSync(
+    path.join(ROOT, 'public', 'scripts', 'postTrainingSurveyNewPage.js'),
+    'utf8'
+  );
+  assert.match(newView, /postTrainingSurveyStudentSearchPanel/);
+  assert.match(newView, /ptsSectionsStartOpen:\s*true/);
+  assert.match(newView, /ptsSurveyFormBoot/);
+  const newFormHtml = ejs.render(newView, {
+    showComposerForm: true,
+    survey: { id: '', studentId: 'STU1', status: 'draft', canOpen: true, enrollments: [] }
+  }, {
+    filename: path.join(ROOT, 'MVC', 'views', 'school', 'survey', 'postTrainingSurveyNew.ejs'),
+    views: [path.join(ROOT, 'MVC', 'views')]
+  });
+  assert.match(newFormHtml, /<details class="pts-survey-section pts-survey-section--enrollments"[^>]*\bopen\b/);
+  assert.match(newFormHtml, /<details class="pts-survey-section pts-survey-section--assignee"[^>]*\bopen\b/);
+  assert.match(newPageJs, /ptsNewStudentSearchInput/);
+  assert.match(newPageJs, /studentId/);
 });
 
 test('survey status chip styles apply on list page not only inside modals', () => {
@@ -500,6 +549,53 @@ test('Open Survey uses new-tab links and respects the survey status', () => {
   }
   assert.match(updateModalPartial, /<a[^>]*id="ptsOpenAssistedSurvey"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/);
   assert.doesNotMatch(updateModalJs, /global\.open\(|global\.location\.assign\(/);
+});
+
+test('email preview modal exposes editable recipient, survey link copy, and primary action row', () => {
+  assert.match(updateModalPartial, /id="ptsSurveyEmailRecipientInput"/);
+  assert.match(updateModalPartial, /id="ptsSurveyEmailCopyLink"/);
+  assert.match(updateModalPartial, /ptsSurveyEmailLinkNotice/);
+  assert.match(updateModalPartial, /pts-survey-primary-actions/);
+  assert.match(updateModalPartial, /btnPtsViewSurveyTimeline/);
+  assert.match(updateModalJs, /copyPreviewSurveyLink/);
+  assert.match(updateModalJs, /pts-email-recipient::/);
+});
+
+test('survey primary action row separates outreach buttons from save actions', () => {
+  assert.match(composerActions, /pts-survey-primary-actions/);
+  assert.doesNotMatch(composerActions, /pts-survey-primary-actions[\s\S]*btn-lg/);
+  const primaryPos = composerActions.indexOf('pts-survey-primary-actions');
+  const secondaryPos = composerActions.indexOf('pts-survey-secondary-actions');
+  assert.ok(primaryPos >= 0 && secondaryPos > primaryPos);
+  assert.match(surveyFormPage, /pts-survey-primary-actions/);
+});
+
+test('delivery recipient selection accepts custom staff-entered emails', () => {
+  const onFile = ['student@school.test'];
+  assert.deepEqual(
+    surveyEmailDeliveryService.selectRecipientEmails(onFile, ['custom@family.test']),
+    ['custom@family.test']
+  );
+  assert.deepEqual(
+    surveyEmailDeliveryService.selectRecipientEmails(onFile, ['student@school.test']),
+    ['student@school.test']
+  );
+  assert.throws(
+    () => surveyEmailDeliveryService.selectRecipientEmails(onFile, ['bad-address']),
+    (error) => error.statusCode === 400
+  );
+});
+
+test('student survey engagement activity entries and timeline source', () => {
+  const opened = surveyActivityService.buildSurveyInvitationOpenedEntry({ tokenId: 'tok-1' });
+  assert.equal(opened.type, 'survey_invitation_opened');
+  assert.equal(opened.email.attemptId, 'tok-1');
+  const started = surveyActivityService.buildSurveyStartedEntry({ tokenId: 'tok-1' });
+  assert.equal(started.type, 'survey_started');
+  const failed = surveyActivityService.buildSurveyAuthFailedEntry({ tokenId: 'tok-1', locked: true });
+  assert.match(failed.detail, /locked/i);
+  assert.equal(surveyTimelineService.resolveSurveyEventSource({ type: 'survey_auth_failed' }), 'student');
+  assert.ok(surveyTimelineService.SURVEY_TIMELINE_SOURCE_KEYS.includes('student'));
 });
 
 test('survey update modal and detail wiring', () => {
@@ -807,6 +903,112 @@ test('survey update channels and authoritative server rules', () => {
   );
 });
 
+test('staff display student response merges pending swag drafts for summary', async (t) => {
+  const survey = {
+    orgId: 'org-1',
+    eligibleSwagIds: ['shirt'],
+    studentResponse: {
+      submittedAt: '2026-12-27T12:00:00.000Z',
+      answers: [],
+      swagOffer: { status: 'pending', itemIds: ['shirt'] }
+    },
+    publicInviteDraft: {
+      swagDraft: {
+        itemId: 'shirt',
+        sizeId: 'large',
+        colorId: 'navy',
+        savedAt: '2026-12-27T21:00:00.000Z'
+      }
+    }
+  };
+  t.mock.method(postTrainingSurveySwagService, 'listAvailableItems', async () => [{
+    id: 'shirt',
+    name: 'Training shirt',
+    sizes: [{ id: 'large', name: 'Large' }],
+    colors: [{ id: 'navy', name: 'Navy' }]
+  }]);
+  const display = await assistedResponseService.buildStaffDisplayStudentResponse(survey);
+  assert.equal(display.swagOffer.selection.itemName, 'Training shirt');
+  assert.equal(display.swagOffer.selection.sizeName, 'Large');
+});
+
+test('detail composer boot prefers displayStatus over stored completed status', () => {
+  assert.match(composerJs, /displayStatus/);
+  assert.match(composerJs, /resolveSurveyStatusToken/);
+});
+
+test('completed surveys with pending SWAG display as in progress', () => {
+  const surveyService = require('../MVC/services/school/postTrainingSurveyService');
+  const survey = {
+    status: 'completed',
+    offerSwagAfterCompletion: true,
+    studentResponse: {
+      submittedAt: '2026-12-27T12:00:00.000Z',
+      swagOffer: { status: 'pending', itemIds: ['shirt'] }
+    }
+  };
+  assert.equal(surveyService.effectiveSurveyStatus(survey), 'in_progress');
+  assert.equal(surveyService.statusLabel(surveyService.effectiveSurveyStatus(survey)), 'In Progress');
+});
+
+test('questionnaire save resets swag draft to item step before continuing to SWAG', () => {
+  const preserved = assistedResponseService.preserveSwagDraftsAfterQuestionnaireSave({
+    eligibleSwagIds: ['shirt'],
+    assistedSwagDraft: { itemId: 'shirt', showAddressPage: true },
+    publicInviteDraft: {
+      swagDraft: { itemId: 'shirt', showAddressPage: true }
+    }
+  }, ['shirt']);
+  assert.equal(preserved.assistedSwagDraft.showAddressPage, false);
+  assert.equal(preserved.publicInviteDraft.swagDraft.showAddressPage, false);
+});
+
+test('assisted swag draft includes student email swag progress from publicInviteDraft', () => {
+  const survey = {
+    assistedSwagDraft: null,
+    publicInviteDraft: {
+      swagDraft: {
+        itemId: 'shirt',
+        sizeId: 'large',
+        colorId: 'navy',
+        showAddressPage: true,
+        savedAt: '2026-12-27T21:00:00.000Z',
+        deliveryAddress: { line1: '15 Training Avenue', city: 'Metro', state: 'CO', postalCode: '80202', country: 'US' }
+      }
+    }
+  };
+  const draft = assistedResponseService.resolveAssistedSwagDraft(survey);
+  assert.equal(draft.itemId, 'shirt');
+  assert.equal(draft.sizeId, 'large');
+  assert.equal(draft.deliveryAddress.line1, '15 Training Avenue');
+  assert.equal(draft.showAddressPage, true);
+});
+
+test('assisted collect draft includes student email progress from publicInviteDraft', () => {
+  const questionnaire = {
+    version: 3,
+    questions: [
+      { id: 'q1', type: 'text' },
+      { id: 'q2', type: 'text' }
+    ]
+  };
+  const survey = {
+    assistedCollectDraft: null,
+    publicInviteDraft: {
+      savedAt: '2026-12-27T20:00:00.000Z',
+      answers: [
+        { questionId: 'q1', value: 'Student answer', comment: '' },
+        { questionId: 'q2', value: '8', comment: 'Good' }
+      ]
+    }
+  };
+  const answers = assistedResponseService.resolveCollectDraftAnswers(survey, questionnaire);
+  assert.equal(answers.length, 2);
+  assert.equal(answers[0].value, 'Student answer');
+  assert.equal(answers[1].value, '8');
+  assert.equal(answers[1].comment, 'Good');
+});
+
 test('assisted response routes and update modal UX wiring', () => {
   assert.match(surveyRoutes, /assisted-response\/swag/);
   assert.match(surveyRoutes, /assisted-response\/complete/);
@@ -834,6 +1036,17 @@ test('phone_survey timeline source maps to phone', () => {
     'phone'
   );
   assert.match(surveyActivityService.updateChannelLabel('phone_survey'), /phone/i);
+});
+
+test('survey email send uses delivery HTML render without in-app base64 inlining', () => {
+  const deliverySrc = fs.readFileSync(
+    path.join(ROOT, 'MVC', 'services', 'school', 'postTrainingSurveyEmailDeliveryService.js'),
+    'utf8'
+  );
+  assert.match(deliverySrc, /forInAppPreview:\s*false/);
+  assert.match(deliverySrc, /prepareEmailHtmlForDelivery/);
+  assert.match(deliverySrc, /surveyLink/);
+  assert.match(deliverySrc, /recordPublicSurveyEngagement/);
 });
 
 test('survey email recipient resolves the linked person instead of treating student record ID as person ID', () => {

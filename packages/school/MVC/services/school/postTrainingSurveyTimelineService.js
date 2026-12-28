@@ -28,6 +28,7 @@ const SURVEY_TIMELINE_SOURCE_KEYS = Object.freeze([
   'status_changes',
   'assignee',
   'email',
+  'student',
   'phone',
   'meeting'
 ]);
@@ -39,6 +40,7 @@ const SURVEY_TIMELINE_SOURCE_LABELS = Object.freeze({
   status_changes: 'Status changes',
   assignee: 'Assignee changes',
   email: 'Email updates',
+  student: 'Student survey activity',
   phone: 'Phone updates',
   meeting: 'Meeting updates'
 });
@@ -64,6 +66,9 @@ function resolveSurveyEventSource(event) {
     return 'modifications';
   }
   if (type === 'survey_email' || type === 'survey_email_status') return 'email';
+  if (type === 'survey_invitation_opened' || type === 'survey_started' || type === 'survey_auth_failed') {
+    return 'student';
+  }
   if (type === 'survey_response') return 'status_changes';
   if (type === 'updated') {
     const changes = Array.isArray(event?.changes) ? event.changes : [];

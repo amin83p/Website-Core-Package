@@ -1,0 +1,15 @@
+<% const resolvedPtsNewSurveyBaseUrl = (typeof ptsNewSurveyBaseUrl !== 'undefined' && ptsNewSurveyBaseUrl)
+  ? String(ptsNewSurveyBaseUrl).trim()
+  : '/school/post-training-surveys/new'; %>
+<div class="card border-0 shadow-sm mb-4 pts-new-survey-student-panel" id="ptsNewStudentSearchPanel" data-new-survey-base-url="<%= resolvedPtsNewSurveyBaseUrl %>">
+  <div class="card-body p-4">
+    <h2 class="h5 mb-1">Select student</h2>
+    <p class="text-muted small mb-3">Search by name or student ID to start a post-training survey.</p>
+    <label class="form-label fw-semibold small text-muted text-uppercase" style="letter-spacing:0.05em" for="ptsNewStudentSearchInput">Student name or ID</label>
+    <div class="input-group">
+      <span class="input-group-text bg-white border-end-0"><i class="bi bi-search text-muted" aria-hidden="true"></i></span>
+      <input type="search" class="form-control border-start-0 ps-0" id="ptsNewStudentSearchInput" placeholder="Type at least 3 characters…" autocomplete="off" spellcheck="false">
+    </div>
+    <ul class="list-group d-none pts-student-search-results mt-2" id="ptsNewStudentSearchResults"></ul>
+  </div>
+</div>

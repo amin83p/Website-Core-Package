@@ -63,6 +63,14 @@ router.post('/post-training-survey-email-settings',
   requireAccess(SECTIONS.SCHOOL_SETTINGS, OPERATIONS.UPDATE),
   trackActionState(SECTIONS.SCHOOL_SETTINGS, OPERATIONS.UPDATE, settingsMutationActionState),
   ctrl.savePostTrainingSurveyAccessPolicy);
+router.get('/post-training-survey-delivery-defaults',
+  requireAccess(SECTIONS.SCHOOL_SETTINGS, OPERATIONS.READ_ALL),
+  ctrl.getPostTrainingSurveyDeliveryDefaultsPolicy);
+router.post('/post-training-survey-delivery-defaults',
+  requireAccess(SECTIONS.SCHOOL_SETTINGS, OPERATIONS.UPDATE),
+  trackActionState(SECTIONS.SCHOOL_SETTINGS, OPERATIONS.UPDATE, settingsMutationActionState),
+  express.json(),
+  ctrl.savePostTrainingSurveyDeliveryDefaultsPolicy);
 router.get('/email-templates',
   requireAccess(SECTIONS.SCHOOL_SETTINGS, OPERATIONS.READ_ALL),
   emailTemplateCtrl.list);

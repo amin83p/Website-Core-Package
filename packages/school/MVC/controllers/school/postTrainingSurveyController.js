@@ -6,6 +6,7 @@ const postTrainingSurveyUpdateReasonPolicyModel = require('../../models/school/p
 const postTrainingSurveyUpdateReasonPolicyService = require('../../services/school/postTrainingSurveyUpdateReasonPolicyService');
 const postTrainingSurveyUpdateAccessService = require('../../services/school/postTrainingSurveyUpdateAccessService');
 const postTrainingSurveyPlannerService = require('../../services/school/postTrainingSurveyPlannerService');
+const postTrainingSurveyDeliveryDefaultsPolicyModel = require('../../models/school/postTrainingSurveyDeliveryDefaultsPolicyModel');
 const postTrainingSurveyEmailTemplateService = require('../../services/school/postTrainingSurveyEmailTemplateService');
 const postTrainingSurveyEmailDeliveryService = require('../../services/school/postTrainingSurveyEmailDeliveryService');
 const schoolPostTrainingSurveyQuestionnaireModel = require('../../models/school/schoolPostTrainingSurveyQuestionnaireModel');
@@ -116,6 +117,68 @@ exports.listSurveys = async (req, res) => {
   }
 };
 
+function buildNewSurveyComposerShell(plannerPayload) {
+  const payload = plannerPayload && typeof plannerPayload === 'object' ? plannerPayload : {};
+  return {
+    id: '',
+    studentId: payload.studentId,
+    studentNameSnapshot: payload.studentName,
+    enrollments: Array.isArray(payload.enrollments) ? payload.enrollments : [],
+    deliveryMethods: Array.isArray(payload.deliveryMethods) ? payload.deliveryMethods : [],
+    status: 'draft',
+    statusLabel: 'Draft',
+    statusChipClass: 'pts-status-chip--draft',
+    statusIconClass: 'bi-pencil-square',
+    canOpen: true,
+    canDelete: false,
+    canMarkRead: false,
+    canAddSurveyUpdate: false,
+    notes: '',
+    offerSwagAfterCompletion: false,
+    eligibleSwagIds: []
+  };
+}
+
+exports.showNewForm = async (req, res) => {
+  try {
+    const canCreate = await canCreateSurvey(req.user, req.ip);
+    if (!canCreate) {
+      const error = new Error('You do not have permission to create post training surveys.');
+      error.statusCode = 403;
+      throw error;
+    }
+    const orgId = getActiveOrgIdOrThrow(req.user);
+    const studentId = String(req.query.studentId || '').trim();
+    const reasonPolicy = await postTrainingSurveyUpdateReasonPolicyModel.getPolicyForOrg(orgId);
+    const normalizedReasonPolicy = postTrainingSurveyUpdateReasonPolicyService.normalizePolicyFromStored(reasonPolicy);
+    let showComposerForm = false;
+    let survey = null;
+    if (studentId) {
+      const plannerPayload = await postTrainingSurveyPlannerService.buildComposerPayload(studentId, req.user);
+      const deliveryMethods = await postTrainingSurveyDeliveryDefaultsPolicyModel.getDeliveryMethodsForOrg(orgId);
+      survey = buildNewSurveyComposerShell({
+        ...plannerPayload,
+        deliveryMethods: plannerPayload?.deliveryMethods || deliveryMethods
+      });
+      showComposerForm = true;
+    }
+    return res.render('school/survey/postTrainingSurveyNew', {
+      title: 'New Post Training Survey',
+      survey,
+      showComposerForm,
+      user: req.user,
+      includeModal: true,
+      actionStateId: req.actionStateId,
+      surveyUpdateReasons: normalizedReasonPolicy.reasons,
+      notesByOutcome: normalizedReasonPolicy.notesByOutcome,
+      canManageSurveyUpdateReasons: false
+    });
+  } catch (error) {
+    const status = error.statusCode || 400;
+    return res.status(status).render('error', { title: 'Error', message: error.message, user: req.user });
+  }
+};
+
 exports.showDetail = async (req, res) => {
   try {
     const orgId = getActiveOrgIdOrThrow(req.user);
@@ -126,14 +189,20 @@ exports.showDetail = async (req, res) => {
       canCreateSurvey(req.user, req.ip)
     ]);
     const normalizedReasonPolicy = postTrainingSurveyUpdateReasonPolicyService.normalizePolicyFromStored(reasonPolicy);
-    const canManageSwagDelivery = survey.canManageSurveySwagDelivery && Boolean(survey.studentResponse?.swagOffer?.selection);
+    const displayStudentResponse = await postTrainingSurveyAssistedResponseService.buildStaffDisplayStudentResponse(survey);
+    const surveyForSwagImage = displayStudentResponse
+      ? { ...survey, studentResponse: displayStudentResponse }
+      : survey;
+    const canManageSwagDelivery = survey.canManageSurveySwagDelivery
+      && Boolean(displayStudentResponse?.swagOffer?.selection?.itemId);
     const [studentFile, selectedSwagImage] = await Promise.all([
       canManageSwagDelivery ? postTrainingSurveySwagDeliveryService.getStudentFile(survey, req.user, req.ip) : null,
-      postTrainingSurveySwagDeliveryService.getSelectedSwagImage(survey, req.user)
+      postTrainingSurveySwagDeliveryService.getSelectedSwagImage(surveyForSwagImage, req.user)
     ]);
     return res.render('school/survey/postTrainingSurveyDetail', {
       title: 'Post Training Survey',
       survey,
+      displayStudentResponse,
       user: req.user,
       includeModal: true,
       includeModal_Table: true,
@@ -902,7 +971,8 @@ exports.showAssistedSwag = async (req, res) => {
         expired: false,
         overallMark: swag.overallMark,
         assistedMode: mode,
-        assistedSwagDraft: swag.assistedSwagDraft || null
+        assistedSwagDraft: swag.assistedSwagDraft || null,
+        publicSwagDraft: swag.publicSwagDraft || swag.assistedSwagDraft || null
       },
       { swagItems: swag.items, assistedSurveyId: id }
     );

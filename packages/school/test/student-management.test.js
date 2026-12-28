@@ -46,6 +46,14 @@ const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.manifest.js
 test('student management view and client expose workspace', () => {
   assert.match(studentManagementView, /schoolStudentManagementWorkspace/);
   assert.match(studentManagementView, /Student File Management/);
+  assert.match(studentManagementView, /school-student-management-toolbar-row/);
+  assert.match(studentManagementView, /href="\/school\/student-timeline"/);
+  assert.match(studentManagementView, /school-student-management-banner/);
+  assert.doesNotMatch(studentManagementView, /school-student-management-root sections-page/);
+  assert.doesNotMatch(
+    studentManagementView,
+    /school-student-management-banner[\s\S]*href="\/school\/student-timeline"/
+  );
   assert.match(studentManagementView, /schoolStudentManagement\.js/);
   assert.match(studentManagementView, /programRegistrationProgramPicker\.js/);
   assert.match(studentManagementView, /programRegistrationShortcutClient\.js/);

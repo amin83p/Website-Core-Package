@@ -1,4 +1,6 @@
 <% const collapsibleSections = typeof ptsFormContext !== 'undefined' && ptsFormContext === 'page'; %>
+<% const sectionsStartOpen = collapsibleSections && typeof ptsSectionsStartOpen !== 'undefined' && ptsSectionsStartOpen === true; %>
+<% const sectionOpenAttr = sectionsStartOpen ? ' open' : ''; %>
 <% const sectionTag = collapsibleSections ? 'details' : 'section'; %>
 <% const sectionHeadingTag = collapsibleSections ? 'summary' : 'div'; %>
 <div id="ptsComposerLoading" class="d-none pts-survey-loading text-center">
@@ -8,7 +10,7 @@
 <div id="ptsComposerForm" class="d-flex flex-column">
   <div class="pts-student-hero mb-0" id="ptsComposerStudentBanner" role="status" aria-live="polite"></div>
 
-  <<%= sectionTag %> class="pts-survey-section pts-survey-section--enrollments" aria-labelledby="ptsSectionEnrollmentsTitle">
+  <<%= sectionTag %> class="pts-survey-section pts-survey-section--enrollments" aria-labelledby="ptsSectionEnrollmentsTitle"<%= sectionOpenAttr %>>
     <<%= sectionHeadingTag %> class="pts-survey-section-header" id="ptsSectionEnrollmentsTitle">
       <span><i class="bi bi-journal-bookmark pts-section-icon" aria-hidden="true"></i>Class enrollments</span>
     </<%= sectionHeadingTag %>>
@@ -31,7 +33,7 @@
     </div>
   </<%= sectionTag %>>
 
-  <<%= sectionTag %> class="pts-survey-section pts-survey-section--notes" aria-labelledby="ptsSectionNotesTitle">
+  <<%= sectionTag %> class="pts-survey-section pts-survey-section--notes" aria-labelledby="ptsSectionNotesTitle"<%= sectionOpenAttr %>>
     <<%= sectionHeadingTag %> class="pts-survey-section-header" id="ptsSectionNotesTitle">
       <span><i class="bi bi-card-text pts-section-icon" aria-hidden="true"></i>Notes</span>
     </<%= sectionHeadingTag %>>
@@ -41,7 +43,7 @@
     </div>
   </<%= sectionTag %>>
 
-  <<%= sectionTag %> class="pts-survey-section pts-survey-section--delivery" aria-labelledby="ptsSectionDeliveryTitle">
+  <<%= sectionTag %> class="pts-survey-section pts-survey-section--delivery" aria-labelledby="ptsSectionDeliveryTitle"<%= sectionOpenAttr %>>
     <<%= sectionHeadingTag %> class="pts-survey-section-header" id="ptsSectionDeliveryTitle">
       <span><i class="bi bi-send pts-section-icon" aria-hidden="true"></i>Delivery methods</span>
       <span class="pts-section-hint">Reorder, enable, and set attempt limits</span>
@@ -51,7 +53,7 @@
     </div>
   </<%= sectionTag %>>
 
-  <<%= sectionTag %> class="pts-survey-section pts-survey-section--swag" aria-labelledby="ptsSectionSwagTitle">
+  <<%= sectionTag %> class="pts-survey-section pts-survey-section--swag" aria-labelledby="ptsSectionSwagTitle"<%= sectionOpenAttr %>>
     <<%= sectionHeadingTag %> class="pts-survey-section-header" id="ptsSectionSwagTitle">
       <span><i class="bi bi-gift pts-section-icon" aria-hidden="true"></i>Swag after completion</span>
     </<%= sectionHeadingTag %>>
@@ -70,7 +72,7 @@
     </div>
   </<%= sectionTag %>>
 
-  <<%= sectionTag %> class="pts-survey-section pts-survey-section--assignee" aria-labelledby="ptsSectionAssigneeTitle">
+  <<%= sectionTag %> class="pts-survey-section pts-survey-section--assignee" aria-labelledby="ptsSectionAssigneeTitle"<%= sectionOpenAttr %>>
     <<%= sectionHeadingTag %> class="pts-survey-section-header" id="ptsSectionAssigneeTitle">
       <span><i class="bi bi-person-badge pts-section-icon" aria-hidden="true"></i>Staff assignee</span>
     </<%= sectionHeadingTag %>>

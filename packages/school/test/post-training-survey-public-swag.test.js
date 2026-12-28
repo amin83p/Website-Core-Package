@@ -183,7 +183,10 @@ test('SWAG resumes with the original verified invitation and persists just one s
   const first = await delivery.completePublicSurvey('link', verifiedRequest, fixture.payload);
   assert.equal(first.nextUrl.endsWith('/swag'), true);
   await assert.rejects(delivery.completePublicSurvey('link', verifiedRequest, fixture.payload), { statusCode: 409 });
-  assert.equal(fixture.survey().activityLog.length, 0);
+  const engagementOnly = fixture.survey().activityLog.every((entry) => (
+    ['survey_invitation_opened', 'survey_started'].includes(entry.type)
+  ));
+  assert.equal(engagementOnly, true);
   await assert.rejects(delivery.getPublicSwagContext('other', verifiedRequest), { statusCode: 410 });
   assert.equal(await delivery.getPublicSwagContext('link', newSession), null);
   assert.equal((await delivery.getPublicResponseContext('link', newSession)).pendingSwag, true);
@@ -404,9 +407,14 @@ test('email preview and sending use the current Person addresses and one invitat
   t.mock.method(surveyService, 'getSurveyById', async () => fixture.survey());
   t.mock.method(surveyService, 'recordEmailOutreachFromPlatform', async () => {});
   t.mock.method(surveyEmailTemplates, 'getTemplateById', async () => ({ id: 'template', name: 'Invitation' }));
-  t.mock.method(schoolEmailTemplates, 'renderPreviewForInApp', async ({ overrides }) => ({
-    subject: 'Survey', plainText: overrides.SURVEY_LINK, html: overrides.SURVEY_LINK
-  }));
+  const renderEmail = ({ overrides }) => ({
+    subject: 'Survey',
+    plainText: overrides.SURVEY_LINK,
+    html: overrides.SURVEY_LINK,
+    bodyInner: overrides.SURVEY_LINK
+  });
+  t.mock.method(schoolEmailTemplates, 'renderPreviewForInApp', async (options) => renderEmail(options));
+  t.mock.method(schoolEmailTemplates, 'renderPreview', renderEmail);
   t.mock.method(tokens, 'create', async () => prepared);
   t.mock.method(tokens, 'updateById', async () => {});
   t.mock.method(tokens, 'getById', async () => prepared);
@@ -418,7 +426,7 @@ test('email preview and sending use the current Person addresses and one invitat
   assert.deepEqual(preview.recipientOptions, [primary, alternate]);
   assert.deepEqual(preview.recipientEmails, [primary]);
   const send = { ...scope, draftId: prepared.id, sendNow: true };
-  await assert.rejects(delivery.sendPreparedEmail({ ...send, recipientEmails: ['old@example.test'] }), { statusCode: 400 });
+  await assert.rejects(delivery.sendPreparedEmail({ ...send, recipientEmails: ['not-an-email'] }), { statusCode: 400 });
   await assert.rejects(delivery.sendPreparedEmail({ ...send, recipientEmails: [] }), { statusCode: 400 });
   emails = [{ email: alternate }, { email: primary, isPrimary: true }];
   const sent = await delivery.sendPreparedEmail({ ...send, recipientEmails: [primary, alternate] });
@@ -507,6 +515,7 @@ test('admin answer edits use the normal questionnaire, SWAG, delivery address, a
   assert.equal(fixture.survey().studentResponse.swagOffer.status, 'selected');
   t.mock.method(surveyService, 'getSurveyById', async () => fixture.survey());
   t.mock.method(surveyService, 'getSurveyForEdit', async () => fixture.survey());
+  t.mock.method(surveyAccess, 'assertCanAddSurveyUpdate', async () => ({}));
   t.mock.method(questionnaireAccess, 'evaluateSurveySectionAdminAccess', async (user) => user.id === 'admin');
   t.mock.method(surveyAccess, 'evaluateSurveyUpdateAccess', async (user) => ({
     canManageSurveySwagDelivery: user.id === 'admin'
@@ -583,6 +592,7 @@ test('admin answer edits use the normal questionnaire, SWAG, delivery address, a
 
 test('staff resume the shared SWAG page and can use Back to questions', async (t) => {
   const fixture = setup(t);
+  t.mock.method(surveyAccess, 'assertCanAddSurveyUpdate', async () => ({}));
   fixture.patchSurvey({
     status: 'completed',
     completionSource: 'staff_assisted',

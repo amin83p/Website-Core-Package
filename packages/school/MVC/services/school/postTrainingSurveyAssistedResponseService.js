@@ -53,16 +53,143 @@ function actorLabel(reqUser) {
   return text(reqUser?.displayName || reqUser?.name || reqUser?.userName) || 'Staff';
 }
 
+function publicInviteDraftRow(survey) {
+  return survey?.publicInviteDraft && typeof survey.publicInviteDraft === 'object'
+    ? survey.publicInviteDraft
+    : null;
+}
+
+function swagStepResponse(survey) {
+  return survey?.studentResponse || publicInviteDraftRow(survey)?.pendingResponse || null;
+}
+
+function swagStepOverallMark(survey) {
+  const mark = swagStepResponse(survey)?.overallMark;
+  return Number.isFinite(mark) ? mark : null;
+}
+
+function hasPendingPublicInviteSwag(survey) {
+  const draft = publicInviteDraftRow(survey);
+  const status = text(survey?.status).toLowerCase();
+  if (['closed', 'completed'].includes(status)) return false;
+  return Boolean(draft?.pendingResponse && (draft.swagItemIds || []).length);
+}
+
 function canAccessAssistedSwagOffer(survey) {
-  return text(survey?.status).toLowerCase() === 'completed'
-    && survey.offerSwagAfterCompletion !== false
-    && Boolean(survey.studentResponse?.swagOffer);
+  if (survey?.offerSwagAfterCompletion === false) return false;
+  const status = text(survey?.status).toLowerCase();
+  if (status === 'closed') return false;
+  if (hasPendingPublicInviteSwag(survey)) return true;
+  const offer = survey.studentResponse?.swagOffer;
+  if (!offer) return false;
+  if (text(offer.status).toLowerCase() !== 'pending' || offer.selection?.itemId) return false;
+  return status === 'in_progress' || status === 'completed';
 }
 
 function hasPendingAssistedSwag(survey) {
+  if (hasPendingPublicInviteSwag(survey)) return true;
   return canAccessAssistedSwagOffer(survey)
     && !survey.studentResponse.swagOffer.selection?.itemId
     && text(survey.studentResponse.swagOffer.status).toLowerCase() === 'pending';
+}
+
+function resetSwagDraftToItemStep(draft) {
+  if (!draft || !text(draft.itemId)) return draft;
+  return { ...draft, showAddressPage: false };
+}
+
+function preserveSwagDraftsAfterQuestionnaireSave(current, itemIds) {
+  const allowed = new Set(itemIds);
+  let assistedSwagDraft = current.assistedSwagDraft;
+  if (assistedSwagDraft?.itemId) {
+    assistedSwagDraft = allowed.has(assistedSwagDraft.itemId)
+      ? resetSwagDraftToItemStep(assistedSwagDraft)
+      : null;
+  }
+  let publicInviteDraft = publicInviteDraftRow(current);
+  if (publicInviteDraft?.swagDraft?.itemId && allowed.has(publicInviteDraft.swagDraft.itemId)) {
+    publicInviteDraft = {
+      ...publicInviteDraft,
+      swagDraft: resetSwagDraftToItemStep(publicInviteDraft.swagDraft)
+    };
+  }
+  return { assistedSwagDraft, publicInviteDraft };
+}
+
+async function buildStaffDisplayStudentResponse(survey) {
+  const base = survey?.studentResponse || publicInviteDraftRow(survey)?.pendingResponse;
+  if (!base || typeof base !== 'object') return null;
+  let studentResponse = base === survey?.studentResponse
+    ? base
+    : {
+      ...base,
+      submittedAt: text(base.submittedAt) || text(survey.studentResponse?.submittedAt),
+      swagOffer: survey.studentResponse?.swagOffer || base.swagOffer || null
+    };
+  if (studentResponse.swagOffer?.selection?.itemId) return studentResponse;
+  const draft = resolveAssistedSwagDraft(survey);
+  if (!draft?.itemId) return studentResponse;
+  const assigned = Array.isArray(survey.eligibleSwagIds) ? survey.eligibleSwagIds : [];
+  const offerIds = studentResponse.swagOffer?.itemIds || publicInviteDraftRow(survey)?.swagItemIds || assigned;
+  const itemIds = offerIds.filter((id) => assigned.includes(id));
+  const items = await postTrainingSurveySwagService.listAvailableItems(survey.orgId, itemIds);
+  let selection = null;
+  try {
+    selection = postTrainingSurveySwagService.buildSelection(items, {
+      itemId: draft.itemId,
+      sizeId: draft.sizeId,
+      colorId: draft.colorId
+    });
+  } catch (_) {
+    const item = items.find((row) => row.id === draft.itemId);
+    if (item) {
+      selection = {
+        itemId: item.id,
+        itemName: item.name,
+        sizeId: text(draft.sizeId),
+        sizeName: item.sizes.find((row) => row.id === draft.sizeId)?.name || '',
+        colorId: text(draft.colorId),
+        colorName: item.colors.find((row) => row.id === draft.colorId)?.name || ''
+      };
+    }
+  }
+  if (!selection) return studentResponse;
+  const offer = studentResponse.swagOffer || { status: 'pending', itemIds };
+  return {
+    ...studentResponse,
+    swagOffer: {
+      ...offer,
+      selection,
+      deliveryAddress: draft.deliveryAddress || offer.deliveryAddress || null,
+      resolvedAt: text(draft.savedAt) || text(offer.resolvedAt)
+    }
+  };
+}
+
+function resolveAssistedSwagDraft(survey) {
+  const assisted = survey?.assistedSwagDraft;
+  const publicSwag = publicInviteDraftRow(survey)?.swagDraft;
+  let draft = null;
+  if (assisted && publicSwag) {
+    const assistedAt = Date.parse(text(assisted.savedAt)) || 0;
+    const publicAt = Date.parse(text(publicSwag.savedAt)) || 0;
+    draft = publicAt >= assistedAt ? publicSwag : assisted;
+  } else {
+    draft = assisted || publicSwag || null;
+  }
+  if (draft) return draft;
+  const offer = survey.studentResponse?.swagOffer;
+  if (offer?.selection?.itemId) {
+    return {
+      itemId: offer.selection.itemId,
+      sizeId: text(offer.selection.sizeId),
+      colorId: text(offer.selection.colorId),
+      deliveryAddress: offer.deliveryAddress,
+      showAddressPage: false,
+      savedAt: text(offer.resolvedAt)
+    };
+  }
+  return null;
 }
 
 async function assertAssistedAccess(reqUser, survey, mode, ipAddress = '') {
@@ -75,7 +202,9 @@ async function assertAssistedAccess(reqUser, survey, mode, ipAddress = '') {
   }
   if (surveyMode === MODES.ADMIN_EDIT) {
     const canAdmin = await postTrainingSurveyQuestionnaireAccessService.evaluateSurveySectionAdminAccess(reqUser, ipAddress);
-    if (!canAdmin || status !== 'completed') {
+    const adminEditable = status === 'completed'
+      || (status === 'in_progress' && hasPendingAssistedSwag(survey) && survey.studentResponse?.submittedAt);
+    if (!canAdmin || !adminEditable) {
       const error = new Error('Only survey administrators can modify a completed survey response.');
       error.statusCode = 403;
       throw error;
@@ -83,7 +212,7 @@ async function assertAssistedAccess(reqUser, survey, mode, ipAddress = '') {
     return true;
   }
   await postTrainingSurveyUpdateAccessService.assertCanAddSurveyUpdate(reqUser, survey, ipAddress);
-  if (status === 'completed') {
+  if (status === 'completed' && !hasPendingAssistedSwag(survey)) {
     const error = new Error('This survey is already completed. Use admin edit mode to change responses.');
     error.statusCode = 403;
     throw error;
@@ -96,21 +225,22 @@ async function getAssistedResponseContext(surveyId, orgId, reqUser, options = {}
   const focusQuestions = options.focusQuestions === true;
   const survey = await postTrainingSurveyService.getSurveyById(surveyId, orgId, reqUser, { ipAddress: options.ipAddress });
   const status = text(survey.status).toLowerCase();
-  const completed = status === 'completed';
   const expired = status === 'closed';
   const pendingSwag = hasPendingAssistedSwag(survey);
-  const reviewDuringSwag = focusQuestions && completed && pendingSwag;
+  const completed = status === 'completed' && !pendingSwag;
   if (!completed || mode === MODES.ADMIN_EDIT) {
     await assertAssistedAccess(reqUser, survey, mode, options.ipAddress);
   }
   const existingResponse = survey.studentResponse && typeof survey.studentResponse === 'object'
     ? survey.studentResponse
     : null;
-  const allowCompletedQuestionnaire = mode === MODES.ADMIN_EDIT && completed;
+  const reviewDuringSwag = focusQuestions && pendingSwag && Boolean(existingResponse?.submittedAt);
+  const allowCompletedQuestionnaire = mode === MODES.ADMIN_EDIT && Boolean(existingResponse?.submittedAt) && !expired;
   const allowReviewQuestionnaire = reviewDuringSwag;
   const showQuestionnaire = !expired && (
     allowCompletedQuestionnaire
     || allowReviewQuestionnaire
+    || (focusQuestions && pendingSwag)
     || (!completed && !pendingSwag)
   );
   let questionnaire = null;
@@ -120,6 +250,14 @@ async function getAssistedResponseContext(surveyId, orgId, reqUser, options = {}
   }
   const swagOffer = completed ? existingResponse?.swagOffer : null;
   const policy = await postTrainingSurveyAccessPolicyService.getPolicyForOrg(orgId);
+  const draftAnswers = (() => {
+    if (Array.isArray(existingResponse?.answers) && existingResponse.answers.length && (
+      allowReviewQuestionnaire || allowCompletedQuestionnaire
+    )) {
+      return existingResponse.answers;
+    }
+    return resolveCollectDraftAnswers(survey, questionnaire);
+  })();
   return {
     survey: {
       studentName: text(survey.studentNameSnapshot)
@@ -141,15 +279,24 @@ async function getAssistedResponseContext(surveyId, orgId, reqUser, options = {}
     verificationFields: postTrainingSurveyAccessPolicyService.getVerificationFields(policy),
     assistedMode: mode,
     allowReviewQuestionnaire,
-    draftAnswers: (() => {
-      if (Array.isArray(existingResponse?.answers) && existingResponse.answers.length && (
-        allowReviewQuestionnaire || allowCompletedQuestionnaire
-      )) {
-        return existingResponse.answers;
-      }
-      return survey.assistedCollectDraft?.answers || [];
-    })()
+    draftAnswers
   };
+}
+
+function resolveCollectDraftAnswers(survey, questionnaire) {
+  const assisted = survey?.assistedCollectDraft;
+  const invite = survey?.publicInviteDraft;
+  const assistedAnswers = Array.isArray(assisted?.answers) ? assisted.answers : [];
+  const inviteAnswers = Array.isArray(invite?.answers) && invite.answers.length
+    ? invite.answers
+    : (Array.isArray(invite?.pendingResponse?.answers) ? invite.pendingResponse.answers : []);
+  if (!assistedAnswers.length && !inviteAnswers.length) return [];
+  if (!assistedAnswers.length) return normalizePartialAnswers({ answers: inviteAnswers }, questionnaire);
+  if (!inviteAnswers.length) return assistedAnswers;
+  const assistedAt = Date.parse(text(assisted?.savedAt)) || 0;
+  const inviteAt = Date.parse(text(invite?.savedAt)) || 0;
+  const chosen = inviteAt >= assistedAt ? inviteAnswers : assistedAnswers;
+  return normalizePartialAnswers({ answers: chosen }, questionnaire);
 }
 
 function normalizePartialAnswers(body, questionnaire) {
@@ -286,7 +433,10 @@ async function completeAssistedResponse(surveyId, orgId, reqUser, body = {}, opt
       return null;
     }
     if (mode === MODES.ADMIN_EDIT && currentStatus !== 'completed') {
-      return null;
+      const pendingSwagEdit = currentStatus === 'in_progress'
+        && hasPendingAssistedSwag(current)
+        && current.studentResponse?.submittedAt;
+      if (!pendingSwagEdit) return null;
     }
     const itemIds = current.offerSwagAfterCompletion
       ? candidates.map((item) => item.id).filter((id) => (current.eligibleSwagIds || []).includes(id))
@@ -312,13 +462,21 @@ async function completeAssistedResponse(surveyId, orgId, reqUser, body = {}, opt
         changes: []
       })
       : buildStaffCompletionActivityEntry(current, completedAt, reqUser, studentResponse);
+    const preservedSwag = preserveSwagDraftsAfterQuestionnaireSave(current, itemIds);
+    const swagStillPending = Boolean(response.swagOffer && text(response.swagOffer.status) === 'pending'
+      && (response.swagOffer.itemIds || []).length);
+    const nextStatus = swagStillPending ? 'in_progress' : 'completed';
+    const nextCompletedAt = swagStillPending
+      ? ''
+      : (mode === MODES.ADMIN_EDIT ? (current.completedAt || completedAt) : completedAt);
     return {
-      status: 'completed',
-      completedAt: mode === MODES.ADMIN_EDIT ? current.completedAt || completedAt : completedAt,
+      status: nextStatus,
+      completedAt: nextCompletedAt,
       completionSource,
       studentResponse: response,
       assistedCollectDraft: null,
-      assistedSwagDraft: itemIds.includes(current.assistedSwagDraft?.itemId) ? current.assistedSwagDraft : null,
+      assistedSwagDraft: preservedSwag.assistedSwagDraft,
+      publicInviteDraft: preservedSwag.publicInviteDraft ?? current.publicInviteDraft,
       activityLog: postTrainingSurveyActivityService.appendActivityLog(
         current.activityLog,
         activityEntry
@@ -332,13 +490,19 @@ async function completeAssistedResponse(surveyId, orgId, reqUser, body = {}, opt
     throw error;
   }
   const updated = await postTrainingSurveyService.getSurveyForEdit(surveyId, orgId, reqUser, ipAddress);
-  const continueToSwag = saved.offerSwagAfterCompletion
+  const swagEligible = saved.offerSwagAfterCompletion
     && candidates.some((item) => saved.eligibleSwagIds.includes(item.id));
+  const continueToSwag = mode === MODES.ADMIN_EDIT
+    ? swagEligible
+    : hasPendingAssistedSwag(saved);
   if (mode === MODES.COLLECT) {
     const total = (questionnaire.questions || []).length;
+    const swagPending = hasPendingAssistedSwag(saved);
     await recordPhoneSurveyUpdate(surveyId, orgId, reqUser, {
-      outcome: 'completed',
-      notes: `Phone survey completed with student (${studentResponse.answers?.length || total} of ${total} questions).`,
+      outcome: swagPending ? 'in_progress' : 'completed',
+      notes: swagPending
+        ? `Phone survey answers recorded; SWAG step still pending (${studentResponse.answers?.length || total} of ${total} questions).`
+        : `Phone survey completed with student (${studentResponse.answers?.length || total} of ${total} questions).`,
       ipAddress
     });
   }
@@ -353,20 +517,37 @@ async function completeAssistedResponse(surveyId, orgId, reqUser, body = {}, opt
 }
 
 function hasAssistedSwagStep(survey, mode) {
-  return mode === MODES.ADMIN_EDIT
-    ? survey.status === 'completed' && Boolean(survey.studentResponse?.submittedAt)
-    : hasPendingAssistedSwag(survey);
+  if (mode === MODES.ADMIN_EDIT) {
+    const status = text(survey?.status).toLowerCase();
+    if (!(status === 'completed' || status === 'in_progress')) return false;
+    if (!survey.studentResponse?.submittedAt) return false;
+    if (hasPendingAssistedSwag(survey)) return true;
+  } else if (!hasPendingAssistedSwag(survey)) {
+    return false;
+  }
+  if (mode === MODES.ADMIN_EDIT) {
+    const offer = survey.studentResponse?.swagOffer;
+    return survey.offerSwagAfterCompletion !== false && Boolean(offer);
+  }
+  return true;
 }
 
 async function listAssistedSwagItems(survey, mode) {
   const policy = await postTrainingSurveyAccessPolicyService.getPolicyForOrg(survey.orgId);
-  if (!survey.offerSwagAfterCompletion || !postTrainingSurveySwagService.surveyMeetsSwagMinimum(policy, survey.studentResponse)) {
+  const responseForMinimum = swagStepResponse(survey);
+  if (!survey.offerSwagAfterCompletion || !postTrainingSurveySwagService.surveyMeetsSwagMinimum(policy, responseForMinimum)) {
     return [];
   }
   const assigned = survey.eligibleSwagIds || [];
-  const itemIds = mode === MODES.ADMIN_EDIT
-    ? assigned
-    : survey.studentResponse.swagOffer.itemIds.filter((id) => assigned.includes(id));
+  let itemIds = assigned;
+  if (mode !== MODES.ADMIN_EDIT) {
+    if (survey.studentResponse?.swagOffer?.itemIds?.length) {
+      itemIds = survey.studentResponse.swagOffer.itemIds.filter((id) => assigned.includes(id));
+    } else {
+      const draftIds = publicInviteDraftRow(survey)?.swagItemIds || [];
+      itemIds = draftIds.filter((id) => assigned.includes(id));
+    }
+  }
   return postTrainingSurveySwagService.listAvailableItems(survey.orgId, itemIds);
 }
 
@@ -376,14 +557,14 @@ async function getAssistedSwagContext(surveyId, orgId, reqUser, options = {}) {
   if (mode === MODES.ADMIN_EDIT) await assertAssistedAccess(reqUser, survey, mode, options.ipAddress);
   if (!hasAssistedSwagStep(survey, mode)) return null;
   const items = await listAssistedSwagItems(survey, mode);
-  const offer = survey.studentResponse.swagOffer;
-  const draft = survey.assistedSwagDraft || (offer?.selection && {
-    ...offer.selection, deliveryAddress: offer.deliveryAddress, showAddressPage: false
-  });
+  const draft = resolveAssistedSwagDraft(survey);
+  const assistedSwagDraft = items.some((item) => item.id === draft?.itemId) ? draft : null;
+  const overallMark = swagStepOverallMark(survey);
   return {
     items,
-    overallMark: survey.studentResponse.overallMark,
-    assistedSwagDraft: items.some((item) => item.id === draft?.itemId) ? draft : null
+    overallMark,
+    assistedSwagDraft,
+    publicSwagDraft: assistedSwagDraft
   };
 }
 
@@ -432,9 +613,10 @@ async function saveAssistedSwagDraft(surveyId, orgId, reqUser, body = {}, option
     : normalizeDeliveryAddress(body.deliveryAddress, { partial: true });
   if (deliveryAddress === null) throw Object.assign(new Error('Enter a valid delivery address.'), { statusCode: 400 });
   const savedAt = new Date().toISOString();
+  const baselineMark = swagStepOverallMark(survey);
   const saved = await responseRepository.updateResponse(survey.id, orgId, (current) => {
     if (!hasAssistedSwagStep(current, mode) || !current.offerSwagAfterCompletion || !current.eligibleSwagIds.includes(itemId)
-      || current.studentResponse.overallMark !== survey.studentResponse.overallMark) return null;
+      || swagStepOverallMark(current) !== baselineMark) return null;
     return {
       assistedSwagDraft: {
         itemId,
@@ -464,12 +646,14 @@ async function submitAssistedSwag(surveyId, orgId, reqUser, body = {}, options =
   await responseRepository.updateResponse(survey.id, orgId, (current) => {
     if (!hasAssistedSwagStep(current, mode)) return null;
     if (selection && (!current.offerSwagAfterCompletion || !current.eligibleSwagIds.includes(selection.itemId)
-      || current.studentResponse.overallMark !== survey.studentResponse.overallMark)) {
+      || swagStepOverallMark(current) !== swagStepOverallMark(survey))) {
       throw Object.assign(new Error('The selected item is no longer available for this survey.'), { statusCode: 409 });
     }
     const previousOffer = current.studentResponse.swagOffer;
     const resolvedAt = new Date().toISOString();
     return {
+      status: 'completed',
+      completedAt: text(current.completedAt) || resolvedAt,
       studentResponse: {
         ...current.studentResponse,
         swagOffer: !selection && previousOffer?.selection ? previousOffer : {
@@ -482,6 +666,7 @@ async function submitAssistedSwag(surveyId, orgId, reqUser, body = {}, options =
         }
       },
       assistedSwagDraft: null,
+      publicInviteDraft: null,
       audit: { ...current.audit, lastUpdateUser: actorId(reqUser), lastUpdateDateTime: resolvedAt }
     };
   });
@@ -496,6 +681,10 @@ module.exports = {
   canAccessAssistedSwagOffer,
   hasPendingAssistedSwag,
   assertAssistedAccess,
+  resolveCollectDraftAnswers,
+  resolveAssistedSwagDraft,
+  preserveSwagDraftsAfterQuestionnaireSave,
+  buildStaffDisplayStudentResponse,
   getAssistedResponseContext,
   getAssistedResponsePageContext,
   completeAssistedResponse,

@@ -2361,6 +2361,7 @@
         </div>
       </section>
 
+      <%- include('partials/postTrainingSurveyDeliveryDefaultsSettingsPanel', { canUpdate: canUpdateFlag, actionStateId, postTrainingSurveyDeliveryDefaultsPolicy: (typeof postTrainingSurveyDeliveryDefaultsPolicy !== 'undefined' ? postTrainingSurveyDeliveryDefaultsPolicy : {}) }) %>
       <%- include('partials/postTrainingSurveyEmailSettingsPanel', { canUpdate: canUpdateFlag, actionStateId, postTrainingSurveyAccessPolicy: (typeof postTrainingSurveyAccessPolicy !== 'undefined' ? postTrainingSurveyAccessPolicy : {}), postTrainingSurveyAccessFieldCatalog: (typeof postTrainingSurveyAccessFieldCatalog !== 'undefined' ? postTrainingSurveyAccessFieldCatalog : []) }) %>
       <%- include('partials/schoolEmailTemplatesPanel', { canUpdate: canUpdateFlag, actionStateId, schoolEmailTemplateCatalog: (typeof schoolEmailTemplateCatalog !== 'undefined' ? schoolEmailTemplateCatalog : []) }) %>
     </main>
@@ -2445,6 +2446,7 @@
 <script src="/scripts/htmlTemplateEditor.js"></script>
 <script src="/scripts/mediaManagerModal.js"></script>
 <script src="/scripts/schoolSettingsMediaPicker.js"></script>
+<script src="/scripts/postTrainingSurveyDeliveryDefaultsSettings.js"></script>
 <script src="/scripts/postTrainingSurveyEmailSettings.js"></script>
 <script src="/scripts/schoolEmailTemplates.js?v=preview-assets-20261206-2"></script>
 <script src="/scripts/timesheetDisplayComposer.js"></script>

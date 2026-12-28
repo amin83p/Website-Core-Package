@@ -144,14 +144,94 @@ async function resolveRecipient(survey, reqUser) {
   };
 }
 
+function isValidDeliveryEmail(email) {
+  return /^[^\s@,<>]+@[^\s@,<>]+\.[^\s@,<>]+$/.test(text(email));
+}
+
 function selectRecipientEmails(available, requested) {
   if (requested === undefined) return available.slice(0, 1);
-  const accountAddresses = new Map(available.map((email) => [email.toLowerCase(), email]));
-  if (!Array.isArray(requested) || !requested.length
-    || requested.some((email) => !accountAddresses.has(text(email).toLowerCase()))) {
-    throw invitationError('Choose a current email address from the student’s account. Reopen the preview to refresh the list.', 400);
+  if (!Array.isArray(requested) || !requested.length) {
+    throw invitationError('Choose at least one recipient email address.', 400);
   }
-  return [...new Set(requested.map((email) => accountAddresses.get(text(email).toLowerCase())))];
+  const accountAddresses = new Map((Array.isArray(available) ? available : []).map((email) => [email.toLowerCase(), email]));
+  const byLower = new Map();
+  for (const raw of requested) {
+    const normalized = text(raw);
+    if (!isValidDeliveryEmail(normalized)) {
+      throw invitationError('Enter a valid email address for the recipient.', 400);
+    }
+    const key = normalized.toLowerCase();
+    const resolved = accountAddresses.get(key) || normalized;
+    byLower.set(key, resolved);
+  }
+  return [...byLower.values()];
+}
+
+function envelopeEmailPreview(preview, extras = {}) {
+  const surveyLink = text(preview?.context?.SURVEY_LINK);
+  const canCopy = extras.canCopy !== false;
+  const canCopyLink = extras.canCopyLink != null
+    ? Boolean(extras.canCopyLink)
+    : (canCopy && Boolean(surveyLink));
+  return {
+    draftId: text(extras.draftId),
+    previewOnly: extras.previewOnly === true,
+    canCopy,
+    canCopyLink,
+    surveyLink,
+    to: preview.to,
+    recipientOptions: preview.recipientOptions,
+    recipientEmails: preview.recipientEmails,
+    subject: preview.subject,
+    plainText: preview.plainText,
+    html: preview.html,
+    htmlBody: preview.html,
+    bodyInner: preview.bodyInner,
+    expiresAt: preview.expiresAt,
+    timeZone: preview.timeZone,
+    sendAtDefaultLocal: extras.sendAtDefaultLocal,
+    templateId: extras.templateId,
+    templateName: extras.templateName
+  };
+}
+
+const ENGAGEMENT_ONCE_TYPES = new Set(['survey_invitation_opened', 'survey_started']);
+const AUTH_FAIL_DEDUPE_MS = 60 * 1000;
+
+function buildEngagementEntry(kind, payload) {
+  if (kind === 'survey_invitation_opened') {
+    return postTrainingSurveyActivityService.buildSurveyInvitationOpenedEntry(payload);
+  }
+  if (kind === 'survey_started') {
+    return postTrainingSurveyActivityService.buildSurveyStartedEntry(payload);
+  }
+  if (kind === 'survey_auth_failed') {
+    return postTrainingSurveyActivityService.buildSurveyAuthFailedEntry(payload);
+  }
+  return null;
+}
+
+function engagementAlreadyLogged(log, kind, tokenId, atIso) {
+  const id = text(tokenId);
+  if (!id) return true;
+  const atMs = Date.parse(atIso || '') || Date.now();
+  return (Array.isArray(log) ? log : []).some((entry) => {
+    if (text(entry?.type) !== kind || text(entry?.email?.attemptId) !== id) return false;
+    if (ENGAGEMENT_ONCE_TYPES.has(kind)) return true;
+    const entryMs = Date.parse(entry?.at || '');
+    return Number.isFinite(entryMs) && Math.abs(atMs - entryMs) < AUTH_FAIL_DEDUPE_MS;
+  });
+}
+
+async function recordPublicSurveyEngagement(surveyId, orgId, { tokenId, kind, detail, locked } = {}) {
+  const at = new Date().toISOString();
+  const entry = buildEngagementEntry(kind, { tokenId, at, reason: detail, locked });
+  if (!entry) return null;
+  return responseRepository.updateResponse(surveyId, orgId, (current) => {
+    const log = current.activityLog || [];
+    if (engagementAlreadyLogged(log, kind, tokenId, at)) return null;
+    return { activityLog: postTrainingSurveyActivityService.appendActivityLog(log, entry) };
+  });
 }
 
 function resolveRecipientPersonId({ survey = {}, student = {} } = {}) {
@@ -251,7 +331,9 @@ function isLegacyPending(survey) {
 }
 
 function isFinalized(survey) {
-  return !isLegacyPending(survey) && (survey?.status === 'completed' || Boolean(survey?.studentResponse?.submittedAt));
+  if (isLegacyPending(survey)) return false;
+  if (postTrainingSurveyService.hasPendingSwagCompletion(survey)) return false;
+  return survey?.status === 'completed' || Boolean(survey?.studentResponse?.submittedAt);
 }
 
 function canIssueInvitation(survey) {
@@ -330,7 +412,18 @@ async function assertCanSend({ orgId, surveyId, survey }) {
   }
 }
 
-async function buildPreview({ survey, orgId, reqUser, req, template, rawToken, expiresAt, validityDays = DEFAULT_EXPIRY_DAYS, requestedRecipients }) {
+async function buildPreview({
+  survey,
+  orgId,
+  reqUser,
+  req,
+  template,
+  rawToken,
+  expiresAt,
+  validityDays = DEFAULT_EXPIRY_DAYS,
+  requestedRecipients,
+  forInAppPreview = true
+}) {
   const recipient = await resolveRecipient(survey, reqUser);
   const recipientEmails = selectRecipientEmails(recipient.emails, requestedRecipients);
   const timeZone = resolveTimeZone(reqUser);
@@ -340,6 +433,7 @@ async function buildPreview({ survey, orgId, reqUser, req, template, rawToken, e
   // configured public URL may point at a production host while staff are
   // previewing locally, which makes otherwise valid upload URLs appear broken.
   const previewOrigin = resolveRequestOrigin(req) || baseUrl;
+  const schoolEmailTemplateService = require('./schoolEmailTemplateService');
   const context = {
     STUDENT_NAME: recipient.displayName || text(survey.studentNameSnapshot) || text(survey.studentId),
     STUDENT_FIRST_NAME: (recipient.displayName || text(survey.studentNameSnapshot) || 'Student').split(/\s+/)[0],
@@ -351,14 +445,31 @@ async function buildPreview({ survey, orgId, reqUser, req, template, rawToken, e
     ASSIGNEE_NAME: text(survey.assigneeNameSnapshot) || 'Your training team',
     SURVEY_ID: text(survey.id)
   };
-  const preview = await require('./schoolEmailTemplateService').renderPreviewForInApp({
-    serviceKey: template.serviceKey,
-    subsectionKey: template.subsectionKey,
-    input: template,
-    reqUser: { ...(reqUser || {}), baseUrl: previewOrigin, appBaseUrl: previewOrigin },
-    overrides: context,
-    previewOrigin
-  });
+  let preview;
+  if (forInAppPreview) {
+    preview = await schoolEmailTemplateService.renderPreviewForInApp({
+      serviceKey: template.serviceKey,
+      subsectionKey: template.subsectionKey,
+      input: template,
+      reqUser: { ...(reqUser || {}), baseUrl: previewOrigin, appBaseUrl: previewOrigin },
+      overrides: context,
+      previewOrigin
+    });
+  } else {
+    const { prepareEmailHtmlForDelivery } = requireCoreModuleRaw('MVC/utils/brandedEmailLayout');
+    preview = schoolEmailTemplateService.renderPreview({
+      serviceKey: template.serviceKey,
+      subsectionKey: template.subsectionKey,
+      input: template,
+      reqUser: { ...(reqUser || {}), baseUrl, appBaseUrl: baseUrl },
+      overrides: context,
+      previewOrigin: ''
+    });
+    preview = {
+      ...preview,
+      html: prepareEmailHtmlForDelivery(preview.html, baseUrl)
+    };
+  }
   return {
     ...preview,
     to: recipientEmails.join(', '),
@@ -399,24 +510,15 @@ async function prepareEmailPreview({ surveyId, orgId, reqUser, req, templateId }
     expiresAt,
     validityDays: accessPolicy.validityDays
   });
-  return {
+  return envelopeEmailPreview(preview, {
     draftId: '',
     previewOnly: true,
     canCopy: invitation.canCopy,
+    canCopyLink: invitation.canCopy,
     templateId: template.id,
     templateName: template.name,
-    to: preview.to,
-    recipientOptions: preview.recipientOptions,
-    recipientEmails: preview.recipientEmails,
-    subject: preview.subject,
-    plainText: preview.plainText,
-    html: preview.html,
-    htmlBody: preview.html,
-    bodyInner: preview.bodyInner,
-    expiresAt,
-    timeZone: preview.timeZone,
     sendAtDefaultLocal: requireCoreModuleRaw('MVC/utils/scheduleSendAtUtils').defaultSendAtLocalFromNow(preview.timeZone, 60)
-  };
+  });
 }
 
 async function prepareEmail({ surveyId, orgId, reqUser, req, templateId } = {}) {
@@ -449,24 +551,14 @@ async function prepareEmail({ surveyId, orgId, reqUser, req, templateId } = {}) 
     validityDays: accessPolicy.validityDays
   });
   await tokenRepository.updateById(prepared.id, { recipient: preview.to }, { orgId, surveyId });
-  return {
+  return envelopeEmailPreview(preview, {
     draftId: prepared.id,
+    canCopy: true,
+    canCopyLink: true,
     templateId: template.id,
     templateName: template.name,
-    to: preview.to,
-    recipientOptions: preview.recipientOptions,
-    recipientEmails: preview.recipientEmails,
-    subject: preview.subject,
-    plainText: preview.plainText,
-    // Keep both names during the transition. The survey modal consumes `html`,
-    // while older callers and the send pipeline use `htmlBody`.
-    html: preview.html,
-    htmlBody: preview.html,
-    bodyInner: preview.bodyInner,
-    expiresAt,
-    timeZone: preview.timeZone,
     sendAtDefaultLocal: requireCoreModuleRaw('MVC/utils/scheduleSendAtUtils').defaultSendAtLocalFromNow(preview.timeZone, 60)
-  };
+  });
 }
 
 async function appendEmailActivity({ surveyId, orgId, payload, reqUser } = {}) {
@@ -570,7 +662,8 @@ async function sendPreparedEmail({ surveyId, orgId, reqUser, req, draftId, sendN
     rawToken,
     expiresAt,
     validityDays: accessPolicy.validityDays,
-    requestedRecipients: recipientEmails
+    requestedRecipients: recipientEmails,
+    forInAppPreview: false
   });
   const dedupeKey = `pts-email::${text(orgId)}::${text(surveyId)}::${text(prepared.id)}`;
   await tokenRepository.promotePrepared(prepared.id, {
@@ -742,6 +835,14 @@ async function loadPublicSurveyScope(token) {
   const effectiveExpiresAt = accessPolicyService.computeEffectiveExpiry(survey.activePublicInvitation.activatedAt, policy.validityDays);
   const scope = { row, survey, policy, effectiveExpiresAt, organizationContext };
   if (!hasCurrentInvitation(scope)) throw unavailableInvitation();
+  try {
+    await recordPublicSurveyEngagement(row.surveyId, row.orgId, {
+      tokenId: row.id,
+      kind: 'survey_invitation_opened'
+    });
+  } catch (error) {
+    console.error('Unable to record Post Training Survey link open.', error.message);
+  }
   return scope;
 }
 
@@ -876,12 +977,33 @@ async function verifyPublicSurvey({ token, submittedValues = {}, req } = {}) {
     submittedValues
   );
   if (comparison.reason === 'unavailable') {
+    try {
+      await recordPublicSurveyEngagement(scope.row.surveyId, scope.row.orgId, {
+        tokenId: scope.row.id,
+        kind: 'survey_auth_failed',
+        detail: 'Required identity information is unavailable for verification.'
+      });
+    } catch (logError) {
+      console.error('Unable to record Post Training Survey verification failure.', logError.message);
+    }
     const error = new Error('The survey cannot verify your identity because the required information is unavailable.');
     error.statusCode = 422;
     throw error;
   }
   if (!comparison.ok) {
     const failure = await accessPolicyService.recordFailedAttempt(token, sessionId);
+    try {
+      await recordPublicSurveyEngagement(scope.row.surveyId, scope.row.orgId, {
+        tokenId: scope.row.id,
+        kind: 'survey_auth_failed',
+        locked: failure.locked === true,
+        detail: comparison.reason === 'unavailable'
+          ? 'Required identity information is unavailable for verification.'
+          : 'The information provided could not be verified.'
+      });
+    } catch (logError) {
+      console.error('Unable to record Post Training Survey verification failure.', logError.message);
+    }
     const error = new Error(failure.locked
       ? 'Too many unsuccessful verification attempts. Please try again later.'
       : 'The information provided could not be verified.');
@@ -891,6 +1013,14 @@ async function verifyPublicSurvey({ token, submittedValues = {}, req } = {}) {
   }
   await accessPolicyService.clearFailedAttempts(token, sessionId);
   await accessPolicyService.markSessionVerified(req, token);
+  try {
+    await recordPublicSurveyEngagement(scope.row.surveyId, scope.row.orgId, {
+      tokenId: scope.row.id,
+      kind: 'survey_started'
+    });
+  } catch (error) {
+    console.error('Unable to record Post Training Survey start.', error.message);
+  }
   return {
     surveyId: scope.survey.id,
     verified: true,
@@ -1124,6 +1254,16 @@ async function getPublicResponseContext(token, req) {
   const assigneeContact = showAssigneeContact
     ? await resolveAssigneeContact(survey, organizationContext)
     : null;
+  if (verified && questionnaire && !completed) {
+    try {
+      await recordPublicSurveyEngagement(row.surveyId, row.orgId, {
+        tokenId: row.id,
+        kind: 'survey_started'
+      });
+    } catch (error) {
+      console.error('Unable to record Post Training Survey start.', error.message);
+    }
+  }
   return {
     survey: {
       studentName: verified ? text(survey.studentNameSnapshot) : ''
@@ -1168,5 +1308,8 @@ module.exports = {
   savePublicSwagDraft,
   appendEmailActivity,
   buildSurveyLink,
-  resolveRecipientPersonId
+  resolveRecipientPersonId,
+  selectRecipientEmails,
+  isValidDeliveryEmail,
+  recordPublicSurveyEngagement
 };
