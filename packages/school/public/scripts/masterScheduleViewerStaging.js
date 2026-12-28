@@ -439,7 +439,12 @@
             const projectedEnd = form.throughDate;
             let blockedDates = [];
             const startDate = form.startDate || readScheduleStageStartDate();
-            if (form.skipHolidays && window.SessionEnrollmentCalendarModal?.collectHolidayDatesForRange) {
+            if (form.skipHolidays) {
+                if (!window.SessionEnrollmentCalendarModal) await deps.ensureSessionEnrollmentCalendarApi?.();
+                if (!window.SessionEnrollmentCalendarModal?.collectHolidayDatesForRange) {
+                    await deps.uiAlert?.('Holiday dates could not load. Retry before staging.', 'Schedule');
+                    return;
+                }
                 blockedDates = await window.SessionEnrollmentCalendarModal.collectHolidayDatesForRange(
                     startDate,
                     projectedEnd
@@ -1579,6 +1584,7 @@
         } = {}) {
             const classId = scheduleStageClassContext?.classId;
             if (!classId) return false;
+            if (!window.SessionEnrollmentCalendarModal?.open) await deps.ensureSessionEnrollmentCalendarApi?.();
             if (!window.SessionEnrollmentCalendarModal?.open) {
                 if (typeof deps.uiAlert === 'function') deps.uiAlert('Calendar modal is not available on this page.', 'Review staged sessions', { icon: 'warning' });
                 return false;
@@ -2326,7 +2332,12 @@
                         Math.max(2, Math.ceil(count / 2) + 1) * 7 + 14
                     );
                 let blockedDates = [];
-                if (form.skipHolidays && window.SessionEnrollmentCalendarModal?.collectHolidayDatesForRange) {
+                if (form.skipHolidays) {
+                    if (!window.SessionEnrollmentCalendarModal) await deps.ensureSessionEnrollmentCalendarApi?.();
+                    if (!window.SessionEnrollmentCalendarModal?.collectHolidayDatesForRange) {
+                        await deps.uiAlert?.('Holiday dates could not load. Retry before staging.', 'Schedule');
+                        return;
+                    }
                     blockedDates = await window.SessionEnrollmentCalendarModal.collectHolidayDatesForRange(
                         anchorDate,
                         projectedEnd

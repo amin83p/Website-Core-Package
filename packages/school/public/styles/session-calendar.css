@@ -3123,3 +3123,151 @@ button.schedule-session-context-status-chip-toggle.is-picker-open.is-drop-up .sc
   max-height: min(70vh, 36rem);
   overflow-y: auto;
 }
+
+/* Shared calendar surfaces, including the rolling enrollment calendar. */
+:root {
+  --calendar-line: #dce5eb;
+  --calendar-ink: #182c3d;
+  --calendar-accent: #006a61;
+  --calendar-hover: #e5f5f0;
+  --calendar-shadow: 0 10px 32px #1b33461c, 0 2px 6px #1b334608;
+}
+.session-cal-week-stack .session-cal-week-label,
+.session-cal-week-stack .session-cal-day-header-row,
+.session-cal-week-stack .session-cal-week-column-header {
+  background: #f8fafb;
+  color: var(--calendar-ink);
+  border-color: var(--calendar-line);
+  box-shadow: none;
+}
+.session-cal-week-stack .session-cal-week-label-primary { color: var(--calendar-accent); }
+.session-cal-week-stack .session-cal-day-header .badge.bg-primary { background: #e4f2ef !important; color: #075b53; }
+.session-cal-week-stack .session-cal-day-header-weekday { letter-spacing: .04em; font-weight: 600; }
+.session-cal-week-stack .session-cal-day-header-date { font-size: .8rem; }
+.session-cal-week-stack .session-cal-day-cell:not(.is-weekend,.is-holiday,.is-out-of-range) { background-color: #fff; }
+.session-cal-week-stack .session-cal-hour-grid-line { border-color: #e4ebef; }
+.session-cal-positioned-session { container-type: inline-size; }
+.session-cal-positioned-session :is(.event-block,.vertical-event-block):not(.is-session-selected,.is-schedule-draft) {
+  box-shadow: none;
+  border-radius: .38rem;
+  border-left-width: 3px;
+  background-image: none;
+}
+.session-cal-positioned-session :is(.event-block,.vertical-event-block):hover {
+  outline: 1px solid currentColor;
+  outline-offset: -1px;
+}
+.session-cal-positioned-session :is(.schedule-event-title,.event-meta,.schedule-event-time) { color: inherit; }
+.session-cal-positioned-session .schedule-event-title { font-weight: 650; line-height: 1.25; }
+.session-cal-positioned-session .schedule-status-chip {
+  box-shadow: none;
+  font-weight: 550;
+  border: 0;
+  padding-inline: .25rem;
+}
+@container (max-width: 135px) {
+  .session-cal-positioned-session .schedule-status-chip-label { display: none; }
+  .session-cal-positioned-session .schedule-status-chip { min-width: 1rem; padding: 0; }
+  .session-cal-positioned-session .schedule-event-title { font-size: .73rem; overflow-wrap: anywhere; }
+}
+@container (max-width: 76px) {
+  .session-cal-positioned-session .schedule-status-chip { right: 2px; }
+  .session-cal-positioned-session .schedule-event-title { font-size: .69rem; }
+}
+.cal-session-chip.is-conflict { outline: 2px solid #be394c; outline-offset: -2px; }
+:is(.schedule-session-context-menu,.session-enrollment-context-menu,
+  .schedule-session-context-status-picker,.schedule-day-size-popover,
+  .schedule-time-range-popover,.schedule-staged-padding-popover,
+  .schedule-active-class-popover,.schedule-person-chip-color-popover,.schedule-date-range-menu):not(.d-none) {
+  background: white;
+  color: var(--calendar-ink);
+  border: 1px solid var(--calendar-line);
+  border-radius: .8rem;
+  box-shadow: var(--calendar-shadow);
+  max-width: calc(100vw - 1.5rem);
+}
+.schedule-session-context-menu .schedule-session-context-menu-header {
+  background: white;
+  border-bottom: 1px solid var(--calendar-line);
+  padding: .8rem 1rem;
+}
+:is(.schedule-session-context-menu,.session-enrollment-context-menu,.schedule-date-range-menu)
+:is(.schedule-session-context-action,.schedule-session-context-status-picker-item,.dropdown-item,[role=menuitem]) {
+  border-radius: .5rem;
+  font-size: .875rem;
+  font-weight: 500;
+  box-shadow: none;
+}
+:is(.schedule-session-context-menu,.session-enrollment-context-menu,.schedule-date-range-menu)
+:is(.schedule-session-context-action,.schedule-session-context-status-picker-item,.dropdown-item,[role=menuitem]):is(:hover,:focus-visible) {
+  background: var(--calendar-hover);
+  color: var(--calendar-accent);
+}
+html.schedule-master-schedule-page .modal-content,
+.session-enrollment-stage-overlay .session-enrollment-stage-panel,
+#sessionEnrollmentCalendarModal .modal-content {
+  color: var(--calendar-ink);
+  border: 1px solid var(--calendar-line);
+  border-radius: 1rem;
+  box-shadow: var(--calendar-shadow) !important;
+  background: #fff;
+}
+.schedule-master-schedule-page .modal .modal-header,
+.session-enrollment-stage-panel .card-header,
+#sessionEnrollmentCalendarModal .modal-header {
+  background: #fff !important;
+  color: var(--calendar-ink) !important;
+  padding: 1rem 1.25rem !important;
+  border-bottom: 1px solid var(--calendar-line) !important;
+  border-radius: 1rem 1rem 0 0;
+}
+.schedule-master-schedule-page .modal .modal-title,
+.session-enrollment-stage-panel .card-header h6 {
+  font-weight: 650;
+  font-size: 1.1rem;
+  letter-spacing: -.015em;
+  color: inherit;
+}
+.schedule-master-schedule-page .modal .modal-header .btn-close { filter: none; }
+.schedule-master-schedule-page .modal .modal-footer,
+.session-enrollment-stage-panel .card-footer,
+#sessionEnrollmentCalendarModal .modal-footer {
+  border-top: 1px solid var(--calendar-line);
+  border-radius: 0 0 1rem 1rem;
+  background: #fff;
+  padding: .7rem 1rem;
+}
+.schedule-master-schedule-page .modal :is(.btn,.form-control,.form-select), .session-enrollment-stage-panel .btn {
+  border-radius: .5rem;
+  box-shadow: none;
+}
+.schedule-master-schedule-page .modal .modal-footer .btn-primary,
+.session-enrollment-stage-panel .card-footer .btn-primary {
+  background-color: var(--calendar-accent) !important;
+  border-color: var(--calendar-accent) !important;
+  color: white;
+}
+.schedule-master-schedule-page .modal .modal-footer .btn-primary:hover { background-color: #004f49 !important; }
+@media (pointer: coarse) {
+  :is(.schedule-session-context-menu,.session-enrollment-context-menu,.schedule-date-range-menu)
+  :is(.schedule-session-context-action,.schedule-session-context-status-picker-item,.dropdown-item,[role=menuitem]) { min-height: 44px; }
+}
+
+.session-cal-week-stack { --session-cal-day-divider: 1px solid #dbe4eb; }
+.session-cal-positioned-session .vertical-event-block:not(.is-schedule-overlap-lane) {
+    padding: 1.65rem .35rem .18rem;
+    gap: .12rem;
+    border-bottom: 0;
+}
+.session-cal-positioned-session .vertical-event-block .schedule-event-title { margin-bottom: 0; }
+.session-cal-positioned-session .vertical-event-block .schedule-event-time {
+    padding: 0;
+    background: transparent;
+    border: 0;
+    font-weight: 550;
+    font-size: .68rem;
+    letter-spacing: -.015em;
+}
+@container (max-width: 92px) {
+    .session-cal-positioned-session .vertical-event-block .schedule-event-time { font-size: .6rem; gap: 0; }
+}

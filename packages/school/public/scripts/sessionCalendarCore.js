@@ -182,8 +182,9 @@
     const start = normalizeDateOnly(startDate);
     const end = normalizeDateOnly(endDate);
     if (!start || !end || end < start) return 0;
-    const a = new Date(`${start}T12:00:00`);
-    const b = new Date(`${end}T12:00:00`);
+    // Compare calendar dates in UTC so DST cannot shorten a week by a day.
+    const a = new Date(start + 'T00:00:00Z');
+    const b = new Date(end + 'T00:00:00Z');
     if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime())) return 0;
     return Math.floor((b.getTime() - a.getTime()) / 86400000) + 1;
   }

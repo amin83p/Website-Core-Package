@@ -8,6 +8,16 @@ const { resolveJsonEntityCreateId } = require('../../services/school/schoolJsonE
 
 const dataPath = path.join(resolveCoreRoot(), 'data/school/sessionStatuses.json');
 
+const WORK_COLOR_LABELS = Object.freeze({
+  pending_completion: 'Pending completion', completed: 'Completed',
+  pending_attendance: 'Pending attendance', attended: 'Attended', absent: 'Absent', excused: 'Excused'
+});
+
+function normalizeWorkColors(value) {
+  const values = new Set([].concat(value || []));
+  return Object.keys(WORK_COLOR_LABELS).filter(code => values.has(code));
+}
+
 const DEFAULT_SESSION_STATUS_TEMPLATES = Object.freeze([
   Object.freeze({
     code: 'scheduled',
@@ -243,6 +253,7 @@ function normalizeStoredStatus(row) {
     sortOrder: cleanNumber(row?.sortOrder, { min: 0, max: 9999, defaultValue: 100 }),
     accessType: cleanAccessType(row?.accessType, { defaultValue: 'users' }),
     classCapacity: cleanClassCapacity(row?.classCapacity, { defaultValue: 'both' }),
+    workColorFor: normalizeWorkColors(row?.workColorFor),
     colorBg: cleanColor(row?.colorBg, '#E2E3E5'),
     colorText: cleanColor(row?.colorText, '#41464B'),
     colorBorder: cleanColor(row?.colorBorder, '#C6C8CA'),
@@ -285,6 +296,7 @@ function sanitizeInput(input, { isUpdate = false } = {}) {
     sortOrder: cleanNumber(input.sortOrder, { min: 0, max: 9999, defaultValue: 100 }),
     accessType: cleanAccessType(input.accessType, { defaultValue: 'users' }),
     classCapacity: cleanClassCapacity(input.classCapacity, { defaultValue: 'both' }),
+    workColorFor: normalizeWorkColors(input.workColorFor),
     colorBg: cleanColor(input.colorBg, '#E2E3E5'),
     colorText: cleanColor(input.colorText, '#41464B'),
     colorBorder: cleanColor(input.colorBorder, '#C6C8CA')
@@ -300,6 +312,9 @@ function sanitizeInput(input, { isUpdate = false } = {}) {
 function assertUniqueCode(rows, candidate, { excludeId = null } = {}) {
   const candidateOrg = String(candidate.orgId || '');
   const candidateCode = normalizeCode(candidate.code);
+  const conflict = rows.find(row => String(row.orgId) === candidateOrg && String(row.id) !== String(excludeId)
+    && normalizeWorkColors(row.workColorFor).some(code => candidate.workColorFor.includes(code)));
+  if (conflict) throw new Error('A work color is already assigned to ' + conflict.label + '. Remove that mapping first.');
   const duplicate = (rows || []).some((row) => {
     if (excludeId && String(row.id) === String(excludeId)) return false;
     return String(row.orgId || '') === candidateOrg && normalizeCode(row.code) === candidateCode;
@@ -424,6 +439,7 @@ async function deleteSessionStatus(id) {
 }
 
 module.exports = {
+  WORK_COLOR_LABELS, normalizeWorkColors,
   getAllSessionStatuses,
   getSessionStatusById,
   addSessionStatus,

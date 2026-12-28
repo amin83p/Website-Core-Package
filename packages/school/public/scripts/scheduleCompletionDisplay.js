@@ -81,7 +81,7 @@
     return [
       `background-color:${palette.bg}`,
       `color:${palette.text}`,
-      `border-left-color:${palette.border}`
+      `border-color:${palette.border}`
     ].join(';');
   }
 
@@ -99,6 +99,18 @@
     };
   }
 
+  // Color mappings are presentation only. Never substitute another status's completion rules.
+  function workStatusColors(status, statusMetaMap) {
+    const map = toStatusMap(statusMetaMap);
+    const code = normalizeStatusCode(status);
+    const source = map.get(code) || Array.from(map.values()).find(row => row.workColorFor?.includes(code));
+    return {
+      colorBg: source?.colorBg || '#eef2f5',
+      colorText: source?.colorText || '#34495b',
+      colorBorder: source?.colorBorder || '#aab8c5'
+    };
+  }
+
   function resolveScheduleCompletionScan(event, statusMetaMap) {
     const statusMap = toStatusMap(statusMetaMap);
     if (isLeaveEvent(event)) {
@@ -113,26 +125,27 @@
 
     if (String(event?.eventType || '') === 'school_activity') {
       const scan = event?.completionScan && typeof event.completionScan === 'object' ? event.completionScan : null;
-      const isComplete = scan?.isComplete === true;
       const evaluationType = normalizeStatusCode(event?.evaluationType);
       const attendanceStatus = normalizeStatusCode(event?.status);
-      const attendancePalettes = {
-        attended: DEFAULT_COMPLETE,
-        absent: { bg: '#f8d7da', text: '#842029', border: '#f1aeb5' },
-        excused: { bg: '#cff4fc', text: '#055160', border: '#9eeaf9' }
-      };
+      const isComplete = typeof scan?.isComplete === 'boolean' ? scan.isComplete
+        : evaluationType === 'completion' && normalizeStatusCode(event?.status || event?.completionStatus) === 'completed';
+      const code = evaluationType === 'completion'
+        ? (isComplete ? 'completed' : 'pending_completion')
+        : (attendanceStatus || 'pending_attendance');
+      const palette = workStatusColors(code, statusMap);
+      const colors = { bg: palette.colorBg, text: palette.colorText, border: palette.colorBorder };
       const attendanceIcons = {
         attended: 'bi-check-circle-fill text-success',
         absent: 'bi-x-circle-fill text-danger',
         excused: 'bi-envelope-paper-fill text-info'
       };
-      if (evaluationType !== 'completion' && attendancePalettes[attendanceStatus]) {
+      if (evaluationType !== 'completion' && attendanceIcons[attendanceStatus]) {
         const scanLabel = scan?.scanLabel || event?.statusLabel || attendanceStatus.charAt(0).toUpperCase() + attendanceStatus.slice(1);
         return buildScanResult({
           state: 'completed',
           isComplete: true,
           scanLabel,
-          colors: attendancePalettes[attendanceStatus],
+          colors,
           iconClass: attendanceIcons[attendanceStatus]
         });
       }
@@ -140,7 +153,7 @@
         state: isComplete ? 'completed' : 'pending',
         isComplete,
         scanLabel: scan?.scanLabel || event?.statusLabel || (isComplete ? 'Completed' : 'Pending completion'),
-        colors: isComplete ? DEFAULT_COMPLETE : DEFAULT_PENDING
+        colors
       });
     }
 
@@ -242,6 +255,7 @@
   }
 
   global.ScheduleCompletionDisplay = {
+    workStatusColors,
     resolveScheduleCompletionScan,
     buildScheduleRowClasses,
     buildScheduleBlockClasses,

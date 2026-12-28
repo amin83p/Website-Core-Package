@@ -101,6 +101,9 @@
   <% if (typeof includeModal !== 'undefined' && includeModal) { %>
     <link rel="stylesheet" href="<%= typeof staticAssetUrl === 'function' ? staticAssetUrl('/styles/modal.css') : '/styles/modal.css' %>">
   <% } %>
+  <% if (typeof postModalCss !== 'undefined' && Array.isArray(postModalCss)) { for (const url of postModalCss) { %>
+    <link rel="stylesheet" href="<%= typeof staticAssetUrl === 'function' ? staticAssetUrl(url) : url %>">
+  <% } } %>
 
   <% if ((typeof pagination !== 'undefined' && pagination) || (typeof tableName !== 'undefined' && tableName)) { %>
     <link rel="stylesheet" href="<%= typeof staticAssetUrl === 'function' ? staticAssetUrl('/styles/pagination.css') : '/styles/pagination.css' %>">
@@ -140,9 +143,10 @@
   <% } %>
   <% if (typeof includeModal_StudentImport !== 'undefined' && includeModal_StudentImport!== null && includeModal_StudentImport) { %>
     <%- include('../../packages/school/MVC/views/school/student/modal_StudentImport') %>
-    <%- include('../partials/modal_GenericPicker') %>
   <% } %>
-  <% if (typeof canImpersonateUsers !== 'undefined' && canImpersonateUsers) { %>
+  <% if ((typeof canImpersonateUsers !== 'undefined' && canImpersonateUsers)
+      || (typeof includeGenericPicker !== 'undefined' && includeGenericPicker)
+      || (typeof includeModal_StudentImport !== 'undefined' && includeModal_StudentImport)) { %>
     <%- include('../partials/modal_GenericPicker') %>
   <% } %>
   <%- include('../partials/modal_FileExport') %>

@@ -64,12 +64,13 @@
       return assignmentClient;
     }
 
-    function openAssignReportForScheduleEvent(event) {
+    async function openAssignReportForScheduleEvent(event) {
       const ctx = resolveContextFromScheduleEvent(event);
       if (!ctx.classId || !ctx.sessionId) {
         deps.uiAlert?.('This session is missing class or session identifiers.', 'Assign report', { icon: 'warning' });
         return;
       }
+      if (!global.installSessionReportAssignmentClient) await deps.loadReportClient?.();
       const client = ensureAssignmentClient();
       if (!client) {
         deps.uiAlert?.('Report assignment is not available on this page.', 'Assign report', { icon: 'warning' });

@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Master schedule · Design preview</title>
+<style>
+:root{--ink:#182c3d;--quiet:#52677b;--line:#dee6eb;--wash:#f5f8fa;--brand:#006a61;--tint:#e5f5f0;--shadow:0 10px 32px #1b33461c,0 2px 6px #1b334608;--hour:80px;color:var(--ink);font:14px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums;background:var(--wash)}
+*{box-sizing:border-box}
+body,h1,h2,p,dl,dd{margin:0}
+button{font:inherit;font-weight:550;cursor:pointer;background:white;color:inherit;display:inline-flex;align-items:center;justify-content:center;gap:8px;line-height:1.25;border:1px solid var(--line);border-radius:8px;padding:0 13px;min-height:38px}
+button:hover{background:#f0f5f7}
+:focus-visible{outline:3px solid #146fc3;outline-offset:2px;z-index:2}
+svg{height:17px;width:17px;stroke:currentColor;stroke-width:1.75;fill:none;stroke-linecap:round;stroke-linejoin:round;flex:none}
+[hidden]{display:none!important}
+.wrap{width:min(94%,1440px);margin:auto}
+.row,.between,.seg,.tag,.identity,.day{display:flex;align-items:center;gap:10px}
+.between{justify-content:space-between}
+header{background:white;border-bottom:1px solid var(--line)}
+header>.wrap{min-height:67px}
+.brand{font-size:18px;font-weight:720;letter-spacing:-.6px}
+.brand svg{width:32px;height:32px;color:var(--brand)}
+.crumb{border-left:1px solid var(--line);padding-left:18px;margin-left:8px}
+.crumb,.muted,.identity,dt,footer,.tag{color:var(--quiet);font-size:13px}
+.seg{border-radius:10px;padding:3px;gap:2px;background:#eef2f5}
+.seg button{border:1px solid transparent;background:transparent;color:var(--quiet);font-size:13px;min-height:32px}
+.seg button:hover{color:var(--brand)}
+.seg [aria-pressed=true]{color:var(--brand);background:white;border-color:#dce4e9;box-shadow:0 1px 2px #253b5010}
+.title{margin:30px 0 22px}
+h1{font-size:clamp(25px,2.3vw,34px);letter-spacing:-.04em;font-weight:680;line-height:1.2;margin-bottom:10px}
+.identity{gap:8px;flex-wrap:wrap}
+.avatar{border-radius:50%;width:25px;height:25px;display:grid;place-items:center;background:#d8eceb;color:#055751;font-size:11px;font-weight:700}
+.primary,.day.today strong{background:var(--brand);color:white;border-color:transparent}
+.primary:hover{background:#00564f}
+.tap{width:38px;padding:0}
+.panel{background:white;border:1px solid #d9e3e9;border-radius:14px;box-shadow:0 2px 4px #1d344805}
+.tools{padding:16px 20px;flex-wrap:wrap}
+.tools>.row:first-child{gap:6px}
+h2{font-size:18px;letter-spacing:-.4px;font-weight:640}
+#range{margin-left:10px}
+.grid{display:grid;grid-template-columns:70px repeat(7,minmax(0,1fr));border-top:1px solid var(--line)}
+.day,.axis{padding:12px 0;justify-content:center;gap:4px;color:var(--quiet);font-size:13px;font-weight:550}
+.axis{align-self:center;text-align:center;font-size:11px}
+.day strong{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;color:var(--ink);font-size:15px}
+.day.today{color:var(--brand)}
+.hours,.lane{position:relative;height:calc(9 * var(--hour));border-top:1px solid var(--line)}
+.hours span{position:absolute;right:12px;font-size:11px;color:var(--quiet);transform:translateY(-50%);background:white;padding:0 3px}
+.lane{border-left:1px solid var(--line);background-image:linear-gradient(to bottom,transparent calc(100% - 1px),#e9eef2 0);background-size:100% var(--hour)}
+.lane.weekend{background-color:#fafbfd}
+.lane.today{background-color:#f5fbf9}
+.group{--paper:#e4f5f0;--stripe:#138370;--text:#11584f}
+.private{--paper:#eaf1fe;--stripe:#4879c2;--text:#274e88}
+.workshop{--paper:#f1edfc;--stripe:#8d6aca;--text:#594193}
+.event{position:absolute;top:calc(var(--offset)*var(--hour) + 3px);height:calc(var(--duration)*var(--hour) - 6px);left:4px;width:calc(100% - 8px);min-height:0;background:var(--paper);color:var(--text);border:0;border-left:3px solid var(--stripe);border-radius:6px;align-items:start;justify-content:start;padding:9px 9px;flex-direction:column;gap:4px;text-align:left;font-size:12px;font-weight:450}
+.event:hover{background:var(--paper);box-shadow:inset 0 0 0 1px var(--stripe)}
+.event>*{width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.event b{font-weight:660;font-size:13px}
+.cancelled{--paper:#f1f3f5;--stripe:#778997;--text:#495563}
+.cancelled b{text-decoration:line-through}
+.legend{padding:13px 20px;justify-content:flex-start;gap:22px;flex-wrap:wrap}
+.tag{gap:6px;font-size:12px}
+.tag::before{content:"";width:9px;height:9px;border-radius:3px;background:var(--stripe)}
+footer{padding:16px 0 26px;line-height:1.6}
+.agenda{padding:0 20px 12px;border-top:1px solid var(--line)}
+.agenda h3{font-size:14px;margin:18px 0 8px}
+.agenda h3.today{color:var(--brand)}
+.agenda .event{position:static;width:100%;height:auto;margin-bottom:6px;padding:12px;display:grid;grid-template-columns:1fr 1fr 1fr;align-items:center}
+dialog,.popup{color:var(--ink);background:white;border:1px solid var(--line);box-shadow:var(--shadow);padding:0}
+dialog{border-radius:16px;width:min(460px,94vw);max-height:92dvh}
+dialog::backdrop{background:rgba(17,34,52,.36)}
+dialog .head,dialog .foot,.detail{padding:16px 22px}
+.head{border-bottom:1px solid var(--line)}
+.head button{border:0}
+.foot{border-top:1px solid var(--line)}
+dl{display:grid;grid-template-columns:30% 1fr;align-items:center;row-gap:16px;margin:20px 0 10px}
+dd{font-weight:540}
+.popup{position:fixed;inset:auto;z-index:5;border-radius:12px;padding:5px;width:min(228px,calc(100vw - 20px));max-height:calc(100dvh - 20px);overflow:auto}
+.popup button{width:100%;border:0;justify-content:space-between;font-size:14px;min-height:42px}
+.popup button[aria-checked=true]{color:var(--brand);background:var(--tint)}
+.popup p{padding:8px 12px}
+.popup button:focus-visible{outline-offset:-3px}
+.badge{color:var(--brand);background:var(--tint);border-radius:6px;padding:5px 9px;font-size:13px}
+@media(max-width:1150px){.grid{grid-template-columns:56px repeat(7,minmax(0,1fr))}.event{padding:9px 5px;font-size:11px}.event b{font-size:12px}.hours span{right:5px}}
+@media(max-width:940px){button,.seg button,.popup button{min-height:44px}.tap{width:44px}.crumb,#print,.previewLabel,#views{display:none}.toolset{margin-left:auto}.title{margin:24px 0 18px}.tools{padding:12px}.tools>.row:first-child{justify-content:space-between;width:100%}#range{font-size:16px;margin:0 2px 0 auto}.legend{gap:14px;padding:14px}.agenda{padding:0 12px 10px}.agenda .event{grid-template-columns:1fr auto;font-size:12px}.agenda .event b{font-size:14px}.agenda .event span:last-child{grid-column:1 / -1}.agenda .event span:nth-child(2){text-align:right}.identity{gap:5px}}
+@media(max-width:540px){.brand{font-size:16px;gap:5px}.brand svg{width:25px}.title{align-items:start;flex-wrap:wrap}.seg button,button{padding:0 10px}.tools>.row:first-child{gap:4px}#range{font-size:14px}.agenda .event{padding:10px}.legend{gap:10px}.title .primary{margin-top:2px}.foot,.head,.detail{padding:14px}.foot{flex-wrap:wrap}.tag{font-size:11px}}
+@media(max-width:380px){#range{order:-1;width:100%;margin-bottom:4px}.tools>.row:first-child{flex-wrap:wrap;justify-content:start}.title{display:block}.title .primary{margin-top:10px}}
+@media print{header,.toolset,.title>.row,.tools button,footer,dialog,.popup{display:none!important}.wrap{width:100%}.grid{grid-template-columns:46px repeat(7,minmax(0,1fr))}.panel{break-inside:avoid}.event{print-color-adjust:exact}.title{margin:0 0 12px}:root{--hour:65px}}
+</style>
+</head>
+<body>
+<header><div class="wrap between">
+ <div class="row"><div class="brand row"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" stroke="none" d="M1 23 13 3h6L7 23zM10 23l10-17 11 17h-6l-5-8-5 8zM1 26h30v3H1z"/></svg>Academia</div><span class="muted crumb">Schedule preview</span></div>
+ <div class="row"><span class="muted previewLabel">Preview as</span><div class="seg" role="group" aria-label="Preview as"><button id="user" aria-pressed="false">User</button><button id="admin" aria-pressed="true">Admin</button></div></div>
+</div></header>
+<main class="wrap">
+ <div class="between title"><div><h1 id="title">Master schedule</h1><div class="identity"><span class="avatar" id="avatar"></span><strong id="name"></strong><span>·</span> Teacher <span>·</span><span id="count"></span></div></div>
+ <div class="row"><button id="print"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8V3h12v5M6 17H3V8h18v9h-3M6 14h12v7H6zM17 11h1"/></svg>Print</button><button class="primary" id="people" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2 20a7 7 0 0 1 14 0M16 5a3 3 0 0 1 0 6M17 14q5 1 5 6"/></svg>People<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></div></div>
+ <section class="panel" aria-labelledby="range">
+ <div class="between tools">
+ <div class="row"><button id="prev" class="tap" aria-label="Previous week"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button><button id="next" class="tap" aria-label="Next week"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button><button id="today">Today</button><h2 id="range" aria-live="polite"></h2></div>
+ <div class="seg toolset" id="views" role="group" aria-label="Layout"><button id="week" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 10v10m6-10v10"/></svg>Week</button><button id="agenda" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h1m-1 6h1m-1 6h1"/></svg>Agenda</button></div></div>
+ <div id="calendar"></div>
+ <div class="legend row"><span class="tag group">Group class</span><span class="tag private">One-on-one</span><span class="tag workshop">Workshop</span></div>
+ </section>
+ <footer>Sample week · Select a session for details. Admins can change its status in this preview. Changes clear on refresh.</footer>
+</main>
+<dialog id="details" aria-labelledby="subject">
+ <div class="between head"><h2 id="subject"></h2><button class="tap" id="close" aria-label="Close session details"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+ <div class="detail"><span id="kind" class="tag"></span>
+ <dl><dt>Date</dt><dd id="date"></dd><dt>Time</dt><dd id="time"></dd><dt>Teacher</dt><dd id="teacher"></dd><dt>Location</dt><dd id="room"></dd><dt>Status</dt><dd><span class="badge" id="state"></span><button id="status" aria-haspopup="menu" aria-expanded="false"></button></dd></dl></div>
+ <div class="between foot"><span class="muted">Sample session</span><button class="primary" id="done">Done</button></div>
+</dialog>
+<div id="options" role="menu" class="popup" hidden></div>
+<script>
+const $ = id => document.getElementById(id)
+const compact = matchMedia('(max-width: 940px)')
+const people = ['Jordan Lee', 'Maya Patel', 'Alex Chen']
+const types = {group:'Group class', private:'One-on-one', workshop:'Workshop'}
+const sessions = [
+ [0,8.5,1.5,'English B2','group','Room 201'], [0,11,1,'Writing lab','private','Online'], [0,14,1.5,'Speaking club','workshop','Studio A'],
+ [1,9.5,1.5,'IELTS prep','workshop','Room 103'], [1,12.5,1,'Reading','private','Room 204'], [1,15,1.5,'English B1','group','Room 202'],
+ [2,8.5,1.5,'English B2','group','Room 201'], [2,10.5,1,'Grammar','private','Online'], [2,13,2,'Exam skills','workshop','Studio B'],
+ [3,9,1,'Speaking','private','Online'], [3,11,1.5,'English A2','group','Room 101'], [3,14,1.5,'IELTS prep','workshop','Room 103'],
+ [4,8.5,1.5,'English B2','group','Room 201'], [4,11,1,'Writing lab','private','Online'], [4,14.5,1.5,'English B1','group','Room 202'],
+ [5,10,2,'Conversation','workshop','Studio A'], [5,13,1,'Reading','private','Room 101']
+]
+const dialog = $('details'), menu = $('options'), grid = $('calendar')
+const statuses = new Map()
+let admin = true, list = false, person = 0, offset = 0, anchor = null
+const now = new Date()
+function day(index) {
+ return new Date(now.getFullYear(),now.getMonth(),now.getDate() - (now.getDay()+6)%7 + offset*7 + index,12)
+}
+const format = (d,opts) => d.toLocaleDateString('en-US',opts)
+const clock = value => (Math.floor(value)%12 || 12) + (value%1 ? ':30' : ':00')
+const am = n => n<12 ? ' AM' : ' PM'
+const period = (s,d) => clock(s) + (am(s)!==am(s+d)?am(s):'') + '–' + clock(s+d) + am(s+d)
+function render() {
+ const agenda = list || compact.matches
+ $('user').setAttribute('aria-pressed',!admin)
+ $('admin').setAttribute('aria-pressed',admin)
+ $('people').hidden = !admin
+ $('title').textContent = admin ? 'Master schedule' : 'My schedule'
+ $('name').textContent = people[person]
+ $('avatar').textContent = people[person].split(' ').map(a=>a[0]).join('')
+ $('week').setAttribute('aria-pressed',!list)
+ $('agenda').setAttribute('aria-pressed',list)
+ const sameMonth = day(0).getMonth()===day(6).getMonth()
+ $('range').textContent = format(day(0),{month:'short',day:'numeric'}) + ' – ' + (sameMonth?day(6).getDate():format(day(6),{month:'short',day:'numeric'})) + ', ' + day(6).getFullYear()
+ grid.className = agenda?'agenda':'grid'
+ grid.innerHTML = agenda?'':'<div class="axis">Local</div>'
+ const lanes = []
+ let count=0
+ for(let i=0;i<7;i++) {
+  const current = day(i).toDateString()===now.toDateString()
+  const date = format(day(i),{weekday:'long',day:'numeric',month:'long'})
+  const lane = document.createElement('div')
+  lane.className = agenda?'entries':'lane'+(current?' today':i>=5?' weekend':'')
+  lane.setAttribute('role','group')
+  lane.setAttribute('aria-label',date)
+  for (const [index,[weekday,start,duration,subject,type,room]] of sessions.entries()) {
+   if((weekday+person)%7!==i || (person && index%(person+3)===0)) continue
+   count++
+   const key = [person,offset,index].join('/')
+   const button = document.createElement('button')
+   const time = period(start,duration)
+   button.setAttribute('aria-haspopup','dialog')
+   button.style.setProperty('--offset',start-8)
+   button.style.setProperty('--duration',duration)
+   function update() {
+    const state = statuses.get(key)||'Scheduled'
+    button.className='event '+type+(state==='Cancelled'?' cancelled':'')
+    button.innerHTML='<b>'+subject+'</b><span>'+time+'</span><span>'+(state==='Scheduled'?room:state)+'</span>'
+    button.setAttribute('aria-label',[subject,date,time,types[type],room,state].join(', '))
+   }
+   update()
+   button.onclick=()=>{
+    $('subject').textContent=subject
+    $('kind').className='tag '+type
+    $('kind').textContent=types[type]
+    $('date').textContent=date
+    $('time').textContent=time
+    $('teacher').textContent=people[person]
+    $('room').textContent=room
+    $('state').hidden=admin
+    $('status').hidden=!admin
+    function showStatus(){
+     const status=statuses.get(key)||'Scheduled'
+     $('state').textContent=status
+     $('status').textContent=status+'  ▾'
+     $('status').setAttribute('aria-label','Session status, '+status)
+    }
+    showStatus()
+    $('status').onclick=()=>openMenu($('status'),'Session status',['Scheduled','Completed','Cancelled'],statuses.get(key)||'Scheduled',value=>{
+     statuses.set(key,value)
+     showStatus()
+     update()
+    })
+    dialog.showModal()
+   }
+   lane.append(button)
+  }
+  if(agenda) {
+   if(lane.children.length) {
+    const h=document.createElement('h3')
+    h.textContent=date+(current?' · Today':'')
+    if(current) h.className='today'
+    grid.append(h,lane)
+   }
+  } else {
+   const label=document.createElement('div')
+   label.className='day'+(current?' today':'')
+   label.innerHTML=format(day(i),{weekday:'short'})+' <strong>'+day(i).getDate()+'</strong>'
+   if(current) label.setAttribute('aria-current','date')
+   grid.append(label)
+   lanes.push(lane)
+  }
+ }
+ if (!agenda) {
+  const hours=document.createElement('div')
+  hours.className='hours'
+  for(let i=0;i<9;i++) hours.innerHTML+='<span style="top:calc('+i+' * var(--hour))">'+((8+i)%12||12)+am(8+i)+'</span>'
+  grid.append(hours,...lanes)
+ }
+ $('count').textContent=count+' sessions'
+}
+function closeMenu(restore=true) {
+ if(!anchor) return
+ const source=anchor
+ anchor=null
+ menu.hidden=true
+ source.setAttribute('aria-expanded','false')
+ if(restore) source.focus()
+}
+function openMenu(source,title,items,selected,choose) {
+ if(anchor===source) return closeMenu()
+ closeMenu(false)
+ anchor=source
+ source.setAttribute('aria-expanded','true')
+ menu.setAttribute('aria-label',title)
+ menu.replaceChildren()
+ for(const item of items) {
+  const option=document.createElement('button')
+  option.setAttribute('role','menuitemradio')
+  option.tabIndex=-1
+  option.setAttribute('aria-checked',item===selected)
+  option.textContent=item
+  if(item===selected) option.insertAdjacentHTML('beforeend','<span aria-hidden="true">✓</span>')
+  option.onclick=()=>{closeMenu();choose(item)}
+  menu.append(option)
+ }
+ ;(dialog.open?dialog:document.body).append(menu)
+ menu.hidden=false
+ const r=source.getBoundingClientRect()
+ const h=menu.offsetHeight
+ menu.style.left=Math.max(10,Math.min(innerWidth-menu.offsetWidth-10,dialog.open?r.left:r.right-menu.offsetWidth))+'px'
+ menu.style.top=Math.max(10,r.bottom+8+h>innerHeight-8?r.top-h-8:r.bottom+8)+'px'
+ menu.querySelector('[aria-checked=true]').focus()
+}
+document.addEventListener('keydown',e=>{
+ if(!anchor) return
+ const choices=[...menu.children], n=choices.length, pos=choices.indexOf(document.activeElement)
+ if(e.key==='Tab'){closeMenu();return}
+ if(e.key==='Escape'){e.preventDefault();closeMenu();return}
+ const index={ArrowDown:(pos+1)%n,ArrowUp:(pos+n-1)%n,Home:0,End:n-1}[e.key]
+ if(index!==undefined){e.preventDefault();choices[index].focus()}
+})
+document.addEventListener('pointerdown',e=>{
+ if(anchor && !menu.contains(e.target) && !anchor.contains(e.target)) closeMenu(false)
+})
+window.addEventListener('scroll',()=>closeMenu(),{passive:true})
+window.addEventListener('resize',()=>closeMenu())
+$('people').onclick=()=>openMenu($('people'),'Select teacher',people,people[person],item=>{person=people.indexOf(item);render()})
+$('user').onclick=()=>{admin=false;person=0;render()}
+$('admin').onclick=()=>{admin=true;render()}
+$('prev').onclick=()=>{offset--;render()}
+$('next').onclick=()=>{offset++;render()}
+$('today').onclick=()=>{offset=0;render()}
+$('print').onclick=()=>window.print()
+$('agenda').onclick=()=>{list=true;render()}
+$('week').onclick=()=>{list=false;render()}
+$('close').onclick=$('done').onclick=()=>dialog.close()
+dialog.onclose=()=>closeMenu(false)
+dialog.addEventListener('scroll',()=>closeMenu(),{passive:true})
+compact.addEventListener('change',render)
+render()
+</script>
+</body>
+</html>

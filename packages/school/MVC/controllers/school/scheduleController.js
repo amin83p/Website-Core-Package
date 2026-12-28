@@ -797,7 +797,7 @@ function getPersonSearchText(person, roleOptions = []) {
     ].map((value) => String(value || '').trim().toLowerCase()).filter(Boolean).join(' ');
 }
 
-async function buildSchoolSchedulePersonPickerRows({ activeOrgId, reqUser, accessContext = {} }) {
+async function buildSchoolSchedulePersonPickerRows({ activeOrgId, reqUser, accessContext = {}, includeAccounts = false }) {
     // Include all identity aliases used by rowBelongsToActiveOrg and active-state checks.
     const identityContext = {
         ...accessContext,
@@ -806,11 +806,12 @@ async function buildSchoolSchedulePersonPickerRows({ activeOrgId, reqUser, acces
             organizationID: 1, orgID: 1, schoolOrgId: 1, activeOrgId: 1
         }
     };
-    const [students, teachers, staffRows, persons] = await Promise.all([
+    const [students, teachers, staffRows, persons, accounts] = await Promise.all([
         schoolDataService.fetchAllData('students', {}, reqUser, identityContext),
         schoolDataService.fetchAllData('teachers', {}, reqUser, identityContext),
         schoolDataService.fetchAllData('staff', {}, reqUser, identityContext),
         listSchoolPersonRecords(reqUser, { query: { limit: 1000 } }),
+        includeAccounts ? schoolIdentityLookupService.listSchoolUsers({ reqUser, requireSchoolPerson: false }) : null,
     ]);
 
     const roleMapByPersonId = new Map();
@@ -843,6 +844,14 @@ async function buildSchoolSchedulePersonPickerRows({ activeOrgId, reqUser, acces
 
     const personMap = new Map((Array.isArray(persons) ? persons : []).map((person) => [normalizeId(person?.id || person?._id), person]));
 
+    // Accounts are a directory filter, never an additional schedule role.
+    const accountPeople = new Set();
+    for (const account of accounts?.allRows || []) {
+        const id = normalizeId(account.personId);
+        if (!id || !personMap.has(id)) continue;
+        accountPeople.add(id);
+        if (!roleMapByPersonId.has(id)) roleMapByPersonId.set(id, new Map());
+    }
     return Array.from(roleMapByPersonId.entries()).map(([personId, rolesForPerson]) => {
         const person = personMap.get(personId) || { id: personId };
         const availableRoles = Array.from(rolesForPerson.values());
@@ -859,6 +868,7 @@ async function buildSchoolSchedulePersonPickerRows({ activeOrgId, reqUser, acces
             availableRoles,
             roles: availableRoles.map((role) => role.key),
             roleLabels: availableRoles.map((role) => role.label),
+            hasAccount: accountPeople.has(personId),
             searchText: getPersonSearchText(person, availableRoles),
         };
     }).sort((a, b) => String(a.displayName || a.id).localeCompare(String(b.displayName || b.id)));
@@ -3365,7 +3375,13 @@ async function showSchedulePage(req, res) {
         const scheduleView = viewerScheduleAccess.canSelectAnyPerson
             ? 'school/schedule/personScheduleAdmin'
             : 'school/schedule/personScheduleSelf';
+        const adminViewer = viewerScheduleAccess.canSelectAnyPerson;
+        masterScheduleViewerClientConfig.orgTimeZone = req.orgTimeZone || req.user?.activeOrgTimeZone || '';
         res.render(scheduleView, {
+            htmlClass: 'schedule-master-schedule-page ' + (adminViewer ? 'schedule-master-admin-viewer' : 'schedule-master-self-viewer app-page-width-full'),
+            postModalCss: ['/styles/schedule-viewer.css', '/styles/session-calendar.css',
+                ...(adminViewer ? ['/styles/schedule-viewer-admin.css'] : [])],
+            includeGenericPicker: adminViewer,
             title: 'Master Schedule Viewer',
             includeModal: true,
             includePrintManager: true,
@@ -3732,18 +3748,37 @@ async function getPersonScheduleVersion(req, res) {
 
 async function pickerSchoolSchedulePersons(req, res) {
     try {
+        const { viewerScheduleAccess } = await resolveScheduleViewerAccessContext(req);
+        if (!viewerScheduleAccess.canSelectAnyPerson) {
+            return res.status(403).json({ status: 'error', message: 'Person selection is unavailable.' });
+        }
+        const recent = req.query.view === 'recent';
+        const chips = recent || req.query.view === 'chips';
         const activeOrgId = getActiveScheduleOrgId(req.user);
         const accessContext = schoolDataService.buildRouteAccessContext(req);
         const q = String(req.query.q || req.query.search || '').trim().toLowerCase();
         const roleFilter = normalizeScheduleRole(req.query.role);
         const page = Math.max(1, Number(req.query.page || 1) || 1);
         const pageSize = Math.max(1, Math.min(100, Number(req.query.pageSize || req.query.limit || 25) || 25));
-        const rows = await buildSchoolSchedulePersonPickerRows({ activeOrgId, reqUser: req.user, accessContext });
+        const recentIds = recent ? [...new Set([].concat(req.query.personId || []).map(normalizeId).filter(Boolean))].slice(0, 10) : [];
+        if (chips) {
+            res.set('Cache-Control', 'private, no-store');
+            if (recent ? !recentIds.length : (q.match(/\p{L}/gu) || []).length < 3) {
+                return res.json({ status: 'success', items: [], total: 0, page, pageSize });
+            }
+        }
+        const rows = await buildSchoolSchedulePersonPickerRows({ activeOrgId, reqUser: req.user, accessContext, includeAccounts: chips || roleFilter === 'user' });
         const filtered = rows
-            .filter((row) => !roleFilter || (Array.isArray(row.roles) && row.roles.map(normalizeScheduleRole).includes(roleFilter)))
-            .filter((row) => !q || String(row.searchText || '').includes(q));
+            .filter(row => !recent || recentIds.includes(row.personId))
+            .filter((row) => roleFilter === 'user' ? row.hasAccount : !roleFilter || row.roles.includes(roleFilter))
+            .filter(row => !q || (chips ? row.displayName.toLowerCase() : row.searchText).includes(q));
+        if (recent) filtered.sort((a, b) => recentIds.indexOf(a.personId) - recentIds.indexOf(b.personId));
         const start = (page - 1) * pageSize;
-        const items = filtered.slice(start, start + pageSize).map(({ searchText, ...row }) => row);
+        const items = filtered.slice(start, start + pageSize).map(({ searchText, hasAccount, ...row }) =>
+            chips ? { personId: row.personId, displayName: row.displayName, availableRoles: row.availableRoles, hasAccount } : row);
+        if (chips) {
+            return res.json({ status: 'success', items, total: filtered.length, page, pageSize });
+        }
         const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
         const pagination = {
             page,
@@ -3771,6 +3806,10 @@ async function pickerSchoolSchedulePersons(req, res) {
 
 async function listActiveTeacherSchedulePersons(req, res) {
     try {
+        const { viewerScheduleAccess } = await resolveScheduleViewerAccessContext(req);
+        if (!viewerScheduleAccess.canSelectAnyPerson) {
+            return res.status(403).json({ status: 'error', message: 'Teacher selection is unavailable.' });
+        }
         const activeOrgId = getActiveScheduleOrgId(req.user);
         const accessContext = schoolDataService.buildRouteAccessContext(req);
         const [teachers, persons] = await Promise.all([

@@ -249,7 +249,19 @@
         hideMenu();
       };
       const onKey = (event) => {
-        if (event.key === 'Escape') hideMenu();
+        if (event.key === 'Escape') {
+          hideMenu();
+          shortcutsBtn?.focus({ preventScroll: true });
+          return;
+        }
+        if (!menuEl.contains(event.target) && event.target !== shortcutsBtn) return;
+        const items = Array.from(menuEl.querySelectorAll('.schedule-date-range-option:not(:disabled)'));
+        const i = items.indexOf(event.target);
+        const position = { ArrowDown: i + 1, ArrowUp: i < 0 ? items.length - 1 : i - 1, Home: 0, End: items.length - 1 };
+        if (items.length && Object.hasOwn(position, event.key)) {
+          event.preventDefault();
+          items[(position[event.key] + items.length) % items.length].focus();
+        }
       };
       const onScroll = (event) => {
         if (menuEl.hidden) return;
@@ -302,6 +314,7 @@
       }
       const rect = shortcutsBtn.getBoundingClientRect();
       showMenuAt(rect.left, rect.bottom + 4);
+      if (!event.detail) menuEl.querySelector('.schedule-date-range-option:not(:disabled)')?.focus();
     });
 
     const onDateContextMenu = (event) => {

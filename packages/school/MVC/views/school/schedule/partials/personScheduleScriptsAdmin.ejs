@@ -3,9 +3,9 @@
   const scheduleAccess = (typeof viewerScheduleAccess !== 'undefined' && viewerScheduleAccess) ? viewerScheduleAccess : {};
   const canDragCreateSessions = caps.canDragCreateSessions === true || scheduleAccess.canDragCreateSessions === true;
   const showCreateClassFromTemplateModal = typeof includeClassCreateFromTemplateModal !== 'undefined' && includeClassCreateFromTemplateModal === true;
+  const reportAssignmentEnabled = caps.canAssignSessionReports === true || scheduleAccess.canAssignSessionReports === true;
   const canUseGlobalComparison = caps.canUseGlobalComparison === true || scheduleAccess.canUseGlobalComparison === true;
 %>
-<script src="/scripts/sessionEnrollmentCalendarModal.js"></script>
 <script src="/scripts/sessionEnrollmentStageModal.js"></script>
 <script src="/scripts/scheduleClassPickerTitleDisplay.js"></script>
 <% if (canDragCreateSessions || canUseGlobalComparison) { %>
@@ -15,18 +15,28 @@
 <script src="/scripts/masterScheduleDraftSaveWork.js"></script>
 <script src="/scripts/masterScheduleDraftSaveOrchestrator.js"></script>
 <% } %>
-<script src="/scripts/masterScheduleViewerAdmin.js"<% if (canUseGlobalComparison) { %> data-availability-src="/scripts/teacherProgramSlotAvailabilityModal.js"<% } %>></script>
+<script src="/scripts/masterScheduleViewerAdmin.js"
+    id="scheduleAdminAssets"
+    data-picker-css="<%= typeof staticAssetUrl === 'function' ? staticAssetUrl('/styles/school-program-picker.css') : '/styles/school-program-picker.css' %>"
+    data-availability-css="<%= typeof staticAssetUrl === 'function' ? staticAssetUrl('/styles/teacher-availability.css') : '/styles/teacher-availability.css' %>"
+    data-enroll-src="<%= typeof staticAssetUrl === 'function' ? staticAssetUrl('/scripts/masterScheduleEnrollStudents.js') : '/scripts/masterScheduleEnrollStudents.js' %>"
+    <% if (reportAssignmentEnabled) { %>
+    data-report-src="<%= typeof staticAssetUrl === 'function' ? staticAssetUrl('/scripts/sessionReportAssignmentClient.js') : '/scripts/sessionReportAssignmentClient.js' %>"
+    <% } %>
+    data-calendar-src="<%= typeof staticAssetUrl === 'function' ? staticAssetUrl('/scripts/sessionEnrollmentCalendarModal.js') : '/scripts/sessionEnrollmentCalendarModal.js' %>"
+    data-adjust-src="<%= typeof staticAssetUrl === 'function' ? staticAssetUrl('/scripts/masterScheduleOneOnOneEnrollmentAdjust.js') : '/scripts/masterScheduleOneOnOneEnrollmentAdjust.js' %>"<% if (canUseGlobalComparison) { %> data-availability-src="/scripts/teacherProgramSlotAvailabilityModal.js"<% } %>></script>
 <script src="/scripts/studentClaimNumbersManager.js"></script>
 <script src="/scripts/rollingEnrollmentGroupClient.js"></script>
+<% if (showCreateClassFromTemplateModal) { %>
 <script src="/scripts/classCreateFromTemplateModal.js"></script>
-<script src="/scripts/masterScheduleEnrollStudents.js"></script>
+<% } %>
 <script src="/scripts/masterScheduleManageEnrollment.js"></script>
+<% if (reportAssignmentEnabled) { %>
 <script src="/scripts/reportPeriodBasePolicy.js"></script>
 <script src="/scripts/reportAssignmentStudentPickerUi.js"></script>
-<script src="/scripts/sessionReportAssignmentClient.js"></script>
 <script src="/scripts/masterScheduleAssignReport.js"></script>
+<% } %>
 <script src="/scripts/masterScheduleMoveSessions.js"></script>
-<script src="/scripts/masterScheduleOneOnOneEnrollmentAdjust.js"></script>
 <script src="/scripts/masterScheduleMergeSessions.js"></script>
 <script src="/scripts/masterScheduleTakeOverSessions.js"></script>
 <script src="/scripts/masterScheduleAddCoTeacher.js"></script>

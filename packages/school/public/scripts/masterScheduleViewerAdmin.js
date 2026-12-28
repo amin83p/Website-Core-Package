@@ -2,14 +2,21 @@
 (function (global) {
   'use strict';
 
+  let prepareAvailability;
   const availabilitySrc = global.document?.currentScript?.dataset?.availabilitySrc;
   if (availabilitySrc && !global.openTeacherProgramSlotAvailabilityModal) {
     let loading = false;
-    global.openTeacherProgramSlotAvailabilityModal = function loadAvailability() {
+    global.openTeacherProgramSlotAvailabilityModal = async function loadAvailability() {
       if (loading) return;
       loading = true;
       const button = global.document.getElementById('btn_teacherProgramSlotAvailability');
       if (button) button.disabled = true;
+      if (prepareAvailability && !(await prepareAvailability())) {
+        loading = false;
+        if (button) button.disabled = false;
+        global.showMessageModal?.({ title: 'Teacher availability', message: 'Could not load enrollment tools. Please retry.', icon: 'warning' });
+        return;
+      }
       const script = global.document.createElement('script');
       script.src = availabilitySrc;
       script.onload = script.onerror = () => {
@@ -32,7 +39,255 @@
     };
   }
 
+  function todayIso(timeZone) {
+    const now = new Date();
+    try {
+      return new Intl.DateTimeFormat('sv-SE', { timeZone: timeZone || undefined }).format(now);
+    } catch {
+      return new Intl.DateTimeFormat('sv-SE').format(now);
+    }
+  }
+
+  function installWeekTools(deps) {
+    const tools = document.getElementById('scheduleWeekTools');
+    const core = global.SessionCalendarCore;
+    if (!tools || !core) return {};
+    const label = document.getElementById('scheduleRangeLabel');
+    const formatter = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+    let anchor = '';
+    const today = () => todayIso(deps.orgTimeZone);
+    function syncRange() {
+      const { startDate, endDate } = deps.getScheduleRange();
+      const valid = startDate && endDate && startDate <= endDate;
+      const days = valid ? core.daysBetweenInclusive(startDate, endDate) : 0;
+      const preset = valid && core.mondayOfWeek(startDate) === startDate && [7,14].includes(days);
+      for (const btn of tools.querySelectorAll('[data-span]')) {
+        btn.setAttribute('aria-pressed', String(!!preset && Number(btn.dataset.span) === days));
+      }
+      if (!valid) { label.textContent = 'Choose dates'; return; }
+      const range = formatter.formatRange(new Date(startDate), new Date(endDate));
+      const text = preset ? range : 'Custom \u00b7 ' + range;
+      if (label.textContent !== text) label.textContent = text;
+    }
+    tools.addEventListener('click', e => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      const { startDate, endDate } = deps.getScheduleRange();
+      const valid = startDate && endDate && startDate <= endDate;
+      const days = valid ? core.daysBetweenInclusive(startDate, endDate) : 14;
+      const span = Number(btn.dataset.span);
+      const shift = Number(btn.dataset.shift);
+      let start, length;
+      if (span) {
+        if (btn.getAttribute('aria-pressed') === 'true') return;
+        const date = valid && anchor >= startDate && anchor <= endDate ? anchor : startDate;
+        start = core.mondayOfWeek(date || today());
+        length = span;
+      } else if (!shift || !valid) {
+        start = core.mondayOfWeek(today());
+        length = days === 7 ? 7 : 14;
+      } else {
+        start = core.addDaysIso(startDate, days * shift);
+        length = days;
+      }
+      anchor = '';
+      deps.changeRange(start, core.addDaysIso(start, length - 1));
+      syncRange();
+    });
+    return { syncRange, anchorSession(date) { anchor = date; } };
+  }
+
+  function installDirectory(deps) {
+    const panel = document.getElementById('scheduleDirectory');
+    if (!panel) return {};
+    const host = document.getElementById('scheduleDirectoryNames');
+    const input = document.getElementById('scheduleFindPerson');
+    const filter = document.getElementById('sch_role');
+    const prev = document.getElementById('schedulePeoplePrev');
+    const next = document.getElementById('schedulePeopleNext');
+    const total = document.getElementById('schedulePeopleTotal');
+    const recent = document.getElementById('scheduleRecentPeople');
+    const historyButton = document.getElementById('scheduleToggleRecent');
+    const toggle = document.getElementById('scheduleToggleFilters');
+    const userId = document.getElementById('user-id')?.dataset.id;
+    const orgId = document.getElementById('activeOrgIdRef')?.dataset.id;
+    const storageKey = userId && orgId ? 'schedule.recent.' + JSON.stringify([orgId, userId]) : '';
+    const pageSize = 6;
+    let page = 1, request, recentRequest, timer, recentIds = [];
+    try {
+      const ids = storageKey && JSON.parse(sessionStorage.getItem(storageKey));
+      if (Array.isArray(ids)) recentIds = ids.filter(id => typeof id === 'string').slice(0, 10);
+    } catch { /* Session storage may be disabled. */ }
+
+    function syncSelection() {
+      for (const list of [host, recent]) {
+        for (const btn of list.querySelectorAll('[data-person]')) {
+          btn.setAttribute('aria-pressed', String(btn.dataset.person === deps.scheduleState.activePersonId));
+        }
+      }
+    }
+
+    function closeSearch() {
+      clearTimeout(timer);
+      request?.abort();
+      panel.hidden = true;
+      host.replaceChildren();
+    }
+
+    function rememberPerson(id) {
+      recentIds = [id, ...recentIds.filter(value => value !== id)].slice(0, 10);
+      try {
+        if (storageKey) sessionStorage.setItem(storageKey, JSON.stringify(recentIds));
+      } catch { /* Keep the in-memory history. */ }
+      if (!recent.hidden) void loadRecent();
+    }
+
+    function renderNames(list, rows) {
+      const names = new Map();
+      rows.forEach(row => names.set(row.displayName, (names.get(row.displayName) || 0) + 1));
+      list.replaceChildren(...rows.map(row => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.person = row.personId;
+        const roles = row.availableRoles.map(role => role.label);
+        if (row.hasAccount) roles.push('User');
+        const name = document.createElement('span');
+        name.textContent = row.displayName;
+        const role = document.createElement('small');
+        role.textContent = roles.join(' / ') + (names.get(row.displayName) > 1 ? ' \u00b7 ' + row.personId : '');
+        button.title = row.displayName + ' \u00b7 ' + role.textContent;
+        button.append(name, role);
+        button.onclick = () => {
+          closeSearch();
+          input.value = '';
+          deps.pickPerson(row);
+          rememberPerson(row.personId);
+          if (list === host) input.focus({ preventScroll: true });
+        };
+        return button;
+      }));
+      syncSelection();
+    }
+
+    async function fetchNames(query, signal) {
+      const response = await fetch('/school/schedules/api/school-person-picker?' + query, {
+        signal, cache: 'no-store', headers: { Accept: 'application/json', 'X-AJAX-Request': 'true' }
+      });
+      const data = await response.json();
+      if (!response.ok || !Array.isArray(data.items)) throw new Error('Directory unavailable');
+      return data;
+    }
+
+    async function loadRecent() {
+      recentRequest?.abort();
+      if (recent.hidden) return;
+      if (!recentIds.length) {
+        recent.textContent = 'No recent searches yet.';
+        return;
+      }
+      recentRequest = new AbortController();
+      const { signal } = recentRequest;
+      const query = new URLSearchParams({ view: 'recent', role: filter.value, pageSize: 10 });
+      recentIds.forEach(id => query.append('personId', id));
+      recent.textContent = 'Loading recent searches\u2026';
+      try {
+        const { items } = await fetchNames(query, signal);
+        if (signal.aborted) return;
+        if (items.length) renderNames(recent, items);
+        else recent.textContent = 'No recent searches for this role.';
+      } catch {
+        if (!signal.aborted) recent.textContent = 'Could not load recent searches.';
+      }
+    }
+
+    function validSearch() { return (input.value.match(/\p{L}/gu) || []).length >= 3; }
+    async function loadMatches() {
+      closeSearch();
+      if (!validSearch()) return;
+      request = new AbortController();
+      const { signal } = request;
+      const query = new URLSearchParams({ view: 'chips', role: filter.value, q: input.value.trim(), page, pageSize });
+      panel.hidden = false;
+      prev.disabled = next.disabled = true;
+      total.textContent = 'Searching\u2026';
+      try {
+        const data = await fetchNames(query, signal);
+        if (signal.aborted) return;
+        renderNames(host, data.items);
+        total.textContent = data.total ? ((page - 1) * pageSize + 1) + '\u2013' + Math.min(page * pageSize, data.total) + ' of ' + data.total : 'No matches';
+        prev.disabled = page === 1;
+        next.disabled = page * pageSize >= data.total;
+      } catch {
+        if (signal.aborted) return;
+        total.textContent = 'Search unavailable';
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.textContent = 'Retry search';
+        retry.onclick = loadMatches;
+        host.replaceChildren(retry);
+      }
+    }
+
+    function search() {
+      closeSearch();
+      page = 1;
+      if (validSearch()) timer = setTimeout(loadMatches, 280);
+    }
+    function setRecent(enabled) {
+      recent.hidden = !enabled;
+      historyButton.setAttribute('aria-pressed', String(enabled));
+      void loadRecent();
+    }
+    toggle?.addEventListener('click', () => {
+      toggle.setAttribute('aria-expanded', String(toggle.getAttribute('aria-expanded') !== 'true'));
+    });
+    input.addEventListener('input', search);
+    input.addEventListener('focus', search);
+    input.addEventListener('click', () => { if (panel.hidden) search(); });
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        const first = host.querySelector('button');
+        if (first) first.focus();
+        else void loadMatches();
+      }
+    });
+    panel.addEventListener('keydown', e => {
+      if (!['ArrowUp','ArrowDown'].includes(e.key)) return;
+      e.preventDefault();
+      const options = [...host.querySelectorAll('button')];
+      const index = options.indexOf(e.target) + (e.key === 'ArrowUp' ? -1 : 1);
+      if (index < 0) input.focus();
+      else options[index]?.focus();
+    });
+    const searchBox = input.parentElement;
+    searchBox.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        input.focus();
+        closeSearch();
+      }
+    });
+    const closeOutside = e => { if (!searchBox.contains(e.target)) closeSearch(); };
+    document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('focusin', closeOutside);
+    historyButton.onclick = () => setRecent(recent.hidden);
+    filter.addEventListener('change', () => { search(); void loadRecent(); });
+    prev.onclick = () => { page--; void loadMatches(); };
+    next.onclick = () => { page++; void loadMatches(); };
+    return {
+      syncSelection, rememberPerson,
+      resetDirectory() {
+        closeSearch();
+        input.value = '';
+        setRecent(false);
+      }
+    };
+  }
+
   function installMasterScheduleViewerAdmin(deps) {
+    prepareAvailability = deps.prepareAvailability;
     const escapeHtml = deps.escapeHtml;
     const scheduleState = deps.scheduleState;
     const persistScheduleViewerPreferencesPartial = deps.persistScheduleViewerPreferencesPartial;
@@ -241,11 +496,13 @@
     bindPersonChipColorPopoverDismiss();
 
     return {
+      ...installWeekTools(deps),
+      ...installDirectory(deps),
       personTabDecoration,
       handlePersonTabClick,
       closePersonChipColorPopover
     };
   }
 
-  global.MasterScheduleViewerAdmin = { install: installMasterScheduleViewerAdmin };
+  global.MasterScheduleViewerAdmin = { install: installMasterScheduleViewerAdmin, todayIso };
 })(typeof window !== 'undefined' ? window : globalThis);

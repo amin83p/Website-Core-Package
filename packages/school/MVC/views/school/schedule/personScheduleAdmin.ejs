@@ -21,9 +21,11 @@
   ] : [];
 %>
 
+<% if (typeof postModalCss === 'undefined') { %>
 <link rel="stylesheet" href="/styles/schedule-viewer.css">
 <link rel="stylesheet" href="/styles/session-calendar.css">
 <link rel="stylesheet" href="/styles/schedule-viewer-admin.css">
+<% } %>
 
 <%- include('partials/tablePages-start', {
   title: 'Master Schedule Viewer',
@@ -42,32 +44,64 @@
 }) %>
 
 <div class="schedule-shell">
-  <div class="card border-0 shadow-sm mb-3 schedule-filter-card" id="scheduleFilterCard">
-    <div class="card-header bg-white py-2 px-3">
-      <div class="fw-bold text-dark">
-        <i class="bi bi-calendar3 me-2"></i>Filter schedule
+  <div class="schedule-filter-card" id="scheduleFilterCard">
+    <div class="schedule-week-tools" id="scheduleWeekTools">
+      <div class="schedule-week-nav">
+        <button type="button" data-shift="-1" aria-label="Previous date range"><i class="bi bi-chevron-left"></i></button>
+        <button type="button" data-shift="0">Today</button>
+        <button type="button" data-shift="1" aria-label="Next date range"><i class="bi bi-chevron-right"></i></button>
+        <strong id="scheduleRangeLabel" aria-live="polite"></strong>
+      </div>
+      <button type="button" id="scheduleToggleFilters" aria-controls="scheduleAdminFilters" aria-expanded="false">
+        <i class="bi bi-sliders"></i> Filters
+      </button>
+      <div class="schedule-week-options" role="group" aria-label="Visible weeks">
+        <button type="button" data-span="14" aria-pressed="true">2 weeks</button>
+        <button type="button" data-span="7" aria-pressed="false">1 week</button>
       </div>
     </div>
-    <div class="schedule-filter-summary">
+    <div class="schedule-filter-summary" id="scheduleAdminFilters">
       <div class="schedule-filter-summary-admin">
         <div class="schedule-filter-field">
-          <label for="sch_role">Role</label>
+          <label for="sch_role">Find by role</label>
+          <div class="schedule-role-picker">
           <select id="sch_role" class="form-select schedule-filter-input">
-            <option value="teacher" selected>Teacher</option>
+            <option value="teacher">Teacher</option>
             <option value="student">Student</option>
+            <option value="user">Users</option>
             <option value="staff">Staff</option>
-            <option value="">All roles</option>
+            <option value="" selected>All roles</option>
           </select>
+          <i class="bi bi-chevron-down" aria-hidden="true"></i>
+          </div>
         </div>
         <div class="schedule-filter-field schedule-filter-people">
-          <label>People</label>
+          <div class="schedule-search-label">
+            <label for="scheduleFindPerson">People</label>
+            <button type="button" id="scheduleToggleRecent" aria-pressed="false" aria-controls="scheduleRecentPeople">
+              <i class="bi bi-clock-history" aria-hidden="true"></i> Recent searches
+            </button>
+          </div>
           <input type="hidden" id="sch_personId" value="<%= lockedPersonId %>">
           <input type="hidden" id="sch_personName" value="<%= lockedPersonName %>">
           <div class="schedule-people-actions">
-            <button type="button" class="btn btn-outline-primary" id="btn_openPersonPicker" title="Select people">
-              <i class="bi bi-people-fill me-1"></i>Select people
+            <div class="schedule-name-search">
+              <input id="scheduleFindPerson" type="search" class="form-control" placeholder="At least 3 letters"
+                aria-controls="scheduleDirectory" aria-describedby="scheduleFindHint" autocomplete="off" maxlength="100">
+              <span class="visually-hidden" id="scheduleFindHint">Enter three or more letters to find people.</span>
+              <div id="scheduleDirectory" class="schedule-directory" aria-label="Matching people" role="group" hidden>
+                <div id="scheduleDirectoryNames"></div>
+                <div class="schedule-directory-pager">
+                  <button type="button" id="schedulePeoplePrev" aria-label="Previous people" disabled><i class="bi bi-chevron-left"></i></button>
+                  <span id="schedulePeopleTotal" role="status"></span>
+                  <button type="button" id="schedulePeopleNext" aria-label="Next people" disabled><i class="bi bi-chevron-right"></i></button>
+                </div>
+              </div>
+            </div>
+            <button type="button" class="btn btn-outline-primary" id="btn_openPersonPicker" title="Browse people" aria-label="Browse people">
+              <i class="bi bi-people-fill"></i>
             </button>
-            <button type="button" class="btn btn-outline-secondary px-3" id="btn_clearPerson" title="Clear people" aria-label="Clear people">
+            <button type="button" class="btn btn-outline-secondary" id="btn_clearPerson" title="Clear open schedules" aria-label="Clear open schedules">
               <i class="bi bi-x-lg"></i>
             </button>
           </div>
@@ -77,33 +111,32 @@
           <label for="sch_endDate">End date</label>
           <input type="date" id="sch_endDate" class="form-control schedule-date-input">
         </div>
-        <div class="schedule-filter-field schedule-filter-load-primary-cell schedule-filter-summary-action">
-          <label class="d-none d-md-block" aria-hidden="true">&nbsp;</label>
-          <div class="schedule-filter-load-primary">
-            <button type="button" id="btn_loadSchedule" class="btn btn-primary schedule-filter-load-btn">
-              <i class="bi bi-arrow-clockwise me-1"></i> Load tab
-            </button>
-            <button type="button" id="btn_resetScheduleFilters" class="btn btn-outline-secondary schedule-filter-reset-btn" title="Reset filters" aria-label="Reset filters">
-              <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
-            </button>
-          </div>
-        </div>
-        <% if (canLoadAllSchedules) { %>
-        <div class="schedule-filter-field schedule-filter-load-all-cell">
-          <button type="button" id="btn_loadAllSchedules" class="btn btn-outline-primary w-100 schedule-filter-load-all-btn d-none">
-            <i class="bi bi-cloud-arrow-down me-1"></i> Load all tabs
+        <div class="schedule-filter-load-primary" role="group" aria-label="Schedule actions">
+          <button type="button" id="btn_loadSchedule" class="btn btn-primary schedule-filter-load-btn">
+            <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>Load tab
+          </button>
+          <% if (canLoadAllSchedules) { %>
+          <button type="button" id="btn_loadAllSchedules" class="btn btn-outline-primary" disabled>
+            <i class="bi bi-cloud-arrow-down" aria-hidden="true"></i>Load all tabs
+          </button>
+          <% } %>
+          <button type="button" id="btn_resetScheduleFilters" class="btn btn-outline-secondary schedule-filter-reset-btn" title="Reset filters">
+            <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>Reset
           </button>
         </div>
-        <% } %>
       </div>
     </div>
     <%- include('school/schedule/partials/personScheduleDateRangeShortcuts') %>
+    <div id="scheduleRecentPeople" role="group" aria-label="Recently selected people" hidden></div>
   </div>
 
+  <div id="scheduleChoosePerson" class="text-center text-muted py-4" hidden>
+    Search by name or browse people to open a schedule.
+  </div>
   <%- include('school/schedule/partials/personScheduleCalendarShell', { personScheduleIncludeAdminRail: true }) %>
 </div>
 
-<div class="modal fade" id="schedulePersonNoteModal" tabindex="-1" aria-hidden="true">
+<div class="modal fade" id="schedulePersonNoteModal" aria-labelledby="schedulePersonNoteModalTitle" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered modal-lg">
     <div class="modal-content">
       <div class="modal-header py-2 px-3">
@@ -128,8 +161,12 @@
 <%- include('school/schedule/partials/personScheduleSessionContextMenuAdmin') %>
 <%- include('school/schedule/partials/personScheduleAdminStagingModals') %>
 
-<%- include('school/report/partials/sessionReportAssignmentModals') %>
-<%- include('partials/modal_GenericPicker') %>
+<% if (caps.canAssignSessionReports || scheduleAccess.canAssignSessionReports) { %>
+  <%- include('school/report/partials/sessionReportAssignmentModals') %>
+<% } %>
+<% if (typeof includeGenericPicker === 'undefined' && !(typeof canImpersonateUsers !== 'undefined' && canImpersonateUsers)) { %>
+  <%- include('partials/modal_GenericPicker') %>
+<% } %>
 <%- include('school/partials/studentClaimNumbersModal') %>
 <%- include('school/schedule/partials/scheduleEnrollStudentsModals') %>
 <%- include('school/schedule/partials/scheduleRollingEnrollmentEmbedModal') %>
@@ -141,9 +178,9 @@
 <% if (showCreateClassFromTemplateModal) { %>
 <%- include('school/class/partials/classCreateFromTemplateModal') %>
 <% } %>
-<%- include('school/partials/schoolProgramPickerAssets') %>
+<%- include('school/partials/schoolProgramPickerAssets', { scheduleLoadsToolStyles: true }) %>
 <% if (canUseGlobalComparison) { %>
-<%- include('school/schedule/partials/teacherProgramSlotAvailabilityModal') %>
+<%- include('school/schedule/partials/teacherProgramSlotAvailabilityModal', { scheduleLoadsToolStyles: true }) %>
 <% } %>
 
 <%- include('partials/tablePages-end') %>

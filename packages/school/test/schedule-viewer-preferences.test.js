@@ -331,6 +331,48 @@ test('personSchedule self view wires date range save button to user settings', (
   assert.match(source, /deleteSavedDateRangePreference/);
 });
 
+test('saved date ranges override the default weeks for both views unless the link supplies dates', () => {
+  const source = read('public/scripts/masterScheduleViewer.js');
+  const apply = source.slice(source.indexOf('function applyInitialScheduleDateRange('),
+    source.indexOf('async function initializeScheduleViewer('));
+  const saved = extractPreferences({ startDate: '2027-03-09', endDate: '2027-03-22' });
+  for (const admin of [true, false]) {
+    let result;
+    const restore = require('node:vm').runInNewContext(apply + '\napplyInitialScheduleDateRange', {
+      canSelectAnyPerson: admin,
+      setDateRangeFromIso: (start, end) => { result = [start, end]; },
+      applyDefaultAdminTwoWeekRange: () => { result = 'fortnight'; },
+      applyDefaultWeekRange: () => { result = 'week'; }
+    });
+    restore(saved);
+    assert.deepEqual(result, [saved.startDate, saved.endDate]);
+    restore(saved, '2027-04-11', '2027-04-11');
+    assert.deepEqual(result, ['2027-04-11', '2027-04-11']);
+    restore(emptyPreferences());
+    assert.equal(result, admin ? 'fortnight' : 'week');
+    restore({ startDate: saved.endDate, endDate: saved.startDate });
+    assert.equal(result, admin ? 'fortnight' : 'week');
+  }
+});
+
+test('quick ranges use the same save handler as manual changes and self save requires dates', () => {
+  const source = read('public/scripts/masterScheduleViewer.js');
+  assert.match(source, /onApply: async \(\) => \{\s*handleScheduleToolbarDateFieldChange\(\)/);
+  assert.match(source, /addEventListener\('pagehide', flushScheduleWorkspaceAutoPersist\)/);
+  const prefs = sanitizeForAccess(emptyPreferences(), { canSelectAnyPerson: false, lockedPersonId: 'P1' });
+  const isSaved = require('node:vm').runInNewContext([
+    source.slice(source.indexOf('function prefsHaveSavedWorkspace('), source.indexOf('function updateScheduleDateRangeSaveButtonState(')),
+    source.slice(source.indexOf('function hasServerSavedWorkspace('), source.indexOf('function buildScheduleWorkspaceSaveChipHtml(')),
+    'hasServerSavedWorkspace'
+  ].join('\n'), { initialScheduleViewerPrefs: prefs, canSelectAnyPerson: false });
+  assert.equal(prefs.persons.length, 1);
+  assert.equal(isSaved(), false);
+  Object.assign(prefs, { startDate: '2027-03-08', endDate: '2027-03-14' });
+  assert.equal(isSaved(), true);
+  Object.assign(prefs, { startDate: '', endDate: '' });
+  assert.equal(isSaved(), false);
+});
+
 test('personSchedule wires workspace save and user-settings restore', () => {
   const view = readPersonScheduleAdminBundle();
   const source = readMasterScheduleViewerJs();

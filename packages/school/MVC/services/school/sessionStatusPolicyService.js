@@ -414,6 +414,7 @@ function buildClientStatusMeta(definitions) {
     sortOrder: Number(row?.sortOrder || 0),
     accessType: normalizeAccessType(row?.accessType),
     classCapacity: normalizeClassCapacity(row?.classCapacity),
+    workColorFor: Array.isArray(row?.workColorFor) ? row.workColorFor : [],
     colorBg: String(row?.colorBg || '#e2e3e5'),
     colorText: String(row?.colorText || '#41464b'),
     colorBorder: String(row?.colorBorder || '#c6c8ca')

@@ -27,7 +27,11 @@
       return clean(person?.id);
     }
 
-    function openCreateClassFromTemplateModal() {
+    async function openCreateClassFromTemplateModal() {
+      if (deps.ensurePickerStyles && !(await deps.ensurePickerStyles())) {
+        void deps.uiAlert?.('Program picker styles could not load. Please retry.', 'Create class');
+        return;
+      }
       const modalApi = global.ClassCreateFromTemplateModal;
       if (!modalApi || typeof modalApi.open !== 'function') {
         void deps.uiAlert?.(

@@ -16,8 +16,10 @@
   const schedulePrintBtn = '<button type="button" id="btn_printSchedule" class="btn btn-filled btn-edit btn-md schedule-viewer-header-print me-2 mb-2" disabled title="Load a schedule first">🖨 Print</button>';
 %>
 
+<% if (typeof postModalCss === 'undefined') { %>
 <link rel="stylesheet" href="/styles/schedule-viewer.css">
 <link rel="stylesheet" href="/styles/session-calendar.css">
+<% } %>
 
 <%- include('partials/tablePages-start', {
   title: 'Master Schedule Viewer',
@@ -39,12 +41,7 @@
   <input type="hidden" id="sch_role" value="<%= defaultRole %>">
   <input type="hidden" id="sch_personId" value="<%= lockedPersonId %>">
   <input type="hidden" id="sch_personName" value="<%= lockedPersonName %>">
-  <div class="card border-0 shadow-sm mb-3 schedule-filter-card" id="scheduleFilterCard">
-    <div class="card-header bg-white py-2 px-3">
-      <div class="fw-bold text-dark">
-        <i class="bi bi-calendar3 me-2"></i>Choose dates
-      </div>
-    </div>
+  <div class="schedule-filter-card" id="scheduleFilterCard">
     <div class="schedule-filter-summary">
       <div class="schedule-filter-summary-row schedule-filter-summary-row--personal">
         <%- include('school/schedule/partials/personSchedulePersonalDateToolbar') %>

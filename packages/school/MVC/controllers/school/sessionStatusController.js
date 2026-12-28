@@ -70,6 +70,8 @@ function sendGuardedResponse(req, res, guardResult, duplicateMessage, duplicateS
   return false;
 }
 
+const { WORK_COLOR_LABELS, normalizeWorkColors } = require('../../models/school/sessionStatusModel');
+
 function buildPayload(reqBody, { activeOrgId, userId }) {
   return {
     orgId: activeOrgId,
@@ -89,6 +91,7 @@ function buildPayload(reqBody, { activeOrgId, userId }) {
     sortOrder: Number(reqBody.sortOrder || 0),
     accessType: String(reqBody.accessType || 'users').trim(),
     classCapacity: String(reqBody.classCapacity || 'both').trim(),
+    workColorFor: normalizeWorkColors(reqBody.workColorFor),
     colorBg: String(reqBody.colorBg || '').trim(),
     colorText: String(reqBody.colorText || '').trim(),
     colorBorder: String(reqBody.colorBorder || '').trim(),
@@ -158,6 +161,7 @@ exports.showCreateForm = async (req, res) => {
 
     return res.render('school/sessionStatus/sessionStatusForm', {
       title: 'New Session Status',
+      workColorLabels: WORK_COLOR_LABELS,
       statusItem: null,
       includeModal: true,
       user: req.user,
@@ -177,6 +181,7 @@ exports.showEditForm = async (req, res) => {
 
     return res.render('school/sessionStatus/sessionStatusForm', {
       title: 'Edit Session Status',
+      workColorLabels: WORK_COLOR_LABELS,
       statusItem: row,
       includeModal: true,
       user: req.user,
@@ -206,6 +211,13 @@ exports.saveSessionStatus = async (req, res) => {
     if (sendGuardedResponse(req, res, guardResult, 'Session status save is already in progress. Please wait.')) return;
 
     const payload = buildPayload(req.body, { activeOrgId, userId: req.user?.id || 'SYSTEM' });
+    if (payload.workColorFor.length) {
+      const definitions = await sessionStatusPolicyService.getStatusDefinitions(activeOrgId, { includeInactive: true, forceRefresh: true });
+      for (const code of payload.workColorFor) {
+        const owner = definitions.find(row => String(row.id) !== id && row.workColorFor?.includes(code));
+        if (owner) throw new Error(WORK_COLOR_LABELS[code] + ' already uses the colors of ' + owner.label + '. Remove that mapping first.');
+      }
+    }
 
     if (id) {
       const existing = await schoolDataService.getDataById('sessionStatuses', id, req.user);

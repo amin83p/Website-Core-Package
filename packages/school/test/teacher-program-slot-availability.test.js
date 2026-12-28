@@ -262,7 +262,9 @@ test('Master Schedule wires teacher program slot availability', () => {
   assert.match(modalScript, /person-schedule/);
   assert.match(modalScript, /partialAllClassesReview:\s*true/);
   assert.match(modalScript, /__schedule_review_all_classes__/);
-  assert.match(modalView, /tpsa-teacher-head-text/);
+  const modalStyles = fs.readFileSync(path.join(root, 'public/styles/teacher-availability.css'), 'utf8');
+  assert.match(scripts, /data-availability-css=.*teacher-availability\.css/);
+  assert.match(modalStyles, /tpsa-teacher-head-text/);
   assert.match(modalScript, /readProgramAvailabilityViewRange/);
   assert.match(modalScript, /syncDayWindowFromDisplayHours/);
   assert.match(modalScript, /MasterScheduleViewerUi/);
@@ -275,7 +277,7 @@ test('Master Schedule wires teacher program slot availability', () => {
   assert.match(modalScript, /buildBarSegmentsForDisplay/);
   assert.match(modalScript, /displayDates/);
   assert.match(modalScript, /holidayDates/);
-  assert.match(modalView, /tpsa-schedule-grid-cell-holiday/);
+  assert.match(modalStyles, /tpsa-schedule-grid-cell-holiday/);
   assert.match(modalScript, /tpsa-avail-segment-week-start/);
   assert.doesNotMatch(modalScript, /readMasterSchedulePageRange/);
   assert.doesNotMatch(
