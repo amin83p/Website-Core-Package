@@ -12,11 +12,28 @@ function normalizeRecordOrgId(value) {
   return String(raw).trim() || SYSTEM_ORG_ID;
 }
 
+function normalizeOrgToken(value) {
+  const id = toPublicId(value);
+  if (!id) return '';
+  const upper = id.toUpperCase();
+  if (upper === SYSTEM_ORG_ID) return SYSTEM_ORG_ID;
+  const stripped = id.replace(/^ORG[_-]/i, '');
+  return stripped || id;
+}
+
+function orgIdsEquivalent(left, right) {
+  const a = normalizeOrgToken(left);
+  const b = normalizeOrgToken(right);
+  if (!a || !b) return false;
+  return a.toLowerCase() === b.toLowerCase();
+}
+
 function canAccessOrgRecord(recordOrgId, activeOrgId) {
   const scopedOrgId = resolveActiveOrgId({ activeOrgId });
   if (String(scopedOrgId).toUpperCase() === SYSTEM_ORG_ID) return true;
   const targetOrgId = normalizeRecordOrgId(recordOrgId);
-  return String(targetOrgId).toUpperCase() === SYSTEM_ORG_ID || idsEqual(targetOrgId, scopedOrgId);
+  if (String(targetOrgId).toUpperCase() === SYSTEM_ORG_ID) return true;
+  return orgIdsEquivalent(targetOrgId, scopedOrgId);
 }
 
 function filterRowsByOrg(rows, activeOrgId) {
@@ -38,6 +55,8 @@ module.exports = {
   SYSTEM_ORG_ID,
   resolveActiveOrgId,
   normalizeRecordOrgId,
+  normalizeOrgToken,
+  orgIdsEquivalent,
   canAccessOrgRecord,
   filterRowsByOrg,
   assignPayloadOrgId

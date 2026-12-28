@@ -1,6 +1,13 @@
 // MVC/controllers/symbolController.js
-const dataService = require('../services/dataService');const { idsEqual } = require('../utils/idAdapter');
+const dataService = require('../services/dataService');
+const { idsEqual } = require('../utils/idAdapter');
 const { buildDataServiceQuery } = require('../utils/generalTools');
+const adminChekersService = require('../services/adminChekersService');
+const {
+  SYSTEM_ORG_ID,
+  normalizeOrgToken,
+  orgIdsEquivalent
+} = require('../utils/orgScope');
 
 const uploadMiddleware = require('../middleware/upload');
 const coreUploadRefService = require('../services/coreUploadRefService');
@@ -42,6 +49,27 @@ function buildSymbolFromBody(body, reqUserId, existing = null) {
             lastUpdateDateTime: now,
         }
     };
+}
+
+function assertSymbolMutationAllowed(existing, user) {
+  if (!existing) throw new Error('Symbol not found.');
+  if (adminChekersService.isSuperAdmin(user)) return;
+
+  const symbolOrg = normalizeOrgToken(existing.orgId);
+  const activeOrg = normalizeOrgToken(user?.activeOrgId);
+
+  if (symbolOrg === SYSTEM_ORG_ID) {
+    if (activeOrg !== SYSTEM_ORG_ID) {
+      throw new Error(
+        '<b>Permission denied</b><br>System-wide symbols can only be edited while using the SYSTEM organization context, or by a super administrator.'
+      );
+    }
+    return;
+  }
+
+  if (!orgIdsEquivalent(existing.orgId, user?.activeOrgId)) {
+    throw new Error('<b>Security Violation</b><br>You cannot edit symbols from a different organization.');
+  }
 }
 
 /* ---------------- CONTROLLERS ---------------- */
@@ -143,10 +171,7 @@ async function editSymbol(req, res) {
     const existing = await dataService.getDataById('symbols', req.params.id, req.user);
     if (!existing) throw new Error('Symbol not found.');
     
-    // ✅ NEW: Security Check (Context Isolation)
-    if (!idsEqual(existing.orgId, req.user.activeOrgId)) {
-      throw new Error("<b>Security Violation</b><br>You cannot edit symbols from a different organization.");
-    }
+    assertSymbolMutationAllowed(existing, req.user);
 
     if(Array.isArray(req.body.value)){
       console.log(req.body.value);
@@ -183,7 +208,7 @@ async function showEditSymbolForm(req, res) {
   try {
     //We should edit this.
     const symbol = await dataService.getDataById('symbols', req.params.id, req.user);
-    if (!symbol) throw new Error('Symbol not found.');
+    assertSymbolMutationAllowed(symbol, req.user);
 
     res.render('symbol/form', {
       title: 'Edit Symbol',
@@ -199,6 +224,8 @@ async function showEditSymbolForm(req, res) {
 
 async function deleteSymbol(req, res) {
   try {
+    const existing = await dataService.getDataById('symbols', req.params.id, req.user);
+    assertSymbolMutationAllowed(existing, req.user);
     const result = await dataService.deleteData('symbols', req.params.id, req.user);
     
     if (req.headers['x-ajax-request']) {

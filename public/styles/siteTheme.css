@@ -1,0 +1,13 @@
+@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap');
+
+/* Shared identity for the public site and signed-in dashboards. */
+.home-pro, [data-app-dashboard] {
+  --home-ink: #0c2339;
+  --home-muted: #4d6072;
+  --home-primary: #006e68;
+  --home-soft: #edf7f5;
+  --home-border: #dce5e9;
+  color: var(--home-ink);
+  font-family: Manrope, 'Segoe UI', sans-serif;
+  overflow-wrap: anywhere;
+}

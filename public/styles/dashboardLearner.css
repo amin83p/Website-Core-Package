@@ -1,0 +1,57 @@
+/* PTE learner dashboard */
+.pte-hub-hero { padding-block: .75rem var(--panel-gap); }
+.pte-hub-hero-grid, .pte-hub-report-inner {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1.45fr 1fr;
+  gap: clamp(1rem, 4vw, 4rem);
+}
+.pte-learner-hub :is(h1, h2) { color: var(--home-ink); font-weight: 800; letter-spacing: -.04em; line-height: 1.16; margin: 0; }
+.pte-hub-title { font-size: clamp(2rem, 3.4vw, 3rem); }
+.pte-learner-hub p { margin: .85rem 0 0; line-height: 1.7; color: var(--home-muted); }
+.pte-hub-actions { display: flex; gap: .7rem; flex-wrap: wrap; margin-top: 1.4rem; }
+.pte-hub-actions .pte-hub-primary-action { background: var(--home-ink); color: white; }
+.pte-hub-actions .pte-hub-soft-action { background: white; color: var(--home-ink); border-color: #bdcbd5; }
+.pte-hub-actions .btn:hover { background: var(--home-primary); color: #fff; }
+.pte-hub-orbit {
+  display: grid;
+  gap: .6rem 1rem;
+  grid-template-columns: auto 1fr;
+  padding: clamp(1rem, 2.5vw, 2rem);
+  background: var(--home-soft);
+  border-radius: 1rem;
+}
+.pte-hub-orbit-core { grid-row: span 3; color: var(--home-primary); font-size: 2.25rem; }
+.pte-hub-mini-stat { display: grid; gap: .15rem; }
+.pte-hub-mini-stat + .pte-hub-mini-stat { border-top: 1px solid #cfe3e1; padding-top: .6rem; }
+.pte-hub-mini-stat span, .pte-hub-report-link strong + span { color: var(--home-muted); font-size: .87rem; }
+.pte-hub-section-grid { display: grid; gap: 1.1rem; grid-template-columns: repeat(auto-fit,minmax(min(100%,18rem),1fr)); }
+.pte-hub-card-body { display: flex; flex-direction: column; height: 100%; padding: 1.4rem; }
+.pte-hub-card-eyebrow { color: var(--home-primary); font-weight: 800; margin: 1rem 0 .4rem; font-size: .72rem; text-transform: uppercase; letter-spacing: .09em; }
+.pte-hub-card-title { font-size: 1.36rem; }
+.pte-hub-card-body .pte-hub-card-description { margin-bottom: 1.25rem; font-size: .93rem; }
+.pte-hub-card-link-list { margin-top: auto; }
+.pte-hub-card-link, .pte-hub-card-cta, .pte-hub-report-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .7rem;
+  font-weight: 700;
+  color: var(--home-primary);
+  font-size: .91rem;
+  text-decoration: none;
+  border-top: 1px solid var(--home-border);
+  padding-block: .7rem;
+}
+.pte-hub-card-cta { margin-top: auto; }
+.pte-hub-card-link-list + .pte-hub-card-cta { margin-top: 0; }
+.pte-hub-report-panel { margin-top: 2rem; border-radius: 1rem; padding: clamp(1.2rem, 3vw, 2.3rem); background: #f4f8fa; }
+.pte-hub-report-title { font-size: clamp(1.4rem,2.5vw,1.9rem); }
+.pte-hub-report-link { border: 1px solid var(--home-border); background: #fff; padding: .9rem; border-radius: .8rem; }
+.pte-hub-report-link + .pte-hub-report-link { margin-top: .7rem; }
+.pte-hub-report-link > span:nth-child(2) { flex: 1; }
+.pte-hub-report-link strong + span { display: block; font-weight: 500; }
+.pte-learner-hub :is(.pte-hub-report-link, .pte-hub-card-link, .pte-hub-card-cta):hover { color: var(--home-ink); text-decoration: underline; }
+@media (max-width: 767.98px) {
+  .pte-hub-hero-grid, .pte-hub-report-inner { grid-template-columns: minmax(0, 1fr); }
+}

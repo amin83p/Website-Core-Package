@@ -3880,26 +3880,26 @@ footer {
 
 :root {
   /* --- Dashboard Config --- */
-  --dash-hero-bg-1: #eff6ff;     /* Gradient Start */
-  --dash-hero-bg-2: #e6fffa;     /* Gradient End */
-  --dash-hero-border: #f0f0f0;
-  --dash-hero-text: #333333;
-  --dash-hero-radius: 18px;
+  --dash-hero-bg-1: #ffffff;     /* Gradient Start */
+  --dash-hero-bg-2: #f3faf9;     /* Gradient End */
+  --dash-hero-border: #dce5e9;
+  --dash-hero-text: #0c2339;
+  --dash-hero-radius: 16px;
 
   --dash-stat-bg: #ffffff;
-  --dash-stat-border: #f0f0f0;
+  --dash-stat-border: #dce5e9;
   --dash-stat-radius: 16px;
-  --dash-stat-shadow: 0 2px 4px rgba(0,0,0,0.05);
+  --dash-stat-shadow: none;
 
   --dash-card-bg: #ffffff;
-  --dash-card-border: #f0f0f0;
-  --dash-card-radius: 18px;
-  --dash-card-shadow: 0 2px 5px rgba(0,0,0,0.05);
-  --dash-card-hover-shadow: 0 10px 20px rgba(0,0,0,0.1);
+  --dash-card-border: #dce5e9;
+  --dash-card-radius: 16px;
+  --dash-card-shadow: none;
+  --dash-card-hover-shadow: 0 6px 18px rgba(12,35,57,.07);
   
-  --dash-icon-bg: rgba(0,123,255,0.1);
-  --dash-icon-color: #007bff;
-  --dash-accent-color: rgba(13,110,253,0.15); /* Radial glow in corner */
+  --dash-icon-bg: #edf7f5;
+  --dash-icon-color: #006e68;
+  --dash-accent-color: #dcefeb; /* Radial glow in corner */
 }
 
 /* Hero Section */
@@ -3947,9 +3947,6 @@ footer {
 @media (max-width: 767.98px) {
   .dash-hero {
     padding: 16px;
-  }
-  .dash-org-switch-card {
-    display: none !important;
   }
 }
 

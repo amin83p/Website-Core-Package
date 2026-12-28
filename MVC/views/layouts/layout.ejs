@@ -12,6 +12,14 @@
   const layoutBodyClass = (typeof bodyClass !== 'undefined' && bodyClass) ? String(bodyClass).trim() : '';
   const layoutMainClass = (typeof mainClass !== 'undefined' && mainClass) ? String(mainClass).trim() : 'container my-4';
   const layoutPageStyles = typeof pageCss === 'undefined' || !pageCss ? [] : [pageCss].flat();
+  // Package dashboards use the same page assets, even when routed by a package controller.
+  const dashboardKind = typeof body === 'string' && body.match(/^\s*<div\b[^>]*\bdata-app-dashboard="(main|section|learner|tools)"/)?.[1];
+  if (dashboardKind) {
+    layoutPageStyles.push('dashboardWorkspace.css');
+    if (dashboardKind === 'section') layoutPageStyles.push('dashboardSection.css');
+    if (dashboardKind === 'learner') layoutPageStyles.push('dashboardLearner.css');
+  }
+  if (dashboardKind || layoutPageStyles.includes('homePage.css')) layoutPageStyles.unshift('siteTheme.css');
   const isPublicPage = layoutBodyClass.split(/\s+/).includes('public-zoom-centered-body');
   const layoutCanUsePageDiagnostics = (typeof canUsePageDiagnostics !== 'undefined' && canUsePageDiagnostics);
   const layoutPageDiagnosticsEnabled = (typeof pageDiagnosticsEnabled === 'undefined' || pageDiagnosticsEnabled);
