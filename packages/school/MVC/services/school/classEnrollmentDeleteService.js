@@ -131,6 +131,39 @@ async function countRelatedEnrollmentRecords(period, classRow, reqUser) {
   };
 }
 
+async function listRelatedEnrollmentRecordsInWindow(period, classRow, reqUser) {
+  const classId = toPublicId(classRow?.id || period?.classId);
+  const studentId = toPublicId(period?.studentId);
+  const periodStart = normalizeDateOnly(period?.startDate);
+  const periodEnd = normalizeDateOnly(period?.endDate);
+
+  const [
+    examAssignments,
+    examAllocations,
+    reportInstances,
+    sessionCases
+  ] = await Promise.all([
+    schoolDataService.fetchData('examAssignments', { page: 1, classId__eq: classId, studentId__eq: studentId }, reqUser),
+    schoolDataService.fetchData('examAllocations', { page: 1, classId__eq: classId, studentId__eq: studentId }, reqUser),
+    schoolDataService.fetchData('reportInstances', { page: 1, classId__eq: classId, studentId__eq: studentId }, reqUser),
+    schoolDataService.fetchData('sessionStudentCases', { page: 1, classId__eq: classId, studentId__eq: studentId }, reqUser)
+  ]);
+
+  const inWindow = (row) => {
+    const sessionDate = normalizeDateOnly(row?.sessionDate || row?.date);
+    if (!sessionDate) return true;
+    return periodsOverlap(sessionDate, periodStart, periodEnd);
+  };
+
+  const filterRows = (rows) => (Array.isArray(rows) ? rows : []).filter(inWindow);
+  return {
+    examAssignments: filterRows(examAssignments),
+    examAllocations: filterRows(examAllocations),
+    reportInstances: filterRows(reportInstances),
+    sessionStudentCases: filterRows(sessionCases)
+  };
+}
+
 async function findLockedSessionsForEnrollment(period, classRow, reqUser) {
   const classId = toPublicId(classRow?.id || period?.classId);
   const studentId = toPublicId(period?.studentId);
@@ -246,6 +279,7 @@ module.exports = {
   parseOriginClassIdFromReasonStart,
   assessEnrollmentDeleteEligibility,
   countRelatedEnrollmentRecords,
+  listRelatedEnrollmentRecordsInWindow,
   findLockedSessionsForEnrollment,
   resolveStudentLabel
 };

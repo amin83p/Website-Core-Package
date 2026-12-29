@@ -53,6 +53,7 @@ const rollingEnrollmentAttendanceReportService = require('../../services/school/
 const extensionEnrollmentService = require('../../services/school/extensionEnrollmentService');
 const enrollmentMoveService = require('../../services/school/enrollmentMoveService');
 const enrollmentClassMoveService = require('../../services/school/enrollmentClassMoveService');
+const classEnrollmentVoidPurgeService = require('../../services/school/classEnrollmentVoidPurgeService');
 const studentClaimNumberService = require('../../services/school/studentClaimNumberService');
 const sessionEnrollmentPickerService = require('../../services/school/sessionEnrollmentPickerService');
 const sessionConflictDetectionService = require('../../services/school/sessionConflictDetectionService');
@@ -1582,10 +1583,48 @@ async function showRollingEnrollmentPage(req, res) {
       canOpenAttendanceMatrix: (await attendanceAccessService.buildAttendanceAccess(req.user, req.ip)).canOpenMatrix,
       enrollmentCloseReasons,
       canManageEnrollmentCloseReasons,
+      canPurgeVoidEnrollments: adminAuthorityService.isSuperAdmin(req.user),
       ...schoolStudentMgmtEmbedService.embedRenderLocals(req, { htmlClass: 'rolling-enrollment-page' })
     });
   } catch (error) {
     res.status(500).render('error', { title: 'Error', error, message: error.message, user: req.user });
+  }
+}
+
+async function purgeVoidClassEnrollmentPeriod(req, res) {
+  try {
+    const periodId = toPublicId(req.params?.periodId || req.body?.periodId || '');
+    if (!periodId) throw new Error('periodId is required.');
+    const accessContext = buildRouteAccessContext(req);
+    const periodRow = await schoolDataService.getDataById(
+      'classEnrollmentPeriods',
+      periodId,
+      req.user,
+      { ...accessContext, includeVoided: true }
+    );
+    if (!periodRow) throw new Error('Enrollment period not found.');
+    const { classData } = await getClassByIdWithOrgCheck(periodRow.classId, req.user, accessContext);
+    assertRollingWorkflowEnabledForClass(req, classData);
+    const result = await classEnrollmentVoidPurgeService.purgeVoidEnrollmentPeriod({
+      periodId,
+      periodRow,
+      classRow: classData,
+      reqUser: req.user,
+      accessContext: { ...accessContext, includeVoided: true },
+      reason: String(req.body?.reason || '').trim()
+    });
+    return res.json({
+      status: 'success',
+      message: 'Void enrollment permanently removed from the database.',
+      ...result
+    });
+  } catch (error) {
+    const status = Number(error?.statusCode) || 400;
+    return res.status(status).json({
+      status: 'error',
+      message: error.message,
+      code: error.code || undefined
+    });
   }
 }
 
@@ -6419,6 +6458,7 @@ module.exports = {
   editClassEnrollmentPeriod,
   updateEnrollmentPeriodNotes,
   removeOrRollbackClassEnrollmentPeriod,
+  purgeVoidClassEnrollmentPeriod,
   removeOrRollbackClassEnrollmentPeriodFromPreparation,
   createClassEnrollmentPeriod,
   closeClassEnrollmentPeriod,

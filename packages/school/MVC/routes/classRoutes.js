@@ -468,6 +468,11 @@ router.post('/api/enrollment-periods/:periodId/remove',
   trackActionState(SECTIONS.SCHOOL_ROLLING_ENROLLMENT, OPERATIONS.DELETE, rollingEnrollmentMutationActionState),
   rollingCtrl.removeOrRollbackClassEnrollmentPeriod);
 
+router.post('/api/enrollment-periods/:periodId/purge-void',
+  requireAccess(SECTIONS.SCHOOL_ROLLING_ENROLLMENT, OPERATIONS.DELETE),
+  trackActionState(SECTIONS.SCHOOL_ROLLING_ENROLLMENT, OPERATIONS.DELETE, rollingEnrollmentMutationActionState),
+  rollingCtrl.purgeVoidClassEnrollmentPeriod);
+
 router.post('/api/enrollment-periods/create',
   requireAccess(SECTIONS.SCHOOL_ROLLING_ENROLLMENT, OPERATIONS.UPDATE),
   trackActionState(SECTIONS.SCHOOL_ROLLING_ENROLLMENT, OPERATIONS.UPDATE, rollingEnrollmentMutationActionState),

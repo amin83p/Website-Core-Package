@@ -47,6 +47,7 @@
   const cycleEndDateJson = jsonForScript(cycleEndDate);
   const isClosedForNewEnrollmentJson = jsonForScript(Boolean(isClosedForNewEnrollment));
   const canManageEnrollmentOfficeJson = jsonForScript(Boolean(typeof canManageEnrollmentOffice !== 'undefined' && canManageEnrollmentOffice));
+  const canPurgeVoidEnrollmentsJson = jsonForScript(Boolean(typeof canPurgeVoidEnrollments !== 'undefined' && canPurgeVoidEnrollments));
   const canEditStudentClbJson = jsonForScript(Boolean(typeof canEditStudentClb !== 'undefined' && canEditStudentClb));
   const canViewStudentAcademicOverviewJson = jsonForScript(Boolean(typeof canViewStudentAcademicOverview !== 'undefined' && canViewStudentAcademicOverview));
   const canOpenStudentAttendanceReportJson = jsonForScript(Boolean(typeof canOpenStudentAttendanceReport !== 'undefined' && canOpenStudentAttendanceReport));
@@ -3163,6 +3164,7 @@
   const canCreateProgramRegistrations = <%- canCreateProgramRegistrationsJson %>;
   const canCreatePriorSubjectCredits = <%- canCreatePriorSubjectCreditsJson %>;
   const canManageEnrollmentOffice = <%- canManageEnrollmentOfficeJson %>;
+  const canPurgeVoidEnrollments = <%- canPurgeVoidEnrollmentsJson %>;
   const canEditStudentClb = <%- canEditStudentClbJson %>;
   const canViewStudentAcademicOverview = <%- canViewStudentAcademicOverviewJson %>;
   const canOpenStudentAttendanceReport = <%- canOpenStudentAttendanceReportJson %>;
@@ -10910,9 +10912,13 @@
                 <button type="button" class="btn btn-outline-primary btn-sm btn-row-edit" data-period-id="${htmlEscape(String(row?.id || ''))}"><i class="bi bi-pencil-square me-1"></i>Edit</button>
                 ${canManageEnrollmentOffice ? `<button type="button" class="btn btn-outline-success btn-sm btn-row-apply-planning-enrollment" data-period-id="${htmlEscape(String(row?.id || ''))}"><i class="bi bi-check2-circle me-1"></i>Apply as Enrollment</button>` : ''}
                 <button type="button" class="btn btn-outline-danger btn-sm btn-row-remove" data-period-id="${htmlEscape(String(row?.id || ''))}"><i class="bi bi-trash me-1"></i>Delete</button>`;
+      const purgeVoidBtn = canPurgeVoidEnrollments
+        ? `<button type="button" class="btn btn-outline-danger btn-sm btn-row-purge-void" data-period-id="${htmlEscape(String(row?.id || ''))}"><i class="bi bi-database-dash me-1"></i>Remove from database</button>`
+        : '';
       const actionsMenuHtml = isVoid
         ? `${clbEntriesBtn}
-                <button type="button" class="btn btn-outline-primary btn-sm btn-row-details" data-period-id="${htmlEscape(String(row?.id || ''))}"><i class="bi bi-eye me-1"></i>Details</button>`
+                <button type="button" class="btn btn-outline-primary btn-sm btn-row-details" data-period-id="${htmlEscape(String(row?.id || ''))}"><i class="bi bi-eye me-1"></i>Details</button>
+                ${purgeVoidBtn}`
         : (status === 'planning'
           ? planningActionsMenuHtml
           : `
@@ -13286,6 +13292,57 @@
     });
   }
 
+  async function confirmVoidEnrollmentPurgeTwoStep({ personLabel } = {}) {
+    const label = htmlEscape(String(personLabel || '').trim() || 'this student');
+    const firstConfirmed = await showConfirm(
+      `Permanently remove the void enrollment for <b>${label}</b> from the database?`,
+      'Remove void enrollment',
+      {
+        html: true,
+        icon: 'warning',
+        confirmText: 'Continue',
+        confirmClass: 'btn-outline-danger'
+      }
+    );
+    if (!firstConfirmed) return false;
+
+    const irreversibleMessage = `<p class="mb-2"><strong>This operation is irreversible.</strong></p>`
+      + `<p class="mb-0">The void enrollment record for <b>${label}</b> and related enrollment-window data `
+      + `(exams, reports, session cases, and linked surveys where applicable) will be deleted from storage. `
+      + `It cannot be recovered.</p>`;
+    return showConfirm(irreversibleMessage, 'Confirm permanent removal', {
+      html: true,
+      icon: 'error',
+      size: 'lg',
+      confirmText: 'Yes, remove permanently',
+      confirmClass: 'btn-danger'
+    });
+  }
+
+  async function purgeVoidEnrollmentPeriod(periodId) {
+    const row = (Array.isArray(periodRows) ? periodRows : []).find((item) => String(item?.id || '') === String(periodId || ''));
+    if (!row) return;
+    const personLabel = String(row?.studentLabel || row?.studentId || periodId).trim();
+    const confirmed = await confirmVoidEnrollmentPurgeTwoStep({ personLabel });
+    if (!confirmed) return;
+
+    try {
+      showBusy('Removing void enrollment from database...');
+      const result = await requestJson(
+        `/school/classes/api/enrollment-periods/${encodeURIComponent(periodId)}/purge-void`,
+        'POST',
+        {}
+      );
+      if (!result) return;
+      await showMsg('Success', 'success', result.message || 'Void enrollment permanently removed.');
+      await loadRows();
+    } catch (error) {
+      await showMsg('Removal Failed', 'error', error.message || 'Unable to permanently remove this void enrollment.');
+    } finally {
+      hideBusy();
+    }
+  }
+
   async function removeOrRollbackPeriod(periodId) {
     const row = (Array.isArray(periodRows) ? periodRows : []).find((item) => String(item?.id || '') === String(periodId || ''));
     if (!row) return;
@@ -14356,6 +14413,13 @@
     if (syncLedgerBtn) {
       closeAllActionMenus();
       syncAcademicLedgerForPeriod(syncLedgerBtn.getAttribute('data-period-id'));
+      return;
+    }
+
+    const purgeVoidBtn = event.target.closest('.btn-row-purge-void');
+    if (purgeVoidBtn) {
+      closeAllActionMenus();
+      void purgeVoidEnrollmentPeriod(purgeVoidBtn.getAttribute('data-period-id'));
       return;
     }
 
