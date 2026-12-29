@@ -23,6 +23,16 @@ const ENROLLMENT_MODES = Object.freeze({
   HOUR_CAP: 'hour_cap'
 });
 
+function sessionScheduleSlotKey(session = {}) {
+  const dateToken = String(session?.date || session?.sessionDate || '').trim();
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(dateToken) ? dateToken : dateToken.slice(0, 10);
+  return [
+    date,
+    String(session?.startTime || session?.start || '').trim(),
+    String(session?.endTime || session?.end || '').trim()
+  ].join('|');
+}
+
 async function assertOneOnOneActiveSessionsAvailable({
   classData,
   sessionIds = [],
@@ -793,16 +803,55 @@ async function preflightRollingEnrollmentExecute({
   }
 
   if (classSessionCapacityService.isRollingCapacityOneClass(classData)) {
+    const sessionsToCreate = Array.isArray(normalized?.sessionsToCreate) ? normalized.sessionsToCreate : [];
+    const createSessionIds = new Set(
+      sessionsToCreate
+        .map((row) => toPublicId(row?.sessionId || row?.id))
+        .filter(Boolean)
+    );
+    const createScheduleKeys = new Set(
+      sessionsToCreate
+        .map((row) => sessionScheduleSlotKey(row))
+        .filter((key) => key && key !== '||')
+    );
+    let persistedSessionIds = null;
+    let sessionById = null;
     for (const studentEntry of normalized.students) {
       const activeIds = rollingEnrollmentSessionAlignmentService.sanitizePlannedNaSessionIds(
         studentEntry?.unmarkSessionIds || normalized?.unmarkSessionIds || []
       );
       if (!activeIds.length) continue;
+      if (!persistedSessionIds) {
+        let sessionRows = Array.isArray(classData?.sessions) ? classData.sessions : [];
+        if (!sessionRows.length) {
+          sessionRows = await schoolDataService.getClassSessions(classData.id, reqUser);
+        }
+        persistedSessionIds = new Set(
+          (Array.isArray(sessionRows) ? sessionRows : [])
+            .map((row) => toPublicId(row?.sessionId || row?.id))
+            .filter(Boolean)
+        );
+        sessionById = new Map(
+          (Array.isArray(sessionRows) ? sessionRows : [])
+            .map((row) => [toPublicId(row?.sessionId || row?.id), row])
+            .filter(([sessionId]) => Boolean(sessionId))
+        );
+      }
+      let activeIdsToCheck = activeIds.filter((sessionId) => persistedSessionIds.has(sessionId));
+      if (createSessionIds.size || createScheduleKeys.size) {
+        activeIdsToCheck = activeIdsToCheck.filter((sessionId) => {
+          if (createSessionIds.has(sessionId)) return false;
+          const session = sessionById.get(sessionId);
+          if (session && createScheduleKeys.has(sessionScheduleSlotKey(session))) return false;
+          return true;
+        });
+      }
+      if (!activeIdsToCheck.length) continue;
       try {
         // eslint-disable-next-line no-await-in-loop
         await assertOneOnOneActiveSessionsAvailable({
           classData,
-          sessionIds: activeIds,
+          sessionIds: activeIdsToCheck,
           excludeStudentId: studentEntry?.studentId || '',
           reqUser
         });

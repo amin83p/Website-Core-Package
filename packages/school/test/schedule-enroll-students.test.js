@@ -88,6 +88,7 @@ test('master schedule viewer wires enroll students rail handler', () => {
   assert.match(enroll, /startFromSession/);
   assert.match(viewer, /MasterScheduleEnrollStudents\.startFromSession/);
   assert.match(enroll, /shouldQueueEnrollmentDraft/);
+  assert.match(enroll, /isOneOnOnePrepareCapacity/);
   assert.match(enroll, /sessionMode\) === 'class_only'/);
   assert.match(enroll, /suppressQueueModalRender/);
   assert.match(enroll, /draftPendingOnly/);
@@ -274,7 +275,70 @@ test('resolveFirstSessionDateForPendingEntry falls back to selectedSessions afte
       },
       { id: 'USER-1' }
     );
-    assert.deepEqual(resolved.remappedSessionIds, ['SES-271684-0001', 'SES-271684-0002']);
+    assert.deepEqual(resolved.remappedSessionIds, ['DRAFT_1', 'DRAFT_2']);
+  } finally {
+    schoolDataService.getClassSessions = originalGetSessions;
+  }
+});
+
+test('resolvePersistedSessionsForPendingEntry keeps new draft ids when a slot already has another session', async () => {
+  const originalGetSessions = schoolDataService.getClassSessions;
+  schoolDataService.getClassSessions = async () => ([
+    { sessionId: 'SES_EXISTING_A', date: '2026-06-03', startTime: '09:00', endTime: '12:00' },
+    { sessionId: 'SES_EXISTING_B', date: '2026-06-05', startTime: '09:00', endTime: '12:00' },
+    { sessionId: 'SES_NEW_WED', date: '2026-06-03', startTime: '09:00', endTime: '12:00' },
+    { sessionId: 'SES_NEW_FRI', date: '2026-06-05', startTime: '09:00', endTime: '12:00' }
+  ]);
+  try {
+    const resolved = await scheduleEnrollStudentsService.resolvePersistedSessionsForPendingEntry(
+      { id: 'CLASS/1' },
+      {
+        selectedSessionIds: ['DRAFT_WED', 'DRAFT_FRI'],
+        selectedSessions: [
+          { sessionId: 'DRAFT_WED', date: '2026-06-03', start: '09:00', end: '12:00' },
+          { sessionId: 'DRAFT_FRI', date: '2026-06-05', start: '09:00', end: '12:00' }
+        ]
+      },
+      { id: 'USER-1' }
+    );
+    assert.deepEqual(resolved.remappedSessionIds, ['DRAFT_WED', 'DRAFT_FRI']);
+  } finally {
+    schoolDataService.getClassSessions = originalGetSessions;
+  }
+});
+
+test('buildEngineRawRequestFromPendingEntry uses staged create ids for one-on-one unmarks', async () => {
+  const originalGetSessions = schoolDataService.getClassSessions;
+  schoolDataService.getClassSessions = async () => ([
+    { sessionId: 'SES_OCCUPIED', date: '2026-06-03', startTime: '09:00', endTime: '12:00' }
+  ]);
+  try {
+    const classData = { id: 'CLASS/1', registrationMode: 'rolling', maxCapacity: 1, enrollment: { maxCapacity: 1 } };
+    const raw = await scheduleEnrollStudentsService.buildEngineRawRequestFromPendingEntry(
+      'CLASS/1',
+      {
+        studentId: 'STU/3',
+        selectedSessionIds: ['SES_OCCUPIED'],
+        selectedSessions: [{
+          sessionId: 'DRAFT_WED',
+          date: '2026-06-03',
+          start: '09:00',
+          end: '12:00'
+        }]
+      },
+      {
+        classData,
+        reqUser: { id: 'USER-1' },
+        pendingStagedSessions: [{
+          sessionId: 'DRAFT_WED',
+          date: '2026-06-03',
+          startTime: '09:00',
+          endTime: '12:00'
+        }]
+      }
+    );
+    assert.deepEqual(raw.unmarkSessionIds, ['DRAFT_WED']);
+    assert.equal(raw.sessionsToCreate?.length, 1);
   } finally {
     schoolDataService.getClassSessions = originalGetSessions;
   }

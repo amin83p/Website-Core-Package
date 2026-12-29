@@ -364,9 +364,18 @@
       return clean((prep || flowState.prepare)?.sessionMode) === 'class_only';
     }
 
+    function isOneOnOnePrepareCapacity(prepare) {
+      const prep = prepare || flowState.prepare || {};
+      const cap = clean(prep.sessionCapacityType).toLowerCase();
+      if (cap === 'one_on_one') return true;
+      return Number(prep.maxCapacity) === 1;
+    }
+
     function shouldQueueEnrollmentDraft(prepare) {
       const prep = prepare || flowState.prepare || {};
-      return clean(prep.sessionMode) === 'staged' || clean(prep.sessionMode) === 'class_only';
+      const mode = clean(prep.sessionMode);
+      if (mode !== 'staged' && mode !== 'class_only') return false;
+      return isOneOnOnePrepareCapacity(prep);
     }
 
     function validateQueueRowCap(row) {

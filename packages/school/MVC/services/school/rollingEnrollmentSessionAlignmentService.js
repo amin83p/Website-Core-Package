@@ -1201,6 +1201,77 @@ async function reconcileOneOnOneSiblingSessionMarks({
   return { updatedPeriodIds, markCount };
 }
 
+async function markNewOneOnOneSessionsNaForSiblingEnrollments({
+  classData,
+  createdSessionIds = [],
+  excludeStudentId = '',
+  reqUser,
+  accessContext
+} = {}) {
+  const classToken = toPublicId(classData?.id);
+  const activeIds = sanitizePlannedNaSessionIds(createdSessionIds);
+  const excludeStudent = toPublicId(excludeStudentId);
+  if (!classToken || !activeIds.length) {
+    return { updatedPeriodIds: [], markCount: 0 };
+  }
+
+  const classSessionCapacityService = require('./classSessionCapacityService');
+  const schoolDataService = resolveSchoolDataService();
+  const enrollmentSessionMarksService = require('./enrollmentSessionMarksService');
+  const openStatuses = classEnrollmentSessionApplicabilityService.OPEN_STATUSES;
+
+  if (!classSessionCapacityService.isRollingCapacityOneClass(classData)) {
+    return { updatedPeriodIds: [], markCount: 0 };
+  }
+
+  let sessions = Array.isArray(classData?.sessions) ? classData.sessions : [];
+  if (!sessions.length) {
+    sessions = await schoolDataService.getClassSessions(classToken, reqUser, accessContext);
+  }
+
+  const periodRows = await schoolDataService.getClassEnrollmentPeriodsByClassId(classToken, reqUser, accessContext);
+  const sessionById = new Map(
+    (Array.isArray(sessions) ? sessions : [])
+      .map((row) => [getSessionId(row), row])
+      .filter(([sessionId]) => Boolean(sessionId))
+  );
+
+  const updatedPeriodIds = [];
+  let markCount = 0;
+  const markOptions = accessContext && typeof accessContext === 'object' ? accessContext : {};
+
+  await Promise.all((Array.isArray(periodRows) ? periodRows : []).map(async (period) => {
+    const periodId = toPublicId(period?.id);
+    if (!periodId) return;
+    const periodStudentId = toPublicId(period?.studentId);
+    if (excludeStudent && idsEqual(periodStudentId, excludeStudent)) return;
+    const status = String(period?.status || '').trim().toLowerCase();
+    if (!openStatuses.has(status)) return;
+
+    const excluded = classEnrollmentSessionApplicabilityService.getEnrollmentExcludedSessionIds(period);
+    const toMark = activeIds.filter((sessionId) => {
+      if (excluded.has(sessionId)) return false;
+      const session = sessionById.get(sessionId);
+      if (!session) return false;
+      return classEnrollmentSessionApplicabilityService.periodCoversSession(period, session);
+    });
+    if (!toMark.length) return;
+
+    const changes = toMark.map((sessionId) => ({
+      sessionId,
+      action: 'mark_na',
+      note: 'Session reserved for another one-on-one enrollment in this class.',
+      locked: true
+    }));
+
+    await enrollmentSessionMarksService.applySessionMarks(periodId, changes, reqUser, markOptions);
+    updatedPeriodIds.push(periodId);
+    markCount += toMark.length;
+  }));
+
+  return { updatedPeriodIds, markCount };
+}
+
 function parsePlannedNaSessionIdsFromBody(body = {}) {
   const raw = body?.plannedNotApplicableSessionIds ?? body?.plannedNaSessionIds ?? [];
   if (Array.isArray(raw)) return sanitizePlannedNaSessionIds(raw);
@@ -1544,6 +1615,19 @@ async function commitStagedSessions({
   const saved = await schoolDataService.saveClassSessions(classData.id, working, reqUser);
   const createdSessions = (Array.isArray(saved) ? saved : [])
     .filter((row) => createdKeys.has(sessionScheduleKey(row)));
+  if (createdSessions.length) {
+    const classSessionCapacityService = require('./classSessionCapacityService');
+    if (classSessionCapacityService.isRollingCapacityOneClass(workingClassData)) {
+      const createdIds = createdSessions
+        .map((row) => getSessionId(row))
+        .filter(Boolean);
+      await markNewOneOnOneSessionsNaForSiblingEnrollments({
+        classData: { ...workingClassData, sessions: saved },
+        createdSessionIds: createdIds,
+        reqUser
+      });
+    }
+  }
   const sessionIdRemap = createdSessions
     .map((row) => {
       const key = sessionScheduleKey(row);
@@ -1630,6 +1714,7 @@ module.exports = {
   appendBatchSessions,
   materializePlannedNaAttendance,
   reconcileOneOnOneSiblingSessionMarks,
+  markNewOneOnOneSessionsNaForSiblingEnrollments,
   removePersonFromExcludedSessionRosters,
   filterSessionsInEnrollmentWindow,
   filterSessionsForStudentAttendanceConflict,

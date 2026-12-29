@@ -268,6 +268,43 @@ test('resolveSessionOccupiedStudentCount uses enrollment applicability without r
   assert.equal(count, 1);
 });
 
+test('resolveSessionOccupiedStudentCount ignores date_window spill on new sessions for scoped one-on-one enrollments', async () => {
+  const classData = { id: 'CLS_ROXANE', registrationMode: 'rolling', maxCapacity: 1, enrollment: { maxCapacity: 1 } };
+  const sessions = [{
+    sessionId: 'SES_NEW',
+    date: '2027-01-06',
+    startTime: '09:00',
+    endTime: '12:00',
+    roster: []
+  }];
+  const students = [
+    { id: 'STU_EXISTING', personId: 'PERSON_A', orgId: 'ORG_900000' },
+    { id: 'STU_NEW', personId: 'PERSON_B', orgId: 'ORG_900000' }
+  ];
+  const periodRows = [{
+    id: 'EP_EXISTING',
+    orgId: 'ORG_900000',
+    studentId: 'STU_EXISTING',
+    personId: 'PERSON_A',
+    status: 'active',
+    startDate: '2027-01-01',
+    endDate: '2027-03-31',
+    sessionCapacityType: 'one_on_one',
+    plannedNotApplicableSessionIds: ['SES_OLD_A', 'SES_OLD_B']
+  }];
+  const occupiedIds = await workspaceService.listOccupiedSessionIdsAmongCandidates({
+    classData,
+    candidateSessionIds: ['SES_NEW'],
+    excludeStudentId: 'STU_NEW',
+    reqUser: { id: 'USER-1', activeOrgId: 'ORG_900000' },
+    sessions,
+    periodRows,
+    students,
+    activeOrgId: 'ORG_900000'
+  });
+  assert.deepEqual(occupiedIds, []);
+});
+
 test('enrichSessionsWithEnrollmentOccupancy writes occupancy onto slim sessions', () => {
   const sessions = [{ sessionId: 'SES_OCC', date: '2026-02-01', startTime: '09:00', endTime: '10:00', roster: [] }];
   const students = [

@@ -55,6 +55,44 @@ function buildStudentToPersonMap(students = [], activeOrgId = '') {
   return map;
 }
 
+function resolveOneOnOneClassSessionOccupiedCount({
+  session = {},
+  sessionId = '',
+  periodRows = [],
+  studentToPersonMap = new Map(),
+  excludeStudentId = '',
+  excludePersonId = '',
+  activeOrgId = ''
+} = {}) {
+  const roster = Array.isArray(session?.roster) ? session.roster : [];
+  let occupants = roster.filter((row) => {
+    const personId = toPublicId(row?.personId);
+    return personId && !idsEqual(personId, excludePersonId);
+  }).length;
+
+  (Array.isArray(periodRows) ? periodRows : []).forEach((period) => {
+    const periodStudentId = toPublicId(period?.studentId);
+    if (excludeStudentId && idsEqual(periodStudentId, excludeStudentId)) return;
+    if (activeOrgId && period?.orgId && !idsEqual(period.orgId, activeOrgId)) return;
+    const status = String(period?.status || '').trim().toLowerCase();
+    if (!classEnrollmentSessionApplicabilityService.OPEN_STATUSES.has(status)) return;
+
+    const personId = classEnrollmentSessionApplicabilityService.resolveStudentPersonId(period, studentToPersonMap);
+    if (!personId || (excludePersonId && idsEqual(personId, excludePersonId))) return;
+
+    const excluded = classEnrollmentSessionApplicabilityService.getEnrollmentExcludedSessionIds(period);
+    if (excluded.has(sessionId)) return;
+
+    const marks = Array.isArray(period?.enrollmentSessionMarks) ? period.enrollmentSessionMarks : [];
+    const mark = marks.find((row) => toPublicId(row?.sessionId) === sessionId);
+    if (mark && String(mark?.status || '').trim().toLowerCase() !== 'not_applicable') {
+      occupants = Math.max(occupants, 1);
+    }
+  });
+
+  return occupants;
+}
+
 function resolveSessionOccupiedStudentCount({
   session = {},
   periodRows = [],
@@ -62,7 +100,8 @@ function resolveSessionOccupiedStudentCount({
   statusMap = new Map(),
   forceNotApplicableSessionKeys = new Set(),
   excludeStudentId = '',
-  activeOrgId = ''
+  activeOrgId = '',
+  classData = null
 } = {}) {
   const sessionId = toPublicId(session?.sessionId || session?.id || '');
   const excludePersonId = toPublicId(studentToPersonMap.get(toPublicId(excludeStudentId)) || '');
@@ -71,6 +110,18 @@ function resolveSessionOccupiedStudentCount({
     const personId = toPublicId(row?.personId);
     return personId && !idsEqual(personId, excludePersonId);
   }).length;
+
+  if (classData && classSessionCapacityService.isRollingCapacityOneClass(classData)) {
+    return resolveOneOnOneClassSessionOccupiedCount({
+      session,
+      sessionId,
+      periodRows,
+      studentToPersonMap,
+      excludeStudentId,
+      excludePersonId,
+      activeOrgId
+    });
+  }
 
   const applicability = classEnrollmentSessionApplicabilityService.resolveRollingEnrollmentApplicability({
     sessions: [session],
@@ -119,7 +170,8 @@ function assertRollingSessionRosterWithinCapacity({
     studentToPersonMap,
     statusMap,
     forceNotApplicableSessionKeys,
-    activeOrgId
+    activeOrgId,
+    classData
   });
   if (occupied > sessionMax) {
     throw new Error(`This session allows at most ${sessionMax} student(s). Remove extra students before saving.`);
@@ -146,7 +198,8 @@ function assertSessionHasCapacityForStudent({
     statusMap,
     forceNotApplicableSessionKeys,
     excludeStudentId,
-    activeOrgId
+    activeOrgId,
+    classData
   });
   if (occupied >= sessionMax) {
     throw new Error('This session already has a student enrolled and cannot accept another.');
@@ -207,7 +260,8 @@ async function listOccupiedSessionIdsAmongCandidates({
       statusMap: policyMap,
       forceNotApplicableSessionKeys,
       excludeStudentId,
-      activeOrgId: orgId
+      activeOrgId: orgId,
+      classData
     }) > 0;
   });
 }

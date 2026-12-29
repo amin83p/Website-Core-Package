@@ -820,6 +820,31 @@ function sessionScheduleMatchKey(session = {}) {
   ].join('|');
 }
 
+function buildSessionRowsBySchedule(rows = []) {
+  const bySchedule = new Map();
+  (Array.isArray(rows) ? rows : []).forEach((row) => {
+    const key = sessionScheduleMatchKey(row);
+    if (!key || key === '||') return;
+    if (!bySchedule.has(key)) bySchedule.set(key, []);
+    bySchedule.get(key).push(row);
+  });
+  return bySchedule;
+}
+
+function virtualSessionFromSelectedHint(hint = {}) {
+  const sessionId = toPublicId(hint.sessionId);
+  if (!sessionId) return null;
+  return {
+    sessionId,
+    id: sessionId,
+    date: normalizeDateOnly(hint.date),
+    startTime: String(hint.start || hint.startTime || '').trim(),
+    endTime: String(hint.end || hint.endTime || '').trim(),
+    start: String(hint.start || hint.startTime || '').trim(),
+    end: String(hint.end || hint.endTime || '').trim()
+  };
+}
+
 function pendingEntrySelectedSessions(entry = {}) {
   if (Array.isArray(entry?.selectedSessions) && entry.selectedSessions.length) {
     return entry.selectedSessions
@@ -851,10 +876,11 @@ async function resolvePersistedSessionsForPendingEntry(classData, entry, reqUser
       .map((row) => [toPublicId(row?.sessionId || row?.id), row])
       .filter(([id]) => Boolean(id))
   );
-  const bySchedule = new Map();
-  rows.forEach((row) => {
-    const key = sessionScheduleMatchKey(row);
-    if (key && key !== '||' && !bySchedule.has(key)) bySchedule.set(key, row);
+  const bySchedule = buildSessionRowsBySchedule(rows);
+  const hintsBySessionId = new Map();
+  pendingEntrySelectedSessions(entry).forEach((hint) => {
+    const sid = toPublicId(hint.sessionId);
+    if (sid && !hintsBySessionId.has(sid)) hintsBySessionId.set(sid, hint);
   });
 
   const selectedSessionIds = (Array.isArray(entry?.selectedSessionIds) ? entry.selectedSessionIds : [])
@@ -863,26 +889,71 @@ async function resolvePersistedSessionsForPendingEntry(classData, entry, reqUser
   const selectedSessions = pendingEntrySelectedSessions(entry);
   const resolved = [];
   const used = new Set();
+  const oneOnOne = classSessionCapacityService.isRollingCapacityOneClass(classData);
 
-  selectedSessionIds.forEach((id) => {
-    const match = byId.get(id);
-    if (!match) return;
+  function pushResolvedSession(match) {
     const sid = toPublicId(match?.sessionId || match?.id);
-    if (!sid || used.has(sid)) return;
+    if (!sid || used.has(sid)) return false;
     used.add(sid);
     resolved.push(match);
+    return true;
+  }
+
+  function resolveFromSelectedSessionHints() {
+    selectedSessions.forEach((hint) => {
+      const hintId = toPublicId(hint.sessionId);
+      const byHintId = hintId ? byId.get(hintId) : null;
+      if (byHintId) {
+        pushResolvedSession(byHintId);
+        return;
+      }
+      if (hintId) {
+        const virtual = virtualSessionFromSelectedHint(hint);
+        if (virtual) pushResolvedSession(virtual);
+        return;
+      }
+      const candidates = bySchedule.get(sessionScheduleMatchKey(hint)) || [];
+      if (candidates.length === 1) {
+        pushResolvedSession(candidates[0]);
+      }
+    });
+  }
+
+  if (oneOnOne && selectedSessions.length) {
+    resolveFromSelectedSessionHints();
+    return {
+      sessions: rows,
+      resolvedSessions: resolved,
+      remappedSessionIds: resolved
+        .map((row) => toPublicId(row?.sessionId || row?.id))
+        .filter(Boolean)
+    };
+  }
+
+  selectedSessionIds.forEach((id) => {
+    const persisted = byId.get(id);
+    if (persisted && pushResolvedSession(persisted)) return;
+    const virtual = virtualSessionFromSelectedHint(hintsBySessionId.get(id) || { sessionId: id });
+    if (virtual) pushResolvedSession(virtual);
   });
 
   if (resolved.length < Math.max(selectedSessionIds.length, selectedSessions.length)) {
     selectedSessions.forEach((hint) => {
-      const byHintId = hint.sessionId ? byId.get(hint.sessionId) : null;
-      const byHintSchedule = bySchedule.get(sessionScheduleMatchKey(hint));
-      const match = byHintId || byHintSchedule;
-      if (!match) return;
-      const sid = toPublicId(match?.sessionId || match?.id);
-      if (!sid || used.has(sid)) return;
-      used.add(sid);
-      resolved.push(match);
+      const hintId = toPublicId(hint.sessionId);
+      const byHintId = hintId ? byId.get(hintId) : null;
+      if (byHintId) {
+        pushResolvedSession(byHintId);
+        return;
+      }
+      if (hintId) {
+        const virtual = virtualSessionFromSelectedHint(hint);
+        if (virtual) pushResolvedSession(virtual);
+        return;
+      }
+      const candidates = bySchedule.get(sessionScheduleMatchKey(hint)) || [];
+      if (candidates.length === 1) {
+        pushResolvedSession(candidates[0]);
+      }
     });
   }
 
@@ -1031,14 +1102,25 @@ function buildSessionsToCreateForPendingEntry(entry = {}, pendingStagedSessions 
     .filter((row) => row.date && row.startTime && row.endTime);
 }
 
-function buildEngineRawRequestFromPendingEntry(classId, entry = {}, { pendingStagedSessions = [], classData = null } = {}) {
-  const studentId = pendingEntryStudentId(entry);
-  const sessionsToCreate = buildSessionsToCreateForPendingEntry(entry, pendingStagedSessions);
-  const intendedProgramId = pendingEntryProgramId(entry);
-  const intendedProgramRegistrationId = pendingEntryProgramRegistrationId(entry);
-  const students = (Array.isArray(entry?.students) && entry.students.length
-    ? entry.students
-    : [{ studentId, ...(entry.studentEntry || {}) }]
+async function buildEngineRawRequestFromPendingEntry(
+  classId,
+  entry = {},
+  { pendingStagedSessions = [], classData = null, reqUser = null } = {}
+) {
+  let scopedEntry = entry;
+  if (classData && reqUser) {
+    const resolved = await resolvePersistedSessionsForPendingEntry(classData, entry, reqUser);
+    if (resolved.remappedSessionIds.length) {
+      scopedEntry = remapPendingEnrollmentSessionIds(entry, resolved.remappedSessionIds);
+    }
+  }
+  const studentId = pendingEntryStudentId(scopedEntry);
+  const sessionsToCreate = buildSessionsToCreateForPendingEntry(scopedEntry, pendingStagedSessions);
+  const intendedProgramId = pendingEntryProgramId(scopedEntry);
+  const intendedProgramRegistrationId = pendingEntryProgramRegistrationId(scopedEntry);
+  const students = (Array.isArray(scopedEntry?.students) && scopedEntry.students.length
+    ? scopedEntry.students
+    : [{ studentId, ...(scopedEntry.studentEntry || {}) }]
   ).map((row) => ({
     ...row,
     programId: toPublicId(row?.programId) || intendedProgramId,
@@ -1046,12 +1128,12 @@ function buildEngineRawRequestFromPendingEntry(classId, entry = {}, { pendingSta
   }));
   const raw = {
     classId: toPublicId(classId),
-    ...entry,
+    ...scopedEntry,
     studentId,
-    programId: intendedProgramId || toPublicId(entry?.programId),
-    programRegistrationId: intendedProgramRegistrationId || toPublicId(entry?.programRegistrationId),
+    programId: intendedProgramId || toPublicId(scopedEntry?.programId),
+    programRegistrationId: intendedProgramRegistrationId || toPublicId(scopedEntry?.programRegistrationId),
     students,
-    enrollmentSource: String(entry?.enrollmentSource || 'master_schedule').trim(),
+    enrollmentSource: String(scopedEntry?.enrollmentSource || 'master_schedule').trim(),
     extendCycleEndDate: false,
     skipClassCycleUpdate: true,
     pendingStagedSessions: []
@@ -1060,7 +1142,14 @@ function buildEngineRawRequestFromPendingEntry(classId, entry = {}, { pendingSta
     raw.sessionsToCreate = sessionsToCreate;
   }
   if (classData) {
-    return augmentRawRequestWithOneOnOneSessionScope(raw, classData, entry?.unmarkSessionIds || entry?.selectedSessionIds || []);
+    let unmarkIds = scopedEntry?.unmarkSessionIds || scopedEntry?.selectedSessionIds || [];
+    if (classSessionCapacityService.isRollingCapacityOneClass(classData)) {
+      const fromCreate = sessionsToCreate
+        .map((row) => toPublicId(row?.sessionId))
+        .filter(Boolean);
+      if (fromCreate.length) unmarkIds = fromCreate;
+    }
+    return augmentRawRequestWithOneOnOneSessionScope(raw, classData, unmarkIds);
   }
   return raw;
 }
@@ -1370,7 +1459,11 @@ async function validatePendingEnrollmentsRollingPreflight({
     if (!studentId) continue;
     const studentLabel = pendingEntryStudentLabel(entry);
     try {
-      const rawRequest = buildEngineRawRequestFromPendingEntry(classId, entry, { pendingStagedSessions, classData });
+      const rawRequest = await buildEngineRawRequestFromPendingEntry(classId, entry, {
+        pendingStagedSessions,
+        classData,
+        reqUser
+      });
       const normalized = rollingEnrollmentEngineService.normalizeEnrollmentEngineRequest(rawRequest, classData);
       const preflight = await rollingEnrollmentEngineService.preflightRollingEnrollmentExecute({
         classData,
@@ -1495,6 +1588,15 @@ async function executePendingEnrollmentsForCommit({
         remediation: error.remediation
       }];
       throw error;
+    }
+    if (classSessionCapacityService.isRollingCapacityOneClass(refreshedClass) && resolved.remappedSessionIds.length) {
+      await rollingEnrollmentSessionAlignmentService.markNewOneOnOneSessionsNaForSiblingEnrollments({
+        classData: refreshedClass,
+        createdSessionIds: resolved.remappedSessionIds,
+        excludeStudentId: studentId,
+        reqUser,
+        accessContext: schoolDataService.buildRouteAccessContext(req)
+      });
     }
     const rawRequest = augmentRawRequestWithOneOnOneSessionScope({
       classId,
