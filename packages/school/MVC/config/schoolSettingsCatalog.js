@@ -65,6 +65,13 @@ const SCHOOL_SETTINGS_GROUPS = Object.freeze([
     order: 41
   }),
   Object.freeze({
+    key: 'final-statement',
+    title: 'Final Statement',
+    description: 'Approved programs and DOCX template for Student File Final Statement reports.',
+    icon: 'bi-file-earmark-richtext',
+    order: 41.2
+  }),
+  Object.freeze({
     key: 'word-of-day',
     title: 'Word of Day',
     description: 'Show the daily approved word on the school dashboard and optional public home page.',

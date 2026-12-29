@@ -18,6 +18,9 @@
     : 3;
   const semiMonthlyReportTemplateLabelsJson = JSON.stringify(typeof semiMonthlyReportTemplateLabels !== 'undefined' ? semiMonthlyReportTemplateLabels : []).replace(/</g, '\\u003c');
   const semiMonthlyReportOverallLabelsJson = JSON.stringify(typeof semiMonthlyReportOverallLabels !== 'undefined' ? semiMonthlyReportOverallLabels : []).replace(/</g, '\\u003c');
+  const finalStatementPolicyJson = JSON.stringify(typeof finalStatementPolicy !== 'undefined' ? finalStatementPolicy : { approvedPrograms: [], docxTemplateId: '', semiMonthlyTemplateIds: [] }).replace(/</g, '\\u003c');
+  const finalStatementProgramOptionsJson = JSON.stringify(typeof finalStatementProgramOptions !== 'undefined' ? finalStatementProgramOptions : []).replace(/</g, '\\u003c');
+  const finalStatementSemiMonthlyTemplateLabelsJson = JSON.stringify(typeof finalStatementSemiMonthlyTemplateLabels !== 'undefined' ? finalStatementSemiMonthlyTemplateLabels : []).replace(/</g, '\\u003c');
   const timesheetParametersPolicyJson = JSON.stringify(typeof timesheetParametersPolicy !== 'undefined' ? timesheetParametersPolicy : { emptyEnrollmentSessions: 'hide' }).replace(/</g, '\\u003c');
   const emptyEnrollmentSessionsValue = String(
     (typeof timesheetParametersPolicy !== 'undefined' && timesheetParametersPolicy?.emptyEnrollmentSessions)
@@ -1369,6 +1372,109 @@
         </div>
       </section>
 
+      <section class="school-settings-panel card border-0 shadow-sm" id="final-statement" role="tabpanel" aria-labelledby="settings-tab-final-statement" tabindex="0" hidden>
+        <header class="school-settings-panel-header card-header px-4 py-3">
+          <div class="d-flex align-items-center gap-3">
+            <span class="school-settings-nav-icon"><i class="bi bi-file-earmark-richtext" aria-hidden="true"></i></span>
+            <div>
+              <h2 class="h5 fw-bold mb-1">Final Statement</h2>
+              <p class="small text-muted mb-0">Programs available on Student File → Final Statement and the DOCX template used for export.</p>
+            </div>
+          </div>
+        </header>
+        <div class="card-body p-4">
+          <div class="alert alert-danger d-none js-settings-error" id="finalStatementSettingsError" role="alert"></div>
+          <form id="finalStatementSettingsForm" novalidate>
+            <input type="hidden" name="actionStateId" value="<%= actionStateId || '' %>">
+            <input type="hidden" name="approvedPrograms" id="finalStatementApprovedPrograms" value="">
+            <input type="hidden" name="semiMonthlyTemplateIds" id="finalStatementSemiMonthlyTemplateIds" value="">
+            <div class="row g-3 mb-4">
+              <div class="col-lg-6">
+                <label class="form-label fw-semibold" for="finalStatementDocxTemplateTitle">Final Statement DOCX template</label>
+                <input type="hidden" name="docxTemplateId" id="finalStatementDocxTemplateId" value="<%= typeof finalStatementPolicy !== 'undefined' && finalStatementPolicy?.docxTemplateId ? finalStatementPolicy.docxTemplateId : '' %>">
+                <div class="input-group">
+                  <input class="form-control" type="text" id="finalStatementDocxTemplateTitle" readonly placeholder="No template selected" value="<%= typeof finalStatementDocxTemplateLabel !== 'undefined' ? finalStatementDocxTemplateLabel : '' %>">
+                  <% if (canUpdateFlag) { %>
+                    <button class="btn btn-outline-secondary" type="button" id="btnPickFinalStatementDocxTemplate"><i class="bi bi-search"></i></button>
+                  <% } %>
+                </div>
+                <div class="form-text">Required to generate Final Statement documents from Student File Management.</div>
+              </div>
+            </div>
+            <div class="mb-4">
+              <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                <div>
+                  <label class="form-label fw-semibold mb-1">Semi-monthly templates for mark instances (optional)</label>
+                  <div class="form-text mt-0">Defaults to School Semi-Monthly Report templates when left empty.</div>
+                </div>
+                <% if (canUpdateFlag) { %>
+                  <div class="d-flex gap-2">
+                    <button class="btn btn-outline-secondary btn-sm" type="button" id="btnPickFinalStatementSemiMonthlyTemplate">
+                      <i class="bi bi-search me-1"></i>Pick Templates
+                    </button>
+                    <button class="btn btn-outline-secondary btn-sm" type="button" id="btnClearFinalStatementSemiMonthlyTemplates" title="Clear template override">
+                      <i class="bi bi-x-lg me-1"></i>Clear
+                    </button>
+                  </div>
+                <% } %>
+              </div>
+              <div class="table-responsive border rounded">
+                <table class="table table-sm align-middle mb-0 school-settings-table" id="finalStatementSemiMonthlyTemplatesTable">
+                  <thead class="table-light">
+                    <tr>
+                      <th>Report template</th>
+                      <% if (canUpdateFlag) { %><th class="text-end" style="width: 120px;">Actions</th><% } %>
+                    </tr>
+                  </thead>
+                  <tbody id="finalStatementSemiMonthlyTemplatesBody">
+                    <tr><td colspan="<%= canUpdateFlag ? 2 : 1 %>" class="text-muted small py-3">Using semi-monthly report settings (no override).</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <div>
+              <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                <div class="flex-grow-1">
+                  <label class="form-label fw-semibold mb-1">Approved programs</label>
+                  <div class="form-text mt-0">Students can only select class enrollments in these programs.</div>
+                </div>
+                <% if (canUpdateFlag) { %>
+                  <div class="d-flex gap-2">
+                    <button class="btn btn-outline-secondary btn-sm" type="button" id="btnPickFinalStatementPrograms">
+                      <i class="bi bi-search me-1"></i>Pick Programs
+                    </button>
+                    <button class="btn btn-outline-secondary btn-sm" type="button" id="btnClearFinalStatementPrograms" title="Clear approved programs">
+                      <i class="bi bi-x-lg me-1"></i>Clear
+                    </button>
+                  </div>
+                <% } %>
+              </div>
+              <div class="table-responsive border rounded">
+                <table class="table table-sm align-middle mb-0 school-settings-table" id="finalStatementProgramsTable">
+                  <thead class="table-light">
+                    <tr>
+                      <th style="width: 56px;">Order</th>
+                      <th>Program</th>
+                      <% if (canUpdateFlag) { %><th class="text-end" style="width: 160px;">Actions</th><% } %>
+                    </tr>
+                  </thead>
+                  <tbody id="finalStatementProgramsBody">
+                    <tr><td colspan="<%= canUpdateFlag ? 3 : 2 %>" class="text-muted small py-3">No approved programs yet.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <% if (canUpdateFlag) { %>
+              <div class="d-flex justify-content-end mt-4">
+                <button class="btn btn-primary" type="submit" id="btnSaveFinalStatementSettings">
+                  <i class="bi bi-save me-1"></i>Save Final Statement Settings
+                </button>
+              </div>
+            <% } %>
+          </form>
+        </div>
+      </section>
+
       <section class="school-settings-panel card border-0 shadow-sm" id="word-of-day" role="tabpanel" aria-labelledby="settings-tab-word-of-day" tabindex="0" hidden>
         <header class="school-settings-panel-header card-header px-4 py-3">
           <div class="d-flex align-items-center gap-3">
@@ -2370,6 +2476,8 @@
 <% if (typeof includeGenericPicker !== 'undefined' && includeGenericPicker) { %>
   <%- include('partials/modal_GenericPicker', { user }) %>
 <% } %>
+<%- include('school/partials/schoolProgramPickerAssets') %>
+<%- include('school/partials/schoolProgramPickerScripts') %>
 <style>
   #statutoryHolidayDayMappingPreviewModal .modal-dialog {
     width: min(920px, 96vw);
@@ -2477,6 +2585,11 @@
   const semiMonthlyReportOverallLabelsInit = <%- semiMonthlyReportOverallLabelsJson %>;
   let smmrReportTemplates = [];
   let smmrOverallTemplates = [];
+  let finalStatementPolicy = <%- finalStatementPolicyJson %>;
+  const finalStatementProgramOptions = <%- finalStatementProgramOptionsJson %>;
+  const finalStatementSemiMonthlyTemplateLabelsInit = <%- finalStatementSemiMonthlyTemplateLabelsJson %>;
+  let finalStatementSemiMonthlyTemplates = [];
+  let finalStatementApprovedPrograms = [];
   let attendanceThresholdsEnabled = <%= attendanceThresholdsEnabledFlag ? 'true' : 'false' %>;
   let rollupFormula = <%- rollupFormulaJson %>;
   let attendanceMarkAppearancePolicy = <%- attendanceMarkAppearancePolicyJson %>;
@@ -3664,6 +3777,128 @@
     renderSmmrOverallTemplates();
   }
 
+  function syncFinalStatementHiddenInputs() {
+    const programsInput = document.getElementById('finalStatementApprovedPrograms');
+    const semiInput = document.getElementById('finalStatementSemiMonthlyTemplateIds');
+    if (programsInput) {
+      programsInput.value = JSON.stringify(finalStatementApprovedPrograms.map((row, index) => ({
+        programId: row.programId,
+        labelSnapshot: row.labelSnapshot,
+        sortOrder: index
+      })));
+    }
+    if (semiInput) {
+      semiInput.value = JSON.stringify(finalStatementSemiMonthlyTemplates.map((row) => row.id));
+    }
+    finalStatementPolicy.approvedPrograms = JSON.parse(programsInput?.value || '[]');
+    finalStatementPolicy.semiMonthlyTemplateIds = JSON.parse(semiInput?.value || '[]');
+  }
+
+  function renderFinalStatementApprovedPrograms() {
+    const body = document.getElementById('finalStatementProgramsBody');
+    if (!body) return;
+    syncFinalStatementHiddenInputs();
+    if (!finalStatementApprovedPrograms.length) {
+      body.innerHTML = `<tr><td colspan="${canUpdate ? 3 : 2}" class="text-muted small py-3">No approved programs yet.</td></tr>`;
+      return;
+    }
+    body.innerHTML = finalStatementApprovedPrograms.map((row, index) => `
+      <tr data-fs-program-index="${index}">
+        <td class="text-muted small">${index + 1}</td>
+        <td>${escapeHtml(row.labelSnapshot || row.programId)}</td>
+        ${canUpdate ? `
+          <td class="text-end">
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-fs-move="up" data-index="${index}" ${index === 0 ? 'disabled' : ''} title="Move up"><i class="bi bi-arrow-up"></i></button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-fs-move="down" data-index="${index}" ${index >= finalStatementApprovedPrograms.length - 1 ? 'disabled' : ''} title="Move down"><i class="bi bi-arrow-down"></i></button>
+            <button type="button" class="btn btn-outline-danger btn-sm" data-fs-remove-program="${index}" title="Remove"><i class="bi bi-trash"></i></button>
+          </td>
+        ` : ''}
+      </tr>
+    `).join('');
+  }
+
+  function renderFinalStatementSemiMonthlyTemplates() {
+    const body = document.getElementById('finalStatementSemiMonthlyTemplatesBody');
+    if (!body) return;
+    syncFinalStatementHiddenInputs();
+    if (!finalStatementSemiMonthlyTemplates.length) {
+      body.innerHTML = `<tr><td colspan="${canUpdate ? 2 : 1}" class="text-muted small py-3">Using semi-monthly report settings (no override).</td></tr>`;
+      return;
+    }
+    body.innerHTML = finalStatementSemiMonthlyTemplates.map((row, index) => `
+      <tr>
+        <td>${escapeHtml(row.label || row.id)}</td>
+        ${canUpdate ? `<td class="text-end"><button type="button" class="btn btn-outline-danger btn-sm" data-fs-remove-semi="${index}"><i class="bi bi-trash"></i></button></td>` : ''}
+      </tr>
+    `).join('');
+  }
+
+  function finalStatementProgramLabelById(programId) {
+    const id = String(programId || '').trim();
+    if (!id) return '';
+    const fromApproved = finalStatementApprovedPrograms.find((row) => row.programId === id);
+    if (fromApproved?.labelSnapshot) return fromApproved.labelSnapshot;
+    const fromOptions = (Array.isArray(finalStatementProgramOptions) ? finalStatementProgramOptions : [])
+      .find((row) => String(row?.programId || row?.id || '').trim() === id);
+    return String(fromOptions?.label || id).trim();
+  }
+
+  function finalStatementProgramPickerChoices() {
+    return (Array.isArray(finalStatementProgramOptions) ? finalStatementProgramOptions : [])
+      .map((row) => ({
+        programId: String(row?.programId || row?.id || '').trim(),
+        label: String(row?.label || row?.programId || row?.id || '').trim(),
+        departmentId: row?.departmentId,
+        departmentName: row?.departmentName,
+        departmentCode: row?.departmentCode,
+        sortLabel: row?.sortLabel
+      }))
+      .filter((row) => row.programId);
+  }
+
+  function mergeFinalStatementApprovedProgramsFromPicker(programIds = []) {
+    const ids = [...new Set((Array.isArray(programIds) ? programIds : [])
+      .map((id) => String(id || '').trim())
+      .filter(Boolean))];
+    const previous = new Map(finalStatementApprovedPrograms.map((row) => [row.programId, row]));
+    finalStatementApprovedPrograms = ids.map((programId) => ({
+      programId,
+      labelSnapshot: previous.get(programId)?.labelSnapshot || finalStatementProgramLabelById(programId)
+    }));
+    renderFinalStatementApprovedPrograms();
+  }
+
+  function addFinalStatementSemiMonthlyTemplatesFromPicker(items = []) {
+    (Array.isArray(items) ? items : []).forEach((item) => {
+      const id = String(item?.id || '').trim();
+      if (!id || finalStatementSemiMonthlyTemplates.some((row) => row.id === id)) return;
+      finalStatementSemiMonthlyTemplates.push({
+        id,
+        label: formatSarTemplateLabel(item, id)
+      });
+    });
+    renderFinalStatementSemiMonthlyTemplates();
+  }
+
+  function initializeFinalStatementSettings() {
+    finalStatementApprovedPrograms = (Array.isArray(finalStatementPolicy?.approvedPrograms) ? finalStatementPolicy.approvedPrograms : [])
+      .map((row) => ({
+        programId: String(row?.programId || '').trim(),
+        labelSnapshot: String(row?.labelSnapshot || '').trim() || finalStatementProgramLabelById(row?.programId)
+      }))
+      .filter((row) => row.programId);
+    const labelMap = new Map((Array.isArray(finalStatementSemiMonthlyTemplateLabelsInit) ? finalStatementSemiMonthlyTemplateLabelsInit : [])
+      .map((row) => [String(row?.id || '').trim(), row]));
+    const semiIds = Array.isArray(finalStatementPolicy?.semiMonthlyTemplateIds) ? finalStatementPolicy.semiMonthlyTemplateIds : [];
+    finalStatementSemiMonthlyTemplates = semiIds.map((id) => {
+      const cleanId = String(id || '').trim();
+      const labelRow = labelMap.get(cleanId);
+      return { id: cleanId, label: labelRow?.label || cleanId };
+    }).filter((row) => row.id);
+    renderFinalStatementApprovedPrograms();
+    renderFinalStatementSemiMonthlyTemplates();
+  }
+
   function addSmmrReportTemplate(item = {}) {
     const id = String(item?.id || '').trim();
     if (!id) return;
@@ -3693,6 +3928,136 @@
     setSmmrOverallExportFormats(id, defaultOverallExportFormats());
     renderSmmrOverallTemplates();
   }
+
+  document.getElementById('btnPickFinalStatementDocxTemplate')?.addEventListener('click', () => {
+    if (!window.GenericPicker || !window.GenericPickerPresets) return;
+    GenericPicker.open(GenericPickerPresets.normalizeConfig({
+      title: 'Select Final Statement DOCX Template',
+      icon: 'bi-file-earmark-richtext',
+      apiEndpoint: '/school/reports/templates',
+      placeholder: 'Search templates...',
+      onSelect: (item) => {
+        const id = String(item?.id || '').trim();
+        if (!id) return;
+        const titleInput = document.getElementById('finalStatementDocxTemplateTitle');
+        const hidden = document.getElementById('finalStatementDocxTemplateId');
+        if (hidden) hidden.value = id;
+        if (titleInput) titleInput.value = formatSarTemplateLabel(item, id);
+        finalStatementPolicy.docxTemplateId = id;
+      }
+    }));
+  });
+
+  document.getElementById('btnPickFinalStatementSemiMonthlyTemplate')?.addEventListener('click', () => {
+    if (!window.GenericPicker || !window.GenericPickerPresets) return;
+    GenericPicker.open(GenericPickerPresets.normalizeConfig({
+      title: 'Select Semi-Monthly Report Templates',
+      icon: 'bi-journal-text',
+      apiEndpoint: '/school/reports/templates',
+      placeholder: 'Search templates...',
+      multiselect: true,
+      selectedItems: finalStatementSemiMonthlyTemplates.map((row) => ({ id: row.id, title: row.label })),
+      onSelect: (items) => {
+        const selected = Array.isArray(items) ? items : [];
+        if (!selected.length) return;
+        addFinalStatementSemiMonthlyTemplatesFromPicker(selected);
+      }
+    }));
+  });
+
+  document.getElementById('btnClearFinalStatementSemiMonthlyTemplates')?.addEventListener('click', () => {
+    finalStatementSemiMonthlyTemplates = [];
+    renderFinalStatementSemiMonthlyTemplates();
+  });
+
+  document.getElementById('btnPickFinalStatementPrograms')?.addEventListener('click', () => {
+    const Picker = window.ProgramRegistrationProgramPicker;
+    const choices = finalStatementProgramPickerChoices();
+    if (!Picker) {
+      void showSettingsMessage({ title: 'Programs', message: 'Program picker is not available on this page.', icon: 'warning' });
+      return;
+    }
+    if (!choices.length) {
+      void showSettingsMessage({ title: 'Programs', message: 'No programs are available to pick for this organization.', icon: 'warning' });
+      return;
+    }
+    Picker.configure({ programChoices: choices });
+    Picker.open({
+      layout: 'columns',
+      title: 'Pick approved programs',
+      selectionMode: 'multi',
+      selectedIds: finalStatementApprovedPrograms.map((row) => row.programId),
+      onDone: (result) => {
+        const ids = Array.isArray(result?.programIds) ? result.programIds : [];
+        mergeFinalStatementApprovedProgramsFromPicker(ids);
+      }
+    });
+    const pickerEl = document.getElementById('programRegistrationProgramPickerModal');
+    if (pickerEl && window.SchoolModalStack?.raiseAboveOpenModals) {
+      window.SchoolModalStack.raiseAboveOpenModals(pickerEl);
+    }
+  });
+
+  document.getElementById('btnClearFinalStatementPrograms')?.addEventListener('click', () => {
+    finalStatementApprovedPrograms = [];
+    renderFinalStatementApprovedPrograms();
+  });
+
+  document.getElementById('finalStatementProgramsBody')?.addEventListener('click', (event) => {
+    const removeBtn = event.target.closest('[data-fs-remove-program]');
+    if (removeBtn) {
+      const index = Number(removeBtn.getAttribute('data-fs-remove-program'));
+      if (index >= 0 && index < finalStatementApprovedPrograms.length) {
+        finalStatementApprovedPrograms.splice(index, 1);
+        initializeFinalStatementSettings();
+      }
+      return;
+    }
+    const moveBtn = event.target.closest('[data-fs-move]');
+    if (!moveBtn) return;
+    const index = Number(moveBtn.getAttribute('data-index'));
+    const direction = moveBtn.getAttribute('data-fs-move');
+  const swapIndex = direction === 'up' ? index - 1 : index + 1;
+    if (index < 0 || swapIndex < 0 || swapIndex >= finalStatementApprovedPrograms.length) return;
+    const temp = finalStatementApprovedPrograms[index];
+    finalStatementApprovedPrograms[index] = finalStatementApprovedPrograms[swapIndex];
+    finalStatementApprovedPrograms[swapIndex] = temp;
+    renderFinalStatementApprovedPrograms();
+  });
+
+  document.getElementById('finalStatementSemiMonthlyTemplatesBody')?.addEventListener('click', (event) => {
+    const removeBtn = event.target.closest('[data-fs-remove-semi]');
+    if (!removeBtn) return;
+    const index = Number(removeBtn.getAttribute('data-fs-remove-semi'));
+    if (index < 0 || index >= finalStatementSemiMonthlyTemplates.length) return;
+    finalStatementSemiMonthlyTemplates.splice(index, 1);
+    renderFinalStatementSemiMonthlyTemplates();
+  });
+
+  document.getElementById('finalStatementSettingsForm')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const button = document.getElementById('btnSaveFinalStatementSettings');
+    if (!button) return;
+    syncFinalStatementHiddenInputs();
+    const result = await postSettings('/school/settings/final-statement', {
+      actionStateId: event.currentTarget.elements.actionStateId?.value || '',
+      docxTemplateId: document.getElementById('finalStatementDocxTemplateId')?.value || '',
+      approvedPrograms: document.getElementById('finalStatementApprovedPrograms')?.value || '[]',
+      semiMonthlyTemplateIds: document.getElementById('finalStatementSemiMonthlyTemplateIds')?.value || '[]'
+    }, button, 'finalStatementSettingsError');
+    if (!result) return;
+    finalStatementPolicy = result.policy && typeof result.policy === 'object' ? result.policy : finalStatementPolicy;
+    const titleInput = document.getElementById('finalStatementDocxTemplateTitle');
+    if (titleInput && result.docxTemplateLabel) titleInput.value = result.docxTemplateLabel;
+    if (Array.isArray(result.semiMonthlyTemplateLabels)) {
+      finalStatementSemiMonthlyTemplates = result.semiMonthlyTemplateLabels.map((row) => ({
+        id: String(row?.id || '').trim(),
+        label: String(row?.label || row?.id || '').trim()
+      })).filter((row) => row.id);
+    }
+    initializeFinalStatementSettings();
+    await showSettingsMessage({ title: 'Settings Saved', message: result.message, icon: 'success' });
+  });
 
   document.getElementById('btnPickSmmrReportTemplate')?.addEventListener('click', () => {
     if (!window.GenericPicker || !window.GenericPickerPresets) return;
@@ -5183,6 +5548,7 @@
   renderSessionAccessSettings();
   initializeSarOverallTemplates();
   initializeSmmrReportTemplates();
+  initializeFinalStatementSettings();
   initializeSmmrOverallTemplates();
   renderSarReportExportFormatControls();
   renderAllTimesheetDisplayLayouts();

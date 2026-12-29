@@ -49,4 +49,19 @@ router.get('/api/students/:studentId/report-instances',
   trackActionState(SECTIONS.SCHOOL_STUDENT_MANAGEMENT, OPERATIONS.READ_ALL),
   ctrl.getHubStudentReportInstances);
 
+router.get('/api/students/:studentId/final-statement/enrollments',
+  requireAccess(SECTIONS.SCHOOL_STUDENTS, OPERATIONS.READ_ALL),
+  trackActionState(SECTIONS.SCHOOL_STUDENT_MANAGEMENT, OPERATIONS.READ_ALL),
+  ctrl.getFinalStatementEnrollments);
+
+router.post('/api/students/:studentId/final-statement/analyze',
+  requireAccess(SECTIONS.SCHOOL_STUDENTS, OPERATIONS.READ_ALL),
+  trackActionState(SECTIONS.SCHOOL_STUDENT_MANAGEMENT, OPERATIONS.READ_ALL),
+  ctrl.analyzeFinalStatement);
+
+router.post('/api/students/:studentId/final-statement/generate',
+  requireAccess(SECTIONS.SCHOOL_STUDENTS, OPERATIONS.READ_ALL),
+  trackActionState(SECTIONS.SCHOOL_STUDENT_MANAGEMENT, OPERATIONS.READ_ALL),
+  ctrl.generateFinalStatement);
+
 module.exports = router;

@@ -13,6 +13,8 @@ const { getActiveOrgIdOrThrow, canCreateOrgScopedItem } = requireCoreModule('MVC
 const { buildHubProgramChoicesFromPrograms } = require('../../services/school/programRegistrationChoiceUtils');
 const schoolSectionSymbolService = require('../../services/school/schoolSectionSymbolService');
 const enrollmentCloseReasonPolicyModel = require('../../models/school/enrollmentCloseReasonPolicyModel');
+const finalStatementAnalyzeService = require('../../services/school/finalStatementAnalyzeService');
+const finalStatementGenerateService = require('../../services/school/finalStatementGenerateService');
 
 async function canEditStudentClbForUser(reqUser) {
   return Boolean(await adminAuthorityService.isAdminForRequestAsync(
@@ -127,6 +129,70 @@ exports.getHubStudentPopulationSummary = async (req, res) => {
 
 exports.getHubStudentTimelineLoadOptions = studentFileTimelineController.getTimelineLoadOptions;
 exports.getHubStudentTimeline = studentFileTimelineController.getTimeline;
+
+exports.getFinalStatementEnrollments = async (req, res) => {
+  try {
+    const activeOrgId = getActiveOrgIdOrThrow(req.user);
+    const rows = await finalStatementAnalyzeService.loadEligibleEnrollmentRows({
+      reqUser: req.user,
+      activeOrgId,
+      studentId: req.params.studentId
+    });
+    res.json({ status: 'success', rows });
+  } catch (error) {
+    const statusCode = error.statusCode || 400;
+    res.status(statusCode).json({
+      status: 'error',
+      message: error.message || 'Unable to load Final Statement enrollments.'
+    });
+  }
+};
+
+exports.analyzeFinalStatement = async (req, res) => {
+  try {
+    const activeOrgId = getActiveOrgIdOrThrow(req.user);
+    const enrollmentPeriodIds = finalStatementAnalyzeService.parseEnrollmentPeriodIds(req.body || {});
+    const analysis = await finalStatementAnalyzeService.analyzeFinalStatement({
+      req,
+      activeOrgId,
+      studentId: req.params.studentId,
+      enrollmentPeriodIds,
+      includeDocxPayload: false
+    });
+    res.json({ status: 'success', analysis });
+  } catch (error) {
+    const statusCode = error.statusCode || 400;
+    res.status(statusCode).json({
+      status: 'error',
+      message: error.message || 'Unable to analyze Final Statement selections.'
+    });
+  }
+};
+
+exports.generateFinalStatement = async (req, res) => {
+  try {
+    const activeOrgId = getActiveOrgIdOrThrow(req.user);
+    const enrollmentPeriodIds = finalStatementAnalyzeService.parseEnrollmentPeriodIds(req.body || {});
+    const generated = await finalStatementGenerateService.generateFinalStatementDocx({
+      req,
+      activeOrgId,
+      studentId: req.params.studentId,
+      enrollmentPeriodIds
+    });
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    );
+    res.setHeader('Content-Disposition', `attachment; filename="${generated.fileName}"`);
+    res.send(generated.buffer);
+  } catch (error) {
+    const statusCode = error.statusCode || 400;
+    res.status(statusCode).json({
+      status: 'error',
+      message: error.message || 'Unable to generate Final Statement.'
+    });
+  }
+};
 
 exports.getHubStudentReportInstances = async (req, res) => {
   try {

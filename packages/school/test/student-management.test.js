@@ -168,6 +168,14 @@ test('student management view and client expose workspace', () => {
   assert.match(studentManagementScript, /data-hub-students-open="referral-links"/);
   assert.match(studentManagementScript, /data-hub-students-open="timeline"/);
   assert.match(studentManagementScript, /data-hub-students-open="wcb-summary-attendance"/);
+  assert.match(studentManagementScript, /data-hub-students-open="final-statement"/);
+  assert.match(studentManagementScript, /hubStudentsFinalStatementModal/);
+  assert.match(managementModals, /hubStudentsFinalStatementModal/);
+  assert.match(managementRoutes, /final-statement\/enrollments/);
+  assert.match(managementRoutes, /final-statement\/analyze/);
+  assert.match(managementRoutes, /final-statement\/generate/);
+  assert.match(managementController, /getFinalStatementEnrollments/);
+  assert.match(managementController, /generateFinalStatement/);
   assert.match(studentManagementScript, /data-hub-students-clb-entry-id/);
   assert.match(studentManagementScript, /data-hub-students-referral-link-id/);
   assert.match(studentManagementScript, /wcbSummaryAttendanceReport/);

@@ -23,6 +23,9 @@ const {
 } = requireCoreModule('MVC/utils/timezoneUtils');
 const studentAttendanceReportPolicyModel = require('../../models/school/studentAttendanceReportPolicyModel');
 const semiMonthlyReportPolicyModel = require('../../models/school/semiMonthlyReportPolicyModel');
+const finalStatementPolicyModel = require('../../models/school/finalStatementPolicyModel');
+const finalStatementPolicyService = require('../../services/school/finalStatementPolicyService');
+const { buildHubProgramChoicesFromPrograms } = require('../../services/school/programRegistrationChoiceUtils');
 const timesheetParametersPolicyModel = require('../../models/school/timesheetParametersPolicyModel');
 const enrollmentFinishAlertPolicyModel = require('../../models/school/enrollmentFinishAlertPolicyModel');
 const timesheetImportPolicyModel = require('../../models/school/timesheetImportPolicyModel');
@@ -305,6 +308,26 @@ async function resolveStudentAttendanceReportLabels(policy = {}, reqUser) {
   };
 }
 
+async function resolveFinalStatementSettingsLabels(policy = {}, reqUser) {
+  const docxTemplate = policy.docxTemplateId
+    ? await schoolDataService.getDataById('reportTemplates', policy.docxTemplateId, reqUser)
+    : null;
+  const semiMonthlyTemplateIds = finalStatementPolicyService.normalizePolicyFromStored(policy).semiMonthlyTemplateIds;
+  const semiMonthlyTemplateLabels = [];
+  for (const templateId of semiMonthlyTemplateIds) {
+    // eslint-disable-next-line no-await-in-loop
+    const template = await schoolDataService.getDataById('reportTemplates', templateId, reqUser);
+    semiMonthlyTemplateLabels.push({
+      id: templateId,
+      label: finalStatementPolicyService.formatTemplateLabel(template, templateId)
+    });
+  }
+  return {
+    docxTemplateLabel: finalStatementPolicyService.formatTemplateLabel(docxTemplate, policy.docxTemplateId),
+    semiMonthlyTemplateLabels
+  };
+}
+
 async function resolveSemiMonthlyReportTemplateLabels(policy = {}, reqUser) {
   const templateIds = semiMonthlyReportPolicyService.normalizeIdList(policy.reportTemplateIds);
   const reportTemplateLabels = [];
@@ -440,6 +463,7 @@ async function loadSettingsPageData(req) {
     sessionAccessPolicy,
     studentAttendanceReportPolicy,
     semiMonthlyReportPolicy,
+    finalStatementPolicy,
     timesheetParametersPolicy,
     timesheetImportPolicy,
     timesheetDisplayPolicy,
@@ -463,6 +487,7 @@ async function loadSettingsPageData(req) {
     sessionAccessPolicyModel.getPolicyForOrg(activeOrgId),
     studentAttendanceReportPolicyModel.getPolicyForOrg(activeOrgId),
     semiMonthlyReportPolicyModel.getPolicyForOrg(activeOrgId),
+    finalStatementPolicyModel.getPolicyForOrg(activeOrgId),
     timesheetParametersPolicyModel.getPolicyForOrg(activeOrgId),
     timesheetImportPolicyModel.getPolicyForOrg(activeOrgId),
     timesheetDisplayPolicyModel.getPolicyForOrg(activeOrgId),
@@ -486,6 +511,9 @@ async function loadSettingsPageData(req) {
     semiMonthlyReportPolicy,
     req.user
   );
+  const finalStatementLabels = await resolveFinalStatementSettingsLabels(finalStatementPolicy, req.user);
+  const programRows = await schoolDataService.fetchAllData('programs', {}, req.user);
+  const finalStatementProgramOptions = buildHubProgramChoicesFromPrograms(programRows, activeOrgId);
   const enrichedSessionAccessPolicy = await enrichSessionAccessPolicyForView(sessionAccessPolicy, req.user);
   const postedActivities = await activityService.listActivities({
     orgId: activeOrgId,
@@ -573,6 +601,8 @@ async function loadSettingsPageData(req) {
     schedulingTimePolicy,
     studentAttendanceReportPolicy,
     semiMonthlyReportPolicy,
+    finalStatementPolicy,
+    finalStatementProgramOptions,
     timesheetParametersPolicy,
     timesheetImportPolicy,
     timesheetDisplayPolicy,
@@ -605,6 +635,8 @@ async function loadSettingsPageData(req) {
     studentAttendanceReportOverallLabels: studentAttendanceReportLabels.overallReportTemplateLabels,
     semiMonthlyReportTemplateLabels: semiMonthlyReportLabels.reportTemplateLabels,
     semiMonthlyReportOverallLabels: semiMonthlyReportLabels.overallReportTemplateLabels,
+    finalStatementDocxTemplateLabel: finalStatementLabels.docxTemplateLabel,
+    finalStatementSemiMonthlyTemplateLabels: finalStatementLabels.semiMonthlyTemplateLabels,
     schoolEmailTemplateCatalog: schoolEmailTemplateRegistry.getCatalog()
   };
 }
@@ -782,6 +814,31 @@ async function saveStudentAttendanceReportSettings(req, res) {
     return res.status(Number(error?.statusCode) || 500).json({
       status: 'error',
       message: error?.message || 'Failed to save Student Attendance Report settings.'
+    });
+  }
+}
+
+async function saveFinalStatementSettings(req, res) {
+  try {
+    const activeOrgId = activeOrgIdOrThrow(req.user);
+    const normalized = await finalStatementPolicyService.validatePolicyInput(req.body || {}, req.user);
+    const policy = await finalStatementPolicyModel.savePolicyForOrg(
+      activeOrgId,
+      normalized,
+      req.user?.id
+    );
+    const labels = await resolveFinalStatementSettingsLabels(policy, req.user);
+    return res.json({
+      status: 'success',
+      message: 'Final Statement settings were updated.',
+      policy,
+      docxTemplateLabel: labels.docxTemplateLabel,
+      semiMonthlyTemplateLabels: labels.semiMonthlyTemplateLabels
+    });
+  } catch (error) {
+    return res.status(Number(error?.statusCode) || 500).json({
+      status: 'error',
+      message: error?.message || 'Failed to save Final Statement settings.'
     });
   }
 }
@@ -1406,6 +1463,7 @@ module.exports = {
   saveAttendanceRollupFormula,
   saveStudentAttendanceReportSettings,
   saveSemiMonthlyReportSettings,
+  saveFinalStatementSettings,
   saveTimesheetParametersPolicy,
   saveEnrollmentFinishAlertPolicy,
   saveWordOfDayPolicy,
