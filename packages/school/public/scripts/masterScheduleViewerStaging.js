@@ -52,6 +52,75 @@
             });
             return best;
         }
+
+        function formatScheduleStageClockLabel(time24) {
+            const token = String(time24 || '').trim();
+            if (!token) return '';
+            if (deps.scheduleCalendarCore?.formatClockTime) return deps.scheduleCalendarCore.formatClockTime(token);
+            return token;
+        }
+
+        function resolveDisplayHourBoundsForAnchorDate(anchorDate) {
+            const anchor = deps.scheduleCalendarCore?.normalizeDateOnly
+                ? deps.scheduleCalendarCore.normalizeDateOnly(anchorDate)
+                : String(anchorDate || '').trim();
+            const core = deps.scheduleCalendarCore;
+            const resolveBounds = core?.resolveTimelineBounds;
+            if (!resolveBounds) {
+                return { startHour: deps.TIMELINE_START_HOUR || 7, endHour: deps.TIMELINE_END_HOUR || 22 };
+            }
+            if (anchor && typeof deps.resolveScheduleWeekTimelineBounds === 'function') {
+                const weekStart = core.mondayOfWeek ? core.mondayOfWeek(anchor) : anchor;
+                return resolveBounds(deps.resolveScheduleWeekTimelineBounds(weekStart));
+            }
+            if (typeof deps.getScheduleTimelinePresetBounds === 'function') {
+                return resolveBounds(deps.getScheduleTimelinePresetBounds());
+            }
+            return resolveBounds();
+        }
+
+        function scheduleStageSessionOutsideDisplayHours(startTime24, durationHours, anchorDate) {
+            const timeToMin = deps.timeToMinutes || deps.scheduleCalendarCore?.timeToMinutes;
+            if (typeof timeToMin !== 'function') return null;
+            const startMin = timeToMin(startTime24);
+            const durationMin = Math.max(0, Number(durationHours) || 0) * 60;
+            if (!Number.isFinite(startMin) || durationMin <= 0) return null;
+            const endMin = startMin + durationMin;
+            const bounds = resolveDisplayHourBoundsForAnchorDate(anchorDate);
+            const timelineStartMin = bounds.startHour * 60;
+            const timelineEndMin = bounds.endHour * 60;
+            if (startMin >= timelineStartMin && endMin <= timelineEndMin) return null;
+            return { bounds, startMin, endMin };
+        }
+
+        function buildScheduleStageOutsideDisplayHoursMessage(startTime24, durationHours, anchorDate) {
+            const outside = scheduleStageSessionOutsideDisplayHours(startTime24, durationHours, anchorDate);
+            if (!outside) return '';
+            const minutesToTime24 = deps.scheduleCalendarCore?.minutesToTime24;
+            const endTime24 = typeof minutesToTime24 === 'function'
+                ? minutesToTime24(outside.endMin)
+                : startTime24;
+            const selectedStart = deps.escapeHtml(formatScheduleStageClockLabel(startTime24));
+            const selectedEnd = deps.escapeHtml(formatScheduleStageClockLabel(endTime24));
+            const displayRange = typeof deps.formatScheduleTimelinePresetLabel === 'function'
+                ? deps.escapeHtml(deps.formatScheduleTimelinePresetLabel(outside.bounds))
+                : deps.escapeHtml(`${outside.bounds.startHour}:00 – ${outside.bounds.endHour}:00`);
+            return [
+                'This session is outside the visible <strong>Display hours</strong> on the schedule.',
+                `<br><br>Selected time: <strong>${selectedStart} – ${selectedEnd}</strong>`,
+                `<br>Display hours: <strong>${displayRange}</strong>`,
+                '<br><br>Change the start time or session length, or use the clock icon to expand Display hours, then try again.'
+            ].join('');
+        }
+
+        async function assertScheduleStageWithinDisplayHours(startTime24, durationHours, anchorDate) {
+            const message = buildScheduleStageOutsideDisplayHoursMessage(startTime24, durationHours, anchorDate);
+            if (!message) return true;
+            if (typeof deps.uiAlert === 'function') {
+                await deps.uiAlert(message, 'Outside display hours', { icon: 'warning', html: true });
+            }
+            return false;
+        }
     
         const stageModalApi = () => global.SessionEnrollmentStageModal;
 
@@ -2264,6 +2333,10 @@
                     if (typeof deps.uiAlert === 'function') deps.uiAlert('Choose a session length.', 'Stage Sessions', { icon: 'info' });
                     return;
                 }
+                const tpsaAnchor = readScheduleStageStartDate() || scheduleStageContext.date;
+                if (!(await assertScheduleStageWithinDisplayHours(stageStartTime, form.durationHours, tpsaAnchor))) {
+                    return;
+                }
                 const buildFn = global.MasterScheduleEnrollStudents?.buildStagedSessionsFromTpsaDates;
                 if (typeof buildFn !== 'function') {
                     if (typeof deps.uiAlert === 'function') deps.uiAlert('Unable to build staged sessions.', 'Stage Sessions', { icon: 'warning' });
@@ -2336,6 +2409,18 @@
                     if (typeof deps.uiAlert === 'function') deps.uiAlert('Through date must be on or after the slot date.', 'Stage Sessions', { icon: 'info' });
                     return;
                 }
+            }
+            const stageStartTimeForBounds = readScheduleStageStartTime();
+            if (!stageStartTimeForBounds) {
+                if (typeof deps.uiAlert === 'function') deps.uiAlert('Choose a session start time.', 'Stage Sessions', { icon: 'info' });
+                return;
+            }
+            if (!form.durationHours || form.durationHours <= 0) {
+                if (typeof deps.uiAlert === 'function') deps.uiAlert('Choose a session length.', 'Stage Sessions', { icon: 'info' });
+                return;
+            }
+            if (!(await assertScheduleStageWithinDisplayHours(stageStartTimeForBounds, form.durationHours, anchorDate))) {
+                return;
             }
             const editAttemptId = String(scheduleStageEditAttemptId || '').trim();
             if (editAttemptId) {

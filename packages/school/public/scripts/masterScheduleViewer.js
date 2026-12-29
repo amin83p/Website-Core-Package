@@ -2067,6 +2067,9 @@
         applySavedSessionScheduleUpdate, resolveStagingPassSessionIds, getSelectedDraftEvents,
         updateScheduleDraftSelectedControls, selectDraftSessionsInStagingPass,
         getStagedViewPaddingRangeOptions,
+        getScheduleTimelinePresetBounds,
+        resolveScheduleWeekTimelineBounds: (weekStart) => resolveScheduleWeekTimelineBounds(weekStart, [], {}),
+        formatScheduleTimelinePresetLabel,
         fetchPersonScheduleEventsForRange,
         selectedScheduleRole,
         showLoading: (options) => {

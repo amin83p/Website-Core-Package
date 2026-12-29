@@ -4,6 +4,7 @@ const finalStatementPolicyModel = require('../../models/school/finalStatementPol
 const finalStatementPolicyService = require('./finalStatementPolicyService');
 const finalStatementTimeBandService = require('./finalStatementTimeBandService');
 const finalStatementMarksService = require('./finalStatementMarksService');
+const finalStatementSemiMonthlyPreviewService = require('./finalStatementSemiMonthlyPreviewService');
 const finalStatementAttendanceService = require('./finalStatementAttendanceService');
 const studentAcademicOverviewService = require('./studentAcademicOverviewService');
 const hubEnrollmentListingVisibilityService = require('./hubEnrollmentListingVisibilityService');
@@ -39,13 +40,58 @@ function formatClbSkill(value) {
   return token || '—';
 }
 
+const CLB_RESULT_SKILL_KEYS = ['listening', 'speaking', 'reading', 'writing'];
+
+function clbResultSkillHasValue(value) {
+  const token = String(value ?? '').trim();
+  if (!token) return false;
+  if (token === '—' || token === '\u2014') return false;
+  const compact = token.replace(/\u2013/g, '-').replace(/\u2014/g, '-').replace(/\s+/g, '');
+  return compact !== '-' && compact.toLowerCase() !== 'n/a' && compact.toLowerCase() !== 'na';
+}
+
+function clbEntryResultObject(entry = {}) {
+  return entry?.result && typeof entry.result === 'object' ? entry.result : {};
+}
+
+function clbEntryHasAnyResult(entry = {}) {
+  const result = clbEntryResultObject(entry);
+  return CLB_RESULT_SKILL_KEYS.some((key) => clbResultSkillHasValue(result[key]));
+}
+
+function clbEntryHasCompleteResult(entry = {}) {
+  const result = clbEntryResultObject(entry);
+  return CLB_RESULT_SKILL_KEYS.every((key) => clbResultSkillHasValue(result[key]));
+}
+
+function resolveClbResultSkillsFromHistory(history = []) {
+  const resolved = {};
+  const dateKeys = [];
+  CLB_RESULT_SKILL_KEYS.forEach((key) => {
+    const rows = Array.isArray(history) ? history : [];
+    for (let i = 0; i < rows.length; i += 1) {
+      const raw = clbEntryResultObject(rows[i])[key];
+      if (!clbResultSkillHasValue(raw)) continue;
+      resolved[key] = formatClbSkill(raw);
+      const dateKey = clbEntryResultDateKey(rows[i]);
+      if (dateKey) dateKeys.push(dateKey);
+      break;
+    }
+  });
+  dateKeys.sort();
+  const resultRecordedAt = dateKeys.length ? dateKeys[dateKeys.length - 1] : '';
+  return { resolved, resultRecordedAt };
+}
+
+function clbEntryResultDateKey(entry = {}) {
+  return String(entry?.resultRecordedAt || entry?.recordedAt || '').trim();
+}
+
 function pickLatestClbResultBlock(studentRecord = {}) {
-  const sorted = reportService.getSortedClbLevelHistory(studentRecord);
-  const entry = sorted.find((row) => {
-    const result = row?.result && typeof row.result === 'object' ? row.result : {};
-    return ['listening', 'speaking', 'reading', 'writing'].some((key) => String(result[key] ?? '').trim());
-  }) || null;
-  if (!entry) {
+  const history = reportService.getSortedClbLevelHistory(studentRecord);
+  const { resolved, resultRecordedAt } = resolveClbResultSkillsFromHistory(history);
+  const hasAny = CLB_RESULT_SKILL_KEYS.some((key) => clbResultSkillHasValue(resolved[key]));
+  if (!hasAny) {
     return {
       hasResult: false,
       recordedAt: '',
@@ -56,17 +102,41 @@ function pickLatestClbResultBlock(studentRecord = {}) {
       writing: '—'
     };
   }
-  const result = entry.result || {};
+
+  let metadataEntry = null;
+  let bestDateKey = '';
+  history.forEach((row) => {
+    if (!clbEntryHasCompleteResult(row)) return;
+    const dateKey = clbEntryResultDateKey(row);
+    if (!dateKey) return;
+    if (!metadataEntry || dateKey.localeCompare(bestDateKey) > 0
+      || (dateKey === bestDateKey && String(row?.id || '').localeCompare(String(metadataEntry?.id || '')) > 0)) {
+      metadataEntry = row;
+      bestDateKey = dateKey;
+    }
+  });
+  if (!metadataEntry) {
+    history.forEach((row) => {
+      if (!clbEntryHasAnyResult(row)) return;
+      const dateKey = clbEntryResultDateKey(row);
+      if (!dateKey) return;
+      if (!metadataEntry || dateKey.localeCompare(bestDateKey) > 0) {
+        metadataEntry = row;
+        bestDateKey = dateKey;
+      }
+    });
+  }
+
   return {
     hasResult: true,
-    recordedAt: String(entry.recordedAt || '').trim(),
-    resultRecordedAt: String(entry.resultRecordedAt || entry.recordedAt || '').trim(),
-    listening: formatClbSkill(result.listening),
-    speaking: formatClbSkill(result.speaking),
-    reading: formatClbSkill(result.reading),
-    writing: formatClbSkill(result.writing),
-    evaluationType: String(entry.evaluationType || '').trim(),
-    note: String(entry.note || '').trim()
+    recordedAt: String(metadataEntry?.recordedAt || '').trim(),
+    resultRecordedAt: resultRecordedAt || String(metadataEntry?.resultRecordedAt || metadataEntry?.recordedAt || '').trim(),
+    listening: resolved.listening || '—',
+    speaking: resolved.speaking || '—',
+    reading: resolved.reading || '—',
+    writing: resolved.writing || '—',
+    evaluationType: String(metadataEntry?.evaluationType || '').trim(),
+    note: String(metadataEntry?.note || '').trim()
   };
 }
 
@@ -195,6 +265,10 @@ async function analyzeFinalStatement({
   const warnings = [];
   const htmlErrors = [];
 
+  const listed = personId
+    ? await studentReportInstancesService.listStudentReportInstancesForForm({ reqUser: effectiveUser, personId })
+    : { rows: [] };
+
   for (const bandKey of finalStatementTimeBandService.ORDERED_BANDS) {
     const bandPeriods = buckets.get(bandKey) || [];
     if (!bandPeriods.length) continue;
@@ -207,37 +281,54 @@ async function analyzeFinalStatement({
     }
     const summary = finalStatementTimeBandService.summarizeBand(bandKey, bandPeriods);
     warnings.push(...summary.warnings);
-    const listed = personId
-      ? await studentReportInstancesService.listStudentReportInstancesForForm({ reqUser: effectiveUser, personId })
-      : { rows: [] };
     const instances = filterInstancesForBand(listed.rows, summary, templateIdSet);
     if (!instances.length) {
       warnings.push(`No report instances were found for ${summary.bandLabel} (${summary.startDate} – ${summary.endDate}).`);
     }
-    const bandPayload = {
-      ...summary,
-      instances
+    bands.push({ ...summary, instances });
+  }
+
+  const dateSpan = finalStatementTimeBandService.computeOverallDateSpan(bands);
+  const semiMonthlyAnchorDates = finalStatementSemiMonthlyPreviewService.listSemiMonthlyAnchorDates(
+    dateSpan.startDate,
+    dateSpan.endDate
+  );
+
+  for (const bandPayload of bands) {
+    const summary = bandPayload;
+    if (!personId) continue;
+    const markRows = await finalStatementMarksService.loadMarkRowsForBand({
+      reqUser: effectiveUser,
+      personId,
+      classIds: summary.classIds,
+      startDate: summary.startDate,
+      endDate: summary.endDate,
+      semiMonthlyTemplateIds
+    });
+    const semiMonthlyPreview = finalStatementSemiMonthlyPreviewService.buildSemiMonthlyMarkGrid({
+      markRows,
+      startDate: dateSpan.startDate,
+      endDate: dateSpan.endDate,
+      semiMonthlyTemplateIds
+    });
+    bandPayload.semiMonthlyPreview = {
+      ...semiMonthlyPreview,
+      anchorDates: semiMonthlyAnchorDates
     };
     if (includeDocxPayload) {
-      bandPayload.markRows = await finalStatementMarksService.loadMarkRowsForBand({
-        reqUser: effectiveUser,
-        personId,
-        classIds: summary.classIds,
-        startDate: summary.startDate,
-        endDate: summary.endDate,
-        semiMonthlyTemplateIds
-      });
-      bandPayload.attendanceMonths = await finalStatementAttendanceService.loadAttendanceMonthsForBand({
-        reqUser: effectiveUser,
-        activeOrgId,
-        personId,
-        classIds: summary.classIds,
-        startDate: summary.startDate,
-        endDate: summary.endDate
-      });
+      bandPayload.markRows = markRows;
     }
-    bands.push(bandPayload);
+    bandPayload.attendanceMonths = await finalStatementAttendanceService.loadAttendanceMonthsForBand({
+      reqUser: effectiveUser,
+      activeOrgId,
+      personId,
+      classIds: summary.classIds,
+      startDate: summary.startDate,
+      endDate: summary.endDate
+    });
   }
+
+  const attendancePreview = finalStatementAttendanceService.buildAttendancePreview({ bands, dateSpan });
 
   const unknownPeriods = buckets.get(finalStatementTimeBandService.TIME_BAND.UNKNOWN) || [];
   if (unknownPeriods.length) {
@@ -261,9 +352,16 @@ async function analyzeFinalStatement({
     programId,
     programLabel,
     bands,
+    dateSpan,
+    semiMonthlyAnchorDates,
+    attendancePreview,
     warnings: [...new Set(warnings)],
     htmlErrors,
-    clb: pickLatestClbResultBlock(studentRecord || {}),
+    clb: pickLatestClbResultBlock({
+      clbLevelHistory: Array.isArray(studentRecord?.clbLevelHistory) && studentRecord.clbLevelHistory.length
+        ? studentRecord.clbLevelHistory
+        : (Array.isArray(profile?.clbLevelHistory) ? profile.clbLevelHistory : [])
+    }),
     semiMonthlyTemplateIds
   };
 }
@@ -273,5 +371,10 @@ module.exports = {
   loadEligibleEnrollmentRows,
   resolveSelectedEnrollmentPeriods,
   analyzeFinalStatement,
-  pickLatestClbResultBlock
+  pickLatestClbResultBlock,
+  clbEntryHasAnyResult,
+  clbEntryHasCompleteResult,
+  clbResultSkillHasValue,
+  clbEntryResultDateKey,
+  resolveClbResultSkillsFromHistory
 };

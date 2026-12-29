@@ -1,66 +1,649 @@
 <style>
+  @media (min-width: 992px) {
+    #hubStudentsFinalStatementModal .modal-dialog.fs-final-statement-dialog {
+      max-width: min(96vw, 1480px);
+      width: 96vw;
+    }
+  }
+
   #hubStudentsFinalStatementModal .modal-content {
     border: 0;
     border-radius: 0.75rem;
     overflow: hidden;
     box-shadow: 0 1.25rem 3rem rgba(15, 23, 42, 0.14);
   }
+
+  #hubStudentsFinalStatementModal .modal-header {
+    border-bottom: 1px solid #e2e8f0;
+    background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+    padding: 0.85rem 1.15rem;
+  }
+
+  #hubStudentsFinalStatementModal .modal-title-wrap {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.65rem;
+    min-width: 0;
+  }
+
+  #hubStudentsFinalStatementModal .modal-title-icon {
+    width: 2.35rem;
+    height: 2.35rem;
+    border-radius: 0.55rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(13, 110, 253, 0.12);
+    color: #0d6efd;
+    flex-shrink: 0;
+    font-size: 1.15rem;
+  }
+
+  #hubStudentsFinalStatementModal .modal-subtitle {
+    font-size: 0.8rem;
+    font-weight: 500;
+    color: #64748b;
+    margin: 0.15rem 0 0;
+    line-height: 1.35;
+  }
+
+  #hubStudentsFinalStatementModal .modal-body {
+    padding: 1rem 1.15rem 1.1rem;
+    background: #ffffff;
+  }
+
+  #hubStudentsFinalStatementModal .modal-footer {
+    border-top: 1px solid #e2e8f0;
+    background: #f8fafc;
+    padding: 0.75rem 1.15rem;
+  }
+
   #hubStudentsFinalStatementModal .fs-step-pane[hidden] { display: none !important; }
-  #hubStudentsFinalStatementModal .fs-band-badge-morning { background: #fef3c7; color: #92400e; }
-  #hubStudentsFinalStatementModal .fs-band-badge-afternoon { background: #dbeafe; color: #1e40af; }
-  #hubStudentsFinalStatementModal .fs-band-badge-evening { background: #ede9fe; color: #5b21b6; }
-  #hubStudentsFinalStatementModal .fs-band-badge-unknown { background: #f1f5f9; color: #475569; }
+
+  #hubStudentsFinalStatementModal .fs-student-banner {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.7rem 0.85rem;
+    margin-bottom: 0.85rem;
+    border: 1px solid #e2e8f0;
+    border-radius: 0.55rem;
+    background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  }
+
+  #hubStudentsFinalStatementModal .fs-student-banner-icon {
+    width: 2rem;
+    height: 2rem;
+    border-radius: 0.45rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(100, 116, 139, 0.1);
+    color: #475569;
+    flex-shrink: 0;
+  }
+
+  #hubStudentsFinalStatementModal .fs-student-banner-label {
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #94a3b8;
+    line-height: 1.2;
+  }
+
+  #hubStudentsFinalStatementModal .fs-student-banner-name {
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: #0f172a;
+    line-height: 1.3;
+  }
+
+  #hubStudentsFinalStatementModal .fs-step-nav {
+    display: flex;
+    align-items: stretch;
+    gap: 0.5rem;
+    margin-bottom: 0.85rem;
+  }
+
+  #hubStudentsFinalStatementModal .fs-step-pill {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.55rem 0.75rem;
+    border-radius: 0.5rem;
+    border: 1px solid #e2e8f0;
+    background: #f8fafc;
+    font-size: 0.8rem;
+    font-weight: 500;
+    color: #64748b;
+    line-height: 1.25;
+  }
+
+  #hubStudentsFinalStatementModal .fs-step-pill--active {
+    border-color: #bfdbfe;
+    background: #eff6ff;
+    color: #1e40af;
+    box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.08);
+  }
+
+  #hubStudentsFinalStatementModal .fs-step-pill-index {
+    width: 1.35rem;
+    height: 1.35rem;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.72rem;
+    font-weight: 700;
+    background: #e2e8f0;
+    color: #475569;
+    flex-shrink: 0;
+  }
+
+  #hubStudentsFinalStatementModal .fs-step-pill--active .fs-step-pill-index {
+    background: #2563eb;
+    color: #fff;
+  }
+
+  #hubStudentsFinalStatementModal .fs-info-callout {
+    display: flex;
+    gap: 0.55rem;
+    padding: 0.65rem 0.75rem;
+    margin-bottom: 0.75rem;
+    border-radius: 0.5rem;
+    border: 1px solid #e0e7ff;
+    background: #f5f7ff;
+    font-size: 0.8rem;
+    color: #4338ca;
+    line-height: 1.45;
+  }
+
+  #hubStudentsFinalStatementModal .fs-info-callout i {
+    margin-top: 0.1rem;
+    flex-shrink: 0;
+    opacity: 0.85;
+  }
+
+  #hubStudentsFinalStatementModal .fs-selection-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.65rem;
+    padding: 0.55rem 0.75rem;
+    margin-bottom: 0.65rem;
+    border-radius: 0.5rem;
+    border: 1px dashed #cbd5e1;
+    background: #fafbfc;
+    font-size: 0.8rem;
+    color: #64748b;
+  }
+
+  #hubStudentsFinalStatementModal .fs-selection-bar--active {
+    border-style: solid;
+    border-color: #bfdbfe;
+    background: #eff6ff;
+    color: #1e3a8a;
+  }
+
+  #hubStudentsFinalStatementModal .fs-selection-bar strong {
+    font-weight: 600;
+    color: inherit;
+  }
+
+  #hubStudentsFinalStatementModal .fs-enrollment-panel {
+    border: 1px solid #e2e8f0;
+    border-radius: 0.55rem;
+    overflow: hidden;
+    background: #fff;
+  }
+
+  #hubStudentsFinalStatementModal .fs-enrollment-panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid #e2e8f0;
+    background: #f8fafc;
+  }
+
+  #hubStudentsFinalStatementModal .fs-enrollment-panel-title {
+    font-size: 0.78rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    color: #64748b;
+    margin: 0;
+  }
+
+  #hubStudentsFinalStatementModal .fs-enrollment-count-badge {
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 0.2rem 0.5rem;
+    border-radius: 999px;
+    background: #e2e8f0;
+    color: #475569;
+  }
+
+  #hubStudentsFinalStatementModal .fs-enrollment-table {
+    margin-bottom: 0;
+  }
+
+  #hubStudentsFinalStatementModal .fs-enrollment-table thead th {
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: #64748b;
+    background: #f8fafc;
+    border-bottom: 1px solid #e2e8f0;
+    padding: 0.55rem 0.65rem;
+    white-space: nowrap;
+  }
+
+  #hubStudentsFinalStatementModal .fs-enrollment-table tbody td {
+    padding: 0.6rem 0.65rem;
+    font-size: 0.85rem;
+    vertical-align: middle;
+    border-bottom: 1px solid #f1f5f9;
+  }
+
+  #hubStudentsFinalStatementModal .fs-enrollment-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  #hubStudentsFinalStatementModal .fs-enrollment-table tbody tr.hub-fs-enrollment-row {
+    cursor: pointer;
+    transition: background-color 0.12s ease;
+  }
+
+  #hubStudentsFinalStatementModal .fs-enrollment-table tbody tr.hub-fs-enrollment-row:hover {
+    background: #f8fafc;
+  }
+
+  #hubStudentsFinalStatementModal .fs-enrollment-table tbody tr.hub-fs-enrollment-row.is-selected {
+    background: #eff6ff;
+  }
+
+  #hubStudentsFinalStatementModal .fs-enrollment-table tbody tr.hub-fs-enrollment-row.is-selected:hover {
+    background: #dbeafe;
+  }
+
+  #hubStudentsFinalStatementModal .fs-class-title {
+    font-weight: 600;
+    color: #0f172a;
+    line-height: 1.3;
+  }
+
+  #hubStudentsFinalStatementModal .fs-empty-state {
+    padding: 2rem 1rem;
+    text-align: center;
+    color: #64748b;
+  }
+
+  #hubStudentsFinalStatementModal .fs-empty-state-icon {
+    font-size: 1.75rem;
+    color: #cbd5e1;
+    margin-bottom: 0.5rem;
+  }
+
+  #hubStudentsFinalStatementModal .fs-status-badge,
+  #hubStudentsFinalStatementModal .fs-band-badge {
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    padding: 0.28rem 0.5rem;
+    border-radius: 999px;
+    border: 1px solid transparent;
+  }
+
+  #hubStudentsFinalStatementModal .fs-band-badge-morning { background: #fef3c7; color: #92400e; border-color: #fde68a; }
+  #hubStudentsFinalStatementModal .fs-band-badge-afternoon { background: #dbeafe; color: #1e40af; border-color: #bfdbfe; }
+  #hubStudentsFinalStatementModal .fs-band-badge-evening { background: #ede9fe; color: #5b21b6; border-color: #ddd6fe; }
+  #hubStudentsFinalStatementModal .fs-band-badge-unknown { background: #f1f5f9; color: #475569; border-color: #e2e8f0; }
+
+  #hubStudentsFinalStatementModal .fs-status-badge--active { background: #dcfce7; color: #166534; border-color: #bbf7d0; }
+  #hubStudentsFinalStatementModal .fs-status-badge--planned { background: #fef3c7; color: #92400e; border-color: #fde68a; }
+  #hubStudentsFinalStatementModal .fs-status-badge--pending { background: #dbeafe; color: #1e40af; border-color: #bfdbfe; }
+  #hubStudentsFinalStatementModal .fs-status-badge--waiting { background: #ede9fe; color: #5b21b6; border-color: #ddd6fe; }
+  #hubStudentsFinalStatementModal .fs-status-badge--draft { background: #f1f5f9; color: #475569; border-color: #e2e8f0; }
+  #hubStudentsFinalStatementModal .fs-status-badge--completed { background: #e2e8f0; color: #334155; border-color: #cbd5e1; }
+  #hubStudentsFinalStatementModal .fs-status-badge--closed { background: #f8fafc; color: #64748b; border-color: #e2e8f0; }
+  #hubStudentsFinalStatementModal .fs-status-badge--other { background: #ffedd5; color: #9a3412; border-color: #fed7aa; }
+
+  #hubStudentsFinalStatementModal #hubStudentsFinalStatementMixedProgramWarning {
+    font-size: 0.8rem;
+    border-radius: 0.5rem;
+    margin-bottom: 0.65rem;
+  }
+
+  #hubStudentsFinalStatementModal .fs-analyze-panel {
+    border: 1px solid #e2e8f0;
+    border-radius: 0.55rem;
+    overflow: hidden;
+    background: #fff;
+    margin-bottom: 0.75rem;
+  }
+
+  #hubStudentsFinalStatementModal .fs-analyze-panel-head {
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid #e2e8f0;
+    background: #f8fafc;
+  }
+
+  #hubStudentsFinalStatementModal .fs-analyze-panel-title {
+    font-size: 0.78rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    color: #64748b;
+    margin: 0;
+  }
+
+  #hubStudentsFinalStatementModal .fs-analyze-panel-body {
+    padding: 0.75rem;
+  }
+
+  #hubStudentsFinalStatementModal .fs-clb-table,
+  #hubStudentsFinalStatementModal .fs-semi-monthly-grid {
+    margin-bottom: 0;
+    font-size: 0.85rem;
+  }
+
+  #hubStudentsFinalStatementModal .fs-clb-table thead th,
+  #hubStudentsFinalStatementModal .fs-semi-monthly-grid thead th {
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: #64748b;
+    background: #f8fafc;
+    border-bottom: 1px solid #e2e8f0;
+    white-space: nowrap;
+  }
+
+  #hubStudentsFinalStatementModal .fs-semi-monthly-grid .fs-mark-readonly {
+    text-align: center;
+    font-weight: 600;
+    min-width: 4.5rem;
+    background: #f8fafc;
+  }
+
+  #hubStudentsFinalStatementModal .fs-band-summary-table thead th,
+  #hubStudentsFinalStatementModal .fs-band-marks-combined-table thead th {
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: #64748b;
+    background: #f8fafc;
+    border-bottom: 1px solid #e2e8f0;
+    white-space: nowrap;
+  }
+
+  #hubStudentsFinalStatementModal .fs-band-summary-table tbody td,
+  #hubStudentsFinalStatementModal .fs-band-marks-combined-table tbody td {
+    font-size: 0.85rem;
+    vertical-align: middle;
+  }
+
+  #hubStudentsFinalStatementModal .fs-band-marks-combined-table .fs-mark-readonly {
+    min-width: 4.25rem;
+    text-align: center;
+    font-weight: 600;
+    background: #f8fafc;
+  }
+
+  #hubStudentsFinalStatementModal .fs-band-marks-combined-table th.fs-band-col-morning {
+    background: #fffbeb;
+    color: #92400e;
+  }
+
+  #hubStudentsFinalStatementModal .fs-band-marks-combined-table th.fs-band-col-afternoon {
+    background: #eff6ff;
+    color: #1e40af;
+  }
+
+  #hubStudentsFinalStatementModal .fs-band-marks-combined-table th.fs-band-col-evening {
+    background: #f5f3ff;
+    color: #5b21b6;
+  }
+
+  #hubStudentsFinalStatementModal .fs-semi-monthly-note {
+    font-size: 0.75rem;
+    color: #64748b;
+    margin: 0.5rem 0 0;
+    line-height: 1.4;
+  }
+
+  #hubStudentsFinalStatementModal .fs-review-section-title {
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: #334155;
+  }
+
+  #hubStudentsFinalStatementModal .fs-band-summary-table tbody tr:nth-child(even) {
+    background: #f8fafc;
+  }
+
+  #hubStudentsFinalStatementModal .fs-band-summary-band-label {
+    font-size: 0.9rem;
+  }
+
+  #hubStudentsFinalStatementModal .fs-band-text-morning { color: #92400e; }
+  #hubStudentsFinalStatementModal .fs-band-text-afternoon { color: #1e40af; }
+  #hubStudentsFinalStatementModal .fs-band-text-evening { color: #5b21b6; }
+
+  #hubStudentsFinalStatementModal .fs-band-marks-combined-table td.fs-band-col-morning {
+    background: #fffbeb;
+  }
+
+  #hubStudentsFinalStatementModal .fs-band-marks-combined-table td.fs-band-col-afternoon {
+    background: #eff6ff;
+  }
+
+  #hubStudentsFinalStatementModal .fs-band-marks-combined-table td.fs-band-col-evening {
+    background: #f5f3ff;
+  }
+
+  #hubStudentsFinalStatementModal .fs-attendance-scroll {
+    border: 1px solid #e2e8f0;
+    border-radius: 0.5rem;
+    background: #fff;
+  }
+
+  #hubStudentsFinalStatementModal .fs-attendance-table {
+    font-size: 0.8rem;
+    margin-bottom: 0;
+  }
+
+  #hubStudentsFinalStatementModal .fs-attendance-table .fs-att-band-head {
+    font-size: 0.65rem;
+    font-weight: 700;
+    text-align: center;
+    padding: 0.35rem 0.25rem;
+  }
+
+  #hubStudentsFinalStatementModal .fs-attendance-table td.fs-band-col-morning {
+    background: #fffbeb;
+  }
+
+  #hubStudentsFinalStatementModal .fs-attendance-table td.fs-band-col-afternoon {
+    background: #eff6ff;
+  }
+
+  #hubStudentsFinalStatementModal .fs-attendance-table td.fs-band-col-evening {
+    background: #f5f3ff;
+  }
+
+  #hubStudentsFinalStatementModal .fs-attendance-table thead th {
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    color: #64748b;
+    background: #f8fafc;
+    border-bottom: 1px solid #e2e8f0;
+    vertical-align: bottom;
+    white-space: nowrap;
+  }
+
+  #hubStudentsFinalStatementModal .fs-attendance-table .fs-att-group-head {
+    text-align: center;
+    font-size: 0.7rem;
+    background: #f1f5f9;
+  }
+
+  #hubStudentsFinalStatementModal .fs-attendance-table .fs-att-metric-head {
+    font-size: 0.65rem;
+    text-transform: none;
+    letter-spacing: 0;
+    font-weight: 600;
+    color: #475569;
+    max-width: 6.5rem;
+    white-space: normal;
+    line-height: 1.25;
+  }
+
+  #hubStudentsFinalStatementModal .fs-attendance-table .fs-att-metric-cell {
+    font-size: 0.75rem;
+    line-height: 1.35;
+    min-width: 5.5rem;
+  }
+
+  #hubStudentsFinalStatementModal .fs-att-band strong {
+    font-weight: 700;
+    margin-right: 0.1rem;
+  }
+
+  #hubStudentsFinalStatementModal .fs-att-band-morning strong { color: #92400e; }
+  #hubStudentsFinalStatementModal .fs-att-band-afternoon strong { color: #1e40af; }
+  #hubStudentsFinalStatementModal .fs-att-band-evening strong { color: #5b21b6; }
+
+  #hubStudentsFinalStatementModal .fs-att-sep {
+    color: #cbd5e1;
+    margin: 0 0.1rem;
+  }
 </style>
 
-<div class="modal fade" id="hubStudentsFinalStatementModal" tabindex="-1" aria-labelledby="hubStudentsFinalStatementModalLabel" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
+<div class="modal fade hub-students-final-statement-modal" id="hubStudentsFinalStatementModal" tabindex="-1" aria-labelledby="hubStudentsFinalStatementModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable fs-final-statement-dialog">
     <div class="modal-content">
       <div class="modal-header">
-        <div class="min-w-0">
-          <h5 class="modal-title fw-bold mb-0" id="hubStudentsFinalStatementModalLabel">Final Statement</h5>
-          <p class="small text-muted mb-0">Select enrollments, review analysis, then download DOCX.</p>
+        <div class="modal-title-wrap">
+          <span class="modal-title-icon" aria-hidden="true"><i class="bi bi-file-earmark-text"></i></span>
+          <div class="min-w-0">
+            <h5 class="modal-title fw-bold mb-0" id="hubStudentsFinalStatementModalLabel">Final Statement</h5>
+            <p class="modal-subtitle">Choose eligible classes, review analysis, then download the DOCX export.</p>
+          </div>
         </div>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
-        <div class="alert alert-danger d-none" id="hubStudentsFinalStatementError" role="alert"></div>
-        <div id="hubStudentsFinalStatementStepSelect" class="fs-step-pane">
-          <p class="small text-muted">Only enrollments in programs approved under School Settings → Final Statement are listed.</p>
-          <div id="hubStudentsFinalStatementMixedProgramWarning" class="alert alert-warning d-none small py-2" role="status"></div>
-          <div class="table-responsive border rounded">
-            <table class="table table-sm align-middle mb-0">
-              <thead class="table-light">
-                <tr>
-                  <th style="width:2.5rem;"><span class="visually-hidden">Select</span></th>
-                  <th>Class</th>
-                  <th>Program</th>
-                  <th>Dates</th>
-                  <th>Status</th>
-                  <th>Band</th>
-                </tr>
-              </thead>
-              <tbody id="hubStudentsFinalStatementEnrollmentsBody">
-                <tr><td colspan="6" class="text-muted small py-3">Loading enrollments…</td></tr>
-              </tbody>
-            </table>
+        <div class="fs-student-banner">
+          <span class="fs-student-banner-icon" aria-hidden="true"><i class="bi bi-person-badge"></i></span>
+          <div class="min-w-0">
+            <div class="fs-student-banner-label">Student</div>
+            <div class="fs-student-banner-name text-truncate" id="hubStudentsFinalStatementStudentLabel">—</div>
           </div>
         </div>
+
+        <div class="fs-step-nav" role="list" aria-label="Final Statement steps">
+          <div class="fs-step-pill fs-step-pill--active" id="hubStudentsFinalStatementStepPillSelect" role="listitem">
+            <span class="fs-step-pill-index" aria-hidden="true">1</span>
+            <span>Select classes</span>
+          </div>
+          <div class="fs-step-pill" id="hubStudentsFinalStatementStepPillAnalyze" role="listitem">
+            <span class="fs-step-pill-index" aria-hidden="true">2</span>
+            <span>Review &amp; export</span>
+          </div>
+        </div>
+
+        <div class="alert alert-danger d-none" id="hubStudentsFinalStatementError" role="alert"></div>
+
+        <div id="hubStudentsFinalStatementStepSelect" class="fs-step-pane">
+          <div class="fs-info-callout" role="note">
+            <i class="bi bi-info-circle" aria-hidden="true"></i>
+            <div>Only enrollments in programs approved under <strong>School Settings → Final Statement</strong> appear here. Select one or more classes from the <strong>same program</strong>.</div>
+          </div>
+          <div id="hubStudentsFinalStatementMixedProgramWarning" class="alert alert-warning d-none py-2" role="status"></div>
+          <div class="fs-selection-bar" id="hubStudentsFinalStatementSelectionBar" role="status" aria-live="polite">
+            <i class="bi bi-ui-checks" aria-hidden="true"></i>
+            <span id="hubStudentsFinalStatementSelectionText">Select the class enrollments to include on the final statement.</span>
+          </div>
+          <div class="fs-enrollment-panel">
+            <div class="fs-enrollment-panel-head">
+              <p class="fs-enrollment-panel-title mb-0">Eligible enrollments</p>
+              <span class="fs-enrollment-count-badge" id="hubStudentsFinalStatementEnrollmentTotal">—</span>
+            </div>
+            <div class="table-responsive">
+              <table class="table table-sm align-middle fs-enrollment-table mb-0">
+                <thead>
+                  <tr>
+                    <th style="width:2.75rem;">
+                      <input type="checkbox" class="form-check-input" id="hubStudentsFinalStatementSelectAll" aria-label="Select all enrollments" title="Select all">
+                    </th>
+                    <th>Class</th>
+                    <th>Dates</th>
+                    <th>Status</th>
+                    <th>Band</th>
+                  </tr>
+                </thead>
+                <tbody id="hubStudentsFinalStatementEnrollmentsBody">
+                  <tr><td colspan="5" class="fs-empty-state"><div class="spinner-border spinner-border-sm text-primary mb-2" role="status" aria-hidden="true"></div><div class="small">Loading enrollments…</div></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
         <div id="hubStudentsFinalStatementStepAnalyze" class="fs-step-pane" hidden>
-          <div id="hubStudentsFinalStatementAnalyzeSummary" class="mb-3"></div>
-          <div class="border rounded p-3 mb-3 bg-light" id="hubStudentsFinalStatementClbPanel">
-            <div class="fw-semibold small mb-2">Latest CLB result</div>
-            <div id="hubStudentsFinalStatementClbBody" class="small text-muted">—</div>
+          <div class="fs-analyze-panel" id="hubStudentsFinalStatementAnalyzeSummaryPanel">
+            <div class="fs-analyze-panel-head">
+              <p class="fs-analyze-panel-title mb-0">Program summary</p>
+            </div>
+            <div class="fs-analyze-panel-body" id="hubStudentsFinalStatementAnalyzeSummary"></div>
+          </div>
+          <div class="fs-analyze-panel" id="hubStudentsFinalStatementClbPanel">
+            <div class="fs-analyze-panel-head">
+              <p class="fs-analyze-panel-title mb-0">Latest CLB result</p>
+            </div>
+            <div class="fs-analyze-panel-body p-0">
+              <div class="table-responsive">
+                <table class="table table-sm align-middle fs-clb-table mb-0">
+                  <thead>
+                    <tr>
+                      <th>Result date</th>
+                      <th>Listening</th>
+                      <th>Speaking</th>
+                      <th>Reading</th>
+                      <th>Writing</th>
+                    </tr>
+                  </thead>
+                  <tbody id="hubStudentsFinalStatementClbBody">
+                    <tr><td colspan="5" class="text-muted small py-3 px-3">—</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </div>
           <div id="hubStudentsFinalStatementBandsPanel"></div>
         </div>
       </div>
       <div class="modal-footer justify-content-between">
-        <button type="button" class="btn btn-outline-secondary" id="hubStudentsFinalStatementBackBtn" hidden>Back</button>
-        <div class="ms-auto d-flex gap-2">
-          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-          <button type="button" class="btn btn-primary" id="hubStudentsFinalStatementNextBtn" disabled>Pre-analyze</button>
-          <button type="button" class="btn btn-success" id="hubStudentsFinalStatementGenerateBtn" hidden disabled>
-            <i class="bi bi-download me-1"></i>Generate DOCX
+        <button type="button" class="btn btn-outline-secondary btn-sm" id="hubStudentsFinalStatementBackBtn" hidden>
+          <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Back
+        </button>
+        <div class="ms-auto d-flex flex-wrap gap-2">
+          <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+          <button type="button" class="btn btn-primary btn-sm" id="hubStudentsFinalStatementNextBtn" disabled>
+            Continue to review<i class="bi bi-arrow-right ms-1" aria-hidden="true"></i>
+          </button>
+          <button type="button" class="btn btn-success btn-sm" id="hubStudentsFinalStatementGenerateBtn" hidden disabled>
+            <i class="bi bi-download me-1" aria-hidden="true"></i>Generate DOCX
           </button>
         </div>
       </div>

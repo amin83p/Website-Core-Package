@@ -64,6 +64,18 @@ test('stage modal start date is wired in enrollment and schedule staging scripts
   assert.match(modalSource, /readStageStartTime/);
 });
 
+test('staging warns when session time is outside master schedule display hours', () => {
+  const staging = read('public/scripts/masterScheduleViewerStaging.js');
+  const viewer = read('public/scripts/masterScheduleViewer.js');
+  assert.match(staging, /assertScheduleStageWithinDisplayHours/);
+  assert.match(staging, /Outside display hours/);
+  assert.match(staging, /Selected time: <strong>/);
+  assert.match(staging, /Display hours: <strong>/);
+  assert.match(viewer, /getScheduleTimelinePresetBounds/);
+  assert.match(viewer, /resolveScheduleWeekTimelineBounds:/);
+  assert.match(viewer, /formatScheduleTimelinePresetLabel/);
+});
+
 test('calendar modal supports partial mode and shared helpers', () => {
   const modalSource = read('public/scripts/sessionEnrollmentCalendarModal.js');
   assert.match(modalSource, /function isPartialMode\(\)/);

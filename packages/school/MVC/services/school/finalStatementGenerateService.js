@@ -13,6 +13,7 @@
 
 const finalStatementPolicyModel = require('../../models/school/finalStatementPolicyModel');
 const finalStatementAnalyzeService = require('./finalStatementAnalyzeService');
+const { computeOverallDateSpan } = require('./finalStatementTimeBandService');
 const reportDocxRenderCore = require('./reportDocxRenderCore');
 const reportDocxRenderService = require('./reportDocxRenderService');
 const schoolDataService = require('./schoolDataService');
@@ -36,19 +37,6 @@ function formatClassLines(enrollments = []) {
     })
     .filter(Boolean)
     .join('\n');
-}
-
-function computeOverallDateSpan(bands = []) {
-  const starts = [];
-  const ends = [];
-  (Array.isArray(bands) ? bands : []).forEach((band) => {
-    if (band?.startDate) starts.push(band.startDate);
-    if (band?.endDate) ends.push(band.endDate);
-  });
-  return {
-    startDate: starts.length ? starts.reduce((min, value) => (value < min ? value : min)) : '',
-    endDate: ends.length ? ends.reduce((max, value) => (value > max ? value : max)) : ''
-  };
 }
 
 function buildDocxRenderPayload(analysis = {}) {
@@ -155,6 +143,7 @@ async function generateFinalStatementDocx({
 }
 
 module.exports = {
+  computeOverallDateSpan,
   buildDocxRenderPayload,
   generateFinalStatementDocx,
   sanitizeFileNamePart
