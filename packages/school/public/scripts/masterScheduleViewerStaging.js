@@ -657,11 +657,35 @@
             return Array.isArray(data.items) ? data.items : [];
         }
     
+        function scheduleClassPickerUsesEnrollFlowStaticBackdrop() {
+            return typeof scheduleClassPickerPickHandler === 'function';
+        }
+
+        function hideScheduleClassPickerModal() {
+            const el = document.getElementById('scheduleClassPickerModal');
+            if (!el || !window.bootstrap?.Modal) return;
+            const instance = window.bootstrap.Modal.getInstance(el) || scheduleClassPickerModalInstance;
+            instance?.hide();
+        }
+
         function getScheduleClassPickerModal() {
             const el = document.getElementById('scheduleClassPickerModal');
             if (!el || !window.bootstrap?.Modal) return null;
+            const useStatic = scheduleClassPickerUsesEnrollFlowStaticBackdrop();
+            const wantBackdrop = useStatic ? 'static' : 'true';
+            const currentBackdrop = String(el.getAttribute('data-bs-backdrop') || 'true');
+            const isOpen = el.classList.contains('show');
+            if (scheduleClassPickerModalInstance && currentBackdrop !== wantBackdrop && !isOpen) {
+                scheduleClassPickerModalInstance.dispose();
+                scheduleClassPickerModalInstance = null;
+            }
+            el.setAttribute('data-bs-backdrop', wantBackdrop);
+            el.setAttribute('data-bs-keyboard', useStatic ? 'false' : 'true');
             if (!scheduleClassPickerModalInstance) {
-                scheduleClassPickerModalInstance = window.bootstrap.Modal.getOrCreateInstance(el);
+                const modalOptions = useStatic
+                    ? { backdrop: 'static', keyboard: false }
+                    : { backdrop: true, keyboard: true };
+                scheduleClassPickerModalInstance = window.bootstrap.Modal.getOrCreateInstance(el, modalOptions);
             }
             return scheduleClassPickerModalInstance;
         }
@@ -676,6 +700,7 @@
                 el.dataset.schoolModalStackPickerBound = '1';
                 el.addEventListener('hidden.bs.modal', () => {
                     if (typeof stack?.clearRaise === 'function') stack.clearRaise(el);
+                    scheduleClassPickerModalInstance = null;
                 });
             }
             el.addEventListener('shown.bs.modal', () => {
@@ -720,12 +745,12 @@
                 };
                 if (typeof scheduleClassPickerPickHandler === 'function') {
                     const handler = scheduleClassPickerPickHandler;
+                    hideScheduleClassPickerModal();
                     scheduleClassPickerPickHandler = null;
-                    getScheduleClassPickerModal()?.hide();
                     try { handler(); } catch (err) { console.error(err); }
                     return;
                 }
-                getScheduleClassPickerModal()?.hide();
+                hideScheduleClassPickerModal();
                 openScheduleStageModal(scheduleStageContext);
             });
             searchEl?.addEventListener('input', () => {
@@ -899,7 +924,7 @@
                 }
                 return;
             }
-            getScheduleClassPickerModal()?.hide();
+            hideScheduleClassPickerModal();
             const requiredProgramId = String(opts.requiredProgramId || '').trim();
             const requiredProgramLabel = String(opts.requiredProgramLabel || '').trim();
             const createdId = await new Promise((resolve) => {

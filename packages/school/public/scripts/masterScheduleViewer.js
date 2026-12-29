@@ -2932,6 +2932,40 @@
             person => loadSchedulePerson(person, { silent }));
     }
 
+    function listUnsavedWorkspacePersonIdsOnScreen() {
+        if (!canSelectAnyPerson) return [];
+        const loaded = new Set(listLoadedSchedulePersonIds());
+        const screenIds = scheduleState.persons
+            .map((person) => String(person?.id || '').trim())
+            .filter((id) => id && loaded.has(id));
+        if (!hasServerSavedWorkspace()) return [...new Set(screenIds)];
+        const savedIds = new Set(
+            (Array.isArray(initialScheduleViewerPrefs?.persons) ? initialScheduleViewerPrefs.persons : [])
+                .map((row) => String(row?.id || '').trim())
+                .filter(Boolean)
+        );
+        return [...new Set(screenIds.filter((id) => !savedIds.has(id)))];
+    }
+
+    async function reloadUnsavedWorkspacePersonSchedules(options = {}) {
+        const silent = options.silent === true;
+        const ids = listUnsavedWorkspacePersonIdsOnScreen();
+        if (!ids.length) return false;
+        const idSet = new Set(ids);
+        await forSchedulePeople(
+            scheduleState.persons.filter((person) => idSet.has(person.id)),
+            (person) => loadSchedulePerson(person, { silent })
+        );
+        refreshScheduleViewWithHolidays();
+        return true;
+    }
+
+    async function refreshScheduleAfterEnrollmentPipelineApply() {
+        if (await reloadUnsavedWorkspacePersonSchedules({ silent: false })) return;
+        await reloadLoadedSchedulePersons({ silent: true });
+        refreshScheduleViewWithHolidays();
+    }
+
     function resolveScheduleWorkspacePersonIds(affectedPersonIds = []) {
         const workspaceIds = new Set(
             scheduleState.persons
@@ -6117,6 +6151,13 @@
         });
     }
 
+    function resolveScheduleBootstrapModalOptions(modalEl) {
+        if (!modalEl) return {};
+        const backdrop = String(modalEl.getAttribute('data-bs-backdrop') || '').trim().toLowerCase();
+        if (backdrop === 'static') return { backdrop: 'static', keyboard: false };
+        return {};
+    }
+
     function showScheduleBootstrapModal(modalEl) {
         if (!modalEl || !window.bootstrap?.Modal) return;
         const stack = global.SchoolModalStack;
@@ -6129,7 +6170,8 @@
                 stack.raiseAboveOpenModals(modalEl);
             }
         }, { once: true });
-        window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        const modalOptions = resolveScheduleBootstrapModalOptions(modalEl);
+        window.bootstrap.Modal.getOrCreateInstance(modalEl, modalOptions).show();
     }
 
     function hideScheduleBootstrapModal(modalEl) {
@@ -10765,7 +10807,8 @@ if (canLoadAllSchedules) {
             getPendingEnrollStudentsForClass,
             replacePendingEnrollStudentsForClass,
             resolveScheduleClassDisplayLabel,
-            getPendingEnrollMetaForClass
+            getPendingEnrollMetaForClass,
+            refreshScheduleAfterEnrollmentPipelineApply
         });
         if (draftSaveOrchestratorExports?.runSelectedDraftSave) {
             global.MasterScheduleDraftSaveOrchestrator.runSelectedDraftSave = draftSaveOrchestratorExports.runSelectedDraftSave;
@@ -10855,7 +10898,8 @@ if (canLoadAllSchedules) {
             linkClassOnlyPendingEnrollmentsToStagedSessions,
             countActivePersonDraftSessions,
             scheduleState,
-            SCHEDULE_COMMIT_STAGED_PRECHECK_API
+            SCHEDULE_COMMIT_STAGED_PRECHECK_API,
+            reloadUnsavedWorkspacePersonSchedules
         });
     }
     if (canAssignSessionReports && typeof global.installMasterScheduleAssignReport === 'function') {

@@ -178,6 +178,7 @@
         layout: 'columns',
         selectionMode: 'single',
         title: String(options.title || 'Select program').trim() || 'Select program',
+        dismissOnBackdrop: options.dismissOnBackdrop !== false,
         selectedIds: options.selectedProgramId ? [options.selectedProgramId] : [],
         onDone: (result) => {
           const programIds = Array.isArray(result?.programIds) ? result.programIds : [];

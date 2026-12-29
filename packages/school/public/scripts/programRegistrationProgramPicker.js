@@ -298,11 +298,25 @@
     else renderPrograms();
   }
 
+  function resolveProgramPickerModalOptions() {
+    if (state.dismissOnBackdrop === false) return { backdrop: 'static', keyboard: false };
+    return { backdrop: true, keyboard: true };
+  }
+
   function getModal() {
-    if (state.modal) return state.modal;
     const el = qs('programRegistrationProgramPickerModal');
-    if (el && global.bootstrap?.Modal) {
-      state.modal = global.bootstrap.Modal.getOrCreateInstance(el);
+    if (!el || !global.bootstrap?.Modal) return null;
+    const options = resolveProgramPickerModalOptions();
+    const wantStatic = options.backdrop === 'static';
+    const hasStatic = String(el.getAttribute('data-bs-backdrop') || '') === 'static';
+    if (state.modal && wantStatic !== hasStatic) {
+      state.modal.dispose();
+      state.modal = null;
+    }
+    el.setAttribute('data-bs-backdrop', wantStatic ? 'static' : 'true');
+    el.setAttribute('data-bs-keyboard', wantStatic ? 'false' : 'true');
+    if (!state.modal) {
+      state.modal = global.bootstrap.Modal.getOrCreateInstance(el, options);
     }
     return state.modal;
   }
@@ -381,6 +395,7 @@
         .filter(Boolean)
     );
     state.onDone = typeof options.onDone === 'function' ? options.onDone : null;
+    state.dismissOnBackdrop = options.dismissOnBackdrop !== false;
     const mode = String(options.selectionMode || 'multi').trim().toLowerCase();
     state.selectionMode = mode === 'single' ? 'single' : 'multi';
     render();

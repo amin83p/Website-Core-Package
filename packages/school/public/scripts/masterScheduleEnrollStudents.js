@@ -520,7 +520,7 @@
         showModal: () => {
           if (!modalEl || !window.bootstrap?.Modal) return;
           mountScheduleModalToBody(modalEl);
-          window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+          window.bootstrap.Modal.getOrCreateInstance(modalEl, { backdrop: 'static', keyboard: false }).show();
         },
         getModalEl: () => modalEl
       });
@@ -770,6 +770,7 @@
       }
       return pick(choices, {
         title: 'Select program',
+        dismissOnBackdrop: false,
         ...options
       });
     }
@@ -1667,6 +1668,10 @@
     }
 
     async function refreshEnrolledSessionsInView() {
+      if (typeof deps.reloadUnsavedWorkspacePersonSchedules === 'function') {
+        const reloaded = await deps.reloadUnsavedWorkspacePersonSchedules({ silent: false });
+        if (reloaded) return;
+      }
       const upsertRefs = enrollSessionUpsertRefs();
       if (!upsertRefs.length || typeof deps.applyScheduleSessionChangesInView !== 'function') return;
       return deps.applyScheduleSessionChangesInView({ upsertRefs, showProgress: true });

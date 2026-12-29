@@ -112,6 +112,7 @@
     const userId = document.getElementById('user-id')?.dataset.id;
     const orgId = document.getElementById('activeOrgIdRef')?.dataset.id;
     const storageKey = userId && orgId ? 'schedule.recent.' + JSON.stringify([orgId, userId]) : '';
+    const recentPanelKey = userId && orgId ? `schedule.recentPanelVisible.${orgId}.${userId}` : '';
     const pageSize = 6;
     let page = 1, request, recentRequest, timer, recentIds = [];
     try {
@@ -233,9 +234,25 @@
       page = 1;
       if (validSearch()) timer = setTimeout(loadMatches, 280);
     }
+    function readRecentPanelVisible() {
+      if (!recentPanelKey) return false;
+      try {
+        return window.localStorage.getItem(recentPanelKey) === '1';
+      } catch { /* storage may be unavailable */ }
+      return false;
+    }
+
+    function persistRecentPanelVisible(enabled) {
+      if (!recentPanelKey) return;
+      try {
+        window.localStorage.setItem(recentPanelKey, enabled ? '1' : '0');
+      } catch { /* storage may be unavailable */ }
+    }
+
     function setRecent(enabled) {
       recent.hidden = !enabled;
       historyButton.setAttribute('aria-pressed', String(enabled));
+      persistRecentPanelVisible(enabled);
       void loadRecent();
     }
     toggle?.addEventListener('click', () => {
@@ -273,6 +290,7 @@
     document.addEventListener('pointerdown', closeOutside);
     document.addEventListener('focusin', closeOutside);
     historyButton.onclick = () => setRecent(recent.hidden);
+    if (readRecentPanelVisible()) setRecent(true);
     filter.addEventListener('change', () => { search(); void loadRecent(); });
     prev.onclick = () => { page--; void loadMatches(); };
     next.onclick = () => { page++; void loadMatches(); };
@@ -281,7 +299,7 @@
       resetDirectory() {
         closeSearch();
         input.value = '';
-        setRecent(false);
+        setRecent(readRecentPanelVisible());
       }
     };
   }

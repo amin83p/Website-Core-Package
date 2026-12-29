@@ -427,7 +427,11 @@
         if (typeof deps.clearScheduleDraftBackup === 'function' && deps.countAllPendingDraftSessions?.() <= 0) {
           deps.clearScheduleDraftBackup();
         }
-        global.location.reload();
+        if (typeof deps.refreshScheduleAfterEnrollmentPipelineApply === 'function') {
+          await deps.refreshScheduleAfterEnrollmentPipelineApply();
+        } else if (typeof global.location?.reload === 'function') {
+          global.location.reload();
+        }
       } catch (error) {
         hideLoading();
         await deps.uiAlert?.(formatPipelineError(error), 'Save staged work failed', { icon: 'error', html: true });
