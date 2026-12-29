@@ -46,7 +46,9 @@ test('blank UPLOADS_PATH respects the saved root and a missing override fails st
   process.env.UPLOADS_PATH = '  ';
   assert.equal(uploadStoragePolicy.resolveConfiguredUploadRootStrict(), __dirname);
   assert.equal(uploadPathUtils.getUploadRootAbsolute(), __dirname);
-  process.env.UPLOADS_PATH = path.join(__dirname, 'missing-upload-root');
+  const missingRoot = path.join(__dirname, 'missing-upload-root');
+  fs.rmSync(missingRoot, { recursive: true, force: true });
+  process.env.UPLOADS_PATH = missingRoot;
   assert.throws(() => uploadStoragePolicy.validateUploadStorageAtBoot(), /UPLOADS_PATH is not usable/);
 });
 

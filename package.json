@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "dev": "nodemon app.js",
-    "start": "node scripts/core/ensure-core-list-indexes.js && node app.js",
+    "start": "node scripts/core/ensure-upload-volume-layout.js && node scripts/core/ensure-core-list-indexes.js && node app.js",
     "prod": "cross-env NODE_ENV=production node scripts/core/ensure-core-list-indexes.js && cross-env NODE_ENV=production node app.js",
     "test": "cross-env NODE_ENV=test mocha",
     "test:upload-storage": "node --test test/core-upload-ref-persistence.test.js test/upload-mode-utils.test.js test/upload-storage-service.contract.test.js test/azure-blob-upload-key-layout.test.js test/upload-gateway-stream.test.js test/core-files-domain-boundary.test.js packages/school/test/school-upload-storage.test.js packages/school/test/report-template-file-storage.test.js packages/pte/test/pte-upload-storage-boundary.test.js",

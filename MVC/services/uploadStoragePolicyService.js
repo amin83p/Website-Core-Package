@@ -1,4 +1,5 @@
 const fs = require('fs');
+const path = require('path');
 const uploadPathUtils = require('../utils/uploadPathUtils');
 const {
   getUploadMode,
@@ -115,9 +116,36 @@ function assertRailwayGatewayReady() {
   }
 }
 
+function shouldAutoCreateUploadRoot(resolved) {
+  if (clean(process.env.UPLOAD_STORAGE_ENSURE_ROOT).toLowerCase() === 'true') return true;
+  const normalized = path.resolve(resolved);
+  if (normalized === '/data/uploads' || normalized.startsWith('/data/uploads' + path.sep)) return true;
+  return false;
+}
+
+function tryEnsureConfiguredUploadRoot(resolved) {
+  if (!resolved || !shouldAutoCreateUploadRoot(resolved)) return;
+  try {
+    const stat = fs.statSync(resolved);
+    if (stat.isDirectory()) return;
+  } catch (error) {
+    if (error?.code !== 'ENOENT') throw error;
+  }
+  const parent = path.dirname(path.resolve(resolved));
+  try {
+    const parentStat = fs.statSync(parent);
+    if (!parentStat.isDirectory()) return;
+    fs.mkdirSync(resolved, { recursive: true, mode: 0o755 });
+  } catch {
+    // Parent missing (volume not mounted) — strict validation reports ENOENT below.
+  }
+}
+
 function resolveConfiguredUploadRootStrict() {
   const resolved = uploadPathUtils.getConfiguredUploadRoot() || uploadPathUtils.DEFAULT_UPLOAD_ROOT;
   const source = clean(process.env.UPLOADS_PATH) ? 'UPLOADS_PATH' : 'app.uploadsPath';
+
+  tryEnsureConfiguredUploadRoot(resolved);
 
   try {
     const stat = fs.statSync(resolved);
