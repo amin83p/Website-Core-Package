@@ -99,6 +99,36 @@ test('resolveSessionMaxStudents returns 1 for capacity-1 classes', () => {
   assert.equal(classSessionCapacityService.resolveSessionMaxStudents({ enrollment: { maxCapacity: 0 } }), 0);
 });
 
+test('buildSoloStudentResolver returns null when multiple enrollments share a session date', () => {
+  const resolver = classSessionCapacityService.buildSoloStudentResolver({
+    students: [
+      { id: 'STU_A', personId: 'PER_A' },
+      { id: 'STU_B', personId: 'PER_B' }
+    ],
+    enrollmentPeriods: [
+      {
+        classId: 'CLS_1',
+        studentId: 'STU_A',
+        status: 'active',
+        startDate: '2027-01-01',
+        endDate: '2027-03-31'
+      },
+      {
+        classId: 'CLS_1',
+        studentId: 'STU_B',
+        status: 'active',
+        startDate: '2027-01-01',
+        endDate: '2027-03-31'
+      }
+    ],
+    classes: [{ id: 'CLS_1', registrationMode: 'rolling', enrollment: { maxCapacity: 1 } }]
+  });
+  assert.equal(
+    resolver({ id: 'CLS_1', registrationMode: 'rolling', enrollment: { maxCapacity: 1 } }, '2027-01-05'),
+    null
+  );
+});
+
 test('resolveEffectiveSessionCapacityType forces one_on_one for rolling capacity-1', () => {
   const rollingCapacityOne = { registrationMode: 'rolling', enrollment: { maxCapacity: 1 } };
   assert.equal(

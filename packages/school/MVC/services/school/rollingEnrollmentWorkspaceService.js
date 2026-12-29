@@ -153,6 +153,65 @@ function assertSessionHasCapacityForStudent({
   }
 }
 
+async function listOccupiedSessionIdsAmongCandidates({
+  classData = {},
+  candidateSessionIds = [],
+  excludeStudentId = '',
+  reqUser,
+  sessions = null,
+  periodRows = null,
+  students = null,
+  activeOrgId = ''
+} = {}) {
+  const classId = toPublicId(classData?.id);
+  if (!classId || !classSessionCapacityService.isRollingCapacityOneClass(classData)) return [];
+  const candidateIds = (Array.isArray(candidateSessionIds) ? candidateSessionIds : [])
+    .map((id) => toPublicId(id))
+    .filter(Boolean);
+  if (!candidateIds.length) return [];
+
+  const orgId = toPublicId(activeOrgId || classData?.orgId || reqUser?.activeOrgId || '');
+  let sessionRows = Array.isArray(sessions) ? sessions : [];
+  if (!sessionRows.length) {
+    sessionRows = await schoolDataService.getClassSessions(classId, reqUser);
+  }
+  let periods = periodRows;
+  if (!Array.isArray(periods)) {
+    periods = await schoolDataService.getClassEnrollmentPeriodsByClassId(classId, reqUser);
+  }
+  let studentRows = students;
+  if (!Array.isArray(studentRows)) {
+    studentRows = await schoolDataService.fetchAllData('students', {}, reqUser);
+  }
+
+  const statusMap = await sessionStatusPolicyService.getStatusMap(orgId, { includeInactive: true });
+  const policyMap = statusMapToPolicyMap(statusMap);
+  const studentToPersonMap = buildStudentToPersonMap(studentRows, orgId);
+  const forceNotApplicableSessionKeys = sessionStatusPolicyService.buildForceNotApplicableAttendanceSessionKeys(
+    policyMap,
+    sessionRows
+  );
+  const sessionById = new Map(
+    sessionRows
+      .map((row) => [toPublicId(row?.sessionId || row?.id), row])
+      .filter(([sessionId]) => Boolean(sessionId))
+  );
+
+  return candidateIds.filter((sessionId) => {
+    const session = sessionById.get(sessionId);
+    if (!session) return false;
+    return resolveSessionOccupiedStudentCount({
+      session,
+      periodRows: periods,
+      studentToPersonMap,
+      statusMap: policyMap,
+      forceNotApplicableSessionKeys,
+      excludeStudentId,
+      activeOrgId: orgId
+    }) > 0;
+  });
+}
+
 function enrichSessionsWithEnrollmentOccupancy({
   sessions = [],
   periodRows = [],
@@ -321,5 +380,6 @@ module.exports = {
   resolveSessionOccupiedStudentCount,
   assertRollingSessionRosterWithinCapacity,
   assertSessionHasCapacityForStudent,
+  listOccupiedSessionIdsAmongCandidates,
   enrichSessionsWithEnrollmentOccupancy
 };

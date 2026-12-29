@@ -3,6 +3,7 @@ const classEnrollmentPeriodService = require('./classEnrollmentPeriodService');
 const enrollmentCycleSummaryService = require('./enrollmentCycleSummaryService');
 const rollingEnrollmentSessionAlignmentService = require('./rollingEnrollmentSessionAlignmentService');
 const classEnrollmentSessionApplicabilityService = require('./classEnrollmentSessionApplicabilityService');
+const classSessionCapacityService = require('./classSessionCapacityService');
 const attendanceMatrixMetricsService = require('./attendanceMatrixMetricsService');
 const sessionStatusPolicyService = require('./sessionStatusPolicyService');
 const { requireCoreModule } = require('./schoolCoreContracts');
@@ -260,14 +261,23 @@ async function buildSessionWindowPayload(periodId, options = {}) {
   };
 }
 
+function resolveMarkWindowSessionsForApply(period, sessions, classRow = {}) {
+  const allSessions = Array.isArray(sessions) ? sessions : [];
+  if (classSessionCapacityService.isRollingCapacityOneClass(classRow)) {
+    return enrollmentCycleSummaryService.listSessionsInEnrollmentWindow(period, allSessions);
+  }
+  return listEnrollmentWindowSessionsForStudent(period, allSessions, {
+    respectEnrollmentExclusions: false
+  });
+}
+
 async function applySessionMarks(periodId, changes = [], requestingUser = null, options = {}) {
   const period = await getPeriodOrThrow(periodId, options);
   const actor = resolveActor(requestingUser);
   const marksMap = getMarksMap(period);
   const sessions = await getClassSessions(period.classId, options);
-  const markWindowSessions = listEnrollmentWindowSessionsForStudent(period, sessions, {
-    respectEnrollmentExclusions: false
-  });
+  const classRow = await dependencies.repositories.classes.getById(toPublicId(period.classId), options);
+  const markWindowSessions = resolveMarkWindowSessionsForApply(period, sessions, classRow || {});
   const windowIds = new Set(
     markWindowSessions.map((session) => getSessionId(session)).filter(Boolean)
   );

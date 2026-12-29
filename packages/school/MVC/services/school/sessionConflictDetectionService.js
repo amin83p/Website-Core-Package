@@ -5,6 +5,7 @@ const sessionStatusPolicyService = require('./sessionStatusPolicyService');
 const leaveRequestService = require('./leaveRequestService');
 const activityService = require('./activityService');
 const classEnrollmentReadService = require('./classEnrollmentReadService');
+const classSessionCapacityService = require('./classSessionCapacityService');
 const sessionDeliveryTeamService = require('./sessionDeliveryTeamService');
 const schoolRepositories = require('../../repositories/school');
 
@@ -815,7 +816,7 @@ async function detectStudentScheduleConflicts({
         if (eventClassId && excludedClassIds.some((excludedId) => idsEqual(eventClassId, excludedId))) return;
 
         const label = String(event?.title || event?.className || event?.classTitle || 'Class session').trim();
-        conflicts.push({
+        const conflictRow = {
           sessionIndex,
           date,
           proposedTime: `${startTime} - ${endTime}`,
@@ -825,7 +826,8 @@ async function detectStudentScheduleConflicts({
           conflictType: 'student_schedule',
           personId: entry.personId,
           studentId: entry.studentId || ''
-        });
+        };
+        conflicts.push(conflictRow);
       });
     });
   }
@@ -903,13 +905,19 @@ async function evaluateEnrollmentGapBatchConflicts({
     })()
     : null;
 
-  const rosterStudentConflicts = await detectStudentScheduleConflicts({
-    orgId: activeOrgId,
-    classId,
-    proposedSessions,
-    studentPersonEntries: rosterEntries,
-    reqUser
-  });
+  const effectiveSessionCapacityType = classSessionCapacityService.resolveEffectiveSessionCapacityType(classData, '');
+  // One-on-one classes allow multiple enrollments; each session is assigned to a single student.
+  const skipRosterStudentScheduleConflicts = effectiveSessionCapacityType === 'one_on_one';
+
+  const rosterStudentConflicts = skipRosterStudentScheduleConflicts
+    ? []
+    : await detectStudentScheduleConflicts({
+      orgId: activeOrgId,
+      classId,
+      proposedSessions,
+      studentPersonEntries: rosterEntries,
+      reqUser
+    });
 
   const enrollingStudentConflicts = enrollingEntry
     ? await detectStudentScheduleConflicts({
@@ -977,7 +985,72 @@ function formatScheduleConflictSummaryLine(conflict = {}) {
   const conflictClass = String(conflict?.conflictClass || 'another session').trim();
   const proposedLabel = proposedTime ? `New session ${proposedTime}` : 'New session';
   const existingLabel = existTime ? `${conflictClass} (${existTime})` : conflictClass;
-  return date ? `${date}: ${proposedLabel} conflicts with ${existingLabel}` : `${proposedLabel} conflicts with ${existingLabel}`;
+  const conflictType = String(conflict?.conflictType || '').trim();
+  const studentLabel = String(conflict?.teacherName || '').trim();
+  const studentId = toPublicId(conflict?.studentId);
+  const whoPrefix = conflictType === 'student_schedule' && (studentLabel || studentId)
+    ? `${studentLabel || studentId}: `
+    : '';
+  const body = date
+    ? `${date}: ${proposedLabel} conflicts with ${existingLabel}`
+    : `${proposedLabel} conflicts with ${existingLabel}`;
+  return `${whoPrefix}${body}`;
+}
+
+function uniqueConflictStudentIds(conflicts = []) {
+  return [...new Set(
+    (Array.isArray(conflicts) ? conflicts : [])
+      .map((row) => toPublicId(row?.studentId))
+      .filter(Boolean)
+  )];
+}
+
+function rosterStudentDisplayNames(studentIds = [], rosterConflicts = []) {
+  const names = new Set();
+  studentIds.forEach((studentId) => {
+    const row = (Array.isArray(rosterConflicts) ? rosterConflicts : [])
+      .find((candidate) => idsEqual(candidate?.studentId, studentId));
+    const label = String(row?.teacherName || studentId).trim();
+    if (label) names.add(label);
+  });
+  return [...names];
+}
+
+/**
+ * Builds a preflight Error that distinguishes enrolling-student vs existing-roster conflicts.
+ */
+function buildEnrollmentPreflightConflictError(conflictResult = {}, { enrollingStudentId = '' } = {}) {
+  const enrollingId = toPublicId(enrollingStudentId);
+  const roster = Array.isArray(conflictResult.rosterStudentConflicts) ? conflictResult.rosterStudentConflicts : [];
+  const enrolling = Array.isArray(conflictResult.enrollingStudentConflicts) ? conflictResult.enrollingStudentConflicts : [];
+  const all = Array.isArray(conflictResult.allConflicts) ? conflictResult.allConflicts : [];
+
+  const enrollingConflictIds = uniqueConflictStudentIds(enrolling);
+  const rosterIds = uniqueConflictStudentIds(roster);
+  const rosterOnlyIds = rosterIds.filter((studentId) => !idsEqual(studentId, enrollingId));
+
+  let intro;
+  if (rosterOnlyIds.length && !enrollingConflictIds.length) {
+    const names = rosterStudentDisplayNames(rosterOnlyIds, roster);
+    const who = names.length ? names.join(', ') : rosterOnlyIds.join(', ');
+    intro = `Students already on this class roster (${who}) have overlapping classes elsewhere. The student you are enrolling may have a clear schedule, but the new sessions still conflict for them.`;
+  } else if (enrollingConflictIds.length && !rosterOnlyIds.length) {
+    intro = 'The student you are enrolling has scheduling conflicts with existing classes.';
+  } else {
+    intro = 'Scheduling conflicts detected. Resolve the overlaps before saving.';
+  }
+
+  const lines = all.slice(0, 5).map((row) => formatScheduleConflictSummaryLine(row));
+  const suffix = all.length > 5 ? ` (+${all.length - 5} more)` : '';
+  const message = `${intro} ${lines.join(' | ')}${suffix}`.trim();
+
+  const err = new Error(message);
+  err.rosterConflictStudentIds = rosterOnlyIds;
+  err.enrollingConflictStudentIds = enrollingConflictIds;
+  err.conflictStudentIds = uniqueConflictStudentIds(
+    all.filter((row) => String(row?.conflictType || '').trim() === 'student_schedule')
+  );
+  return err;
 }
 
 function buildConflictBlockingMessage(conflicts = []) {
@@ -1115,6 +1188,7 @@ module.exports = {
   resolveDeliveryPersonDisplayName,
   buildEnrollmentGapConflictReview,
   buildConflictBlockingMessage,
+  buildEnrollmentPreflightConflictError,
   formatScheduleConflictSummaryLine,
   buildTeacherIdentityLookup,
   resolveTeacherPersonId,

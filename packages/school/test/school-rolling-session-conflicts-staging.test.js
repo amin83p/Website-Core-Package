@@ -72,6 +72,34 @@ test('buildConflictBlockingMessage summarizes conflicts', () => {
   assert.match(message, /2026-01-05: New session 09:30 - 10:30 conflicts with Math 101 \(09:00 - 10:00\)/);
 });
 
+test('buildEnrollmentPreflightConflictError distinguishes roster vs enrolling student', () => {
+  const conflictRow = {
+    date: '2027-01-06',
+    conflictType: 'student_schedule',
+    studentId: 'STU21430',
+    teacherName: 'Existing Roster Student',
+    proposedTime: '09:00 - 12:00',
+    conflictClass: 'CAEC/MATH & SCIENCE',
+    existTime: '11:00 - 14:00'
+  };
+  const rosterOnly = conflictService.buildEnrollmentPreflightConflictError({
+    rosterStudentConflicts: [conflictRow],
+    enrollingStudentConflicts: [],
+    allConflicts: [conflictRow]
+  }, { enrollingStudentId: 'STU21916' });
+  assert.match(rosterOnly.message, /already on this class roster \(Existing Roster Student\)/);
+  assert.match(rosterOnly.message, /Existing Roster Student: 2027-01-06/);
+  assert.deepEqual(rosterOnly.rosterConflictStudentIds, ['STU21430']);
+  assert.deepEqual(rosterOnly.enrollingConflictStudentIds, []);
+
+  const enrollingConflict = conflictService.buildEnrollmentPreflightConflictError({
+    rosterStudentConflicts: [],
+    enrollingStudentConflicts: [{ ...conflictRow, studentId: 'STU21916', teacherName: 'Kerry B.' }],
+    allConflicts: [{ ...conflictRow, studentId: 'STU21916', teacherName: 'Kerry B.' }]
+  }, { enrollingStudentId: 'STU21916' });
+  assert.match(enrollingConflict.message, /student you are enrolling has scheduling conflicts/);
+});
+
 test('dedupeSessionConflictRows removes duplicate conflict rows', () => {
   const row = {
     sessionIndex: 0,
@@ -306,6 +334,15 @@ test('session conflict service enriches enrollment gap conflict details with dis
   assert.match(serviceSource, /buildStudentDisplayNameMap/);
   assert.match(serviceSource, /enrichConflictRowsWithDisplayNames/);
   assert.match(serviceSource, /studentDisplayName/);
+});
+
+test('evaluateEnrollmentGapBatchConflicts skips roster checks for one-on-one classes', () => {
+  const serviceSource = require('fs').readFileSync(
+    require('path').join(__dirname, '../MVC/services/school/sessionConflictDetectionService.js'),
+    'utf8'
+  );
+  assert.match(serviceSource, /skipRosterStudentScheduleConflicts/);
+  assert.match(serviceSource, /effectiveSessionCapacityType === 'one_on_one'/);
 });
 
 test('evaluateEnrollmentGapBatchConflicts is available after scheduleController load order', () => {

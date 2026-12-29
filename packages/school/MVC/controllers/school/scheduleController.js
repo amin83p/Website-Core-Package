@@ -1507,6 +1507,36 @@ function attachSoloStudentPersonIdFromMap(soloStudentForName, scheduleStudentToP
     });
 }
 
+function resolveSoloStudentFromRollingApplicability({
+    session = {},
+    sessionId = '',
+    rollingApplicability = null,
+    scheduleStudentToPersonMap = new Map()
+} = {}) {
+    if (!rollingApplicability?.stateByKey) return null;
+    const candidates = rollingApplicability.personIds instanceof Set
+        ? rollingApplicability.personIds
+        : new Set();
+    const expectedPersonIds = new Set();
+    candidates.forEach((personId) => {
+        const normalizedPersonId = normalizeId(personId);
+        if (!normalizedPersonId) return;
+        const state = classEnrollmentSessionApplicabilityService.getApplicabilityState(
+            rollingApplicability.stateByKey,
+            normalizedPersonId,
+            session,
+            sessionId
+        );
+        if (state?.expected === true) expectedPersonIds.add(normalizedPersonId);
+    });
+    if (expectedPersonIds.size !== 1) return null;
+    return mergeSoloStudentWithExpectedEnrollmentPerson(
+        null,
+        expectedPersonIds,
+        scheduleStudentToPersonMap
+    );
+}
+
 function mergeSoloStudentWithExpectedEnrollmentPerson(
     soloStudentForName,
     expectedPersonIds,
@@ -2909,6 +2939,23 @@ async function buildEventsForPersonAndRange({
                     expectedPersonIds,
                     scheduleStudentToPersonMap
                 );
+            }
+            if (classIsOneOnOne && rollingApplicability) {
+                const applicabilitySolo = resolveSoloStudentFromRollingApplicability({
+                    session,
+                    sessionId,
+                    rollingApplicability,
+                    scheduleStudentToPersonMap
+                });
+                if (applicabilitySolo) {
+                    soloStudentForName = applicabilitySolo;
+                } else if (expectedPersonIds.size > 1) {
+                    const rosterSolo = resolveSoloStudentFromSessionRoster(session);
+                    const rosterPersonId = normalizeId(rosterSolo?.soloStudentPersonId);
+                    soloStudentForName = (rosterPersonId && expectedPersonIds.has(rosterPersonId))
+                        ? rosterSolo
+                        : null;
+                }
             }
             if (soloStudentForName?.soloStudentPersonId) {
                 // eslint-disable-next-line no-await-in-loop

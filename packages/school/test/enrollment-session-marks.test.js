@@ -112,6 +112,42 @@ test('applySessionMarks allows empty note when marking N/A', async () => {
   }
 });
 
+test('applySessionMarks marks N/A on rolling capacity-1 sessions outside student roster row', async () => {
+  const mocks = buildMocks({
+    sessions: [
+      {
+        id: 'S_ACTIVE',
+        date: '2026-01-10',
+        startTime: '09:00',
+        endTime: '12:00',
+        roster: [{ personId, attendance: '' }]
+      },
+      {
+        id: 'S_OTHER',
+        date: '2026-01-12',
+        startTime: '09:00',
+        endTime: '12:00',
+        roster: [{ personId: 'OTHER', attendance: '' }]
+      }
+    ]
+  });
+  mocks.classRow.registrationMode = 'rolling';
+  mocks.classRow.enrollment = { maxCapacity: 1 };
+  marksService.__setDependenciesForTest({ repositories: mocks.repositories });
+  try {
+    const updated = await marksService.applySessionMarks(
+      periodId,
+      [{ sessionId: 'S_OTHER', action: 'mark_na', note: 'Other student block' }],
+      { id: 'USR_1' }
+    );
+    assert.equal(updated.enrollmentSessionMarks.length, 1);
+    assert.equal(updated.enrollmentSessionMarks[0].sessionId, 'S_OTHER');
+    assert.deepEqual(updated.plannedNotApplicableSessionIds, ['S_OTHER']);
+  } finally {
+    marksService.__resetDependenciesForTest();
+  }
+});
+
 test('applySessionMarks stores locked mark, removes person from roster, and sets enrollment_excluded', async () => {
   const mocks = buildMocks({
     sessions: [{

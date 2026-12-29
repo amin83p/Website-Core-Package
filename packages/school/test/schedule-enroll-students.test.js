@@ -1135,3 +1135,16 @@ test('autoEnsureProgramRegistrationsForStudents treats existing registrations as
     schoolDataService.fetchData = originalFetch;
   }
 });
+
+test('augmentRawRequestWithOneOnOneSessionScope sets unmarkSessionIds from linked sessions', () => {
+  const classData = { registrationMode: 'rolling', enrollment: { maxCapacity: 1 } };
+  const scoped = scheduleEnrollStudentsService.augmentRawRequestWithOneOnOneSessionScope({
+    classId: 'CLS_1',
+    studentId: 'STU_KERRY',
+    startDate: '2027-01-01',
+    endDate: '2027-03-31'
+  }, classData, ['SES_A', 'SES_B']);
+  assert.deepEqual(scoped.unmarkSessionIds, ['SES_A', 'SES_B']);
+  assert.equal(scoped.sessionCapacityType, 'one_on_one');
+  assert.deepEqual(scoped.students[0].unmarkSessionIds, ['SES_A', 'SES_B']);
+});

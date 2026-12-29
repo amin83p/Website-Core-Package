@@ -542,7 +542,8 @@ function buildSoloStudentResolver({
             .filter(Boolean)
         ));
       }
-      const studentId = studentIds[0] || '';
+      if (studentIds.length !== 1) return null;
+      const studentId = studentIds[0];
       const student = studentById.get(studentId) || { id: studentId };
       return {
         soloStudentId: studentId,

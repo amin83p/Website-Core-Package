@@ -23,6 +23,30 @@ const ENROLLMENT_MODES = Object.freeze({
   HOUR_CAP: 'hour_cap'
 });
 
+async function assertOneOnOneActiveSessionsAvailable({
+  classData,
+  sessionIds = [],
+  excludeStudentId = '',
+  reqUser
+} = {}) {
+  const occupiedSessionIds = await rollingEnrollmentWorkspaceService.listOccupiedSessionIdsAmongCandidates({
+    classData,
+    candidateSessionIds: sessionIds,
+    excludeStudentId,
+    reqUser
+  });
+  if (occupiedSessionIds.length) {
+    const error = new Error(
+      'One or more sessions already have another student assigned. '
+      + 'One-on-one classes allow only one student per session.'
+    );
+    error.code = 'session_occupied';
+    error.occupiedSessionIds = occupiedSessionIds;
+    throw error;
+  }
+  return { ok: true, occupiedSessionIds: [] };
+}
+
 function parseBoolean(value, fallback = false) {
   if (value === undefined || value === null || value === '') return fallback;
   if (typeof value === 'boolean') return value;
@@ -345,12 +369,14 @@ async function augmentEnrollmentPayloadForSessionCapacity({
   }
 
   if (!activeSessionIds.length) return enrollmentPayload;
-  enrollmentPayload.plannedNotApplicableSessionIds = rollingEnrollmentSessionAlignmentService.computeOneOnOneExcludedSessionIds({
+  const plannedNotApplicableSessionIds = rollingEnrollmentSessionAlignmentService.computeOneOnOneExcludedSessionIds({
     sessions,
     startDate: normalized.startDate,
     endDate: normalized.endDate,
     activeSessionIds
   });
+  enrollmentPayload.plannedNotApplicableSessionIds = plannedNotApplicableSessionIds;
+  normalized.plannedNotApplicableSessionIds = plannedNotApplicableSessionIds;
   return enrollmentPayload;
 }
 
@@ -375,7 +401,10 @@ async function evaluateCommitSessionConflicts({
       reqUser
     });
     if (conflictResult.hasConflicts) {
-      throw new Error(sessionConflictDetectionService.buildConflictBlockingMessage(conflictResult.allConflicts));
+      const enrollingId = enrollingStudentId || normalized?.students?.[0]?.studentId || '';
+      throw sessionConflictDetectionService.buildEnrollmentPreflightConflictError(conflictResult, {
+        enrollingStudentId: enrollingId
+      });
     }
     return;
   }
@@ -400,8 +429,109 @@ async function evaluateCommitSessionConflicts({
     reqUser
   });
   if (conflictResult.hasConflicts) {
-    throw new Error(sessionConflictDetectionService.buildConflictBlockingMessage(conflictResult.allConflicts));
+    const enrollingId = enrollingStudentId || normalized?.students?.[0]?.studentId || '';
+    throw sessionConflictDetectionService.buildEnrollmentPreflightConflictError(conflictResult, {
+      enrollingStudentId: enrollingId
+    });
   }
+}
+
+function applyCreatedSessionsToOneOnOneUnmarks(normalized, createdSessions = [], classData = {}) {
+  const capacityType = classSessionCapacityService.resolveEffectiveSessionCapacityType(
+    classData,
+    normalized?.sessionCapacityType
+  );
+  if (capacityType !== 'one_on_one') return;
+  const createdIds = (Array.isArray(createdSessions) ? createdSessions : [])
+    .map((row) => toPublicId(row?.sessionId || row?.id))
+    .filter(Boolean);
+  if (!createdIds.length) return;
+  const merged = rollingEnrollmentSessionAlignmentService.sanitizePlannedNaSessionIds([
+    ...(normalized?.unmarkSessionIds || []),
+    ...createdIds
+  ]);
+  normalized.unmarkSessionIds = merged;
+  (Array.isArray(normalized.students) ? normalized.students : []).forEach((entry) => {
+    if (!entry || typeof entry !== 'object') return;
+    entry.unmarkSessionIds = merged;
+  });
+}
+
+async function syncOneOnOnePlannedNaFromActiveSessions({
+  normalized,
+  classData,
+  reqUser
+} = {}) {
+  const capacityType = classSessionCapacityService.resolveEffectiveSessionCapacityType(
+    classData,
+    normalized?.sessionCapacityType
+  );
+  if (capacityType !== 'one_on_one') return;
+  const activeSessionIds = rollingEnrollmentSessionAlignmentService.sanitizePlannedNaSessionIds(
+    normalized?.unmarkSessionIds || []
+  );
+  if (!activeSessionIds.length) return;
+  let sessions = Array.isArray(classData?.sessions) ? classData.sessions : [];
+  if (!sessions.length) {
+    sessions = await schoolDataService.getClassSessions(classData?.id, reqUser);
+  }
+  const plannedNotApplicableSessionIds = rollingEnrollmentSessionAlignmentService.computeOneOnOneExcludedSessionIds({
+    sessions,
+    startDate: normalized.startDate,
+    endDate: normalized.endDate,
+    activeSessionIds
+  });
+  normalized.plannedNotApplicableSessionIds = plannedNotApplicableSessionIds;
+  (Array.isArray(normalized.students) ? normalized.students : []).forEach((entry) => {
+    if (!entry || typeof entry !== 'object') return;
+    entry.unmarkSessionIds = activeSessionIds;
+  });
+}
+
+async function persistOneOnOneOwnerEnrollmentSessionMarks({
+  classData,
+  period,
+  normalized,
+  reqUser
+} = {}) {
+  const capacityType = classSessionCapacityService.resolveEffectiveSessionCapacityType(
+    classData,
+    period?.sessionCapacityType || normalized?.sessionCapacityType
+  );
+  if (capacityType !== 'one_on_one' || !period?.id) return { markCount: 0 };
+  const activeIds = rollingEnrollmentSessionAlignmentService.sanitizePlannedNaSessionIds(
+    normalized?.unmarkSessionIds || period?.unmarkSessionIds || []
+  );
+  if (!activeIds.length) return { markCount: 0 };
+
+  await assertOneOnOneActiveSessionsAvailable({
+    classData,
+    sessionIds: activeIds,
+    excludeStudentId: period?.studentId || normalized?.students?.[0]?.studentId || '',
+    reqUser
+  });
+
+  let sessions = Array.isArray(classData?.sessions) ? classData.sessions : [];
+  if (!sessions.length) {
+    sessions = await schoolDataService.getClassSessions(classData?.id || period?.classId, reqUser);
+  }
+  const plannedIds = rollingEnrollmentSessionAlignmentService.computeOneOnOneExcludedSessionIds({
+    sessions,
+    startDate: period.startDate || normalized.startDate,
+    endDate: period.endDate || normalized.endDate,
+    activeSessionIds: activeIds
+  });
+  const changes = [
+    ...plannedIds.map((sessionId) => ({
+      sessionId,
+      action: 'mark_na',
+      note: 'Not part of this one-on-one enrollment.',
+      locked: true
+    })),
+    ...activeIds.map((sessionId) => ({ sessionId, action: 'unmark' }))
+  ];
+  await enrollmentSessionMarksService.applySessionMarks(period.id, changes, reqUser);
+  return { markCount: changes.length, activeIds, plannedIds };
 }
 
 async function commitSessionsBeforeEnrollment({
@@ -432,7 +562,8 @@ async function commitSessionsBeforeEnrollment({
       createdCount: Number(appendResult.createdCount || 0),
       cycleExtended: Boolean(appendResult.cycleEndDateExtended),
       classData: appendResult.classData || classData,
-      appendResult
+      appendResult,
+      createdSessions: Array.isArray(appendResult.createdSessions) ? appendResult.createdSessions : []
     };
   }
 
@@ -574,48 +705,12 @@ async function materializeEnrollmentSessionUnmarks({
   }
 
   if (sessionCapacityType === 'one_on_one' && sessionIds.length) {
-    let sessions = Array.isArray(classData?.sessions) ? classData.sessions : [];
-    let periodRows = [];
-    let students = [];
-    if (!sessions.length) {
-      [sessions, periodRows, students] = await Promise.all([
-        schoolDataService.getClassSessions(classData?.id || period?.classId, reqUser),
-        schoolDataService.getClassEnrollmentPeriodsByClassId(classData?.id || period?.classId, reqUser),
-        schoolDataService.fetchAllData('students', {}, reqUser)
-      ]);
-    } else {
-      [periodRows, students] = await Promise.all([
-        schoolDataService.getClassEnrollmentPeriodsByClassId(classData?.id || period?.classId, reqUser),
-        schoolDataService.fetchAllData('students', {}, reqUser)
-      ]);
-    }
-    const activeOrgId = toPublicId(classData?.orgId || reqUser?.activeOrgId || '');
-    const statusMap = await sessionStatusPolicyService.getStatusMap(activeOrgId, { includeInactive: true });
-    const policyMap = rollingEnrollmentWorkspaceService.statusMapToPolicyMap(statusMap);
-    const studentToPersonMap = rollingEnrollmentWorkspaceService.buildStudentToPersonMap(students, activeOrgId);
-    const forceNotApplicableSessionKeys = sessionStatusPolicyService.buildForceNotApplicableAttendanceSessionKeys(
-      policyMap,
-      sessions
-    );
-    const excludeStudentId = toPublicId(student?.id || studentEntry?.studentId || period?.studentId || '');
-    const occupiedIds = sessionIds.filter((sessionId) => {
-      const session = (Array.isArray(sessions) ? sessions : []).find((row) => (
-        idsEqual(row?.sessionId || row?.id, sessionId)
-      ));
-      if (!session) return false;
-      return rollingEnrollmentWorkspaceService.resolveSessionOccupiedStudentCount({
-        session,
-        periodRows,
-        studentToPersonMap,
-        statusMap: policyMap,
-        forceNotApplicableSessionKeys,
-        excludeStudentId,
-        activeOrgId
-      }) > 0;
+    await assertOneOnOneActiveSessionsAvailable({
+      classData,
+      sessionIds,
+      excludeStudentId: student?.id || studentEntry?.studentId || period?.studentId || '',
+      reqUser
     });
-    if (occupiedIds.length) {
-      throw new Error('One or more selected sessions already have a student enrolled and cannot be unmarked.');
-    }
   }
 
   if (!sessionIds.length) return { updatedCount: 0, sessionIds: [] };
@@ -690,8 +785,35 @@ async function preflightRollingEnrollmentExecute({
   } catch (error) {
     blockers.push({
       code: 'session_conflict',
-      message: String(error?.message || error || 'Session scheduling conflicts blocked enrollment.')
+      message: String(error?.message || error || 'Session scheduling conflicts blocked enrollment.'),
+      conflictStudentIds: Array.isArray(error?.conflictStudentIds) ? error.conflictStudentIds : [],
+      rosterConflictStudentIds: Array.isArray(error?.rosterConflictStudentIds) ? error.rosterConflictStudentIds : [],
+      enrollingConflictStudentIds: Array.isArray(error?.enrollingConflictStudentIds) ? error.enrollingConflictStudentIds : []
     });
+  }
+
+  if (classSessionCapacityService.isRollingCapacityOneClass(classData)) {
+    for (const studentEntry of normalized.students) {
+      const activeIds = rollingEnrollmentSessionAlignmentService.sanitizePlannedNaSessionIds(
+        studentEntry?.unmarkSessionIds || normalized?.unmarkSessionIds || []
+      );
+      if (!activeIds.length) continue;
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        await assertOneOnOneActiveSessionsAvailable({
+          classData,
+          sessionIds: activeIds,
+          excludeStudentId: studentEntry?.studentId || '',
+          reqUser
+        });
+      } catch (error) {
+        blockers.push({
+          code: String(error?.code || 'session_occupied').trim(),
+          studentId: studentEntry?.studentId || '',
+          message: String(error?.message || error || 'Session is already assigned to another student.')
+        });
+      }
+    }
   }
 
   for (const studentEntry of normalized.students) {
@@ -842,6 +964,12 @@ async function enrollStudentNoCharge({
         note: enrollmentPayload.notes
       });
     }
+    await persistOneOnOneOwnerEnrollmentSessionMarks({
+      classData: classAfter,
+      period: createdPeriod,
+      normalized,
+      reqUser
+    });
     await materializeEnrollmentPlannedNa({
       classData: classAfter,
       period: createdPeriod,
@@ -925,6 +1053,12 @@ async function applyExistingPlanningEnrollment({
   const periodRow = updatedPlanning || period;
   let classAfter = classData;
 
+  await persistOneOnOneOwnerEnrollmentSessionMarks({
+    classData: classAfter,
+    period: periodRow,
+    normalized,
+    reqUser
+  });
   await materializeEnrollmentPlannedNa({
     classData: classAfter,
     period: periodRow,
@@ -1092,6 +1226,27 @@ async function execute({
     enrollingStudentId: firstStudentId
   });
   let classDataCurrent = sessionCommit.classData || classData;
+  applyCreatedSessionsToOneOnOneUnmarks(
+    normalized,
+    sessionCommit.createdSessions || sessionCommit.appendResult?.createdSessions,
+    classDataCurrent
+  );
+  await syncOneOnOnePlannedNaFromActiveSessions({
+    normalized,
+    classData: classDataCurrent,
+    reqUser
+  });
+  const scopedActiveIds = rollingEnrollmentSessionAlignmentService.sanitizePlannedNaSessionIds(
+    normalized?.unmarkSessionIds || []
+  );
+  if (scopedActiveIds.length && classSessionCapacityService.isRollingCapacityOneClass(classDataCurrent)) {
+    await assertOneOnOneActiveSessionsAvailable({
+      classData: classDataCurrent,
+      sessionIds: scopedActiveIds,
+      excludeStudentId: firstStudentId,
+      reqUser
+    });
+  }
 
   const results = [];
   for (const studentEntry of normalized.students) {
@@ -1228,5 +1383,7 @@ module.exports = {
   commitSessionsBeforeEnrollment,
   assertEnrollmentAlignmentForCreate,
   preflightRollingEnrollmentExecute,
+  persistOneOnOneOwnerEnrollmentSessionMarks,
+  assertOneOnOneActiveSessionsAvailable,
   execute
 };

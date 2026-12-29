@@ -414,6 +414,22 @@ async function attachSessionsToEnrollmentPeriod({
     reqUser
   );
 
+  const rollingEnrollmentEngineService = require('./rollingEnrollmentEngineService');
+  if (typeof rollingEnrollmentEngineService.persistOneOnOneOwnerEnrollmentSessionMarks === 'function') {
+    const normalized = {
+      startDate: period.startDate,
+      endDate: period.endDate,
+      unmarkSessionIds: activeIds,
+      sessionCapacityType: 'one_on_one'
+    };
+    await rollingEnrollmentEngineService.persistOneOnOneOwnerEnrollmentSessionMarks({
+      classData,
+      period,
+      normalized,
+      reqUser
+    });
+  }
+
   await rollingEnrollmentSessionAlignmentService.reconcileOneOnOneSiblingSessionMarks({
     classId: classData.id,
     ownerPeriodId: normalizedPeriodId,
@@ -912,7 +928,32 @@ function remapPendingEnrollmentSessionIds(entry, remappedSessionIds = []) {
   if (!ids.length) return entry;
   return {
     ...entry,
-    selectedSessionIds: ids
+    selectedSessionIds: ids,
+    unmarkSessionIds: ids
+  };
+}
+
+function augmentRawRequestWithOneOnOneSessionScope(rawRequest = {}, classData = {}, remappedSessionIds = []) {
+  if (!classSessionCapacityService.isRollingCapacityOneClass(classData)) return rawRequest;
+  const unmarkSessionIds = rollingEnrollmentSessionAlignmentService.sanitizePlannedNaSessionIds(
+    remappedSessionIds.length
+      ? remappedSessionIds
+      : (rawRequest?.unmarkSessionIds || rawRequest?.selectedSessionIds || [])
+  );
+  if (!unmarkSessionIds.length) return rawRequest;
+  const studentId = toPublicId(rawRequest?.studentId || '');
+  const students = Array.isArray(rawRequest?.students) && rawRequest.students.length
+    ? rawRequest.students.map((row) => ({
+      ...row,
+      sessionCapacityType: 'one_on_one',
+      unmarkSessionIds
+    }))
+    : (studentId ? [{ studentId, sessionCapacityType: 'one_on_one', unmarkSessionIds }] : []);
+  return {
+    ...rawRequest,
+    sessionCapacityType: 'one_on_one',
+    unmarkSessionIds,
+    ...(students.length ? { students } : {})
   };
 }
 
@@ -990,7 +1031,7 @@ function buildSessionsToCreateForPendingEntry(entry = {}, pendingStagedSessions 
     .filter((row) => row.date && row.startTime && row.endTime);
 }
 
-function buildEngineRawRequestFromPendingEntry(classId, entry = {}, { pendingStagedSessions = [] } = {}) {
+function buildEngineRawRequestFromPendingEntry(classId, entry = {}, { pendingStagedSessions = [], classData = null } = {}) {
   const studentId = pendingEntryStudentId(entry);
   const sessionsToCreate = buildSessionsToCreateForPendingEntry(entry, pendingStagedSessions);
   const intendedProgramId = pendingEntryProgramId(entry);
@@ -1017,6 +1058,9 @@ function buildEngineRawRequestFromPendingEntry(classId, entry = {}, { pendingSta
   };
   if (sessionsToCreate.length) {
     raw.sessionsToCreate = sessionsToCreate;
+  }
+  if (classData) {
+    return augmentRawRequestWithOneOnOneSessionScope(raw, classData, entry?.unmarkSessionIds || entry?.selectedSessionIds || []);
   }
   return raw;
 }
@@ -1326,7 +1370,7 @@ async function validatePendingEnrollmentsRollingPreflight({
     if (!studentId) continue;
     const studentLabel = pendingEntryStudentLabel(entry);
     try {
-      const rawRequest = buildEngineRawRequestFromPendingEntry(classId, entry, { pendingStagedSessions });
+      const rawRequest = buildEngineRawRequestFromPendingEntry(classId, entry, { pendingStagedSessions, classData });
       const normalized = rollingEnrollmentEngineService.normalizeEnrollmentEngineRequest(rawRequest, classData);
       const preflight = await rollingEnrollmentEngineService.preflightRollingEnrollmentExecute({
         classData,
@@ -1336,12 +1380,20 @@ async function validatePendingEnrollmentsRollingPreflight({
       });
       if (!preflight.ok) {
         (preflight.blockers || []).forEach((row) => {
+          const code = String(row?.code || 'preflight_blocker').trim();
+          const rosterOnly = Array.isArray(row?.rosterConflictStudentIds) ? row.rosterConflictStudentIds : [];
+          const enrollingConflictIds = Array.isArray(row?.enrollingConflictStudentIds) ? row.enrollingConflictStudentIds : [];
+          const rosterBlocksPendingStudent = code === 'session_conflict'
+            && rosterOnly.length > 0
+            && !enrollingConflictIds.some((id) => idsEqual(id, studentId));
           issues.push({
             studentId,
             studentLabel,
-            code: String(row?.code || 'preflight_blocker').trim(),
+            code,
             message: String(row?.message || 'Enrollment preflight failed.').trim(),
-            remediation: 'Fix the reported issue in Enroll Students or program registration, update the draft, then retry saving.'
+            remediation: rosterBlocksPendingStudent
+              ? 'Another student already enrolled in this class has classes that overlap the new session times. Fix that student’s schedule, change session times, or adjust roster enrollment, then retry saving.'
+              : 'Fix the reported issue in Enroll Students or program registration, update the draft, then retry saving.'
           });
         });
         continue;
@@ -1444,18 +1496,19 @@ async function executePendingEnrollmentsForCommit({
       }];
       throw error;
     }
+    const rawRequest = augmentRawRequestWithOneOnOneSessionScope({
+      classId,
+      ...remappedEntry,
+      studentId,
+      pendingStagedSessions: [],
+      enrollmentSource: 'master_schedule',
+      extendCycleEndDate: false,
+      skipClassCycleUpdate: true
+    }, refreshedClass, resolved.remappedSessionIds);
     const engineResult = await rollingEnrollmentEngineService.execute({
       classData: refreshedClass,
       reqUser,
-      rawRequest: {
-        classId,
-        ...remappedEntry,
-        studentId,
-        pendingStagedSessions: [],
-        enrollmentSource: 'master_schedule',
-        extendCycleEndDate: false,
-        skipClassCycleUpdate: true
-      },
+      rawRequest,
       hooks
     });
     if (engineResult?.summary?.failed > 0) {
@@ -1508,6 +1561,7 @@ module.exports = {
   validatePendingEnrollmentsForCommit,
   executePendingEnrollmentsForCommit,
   buildEngineRawRequestFromPendingEntry,
+  augmentRawRequestWithOneOnOneSessionScope,
   buildSessionsToCreateForPendingEntry,
   stagedSessionsForPendingEntry
 };
