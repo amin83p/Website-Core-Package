@@ -135,7 +135,9 @@ function buildNewSurveyComposerShell(plannerPayload) {
     canAddSurveyUpdate: false,
     notes: '',
     offerSwagAfterCompletion: false,
-    eligibleSwagIds: []
+    eligibleSwagIds: [],
+    assigneePersonId: String(payload.defaultAssigneePersonId || '').trim(),
+    assigneeNameSnapshot: String(payload.defaultAssigneeNameSnapshot || '').trim()
   };
 }
 

@@ -37,6 +37,33 @@ test('delivery defaults policy normalizes channels and attempts', () => {
   );
 });
 
+test('delivery defaults policy resolves default assignee fields', () => {
+  const resolved = deliveryService.resolvePolicy({
+    usesCustomDefaults: true,
+    deliveryMethods: deliveryService.defaultDeliveryMethods(),
+    defaultAssigneePersonId: 'staff-1',
+    defaultAssigneeNameSnapshot: 'Alex Staff'
+  });
+  assert.equal(resolved.defaultAssigneePersonId, 'staff-1');
+  assert.equal(resolved.defaultAssigneeNameSnapshot, 'Alex Staff');
+  const empty = deliveryService.resolvePolicy({});
+  assert.equal(empty.defaultAssigneePersonId, '');
+});
+
+test('resolveDefaultAssigneeFieldsForSave rejects unknown staff', async (t) => {
+  const plannerService = require('../MVC/services/school/postTrainingSurveyPlannerService');
+  t.mock.method(plannerService, 'listStaffAssigneeOptions', async () => [
+    { personId: 'staff-2', name: 'Valid' }
+  ]);
+  const reqUser = { activeOrgId: 'org' };
+  await assert.rejects(
+    () => deliveryService.resolveDefaultAssigneeFieldsForSave('staff-9', reqUser),
+    /staff member/i
+  );
+  const ok = await deliveryService.resolveDefaultAssigneeFieldsForSave('staff-2', reqUser);
+  assert.deepEqual(ok, { defaultAssigneePersonId: 'staff-2', defaultAssigneeNameSnapshot: 'Valid' });
+});
+
 test('delivery defaults model saves and reloads per organization', async () => {
   const orgId = `ORG_TEST_DELIVERY_${Date.now()}`;
   const patch = deliveryService.normalizePolicyInput({
@@ -46,9 +73,15 @@ test('delivery defaults model saves and reloads per organization', async () => {
       { channel: 'in_person', enabled: false, maxAttempts: 1, sortOrder: 2 }
     ]
   });
-  await deliveryModel.savePolicyForOrg(orgId, patch, 'TESTER');
+  await deliveryModel.savePolicyForOrg(orgId, {
+    ...patch,
+    defaultAssigneePersonId: 'staff-a',
+    defaultAssigneeNameSnapshot: 'Staff A'
+  }, 'TESTER');
   const loaded = await deliveryModel.getPolicyForOrg(orgId);
   assert.equal(loaded.usesCustomDefaults, true);
+  assert.equal(loaded.defaultAssigneePersonId, 'staff-a');
+  assert.equal(loaded.defaultAssigneeNameSnapshot, 'Staff A');
   assert.equal(loaded.deliveryMethods.find((row) => row.channel === 'email').maxAttempts, 4);
   assert.equal(loaded.deliveryMethods.find((row) => row.channel === 'in_person').enabled, false);
 });
@@ -67,6 +100,9 @@ test('settings catalog, routes, panel, and dirty-save script are wired', () => {
   assert.match(panel, /ptsDeliveryDefault_<%= channel %>_attempts/);
   assert.match(script, /post-training-survey-delivery-defaults/);
   assert.match(script, /saveButton\.disabled/);
+  assert.match(script, /defaultAssigneePersonId/);
+  assert.match(panel, /ptsDeliveryDefaultAssignee/);
+  assert.match(plannerSrc, /defaultAssigneePersonId/);
   assert.match(plannerSrc, /postTrainingSurveyDeliveryDefaultsPolicyModel/);
   assert.equal(surveyModel.defaultDeliveryMethods().length, 3);
 });
@@ -101,6 +137,7 @@ test('delivery defaults settings script enables save after edits', () => {
       if (id === 'postTrainingSurveyDeliveryDefaultsForm') return form;
       if (id === 'btnSavePostTrainingSurveyDeliveryDefaults') return saveButton;
       if (id === 'postTrainingSurveyDeliveryDefaultsJson') return { value: '' };
+      if (id === 'ptsDeliveryDefaultAssignee') return { value: '', addEventListener() {} };
       return inputs[id] || null;
     },
     querySelector() { return null; }

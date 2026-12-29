@@ -292,6 +292,29 @@ test('later edits can change which snapshot rows are included without replacing 
   assert.deepEqual(notesOnly.enrollments, saved.enrollments);
 });
 
+test('planner payload includes org default assignee from delivery defaults policy', async (t) => {
+  const deliveryDefaultsModel = require('../MVC/models/school/postTrainingSurveyDeliveryDefaultsPolicyModel');
+  const termRegistrationViewService = require('../MVC/services/school/termRegistrationViewService');
+  const studentAcademicOverviewService = require('../MVC/services/school/studentAcademicOverviewService');
+  const hubEnrollmentListingVisibilityService = require('../MVC/services/school/hubEnrollmentListingVisibilityService');
+  t.mock.method(deliveryDefaultsModel, 'getPolicyForOrg', async () => ({
+    deliveryMethods: [{ channel: 'email', enabled: true, maxAttempts: 1, sortOrder: 0 }],
+    usesCustomDefaults: true,
+    defaultAssigneePersonId: 'staff-default',
+    defaultAssigneeNameSnapshot: 'Default Assignee'
+  }));
+  t.mock.method(schoolDataService, 'getDataById', async () => ({ id: 'student-1', personId: 'person-1' }));
+  t.mock.method(schoolPersonAccessService, 'getPersonById', async () => ({ name: { first: 'Sam' } }));
+  t.mock.method(schoolDataService, 'fetchAllData', async () => []);
+  t.mock.method(termRegistrationViewService, 'buildRegistrationSummaries', async () => []);
+  t.mock.method(studentAcademicOverviewService, 'buildClassEnrollmentRows', async () => []);
+  t.mock.method(hubEnrollmentListingVisibilityService, 'filterClassEnrollmentsForHubListing', (rows) => rows);
+
+  const payload = await plannerService.buildComposerPayload('student-1', { activeOrgId: 'org' });
+  assert.equal(payload.defaultAssigneePersonId, 'staff-default');
+  assert.equal(payload.defaultAssigneeNameSnapshot, 'Default Assignee');
+});
+
 test('staff assignee options resolve Person records in one scoped batch', async (t) => {
   const reqUser = { activeOrgId: 'org' };
   t.mock.method(schoolDataService, 'fetchAllData', async () => [
@@ -454,6 +477,9 @@ test('survey list view exposes row actions and student open control', () => {
   assert.match(surveyRoutes, /router\.get\('\/new'/);
   assert.match(surveyRoutes, /showNewForm/);
   assert.match(controllerSrc, /exports\.showNewForm/);
+  assert.match(controllerSrc, /assigneePersonId: String\(payload\.defaultAssigneePersonId/);
+  assert.match(composerJs, /defaultAssigneePersonId/);
+  assert.match(surveyServiceSrc, /deliveryDefaults\?\.defaultAssigneePersonId/);
 });
 
 test('new survey form page uses inline student search and composer form', () => {

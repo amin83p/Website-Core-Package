@@ -23,7 +23,9 @@ function pickStoredPolicyFields(row) {
   if (!row || typeof row !== 'object') return {};
   return {
     deliveryMethods: row.deliveryMethods,
-    usesCustomDefaults: row.usesCustomDefaults
+    usesCustomDefaults: row.usesCustomDefaults,
+    defaultAssigneePersonId: row.defaultAssigneePersonId,
+    defaultAssigneeNameSnapshot: row.defaultAssigneeNameSnapshot
   };
 }
 

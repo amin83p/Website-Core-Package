@@ -58,6 +58,8 @@ const wisdomOfDayAccessService = require('../../services/school/wisdomOfDayAcces
 const schoolEmailTemplateRegistry = require('../../services/school/schoolEmailTemplateRegistry');
 const postTrainingSurveyAccessPolicyService = require('../../services/school/postTrainingSurveyAccessPolicyService');
 const postTrainingSurveyDeliveryDefaultsPolicyModel = require('../../models/school/postTrainingSurveyDeliveryDefaultsPolicyModel');
+const postTrainingSurveyDeliveryDefaultsPolicyService = require('../../services/school/postTrainingSurveyDeliveryDefaultsPolicyService');
+const postTrainingSurveyPlannerService = require('../../services/school/postTrainingSurveyPlannerService');
 
 const CONDUCT_LEVEL_CODES = Object.freeze(
   (conductRatingScalePolicyModel.DEFAULT_POLICY?.levels || []).map((row) => String(row.code))
@@ -448,6 +450,7 @@ async function loadSettingsPageData(req) {
     schedulingTimePolicy,
     postTrainingSurveyAccessPolicy,
     postTrainingSurveyDeliveryDefaultsPolicy,
+    postTrainingSurveyStaffAssigneeOptions,
     canUpdate,
     canConfigureWordOfDay,
     canConfigureWisdomOfDay
@@ -470,6 +473,7 @@ async function loadSettingsPageData(req) {
     schedulingTimePolicyModel.getPolicyForOrg(activeOrgId),
     postTrainingSurveyAccessPolicyService.getPolicyForOrg(activeOrgId),
     postTrainingSurveyDeliveryDefaultsPolicyModel.getPolicyForOrg(activeOrgId),
+    postTrainingSurveyPlannerService.listStaffAssigneeOptions(req.user).catch(() => []),
     userCanUpdateSchoolSettings(req.user, req.ip),
     wordOfDayAccessService.userCanConfigureWordOfDay(req.user, req.ip),
     wisdomOfDayAccessService.userCanConfigureWisdomOfDay(req.user, req.ip)
@@ -594,6 +598,7 @@ async function loadSettingsPageData(req) {
     postTrainingSurveyAccessPolicy,
     postTrainingSurveyAccessFieldCatalog: postTrainingSurveyAccessPolicyService.getFieldCatalog(),
     postTrainingSurveyDeliveryDefaultsPolicy,
+    postTrainingSurveyStaffAssigneeOptions,
     studentAttendanceReportTemplateLabel: studentAttendanceReportLabels.reportTemplateLabel,
     studentAttendanceReportTemplateCapabilities: studentAttendanceReportLabels.reportTemplateCapabilities,
     studentAttendanceReportOverallLabel: studentAttendanceReportLabels.overallReportTemplateLabel,
@@ -1334,9 +1339,15 @@ async function getPostTrainingSurveyDeliveryDefaultsPolicy(req, res) {
 async function savePostTrainingSurveyDeliveryDefaultsPolicy(req, res) {
   try {
     const activeOrgId = activeOrgIdOrThrow(req.user);
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const normalized = postTrainingSurveyDeliveryDefaultsPolicyService.normalizePolicyFromForm(body);
+    const assigneeFields = await postTrainingSurveyDeliveryDefaultsPolicyService.resolveDefaultAssigneeFieldsForSave(
+      Object.prototype.hasOwnProperty.call(body, 'defaultAssigneePersonId') ? body.defaultAssigneePersonId : '',
+      req.user
+    );
     const policy = await postTrainingSurveyDeliveryDefaultsPolicyModel.savePolicyForOrg(
       activeOrgId,
-      req.body || {},
+      { ...normalized, ...assigneeFields },
       req.user?.id || req.user?.userId || 'system'
     );
     return res.json({

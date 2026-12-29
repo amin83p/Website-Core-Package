@@ -14,7 +14,8 @@
       embedded: true,
       canUpdate: canUpdateFlag,
       actionStateId: typeof actionStateId !== 'undefined' ? actionStateId : '',
-      postTrainingSurveyDeliveryDefaultsPolicy: (typeof postTrainingSurveyDeliveryDefaultsPolicy !== 'undefined' ? postTrainingSurveyDeliveryDefaultsPolicy : {})
+      postTrainingSurveyDeliveryDefaultsPolicy: (typeof postTrainingSurveyDeliveryDefaultsPolicy !== 'undefined' ? postTrainingSurveyDeliveryDefaultsPolicy : {}),
+      postTrainingSurveyStaffAssigneeOptions: (typeof postTrainingSurveyStaffAssigneeOptions !== 'undefined' ? postTrainingSurveyStaffAssigneeOptions : [])
     }) %>
     <hr class="my-1">
     <%- include('postTrainingSurveyEmailSettingsPanel', {

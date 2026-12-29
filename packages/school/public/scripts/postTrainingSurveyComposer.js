@@ -977,7 +977,13 @@
       state.deliveryMethods = cloneDeliveryMethods(
         (plannerData.payload && plannerData.payload.deliveryMethods) || defaultDeliveryMethods()
       );
-      renderComposerFormFields('');
+      const defaultAssigneeId = String(
+        (plannerData.payload && plannerData.payload.defaultAssigneePersonId) || ''
+      ).trim();
+      state.assigneeName = String(
+        (plannerData.payload && plannerData.payload.defaultAssigneeNameSnapshot) || ''
+      ).trim();
+      renderComposerFormFields(defaultAssigneeId);
       setComposerLoading(false);
     } catch (err) {
       setComposerLoading(false);

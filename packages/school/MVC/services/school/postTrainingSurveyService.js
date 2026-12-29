@@ -567,6 +567,16 @@ async function buildSurveyPayload(orgId, body, reqUser, { mode = 'assign', curre
   const student = await schoolDataService.getDataById('students', studentId, reqUser);
   if (!student) throw new Error('Student not found or inaccessible.');
 
+  const isCreate = !current && !currentStatus;
+  let bodyForAssignee = body;
+  if (isCreate && mode === 'assign' && !toPublicId(body?.assigneePersonId)) {
+    const deliveryDefaults = await postTrainingSurveyDeliveryDefaultsPolicyModel.getPolicyForOrg(orgId);
+    const defaultAssigneePersonId = toPublicId(deliveryDefaults?.defaultAssigneePersonId);
+    if (defaultAssigneePersonId) {
+      bodyForAssignee = { ...body, assigneePersonId: defaultAssigneePersonId };
+    }
+  }
+
   const submittedEnrollments = parseEnrollmentsFromBody(body);
   const selections = new Map(submittedEnrollments.map((row) => [enrollmentSnapshotKey(row), row.included]));
   const enrollments = current ? (current.enrollments || []).map((row) => ({
@@ -575,7 +585,7 @@ async function buildSurveyPayload(orgId, body, reqUser, { mode = 'assign', curre
   })) : submittedEnrollments;
   const includedCount = countIncludedEnrollments(enrollments);
   if (mode === 'assign') {
-    const assigneePersonId = toPublicId(body.assigneePersonId);
+    const assigneePersonId = toPublicId(bodyForAssignee.assigneePersonId);
     if (!assigneePersonId) throw new Error('Select a staff assignee for follow-up.');
     validateSurveyAssignEnrollmentRules(mode, includedCount, body.notes);
   }
@@ -594,7 +604,7 @@ async function buildSurveyPayload(orgId, body, reqUser, { mode = 'assign', curre
 
   const assigneeFields = await resolveAssigneeFieldsForSave({
     current: current || (currentStatus ? { status: currentStatus } : null),
-    body,
+    body: bodyForAssignee,
     reqUser,
     mode
   });

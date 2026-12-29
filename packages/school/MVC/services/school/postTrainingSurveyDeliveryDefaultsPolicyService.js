@@ -14,7 +14,9 @@ const DELIVERY_CHANNEL_LABELS = Object.freeze({
 
 const DEFAULT_POLICY = Object.freeze({
   deliveryMethods: defaultDeliveryMethods(),
-  usesCustomDefaults: false
+  usesCustomDefaults: false,
+  defaultAssigneePersonId: '',
+  defaultAssigneeNameSnapshot: ''
 });
 
 function cleanText(value) {
@@ -32,7 +34,9 @@ function resolvePolicy(stored) {
   if (!stored || typeof stored !== 'object') {
     return {
       deliveryMethods: defaultDeliveryMethods(),
-      usesCustomDefaults: false
+      usesCustomDefaults: false,
+      defaultAssigneePersonId: '',
+      defaultAssigneeNameSnapshot: ''
     };
   }
   const usesCustomDefaults = stored.usesCustomDefaults === true;
@@ -41,7 +45,9 @@ function resolvePolicy(stored) {
     : defaultDeliveryMethods();
   return {
     deliveryMethods: methods,
-    usesCustomDefaults
+    usesCustomDefaults,
+    defaultAssigneePersonId: cleanText(stored.defaultAssigneePersonId),
+    defaultAssigneeNameSnapshot: cleanText(stored.defaultAssigneeNameSnapshot)
   };
 }
 
@@ -72,14 +78,44 @@ function normalizePolicyInput(patch) {
   if (!methods.some((row) => row.enabled)) {
     throw Object.assign(new Error('Enable at least one delivery method.'), { statusCode: 400 });
   }
-  return {
+  const out = {
     deliveryMethods: methods,
     usesCustomDefaults: true
   };
+  if (Object.prototype.hasOwnProperty.call(raw, 'defaultAssigneePersonId')) {
+    out.defaultAssigneePersonId = cleanText(raw.defaultAssigneePersonId);
+    out.defaultAssigneeNameSnapshot = Object.prototype.hasOwnProperty.call(raw, 'defaultAssigneeNameSnapshot')
+      ? cleanText(raw.defaultAssigneeNameSnapshot)
+      : '';
+  }
+  return out;
 }
 
 function normalizePolicyFromForm(patch) {
   return normalizePolicyInput(patch);
+}
+
+async function resolveDefaultAssigneeFieldsForSave(defaultAssigneePersonId, reqUser) {
+  const { requireCoreModule } = require('./schoolCoreContracts');
+  const { toPublicId, idsEqual } = requireCoreModule('MVC/utils/idAdapter');
+  const postTrainingSurveyPlannerService = require('./postTrainingSurveyPlannerService');
+
+  const personId = toPublicId(defaultAssigneePersonId);
+  if (!personId) {
+    return {
+      defaultAssigneePersonId: '',
+      defaultAssigneeNameSnapshot: ''
+    };
+  }
+  const options = await postTrainingSurveyPlannerService.listStaffAssigneeOptions(reqUser);
+  const match = (Array.isArray(options) ? options : []).find((row) => idsEqual(row?.personId, personId));
+  if (!match) {
+    throw Object.assign(new Error('Default assignee must be a staff member in this organization.'), { statusCode: 400 });
+  }
+  return {
+    defaultAssigneePersonId: personId,
+    defaultAssigneeNameSnapshot: cleanText(match.name) || personId
+  };
 }
 
 module.exports = {
@@ -89,5 +125,6 @@ module.exports = {
   resolvePolicy,
   normalizePolicyInput,
   normalizePolicyFromForm,
+  resolveDefaultAssigneeFieldsForSave,
   defaultDeliveryMethods
 };

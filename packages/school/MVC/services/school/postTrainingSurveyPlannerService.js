@@ -63,12 +63,17 @@ async function buildComposerPayload(studentId, reqUser) {
   }));
 
   const enrollments = enrollmentRowsFromClassEnrollments(enrollmentRows);
+  const deliveryDefaultsPolicy = await postTrainingSurveyDeliveryDefaultsPolicyModel.getPolicyForOrg(activeOrgId);
 
   return {
     studentId: normalizedStudentId,
     studentName,
     enrollments,
-    deliveryMethods: await postTrainingSurveyDeliveryDefaultsPolicyModel.getDeliveryMethodsForOrg(activeOrgId)
+    deliveryMethods: Array.isArray(deliveryDefaultsPolicy?.deliveryMethods)
+      ? deliveryDefaultsPolicy.deliveryMethods
+      : await postTrainingSurveyDeliveryDefaultsPolicyModel.getDeliveryMethodsForOrg(activeOrgId),
+    defaultAssigneePersonId: normalizeText(deliveryDefaultsPolicy?.defaultAssigneePersonId),
+    defaultAssigneeNameSnapshot: normalizeText(deliveryDefaultsPolicy?.defaultAssigneeNameSnapshot)
   };
 }
 

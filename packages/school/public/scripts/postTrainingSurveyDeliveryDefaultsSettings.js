@@ -33,13 +33,22 @@
     });
   }
 
-  function snapshotDeliveryMethods(methods) {
-    return JSON.stringify(methods);
+  const assigneeSelect = document.getElementById('ptsDeliveryDefaultAssignee');
+
+  function readDefaultAssigneePersonId() {
+    return String(assigneeSelect?.value || '').trim();
+  }
+
+  function snapshotFormState(methods) {
+    return JSON.stringify({
+      deliveryMethods: methods,
+      defaultAssigneePersonId: readDefaultAssigneePersonId()
+    });
   }
 
   function syncDirtyState() {
     if (!saveButton) return;
-    const current = snapshotDeliveryMethods(readDeliveryMethodsFromForm());
+    const current = snapshotFormState(readDeliveryMethodsFromForm());
     saveButton.disabled = current === baselineSnapshot;
   }
 
@@ -53,7 +62,8 @@
       if (enabledEl) enabledEl.checked = row.enabled !== false;
       if (attemptsEl) attemptsEl.value = String(row.maxAttempts ?? 0);
     });
-    baselineSnapshot = snapshotDeliveryMethods(readDeliveryMethodsFromForm());
+    if (assigneeSelect) assigneeSelect.value = String(policy?.defaultAssigneePersonId || '').trim();
+    baselineSnapshot = snapshotFormState(readDeliveryMethodsFromForm());
     syncDirtyState();
   }
 
@@ -62,9 +72,10 @@
       el.addEventListener('input', syncDirtyState);
       el.addEventListener('change', syncDirtyState);
     });
+    assigneeSelect?.addEventListener('change', syncDirtyState);
   }
 
-  baselineSnapshot = snapshotDeliveryMethods(readDeliveryMethodsFromForm());
+  baselineSnapshot = snapshotFormState(readDeliveryMethodsFromForm());
   bindChangeTracking();
   syncDirtyState();
 
@@ -78,7 +89,10 @@
       return;
     }
     if (saveButton) saveButton.disabled = true;
-    const body = { deliveryMethods };
+    const body = {
+      deliveryMethods,
+      defaultAssigneePersonId: readDefaultAssigneePersonId()
+    };
     const actionStateId = form.querySelector('input[name="actionStateId"]')?.value || '';
     let focusAfterSave = saveButton;
     try {

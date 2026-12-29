@@ -1,8 +1,12 @@
 <% const canUpdateFlag = typeof canUpdate !== 'undefined' && canUpdate === true; %>
 <% const deliveryPolicy = (typeof postTrainingSurveyDeliveryDefaultsPolicy !== 'undefined' && postTrainingSurveyDeliveryDefaultsPolicy)
   ? postTrainingSurveyDeliveryDefaultsPolicy
-  : { deliveryMethods: [], usesCustomDefaults: false }; %>
+  : { deliveryMethods: [], usesCustomDefaults: false, defaultAssigneePersonId: '', defaultAssigneeNameSnapshot: '' }; %>
 <% const deliveryRows = Array.isArray(deliveryPolicy.deliveryMethods) ? deliveryPolicy.deliveryMethods : []; %>
+<% const ptsStaffAssigneeOptions = (typeof postTrainingSurveyStaffAssigneeOptions !== 'undefined' && Array.isArray(postTrainingSurveyStaffAssigneeOptions))
+  ? postTrainingSurveyStaffAssigneeOptions
+  : []; %>
+<% const ptsDefaultAssigneeId = String(deliveryPolicy.defaultAssigneePersonId || '').trim(); %>
 <% const deliveryLabels = { email: 'Email', phone: 'Phone', in_person: 'In Person' }; %>
 <% const deliveryEmbedded = typeof embedded !== 'undefined' && embedded === true; %>
 <% if (!deliveryEmbedded) { %><section class="school-settings-panel card border-0 shadow-sm" id="post-training-survey-delivery-defaults" role="tabpanel" aria-labelledby="settings-tab-post-training-survey-delivery-defaults" tabindex="0" hidden><header class="school-settings-panel-header card-header px-4 py-3"><div class="d-flex align-items-center gap-3"><span class="school-settings-nav-icon"><i class="bi bi-send" aria-hidden="true"></i></span><div><h2 class="h5 fw-bold mb-1">Post Training Survey Delivery Defaults</h2><p class="small text-muted mb-0">Default delivery methods and attempt limits for new surveys in this organization.</p></div></div></header><div class="card-body p-4"><% } else { %><div class="pts-settings-subsection"><h3 class="h6 fw-bold mb-2"><i class="bi bi-send me-2 text-primary" aria-hidden="true"></i>Delivery defaults</h3><% } %>
@@ -38,6 +42,19 @@
             <% }); %>
           </tbody>
         </table>
+      </div>
+      <div class="mt-4">
+        <label class="form-label fw-semibold" for="ptsDeliveryDefaultAssignee">Default assignee</label>
+        <p class="small text-muted mb-2">Pre-selects a staff assignee on new surveys. Staff can change it before assigning the survey.</p>
+        <select class="form-select" id="ptsDeliveryDefaultAssignee" name="defaultAssigneePersonId" <%= canUpdateFlag ? '' : 'disabled' %>>
+          <option value=""<%= !ptsDefaultAssigneeId ? ' selected' : '' %>>No default</option>
+          <% ptsStaffAssigneeOptions.forEach((row) => {
+            const pid = String(row.personId || '').trim();
+            const name = String(row.name || pid).trim();
+          %>
+            <option value="<%= pid %>"<%= ptsDefaultAssigneeId === pid ? ' selected' : '' %>><%= name %></option>
+          <% }); %>
+        </select>
       </div>
       <% if (canUpdateFlag) { %>
         <div class="d-flex justify-content-end mt-4">
