@@ -836,6 +836,63 @@ exports.markReadApi = async (req, res) => {
   }
 };
 
+exports.markSwagSentApi = async (req, res) => {
+  try {
+    const orgId = getActiveOrgIdOrThrow(req.user);
+    const id = String(req.params.id || '').trim();
+    const survey = await postTrainingSurveyService.markSurveyAsSwagSent(id, orgId, req.user, req.ip);
+    return res.json({ status: 'success', survey });
+  } catch (error) {
+    return res.status(error.statusCode || 400).json({ status: 'error', message: error.message });
+  }
+};
+
+exports.printSurvey = async (req, res) => {
+  try {
+    const orgId = getActiveOrgIdOrThrow(req.user);
+    const id = String(req.params.id || '').trim();
+    const printContext = await postTrainingSurveyService.buildSurveyPrintContext(
+      id,
+      orgId,
+      req.user,
+      req.ip,
+      { mode: 'survey' }
+    );
+    return res.render('school/survey/postTrainingSurveyPrint', {
+      title: 'Post Training Survey — Print',
+      user: req.user,
+      printContext,
+      layout: false
+    });
+  } catch (error) {
+    const status = error.statusCode || 400;
+    return res.status(status).render('error', { title: 'Error', message: error.message, user: req.user });
+  }
+};
+
+exports.printSurveyAddress = async (req, res) => {
+  try {
+    const orgId = getActiveOrgIdOrThrow(req.user);
+    const id = String(req.params.id || '').trim();
+    const printContext = await postTrainingSurveyService.buildSurveyPrintContext(
+      id,
+      orgId,
+      req.user,
+      req.ip,
+      { mode: 'address' }
+    );
+    return res.render('school/survey/postTrainingSurveyPrintAddress', {
+      title: 'SWAG delivery address — Print',
+      user: req.user,
+      printContext,
+      layout: false
+    });
+  } catch (error) {
+    const status = error.statusCode || 400;
+    return res.status(status).render('error', { title: 'Error', message: error.message, user: req.user });
+  }
+};
+
 exports.listEmailTemplatesApi = async (req, res) => {
   try {
     const orgId = getActiveOrgIdOrThrow(req.user);

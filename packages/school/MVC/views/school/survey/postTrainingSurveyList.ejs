@@ -1,5 +1,5 @@
 <% const rows = Array.isArray(data) ? data : []; %>
-<% const statusOptions = ['draft', 'new', 'in_progress', 'read']; %>
+<% const statusOptions = ['draft', 'new', 'in_progress', 'completed', 'swag_sent', 'closed', 'read']; %>
 <%
   const ptsToolbarSecondRowButtons = [];
   if (typeof canManageQuestionnaire !== 'undefined' && canManageQuestionnaire) {
@@ -63,11 +63,16 @@
         const canOpen = row.canOpen === true;
         const canDelete = row.canDelete === true;
         const canView = row.canView !== false;
-        const rowStatus = String(row.status || '').toLowerCase();
+        const canPrintSurvey = row.canPrintSurvey === true;
+        const canPrintAddress = row.canPrintAddress === true;
+        const canMarkSwagSent = row.canMarkSwagSent === true;
+        const printBase = '/school/post-training-surveys/' + encodeURIComponent(row.id);
+        const rowStatus = String(row.displayStatus || row.status || '').toLowerCase();
         const rowStatusClass = rowStatus === 'draft' ? 'pts-survey-row--draft'
           : rowStatus === 'in_progress' ? 'pts-survey-row--progress'
           : rowStatus === 'read' ? 'pts-survey-row--read'
           : rowStatus === 'completed' ? 'pts-survey-row--completed'
+          : rowStatus === 'swag_sent' ? 'pts-survey-row--swag-sent'
           : rowStatus === 'closed' ? 'pts-survey-row--closed'
           : 'pts-survey-row--new';
       %>
@@ -101,6 +106,15 @@
                 </button>
                 <div class="row-actions-menu d-none" data-row-actions-id="<%= row.id %>">
                   <button type="button" class="btn btn-outline-secondary btn-sm pts-list-action-timeline" data-survey-id="<%= row.id %>" data-survey-label="<%= row.studentNameSnapshot || row.studentId %> · <%= row.id %>"><i class="bi bi-clock-history me-2"></i>Timeline</button>
+                  <% if (canPrintSurvey) { %>
+                    <a class="btn btn-outline-secondary btn-sm" href="<%= printBase %>/print" target="_blank" rel="noopener noreferrer" data-no-wait="true"><i class="bi bi-printer me-2"></i>Print survey</a>
+                  <% } %>
+                  <% if (canPrintAddress) { %>
+                    <a class="btn btn-outline-secondary btn-sm" href="<%= printBase %>/print-address" target="_blank" rel="noopener noreferrer" data-no-wait="true"><i class="bi bi-geo-alt me-2"></i>Print address</a>
+                  <% } %>
+                  <% if (canMarkSwagSent) { %>
+                    <button type="button" class="btn btn-outline-secondary btn-sm pts-list-action-swag-sent" data-survey-id="<%= row.id %>"><i class="bi bi-box-seam me-2"></i>SWAG Sent</button>
+                  <% } %>
                   <% if (canOpen) { %>
                     <button type="button" class="btn btn-outline-primary btn-sm pts-list-action-open" data-survey-id="<%= row.id %>"><i class="bi bi-box-arrow-up-right me-2"></i>Open</button>
                   <% } %>

@@ -21,6 +21,7 @@ const POST_TRAINING_SURVEY_STATUSES = Object.freeze([
   'in_progress',
   'completed',
   'closed',
+  'swag_sent',
   'read'
 ]);
 /** All statuses may be deleted when delete access rules allow (see postTrainingSurveyDeleteAccessService). */
@@ -434,6 +435,8 @@ function normalizeStoredSurvey(row = {}) {
     createdByNameSnapshot: cleanString(row.createdByNameSnapshot, { max: 300, allowEmpty: true }),
     readAt: cleanString(row.readAt, { max: 40, allowEmpty: true }),
     readByPersonId: cleanId(row.readByPersonId, { max: 120, allowEmpty: true }),
+    swagSentAt: cleanString(row.swagSentAt, { max: 40, allowEmpty: true }),
+    swagSentByPersonId: cleanId(row.swagSentByPersonId, { max: 120, allowEmpty: true }),
     completedAt: cleanString(row.completedAt, { max: 40, allowEmpty: true }),
     completionSource: cleanString(row.completionSource, { max: 80, allowEmpty: true }),
     notes: cleanString(row.notes, { max: 4000, allowEmpty: true }),

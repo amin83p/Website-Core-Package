@@ -118,6 +118,12 @@ test('routes mount post training survey APIs', () => {
   assert.match(surveyRoutes, /OPERATIONS\.UPDATE[\s\S]*createEmailTemplateApi/);
   assert.match(surveyRoutes, /requireToken:\s*false/);
   assert.match(surveyRoutes, /mark-read/);
+  assert.match(surveyRoutes, /mark-swag-sent/);
+  assert.match(surveyRoutes, /\/:id\/print-address/);
+  assert.match(surveyRoutes, /\/:id\/print/);
+  assert.match(surveyRoutes, /printSurveyAddress/);
+  assert.match(surveyRoutes, /printSurvey/);
+  assert.match(surveyRoutes, /markSwagSentApi/);
   assert.match(surveyRoutes, /\/api\/:id\/updates/);
   assert.match(surveyRoutes, /\/api\/:id\/email\/preview[\s\S]*OPERATIONS\.READ/);
   assert.match(controllerSrc, /assertCanPerformSurveyEmailOutreach/);
@@ -156,6 +162,17 @@ test('survey model normalizes enrollments delivery swag and statuses', () => {
   assert.ok(surveyModel.POST_TRAINING_SURVEY_STATUSES.includes('in_progress'));
   assert.ok(surveyModel.POST_TRAINING_SURVEY_STATUSES.includes('completed'));
   assert.ok(surveyModel.POST_TRAINING_SURVEY_STATUSES.includes('closed'));
+  assert.ok(surveyModel.POST_TRAINING_SURVEY_STATUSES.includes('swag_sent'));
+  const swagSentRow = surveyModel.normalizeStoredSurvey({
+    id: 'PTS-2',
+    orgId: 'ORG_1',
+    studentId: 'STU1',
+    status: 'swag_sent',
+    swagSentAt: '2026-01-02T12:00:00.000Z',
+    swagSentByPersonId: 'P_STAFF'
+  });
+  assert.equal(swagSentRow.status, 'swag_sent');
+  assert.equal(swagSentRow.swagSentByPersonId, 'P_STAFF');
   assert.ok(surveyModel.POST_TRAINING_SURVEY_DELETABLE_STATUSES.includes('new'));
   assert.ok(surveyModel.POST_TRAINING_SURVEY_DELETABLE_STATUSES.includes('completed'));
   assert.ok(surveyModel.POST_TRAINING_SURVEY_DELETABLE_STATUSES.includes('closed'));
@@ -406,6 +423,10 @@ test('survey list capabilities retire mark read and open completed or closed', (
     true
   );
   assert.equal(
+    surveyService.resolveSurveyListCapabilities({ ...row, status: 'swag_sent' }, { personId: 'P2' }, false).canOpen,
+    true
+  );
+  assert.equal(
     surveyService.resolveSurveyListCapabilities({ ...row, status: 'read' }, { personId: 'P2' }, false).canOpen,
     true
   );
@@ -451,6 +472,10 @@ test('survey list view exposes row actions and student open control', () => {
   assert.match(surveyModalStyles, /studentFileTimeline\/partials\/styles/);
   assert.match(listView, /pts-list-action-open/);
   assert.match(listView, /pts-list-action-delete/);
+  assert.match(listView, /Print survey/);
+  assert.match(listView, /Print address/);
+  assert.match(listView, /pts-list-action-swag-sent/);
+  assert.match(listView, /swag_sent/);
   assert.match(listView, /pts-list-student-open/);
   assert.match(listView, /btn-row-actions-toggle/);
   assert.match(listView, /row-actions-menu/);
@@ -469,6 +494,8 @@ test('survey list view exposes row actions and student open control', () => {
   assert.match(listJs, /window\.SchoolTimeline/);
   assert.match(listJs, /timeline\/load-options/);
   assert.match(listJs, /post-training-surveys\/api/);
+  assert.match(listJs, /pts-list-action-swag-sent/);
+  assert.match(listJs, /markSwagSentById/);
   assert.match(listJs, /\/timeline/);
   assert.match(listView, /href="\/school\/post-training-surveys\/new"/);
   assert.doesNotMatch(listView, /postTrainingSurveyStudentSearchModal/);
@@ -514,6 +541,7 @@ test('survey status chip styles apply on list page not only inside modals', () =
   assert.match(surveyModalStyles, /\.pts-status-chip--read\s*\{/);
   assert.match(surveyModalStyles, /\.pts-status-chip--completed\s*\{/);
   assert.match(surveyModalStyles, /\.pts-status-chip--closed\s*\{/);
+  assert.match(surveyModalStyles, /\.pts-status-chip--swag-sent\s*\{/);
   assert.doesNotMatch(surveyModalStyles, /\.pts-survey-modal \.pts-status-chip--draft/);
 });
 
@@ -1077,6 +1105,71 @@ test('survey email send uses delivery HTML render without in-app base64 inlining
   assert.match(deliverySrc, /prepareEmailHtmlForDelivery/);
   assert.match(deliverySrc, /surveyLink/);
   assert.match(deliverySrc, /recordPublicSurveyEngagement/);
+});
+
+test('survey fulfillment capabilities expose print and SWAG Sent actions', () => {
+  const submittedRow = {
+    status: 'completed',
+    assigneePersonId: 'P2',
+    studentResponse: {
+      submittedAt: '2026-01-01T00:00:00.000Z',
+      swagOffer: {
+        deliveryAddress: { line1: '100 Main St', city: 'Calgary', province: 'AB', postalCode: 'T2P 1A1', country: 'Canada' }
+      }
+    }
+  };
+  const caps = surveyService.resolveSurveyFulfillmentCapabilities(
+    submittedRow,
+    { canAddSurveyUpdate: true, canManageSurveySwagDelivery: false },
+    { personId: 'P2' }
+  );
+  assert.equal(caps.canPrintSurvey, true);
+  assert.equal(caps.canPrintAddress, true);
+  assert.equal(caps.canMarkSwagSent, true);
+  const decorated = surveyService.decorateListRow(
+    submittedRow,
+    surveyService.resolveSurveyListCapabilities(submittedRow, { personId: 'P2' }, false),
+    { personId: 'P2' },
+    { canAddSurveyUpdate: true, canManageSurveySwagDelivery: false },
+    null
+  );
+  assert.equal(decorated.canPrintSurvey, true);
+  assert.equal(decorated.canMarkSwagSent, true);
+  assert.equal(surveyService.isSurveyFulfillmentLocked('swag_sent'), true);
+  assert.equal(surveyService.isSurveyFulfillmentLocked('closed'), true);
+  assert.equal(surveyService.isSurveyFulfillmentLocked('completed'), false);
+  assert.equal(surveyService.statusLabel('swag_sent'), 'SWAG Sent');
+});
+
+test('surveyAllowsUpdates rejects swag_sent status', () => {
+  const updateAccess = require('../MVC/services/school/postTrainingSurveyUpdateAccessService');
+  assert.equal(updateAccess.surveyAllowsUpdates('swag_sent'), false);
+  assert.equal(updateAccess.surveyAllowsUpdates('closed'), false);
+  assert.equal(updateAccess.surveyAllowsUpdates('in_progress'), true);
+});
+
+test('composer actions and script wire print and SWAG Sent controls', () => {
+  assert.match(composerActions, /ptsPrintSurvey/);
+  assert.match(composerActions, /ptsPrintAddress/);
+  assert.match(composerActions, /ptsMarkSwagSent/);
+  assert.match(composerJs, /markSwagSentById/);
+  assert.match(composerJs, /swag_sent/);
+  assert.match(controllerSrc, /markSurveyAsSwagSent/);
+  assert.match(controllerSrc, /buildSurveyPrintContext/);
+  const printView = fs.readFileSync(
+    path.join(ROOT, 'MVC', 'views', 'school', 'survey', 'postTrainingSurveyPrint.ejs'),
+    'utf8'
+  );
+  const printMeta = fs.readFileSync(
+    path.join(ROOT, 'MVC', 'views', 'school', 'survey', 'partials', 'postTrainingSurveyPrintSurveyMeta.ejs'),
+    'utf8'
+  );
+  assert.match(printView, /print-logo/);
+  assert.match(printMeta, /Marked classes/);
+  assert.match(printMeta, /SWAG items assigned/);
+  assert.match(printMeta, /print-swag-inline/);
+  assert.match(surveyServiceSrc, /assignedSwagItems/);
+  assert.match(surveyServiceSrc, /includedEnrollments/);
 });
 
 test('survey email recipient resolves the linked person instead of treating student record ID as person ID', () => {

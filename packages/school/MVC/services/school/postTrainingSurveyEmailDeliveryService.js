@@ -28,6 +28,10 @@ const {
 const SOURCE = 'post_training_survey';
 const PURPOSE = 'post_training_survey_email';
 const DEFAULT_EXPIRY_DAYS = 14;
+
+function surveyFulfillmentLocked(survey) {
+  return postTrainingSurveyService.isSurveyFulfillmentLocked(survey?.status);
+}
 const PUBLIC_RESPONSE_PATH = '/school/post-training-surveys/public/respond/';
 
 function text(value) {
@@ -326,7 +330,7 @@ async function getSentEmailLink({ orgId, surveyId, outboxId, reqUser, req }) {
 }
 
 function isLegacyPending(survey) {
-  return survey?.status !== 'closed' && survey?.completionSource === 'student_submission'
+  return !surveyFulfillmentLocked(survey) && survey?.completionSource === 'student_submission'
     && survey.studentResponse?.swagOffer?.status === 'pending';
 }
 
@@ -337,7 +341,7 @@ function isFinalized(survey) {
 }
 
 function canIssueInvitation(survey) {
-  return Boolean(survey) && survey.status !== 'closed' && !isFinalized(survey);
+  return Boolean(survey) && !surveyFulfillmentLocked(survey) && !isFinalized(survey);
 }
 
 function publicDraft(survey) {
@@ -599,7 +603,9 @@ function isNewerInvitation(candidate, current) {
 
 async function activateInvitation(orgId, surveyId, invitation) {
   return responseRepository.updateResponse(surveyId, orgId, (current) => {
-    if ((!canIssueInvitation(current) && current.activePublicInvitation) || current.status === 'closed') return null;
+    if ((!canIssueInvitation(current) && current.activePublicInvitation) || surveyFulfillmentLocked(current)) {
+      return null;
+    }
     if (isFinalized(current) && current.studentResponse?.completionTokenId !== invitation.id) return null;
     if (!isNewerInvitation(invitation, current.activePublicInvitation)) return null;
     return { ...reopenLegacyPending(current), activePublicInvitation: invitation };
@@ -835,7 +841,7 @@ async function loadPublicSurveyScope(token) {
     error.statusCode = 404;
     throw error;
   }
-  if (row.status === 'revoked' || survey.status === 'closed') throw unavailableInvitation();
+  if (row.status === 'revoked' || surveyFulfillmentLocked(survey)) throw unavailableInvitation();
   survey = await reconcileSentInvitation(survey);
   if (!survey.activePublicInvitation) {
     const legacyRows = await tokenRepository.listBySurvey(row.orgId, row.surveyId);
@@ -849,7 +855,9 @@ async function loadPublicSurveyScope(token) {
     survey = await activateInvitation(row.orgId, row.surveyId, { id: row.id, activatedAt })
       || await getTrackedSurvey(row.orgId, row.surveyId);
   }
-  if (survey?.activePublicInvitation?.id !== row.id || survey.status === 'closed') throw unavailableInvitation();
+  if (survey?.activePublicInvitation?.id !== row.id || surveyFulfillmentLocked(survey)) {
+    throw unavailableInvitation();
+  }
   const policy = await accessPolicyService.getPolicyForOrg(row.orgId);
   const effectiveExpiresAt = accessPolicyService.computeEffectiveExpiry(survey.activePublicInvitation.activatedAt, policy.validityDays);
   const scope = { row, survey, policy, effectiveExpiresAt, organizationContext };
@@ -875,7 +883,7 @@ function assertPublicSurveyIsAvailable(scope) {
 
 function hasCurrentInvitation(scope) {
   return scope.survey?.activePublicInvitation?.id === scope.row.id
-    && scope.row.status !== 'revoked' && scope.survey.status !== 'closed'
+    && scope.row.status !== 'revoked' && !surveyFulfillmentLocked(scope.survey)
     && Date.parse(scope.effectiveExpiresAt) > Date.now();
 }
 

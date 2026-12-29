@@ -19,7 +19,7 @@ function isActiveAssignee(row, actorPersonId) {
 
 function surveyAllowsUpdates(status) {
   const token = normalizeText(status).toLowerCase();
-  return token !== 'draft' && token !== 'closed';
+  return token !== 'draft' && token !== 'closed' && token !== 'swag_sent';
 }
 
 async function evaluateSurveyUpdateAccess(user, surveyRow, ipAddress = '') {

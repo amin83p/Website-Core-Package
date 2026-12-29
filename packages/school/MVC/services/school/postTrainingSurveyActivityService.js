@@ -22,6 +22,7 @@ function statusLabel(status) {
   if (token === 'read') return 'Read (legacy)';
   if (token === 'completed') return 'Completed';
   if (token === 'closed') return 'Closed';
+  if (token === 'swag_sent') return 'SWAG Sent';
   return 'New';
 }
 

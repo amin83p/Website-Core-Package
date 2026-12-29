@@ -115,6 +115,17 @@
     <% } %>
 
     <% if (summaryResponse) { %>
+      <% const _printBase = recordId ? '/school/post-training-surveys/' + encodeURIComponent(recordId) : ''; %>
+      <% if (_printBase && (surveyRow.canPrintSurvey === true || surveyRow.canPrintAddress === true)) { %>
+        <div class="d-flex flex-wrap gap-2 mb-3">
+          <% if (surveyRow.canPrintSurvey === true) { %>
+            <a class="btn btn-outline-secondary btn-sm" href="<%= _printBase %>/print" target="_blank" rel="noopener noreferrer" data-no-wait="true"><i class="bi bi-printer me-1"></i>Print survey</a>
+          <% } %>
+          <% if (surveyRow.canPrintAddress === true) { %>
+            <a class="btn btn-outline-secondary btn-sm" href="<%= _printBase %>/print-address" target="_blank" rel="noopener noreferrer" data-no-wait="true"><i class="bi bi-geo-alt me-1"></i>Print address</a>
+          <% } %>
+        </div>
+      <% } %>
       <div class="mt-4"><%- responseSummary %></div>
     <% } %>
     <% if (canEditSurvey) { %>
@@ -136,6 +147,11 @@
         <% } %>
         <div class="pts-survey-secondary-actions d-flex flex-wrap gap-2 align-items-center">
           <a href="/school/post-training-surveys" class="btn btn-outline-secondary">Back to list</a>
+          <% if (surveyRow.canMarkSwagSent === true) { %>
+            <button type="button" class="btn btn-outline-secondary" id="ptsMarkSwagSent">
+              <i class="bi bi-box-seam me-1" aria-hidden="true"></i> SWAG Sent
+            </button>
+          <% } %>
           <% if (surveyRow.canAddSurveyUpdate) { %>
             <button type="button" class="btn btn-outline-secondary d-none" id="ptsMarkSurveyClosed">
               Mark this survey as Closed
@@ -144,7 +160,7 @@
         </div>
       </div>
     <% } %>
-    <% if (canEditSurvey || surveyRow.canAddSurveyUpdate) { %>
+    <% if (canEditSurvey || surveyRow.canAddSurveyUpdate || surveyRow.canPrintSurvey || surveyRow.canPrintAddress || surveyRow.canMarkSwagSent) { %>
       <script type="application/json" id="ptsSurveyFormBoot"><%- formBootJson %></script>
     <% } %>
   </div>
@@ -168,6 +184,6 @@
 <script src="/scripts/notificationCenterEmailPreviewDevices.js"></script>
 <script src="/scripts/postTrainingSurveyUpdateModal.js"></script>
 <script src="/scripts/postTrainingSurveyComposer.js"></script>
-<% if (canEditSurvey || surveyRow.canAddSurveyUpdate || (typeof canManageSwagDelivery !== 'undefined' && canManageSwagDelivery)) { %>
+<% if (canEditSurvey || surveyRow.canAddSurveyUpdate || surveyRow.canPrintSurvey || surveyRow.canPrintAddress || surveyRow.canMarkSwagSent || (typeof canManageSwagDelivery !== 'undefined' && canManageSwagDelivery)) { %>
   <script src="/scripts/postTrainingSurveyFormPage.js"></script>
 <% } %>

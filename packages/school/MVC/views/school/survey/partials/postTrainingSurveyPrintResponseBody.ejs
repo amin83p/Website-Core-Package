@@ -1,0 +1,98 @@
+<% const resp = typeof studentResponse !== 'undefined' ? studentResponse : null; %>
+<% if (resp) {
+  const answers = Array.isArray(resp.answers) ? resp.answers : [];
+  const answerById = new Map(answers.map((answer) => [String(answer.questionId), answer]));
+  const snapshot = resp.questionsSnapshot?.length
+    ? resp.questionsSnapshot
+    : answers.map((answer) => ({ id: answer.questionId, answerType: answer.answerType }));
+  const dateLabel = (value) => {
+    if (!Number.isFinite(Date.parse(value))) return '';
+    return typeof formatOrgDateTime === 'function'
+      ? formatOrgDateTime(value, { month: 'long', hour: 'numeric', minute: '2-digit' })
+      : new Date(value).toLocaleString('en-CA', { dateStyle: 'long', timeStyle: 'short' });
+  };
+  const submittedLabel = dateLabel(resp.submittedAt);
+  const offer = resp.swagOffer;
+  const swag = offer?.selection;
+  const selectedLabel = dateLabel(offer?.resolvedAt);
+  const address = offer?.deliveryAddress;
+  const image = typeof selectedSwagImage === 'undefined' ? '' : selectedSwagImage;
+%>
+  <section class="print-block">
+    <h2 class="print-block-title">Student survey response</h2>
+    <% if (resp.overallMark != null) { %>
+      <p class="print-meta"><strong>Overall rating:</strong> <%= resp.overallMark %>/10</p>
+    <% } %>
+    <% if (submittedLabel) { %>
+      <p class="print-meta"><strong>Submitted:</strong> <%= submittedLabel %></p>
+    <% } %>
+  </section>
+
+  <section class="print-block">
+    <h3 class="print-subtitle">Answers</h3>
+    <% if (snapshot.length) { %>
+      <ol class="print-answers">
+        <% snapshot.forEach((question, index) => {
+          const answer = answerById.get(String(question.id));
+          const option = question.options?.find((row) => String(row.value) === String(answer?.value));
+          const label = option?.label || (question.answerType === 'yes_no' && answer?.value
+            ? answer.value.charAt(0).toUpperCase() + answer.value.slice(1) : answer?.value);
+        %>
+          <li class="print-answer-item">
+            <div class="print-question"><%= question.prompt || (snapshot === resp.questionsSnapshot ? question.id : 'Question ' + (index + 1)) %></div>
+            <% if (!answer) { %>
+              <div class="print-answer text-muted">No answer recorded</div>
+            <% } else if (question.answerType === 'rating_10') { %>
+              <div class="print-answer"><%= answer.mark ?? answer.value %> / 10</div>
+            <% } else { %>
+              <div class="print-answer"><%= label || '—' %></div>
+            <% } %>
+            <% if (answer?.comment) { %>
+              <div class="print-comment"><strong>Comment:</strong> <%= answer.comment %></div>
+            <% } %>
+          </li>
+        <% }); %>
+      </ol>
+    <% } else { %>
+      <p class="text-muted">No answers recorded.</p>
+    <% } %>
+  </section>
+
+  <% if (resp.lowRatingFeedback) { %>
+    <section class="print-block">
+      <h3 class="print-subtitle">Additional feedback</h3>
+      <p class="print-feedback"><%= resp.lowRatingFeedback %></p>
+    </section>
+  <% } %>
+
+  <section class="print-block">
+    <h3 class="print-subtitle">SWAG selection</h3>
+    <% if (swag) { %>
+      <div class="print-swag-row">
+        <% if (image) { %>
+          <img src="<%= image %>" alt="" class="print-swag-image" loading="lazy">
+        <% } %>
+        <div>
+          <div class="print-swag-name"><%= swag.itemName || swag.itemId %></div>
+          <% if (swag.sizeName) { %><div class="print-meta">Size: <%= swag.sizeName %></div><% } %>
+          <% if (swag.colorName) { %><div class="print-meta">Color: <%= swag.colorName %></div><% } %>
+          <% if (selectedLabel) { %><div class="print-meta">Selected: <%= selectedLabel %></div><% } %>
+        </div>
+      </div>
+    <% } else { %>
+      <p class="text-muted"><% if (offer?.status === 'skipped') { %>SWAG was skipped.<% } else { %>No SWAG selection recorded.<% } %></p>
+    <% } %>
+  </section>
+
+  <% if (address) { %>
+    <section class="print-block">
+      <h3 class="print-subtitle">Delivery address</h3>
+      <address class="print-address">
+        <div><%= address.line1 %></div>
+        <% if (address.line2) { %><div><%= address.line2 %></div><% } %>
+        <div><%= [address.city, address.province, address.postalCode].filter(Boolean).join(', ') %></div>
+        <div><%= address.country %></div>
+      </address>
+    </section>
+  <% } %>
+<% } %>

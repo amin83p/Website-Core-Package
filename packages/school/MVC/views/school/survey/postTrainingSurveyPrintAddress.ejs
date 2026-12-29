@@ -1,0 +1,81 @@
+<%
+  const ctx = printContext || {};
+  const survey = ctx.survey || {};
+  const resp = ctx.displayStudentResponse || {};
+  const address = resp.swagOffer?.deliveryAddress || {};
+  const studentName = survey.studentNameSnapshot || survey.studentId || 'Student';
+%>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><%= title || 'Delivery address' %></title>
+  <style>
+    @page { margin: 15mm; size: A4 portrait; }
+  </style>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      font-family: "Segoe UI", Arial, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      color: #172033;
+    }
+    .screen-actions { margin-bottom: 20px; }
+    .screen-actions button {
+      padding: 8px 14px;
+      font-size: 14px;
+      cursor: pointer;
+      border: 1px solid #94a3b8;
+      border-radius: 6px;
+      background: #f8fafc;
+    }
+    .mail-label {
+      max-width: 380px;
+      padding: 20px 24px;
+      border: 2px solid #172033;
+      border-radius: 4px;
+    }
+    .mail-recipient {
+      font-size: 18px;
+      font-weight: 700;
+      margin-bottom: 12px;
+    }
+    .mail-address {
+      font-style: normal;
+      font-size: 16px;
+      line-height: 1.55;
+    }
+    .mail-footer {
+      margin-top: 16px;
+      padding-top: 12px;
+      border-top: 1px dashed #94a3b8;
+      font-size: 11px;
+      color: #64748b;
+      font-family: ui-monospace, monospace;
+    }
+    @media print {
+      .screen-actions { display: none !important; }
+      body { padding: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="screen-actions">
+    <button type="button" onclick="window.print()">Print address</button>
+  </div>
+  <div class="mail-label">
+    <div class="mail-recipient"><%= studentName %></div>
+    <address class="mail-address">
+      <div><%= address.line1 %></div>
+      <% if (address.line2) { %><div><%= address.line2 %></div><% } %>
+      <div><%= [address.city, address.province, address.postalCode].filter(Boolean).join(', ') %></div>
+      <div><%= address.country %></div>
+    </address>
+    <p class="mail-footer">Post training survey <%= survey.id %> · <%= survey.studentId %></p>
+  </div>
+</body>
+</html>

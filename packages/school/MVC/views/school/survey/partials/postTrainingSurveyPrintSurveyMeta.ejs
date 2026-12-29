@@ -1,0 +1,59 @@
+<% const ctx = typeof printContext !== 'undefined' ? printContext : {}; %>
+<% const survey = ctx.survey || {}; %>
+<% const enrollments = Array.isArray(ctx.includedEnrollments) ? ctx.includedEnrollments : []; %>
+<% const swagItems = Array.isArray(ctx.assignedSwagItems) ? ctx.assignedSwagItems : []; %>
+<section class="print-block print-survey-meta">
+  <div class="print-meta-grid">
+    <div><strong>Assignee:</strong> <%= ctx.assigneeName || '—' %></div>
+  </div>
+  <h3 class="print-subtitle">Staff notes</h3>
+  <% if (ctx.surveyNotes) { %>
+    <p class="print-notes"><%= ctx.surveyNotes %></p>
+  <% } else { %>
+    <p class="text-muted">No notes recorded.</p>
+  <% } %>
+</section>
+
+<section class="print-block">
+  <h3 class="print-subtitle">Marked classes</h3>
+  <% if (enrollments.length) { %>
+    <table class="print-table">
+      <thead>
+        <tr>
+          <th>Class</th>
+          <th>Program</th>
+          <th>Teacher</th>
+          <th>Term</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% enrollments.forEach((row) => { %>
+          <tr>
+            <td><%= row.classTitle %></td>
+            <td><%= row.programLabel %></td>
+            <td><%= row.teacherName %></td>
+            <td><%= row.termLabel %></td>
+          </tr>
+        <% }); %>
+      </tbody>
+    </table>
+  <% } else { %>
+    <p class="text-muted">No classes marked on this survey.</p>
+  <% } %>
+</section>
+
+<section class="print-block">
+  <h3 class="print-subtitle">SWAG items assigned to student</h3>
+  <% if (survey.offerSwagAfterCompletion === false) { %>
+    <p class="text-muted">SWAG was not offered for this survey.</p>
+  <% } else if (swagItems.length) { %>
+    <p class="print-swag-inline">
+      <% swagItems.forEach((item, index) => { %>
+        <% if (index > 0) { %>, <% } %>
+        <%= item.name %><% if (item.selected) { %> <span class="print-swag-selected-tag">(selected)</span><% } %>
+      <% }); %>
+    </p>
+  <% } else { %>
+    <p class="text-muted">No SWAG items were assigned on this survey.</p>
+  <% } %>
+</section>

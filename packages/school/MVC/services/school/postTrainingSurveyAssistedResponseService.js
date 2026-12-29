@@ -24,6 +24,13 @@ function text(value) {
   return String(value == null ? '' : value).trim();
 }
 
+function isFulfillmentLocked(surveyOrStatus) {
+  const status = typeof surveyOrStatus === 'object'
+    ? text(surveyOrStatus?.status).toLowerCase()
+    : text(surveyOrStatus).toLowerCase();
+  return postTrainingSurveyService.isSurveyFulfillmentLocked(status);
+}
+
 function normalizeMode(value) {
   const token = text(value).toLowerCase();
   return token === MODES.ADMIN_EDIT ? MODES.ADMIN_EDIT : MODES.COLLECT;
@@ -71,14 +78,14 @@ function swagStepOverallMark(survey) {
 function hasPendingPublicInviteSwag(survey) {
   const draft = publicInviteDraftRow(survey);
   const status = text(survey?.status).toLowerCase();
-  if (['closed', 'completed'].includes(status)) return false;
+  if (isFulfillmentLocked(status) || status === 'completed') return false;
   return Boolean(draft?.pendingResponse && (draft.swagItemIds || []).length);
 }
 
 function canAccessAssistedSwagOffer(survey) {
   if (survey?.offerSwagAfterCompletion === false) return false;
   const status = text(survey?.status).toLowerCase();
-  if (status === 'closed') return false;
+  if (isFulfillmentLocked(status)) return false;
   if (hasPendingPublicInviteSwag(survey)) return true;
   const offer = survey.studentResponse?.swagOffer;
   if (!offer) return false;
@@ -195,8 +202,8 @@ function resolveAssistedSwagDraft(survey) {
 async function assertAssistedAccess(reqUser, survey, mode, ipAddress = '') {
   const surveyMode = normalizeMode(mode);
   const status = text(survey?.status).toLowerCase();
-  if (status === 'closed') {
-    const error = new Error('This survey is closed and cannot be updated.');
+  if (isFulfillmentLocked(survey)) {
+    const error = new Error('This survey is locked and cannot be updated.');
     error.statusCode = 403;
     throw error;
   }
@@ -225,7 +232,7 @@ async function getAssistedResponseContext(surveyId, orgId, reqUser, options = {}
   const focusQuestions = options.focusQuestions === true;
   const survey = await postTrainingSurveyService.getSurveyById(surveyId, orgId, reqUser, { ipAddress: options.ipAddress });
   const status = text(survey.status).toLowerCase();
-  const expired = status === 'closed';
+  const expired = isFulfillmentLocked(status);
   const pendingSwag = hasPendingAssistedSwag(survey);
   const completed = status === 'completed' && !pendingSwag;
   if (!completed || mode === MODES.ADMIN_EDIT) {
@@ -346,7 +353,7 @@ async function saveAssistedProgress(surveyId, orgId, reqUser, body = {}, options
   const total = (questionnaire.questions || []).length;
   const savedAt = new Date().toISOString();
   await responseRepository.updateResponse(survey.id, orgId, (current) => {
-    if (text(current.status).toLowerCase() === 'closed') return null;
+    if (isFulfillmentLocked(current)) return null;
     if (text(current.status).toLowerCase() === 'completed' && current.studentResponse?.submittedAt) return null;
     const status = ['new', 'read'].includes(text(current.status).toLowerCase())
       ? 'in_progress'
@@ -427,7 +434,7 @@ async function completeAssistedResponse(surveyId, orgId, reqUser, body = {}, opt
   const completionSource = mode === MODES.ADMIN_EDIT ? 'admin_edit' : 'staff_assisted';
   const saved = await responseRepository.updateResponse(survey.id, orgId, (current) => {
     const currentStatus = text(current.status).toLowerCase();
-    if (text(current.status).toLowerCase() === 'closed') return null;
+    if (isFulfillmentLocked(current)) return null;
     if (mode === MODES.COLLECT && (currentStatus === 'completed' || current.studentResponse?.submittedAt)) {
       return null;
     }

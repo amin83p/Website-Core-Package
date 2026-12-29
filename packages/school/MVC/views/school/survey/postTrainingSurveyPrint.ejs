@@ -1,0 +1,165 @@
+<%
+  const ctx = printContext || {};
+  const survey = ctx.survey || {};
+  const studentName = survey.studentNameSnapshot || survey.studentId || 'Student';
+  const logoUrl = String(ctx.logoUrl || '').trim();
+%>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><%= title || 'Post Training Survey' %></title>
+  <style>
+    @page { margin: 10mm; size: A4 portrait; }
+  </style>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      padding: 12px;
+      font-family: "Segoe UI", Arial, sans-serif;
+      font-size: 12px;
+      line-height: 1.4;
+      color: #172033;
+    }
+    .print-sheet { max-width: 100%; }
+    .screen-actions { margin-bottom: 12px; }
+    .screen-actions button {
+      padding: 8px 14px;
+      font-size: 14px;
+      cursor: pointer;
+      border: 1px solid #94a3b8;
+      border-radius: 6px;
+      background: #f8fafc;
+    }
+    .print-top {
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+      border-bottom: 2px solid #174ea6;
+      padding-bottom: 10px;
+      margin-bottom: 12px;
+    }
+    .print-logo-wrap { flex: 0 0 auto; }
+    .print-logo {
+      display: block;
+      width: auto;
+      height: 50px;
+      max-width: 180px;
+      object-fit: contain;
+      object-position: left top;
+    }
+    .print-top-copy { flex: 1 1 auto; min-width: 0; }
+    .print-top-copy h1 {
+      margin: 0 0 6px;
+      font-size: 18px;
+      font-weight: 700;
+    }
+    .print-header-meta {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 3px 14px;
+      font-size: 11px;
+      color: #475569;
+    }
+    .print-block {
+      margin-bottom: 12px;
+      page-break-inside: avoid;
+    }
+    .print-block-title { font-size: 15px; margin: 0 0 6px; font-weight: 700; }
+    .print-subtitle {
+      font-size: 13px;
+      margin: 0 0 6px;
+      color: #1e3a5f;
+      font-weight: 600;
+    }
+    .print-meta { margin: 0 0 3px; font-size: 11px; }
+    .print-meta-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 3px 14px;
+      margin-bottom: 8px;
+      font-size: 12px;
+    }
+    .print-notes { white-space: pre-wrap; margin: 0; font-size: 12px; }
+    .print-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11px;
+    }
+    .print-table th,
+    .print-table td {
+      border: 1px solid #cbd5e1;
+      padding: 4px 6px;
+      text-align: left;
+      vertical-align: top;
+    }
+    .print-table th {
+      background: #f1f5f9;
+      font-weight: 600;
+    }
+    .print-swag-inline { margin: 0; font-size: 12px; line-height: 1.45; }
+    .print-swag-selected-tag {
+      font-size: 10px;
+      font-weight: 600;
+      color: #6d28d9;
+    }
+    .print-answers { margin: 0; padding-left: 1.2rem; }
+    .print-answer-item { margin-bottom: 8px; }
+    .print-question { font-weight: 600; margin-bottom: 2px; }
+    .print-answer { white-space: pre-wrap; }
+    .print-comment { margin-top: 4px; font-size: 11px; color: #475569; white-space: pre-wrap; }
+    .print-feedback { white-space: pre-wrap; margin: 0; font-size: 12px; }
+    .print-swag-row { display: flex; gap: 10px; align-items: flex-start; }
+    .print-swag-image {
+      object-fit: contain;
+      border: 1px solid #e2e8f0;
+      border-radius: 4px;
+      width: 64px;
+      height: 64px;
+    }
+    .print-swag-name { font-weight: 700; font-size: 13px; }
+    .print-address { font-style: normal; line-height: 1.45; font-size: 12px; }
+    .text-muted { color: #64748b; }
+    @media print {
+      .screen-actions { display: none !important; }
+      body { padding: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="screen-actions">
+    <button type="button" onclick="window.print()">Print</button>
+  </div>
+  <article class="print-sheet">
+    <header class="print-top">
+      <% if (logoUrl) { %>
+        <div class="print-logo-wrap">
+          <img class="print-logo" src="<%= logoUrl %>" alt="Organization logo" onerror="this.style.display='none'">
+        </div>
+      <% } %>
+      <div class="print-top-copy">
+        <h1>Post Training Survey</h1>
+        <div class="print-header-meta">
+          <div><strong>Student:</strong> <%= studentName %></div>
+          <div><strong>Student ID:</strong> <%= survey.studentId || '—' %></div>
+          <div><strong>Survey ID:</strong> <%= survey.id || '—' %></div>
+          <div><strong>Status:</strong> <%= survey.statusLabel || survey.status || '—' %></div>
+          <% if (ctx.printedAtLabel) { %>
+            <div><strong>Printed:</strong> <%= ctx.printedAtLabel %></div>
+          <% } %>
+          <% if (ctx.printedByName) { %>
+            <div><strong>Printed by:</strong> <%= ctx.printedByName %></div>
+          <% } %>
+        </div>
+      </div>
+    </header>
+    <%- include('partials/postTrainingSurveyPrintSurveyMeta', { printContext: ctx }) %>
+    <%- include('partials/postTrainingSurveyPrintResponseBody', {
+      studentResponse: ctx.displayStudentResponse,
+      selectedSwagImage: ctx.selectedSwagImage
+    }) %>
+  </article>
+</body>
+</html>

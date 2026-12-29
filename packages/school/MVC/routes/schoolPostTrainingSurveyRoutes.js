@@ -217,6 +217,11 @@ router.post('/api/:id/mark-read',
   trackActionState(SURVEYS, OPERATIONS.READ, mutation),
   ctrl.markReadApi);
 
+router.post('/api/:id/mark-swag-sent',
+  requireAccess(SURVEYS, OPERATIONS.UPDATE),
+  trackActionState(SURVEYS, OPERATIONS.UPDATE, mutation),
+  ctrl.markSwagSentApi);
+
 router.get('/new',
   requireAccess(SURVEYS, OPERATIONS.CREATE),
   trackActionState(SURVEYS, OPERATIONS.CREATE, { requireToken: false, keepActive: true }),
@@ -231,6 +236,16 @@ router.get('/:id/assisted-response',
   requireAccess(SURVEYS, OPERATIONS.READ),
   trackActionState(SURVEYS, OPERATIONS.READ),
   ctrl.showAssistedResponse);
+
+router.get('/:id/print-address',
+  requireAccess(SURVEYS, OPERATIONS.READ),
+  trackActionState(SURVEYS, OPERATIONS.READ, { requireToken: false, keepActive: true }),
+  ctrl.printSurveyAddress);
+
+router.get('/:id/print',
+  requireAccess(SURVEYS, OPERATIONS.READ),
+  trackActionState(SURVEYS, OPERATIONS.READ, { requireToken: false, keepActive: true }),
+  ctrl.printSurvey);
 
 router.get('/:id',
   requireAccess(SURVEYS, OPERATIONS.READ),

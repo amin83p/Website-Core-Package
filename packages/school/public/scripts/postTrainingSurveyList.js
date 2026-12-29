@@ -89,6 +89,24 @@
     });
   }
 
+  function bindSwagSentActions() {
+    document.querySelectorAll('.pts-list-action-swag-sent').forEach((el) => {
+      el.addEventListener('click', async (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const composer = getComposer();
+        if (!composer || typeof composer.markSwagSentById !== 'function') return;
+        const surveyId = el.getAttribute('data-survey-id');
+        el.disabled = true;
+        try {
+          await composer.markSwagSentById(surveyId);
+        } catch (_) {
+          el.disabled = false;
+        }
+      });
+    });
+  }
+
   function bindDeleteActions() {
     document.querySelectorAll('.pts-list-action-delete').forEach((el) => {
       el.addEventListener('click', async (event) => {
@@ -113,6 +131,7 @@
     bindMarkReadActions();
     bindDeleteActions();
     bindTimelineActions();
+    bindSwagSentActions();
     bindRowStudentNavigation();
   });
 })();

@@ -89,9 +89,36 @@ function listSwagImages(row) {
   return url ? [{ url, mimeType: '' }] : [];
 }
 
+function isSurveyFulfillmentLocked(status) {
+  const token = normalizeText(status).toLowerCase();
+  return token === 'closed' || token === 'swag_sent';
+}
+
+function hasDeliveryAddressLine(row) {
+  const addr = row?.studentResponse?.swagOffer?.deliveryAddress;
+  return Boolean(normalizeText(addr?.line1));
+}
+
+function resolveSurveyFulfillmentCapabilities(row, updateAccess = null, reqUser = null) {
+  const rawStatus = normalizeText(row?.status).toLowerCase();
+  const submitted = Boolean(row?.studentResponse?.submittedAt);
+  const canPrintSurvey = submitted;
+  const canPrintAddress = submitted
+    && (rawStatus === 'completed' || rawStatus === 'swag_sent')
+    && hasDeliveryAddressLine(row);
+  const actorPersonId = getActorPersonId(reqUser);
+  const isAssignee = postTrainingSurveyUpdateAccessService.isActiveAssignee(row, actorPersonId);
+  const canStaffFulfillment = updateAccess?.canManageSurveySwagDelivery === true
+    || (updateAccess?.canAddSurveyUpdate === true && isAssignee);
+  const canMarkSwagSent = rawStatus === 'completed'
+    && !hasPendingSwagCompletion(row)
+    && canStaffFulfillment;
+  return { canPrintSurvey, canPrintAddress, canMarkSwagSent };
+}
+
 function hasPendingSwagCompletion(survey) {
   if (!survey || typeof survey !== 'object') return false;
-  if (normalizeText(survey.status).toLowerCase() === 'closed') return false;
+  if (isSurveyFulfillmentLocked(survey.status)) return false;
   const invite = survey.publicInviteDraft;
   if (invite && typeof invite === 'object') {
     const swagIds = Array.isArray(invite.swagItemIds) ? invite.swagItemIds : [];
@@ -116,6 +143,7 @@ function statusLabel(status) {
   if (token === 'in_progress') return 'In Progress';
   if (token === 'completed') return 'Completed';
   if (token === 'closed') return 'Closed';
+  if (token === 'swag_sent') return 'SWAG Sent';
   if (token === 'read') return 'Read (legacy)';
   return 'New';
 }
@@ -133,6 +161,9 @@ function statusPresentation(status) {
   }
   if (token === 'closed') {
     return { chipClass: 'pts-status-chip--closed', iconClass: 'bi-x-octagon-fill' };
+  }
+  if (token === 'swag_sent') {
+    return { chipClass: 'pts-status-chip--swag-sent', iconClass: 'bi-box-seam-fill' };
   }
   if (token === 'read') {
     return { chipClass: 'pts-status-chip--read', iconClass: 'bi-check-circle-fill' };
@@ -209,7 +240,7 @@ function resolveSurveyListCapabilities(row, reqUser, readAll = false) {
   const status = effectiveSurveyStatus(row);
   const editable = POST_TRAINING_SURVEY_EDITABLE_STATUSES.includes(status);
   const canManage = readAll || isParticipant;
-  const terminalView = ['read', 'completed', 'closed'].includes(status);
+  const terminalView = ['read', 'completed', 'closed', 'swag_sent'].includes(status);
   const canOpenSurvey = canManage && (editable || terminalView);
   return {
     canView,
@@ -285,7 +316,8 @@ function decorateListRow(row, capabilities = null, reqUser = null, updateAccess 
     canEditSurveyUpdateTimestamp: updateAccess?.canEditSurveyUpdateTimestamp === true,
     canManageSurveyUpdateReasons: updateAccess?.canManageSurveyUpdateReasons === true,
     canManageSurveySwagDelivery: updateAccess?.canManageSurveySwagDelivery === true,
-    canAdminEditCompletedSurvey: updateAccess?.canAdminEditCompletedSurvey === true
+    canAdminEditCompletedSurvey: updateAccess?.canAdminEditCompletedSurvey === true,
+    ...resolveSurveyFulfillmentCapabilities(row, updateAccess, reqUser)
   };
 }
 
@@ -831,7 +863,7 @@ function parseRecordedAtIso(body, canEditTimestamp) {
   return new Date(ms).toISOString();
 }
 
-const EMAIL_UPDATE_BLOCKED_STATUSES = new Set(['read', 'completed', 'closed']);
+const EMAIL_UPDATE_BLOCKED_STATUSES = new Set(['read', 'completed', 'closed', 'swag_sent']);
 
 async function addSurveyUpdate(surveyId, orgId, reqUser, body, ipAddress) {
   const current = await getSurveyById(surveyId, orgId, reqUser, { ipAddress });
@@ -893,6 +925,120 @@ async function addSurveyUpdate(surveyId, orgId, reqUser, body, ipAddress) {
   return getSurveyForEdit(surveyId, orgId, reqUser, ipAddress);
 }
 
+async function markSurveyAsSwagSent(surveyId, orgId, reqUser, ipAddress) {
+  const row = await getSurveyById(surveyId, orgId, reqUser, { ipAddress });
+  const status = normalizeText(row.status).toLowerCase();
+  if (status !== 'completed') {
+    throw new Error('Only completed surveys can be marked as SWAG Sent.');
+  }
+  if (hasPendingSwagCompletion(row)) {
+    throw new Error('Complete the SWAG selection before marking SWAG as sent.');
+  }
+  const updateAccess = await postTrainingSurveyUpdateAccessService.evaluateSurveyUpdateAccess(
+    reqUser,
+    row,
+    ipAddress
+  );
+  const fulfillment = resolveSurveyFulfillmentCapabilities(row, updateAccess, reqUser);
+  if (!fulfillment.canMarkSwagSent) {
+    const error = new Error('<b>Access denied</b><br>You cannot mark this survey as SWAG Sent.');
+    error.statusCode = 403;
+    throw error;
+  }
+  const userId = String(reqUser?.id || 'SYSTEM');
+  const actorPersonId = getActorPersonId(reqUser);
+  const now = new Date().toISOString();
+  const statusEntry = postTrainingSurveyActivityService.buildStatusChangedActivityEntry(
+    row.status,
+    'swag_sent',
+    reqUser,
+    now
+  );
+  const activityLog = postTrainingSurveyActivityService.appendActivityLog(row.activityLog, statusEntry);
+  await schoolDataService.updateData('postTrainingSurveys', surveyId, {
+    status: 'swag_sent',
+    swagSentAt: now,
+    swagSentByPersonId: actorPersonId || row.swagSentByPersonId || '',
+    activityLog,
+    audit: { ...row.audit, lastUpdateUser: userId }
+  }, reqUser);
+  const tokenRepository = require('../../repositories/school/postTrainingSurveyAccessTokenRepository');
+  await tokenRepository.revokeActiveInvitationsForSurvey(orgId, surveyId);
+  return getSurveyForEdit(surveyId, orgId, reqUser, ipAddress);
+}
+
+async function buildSurveyPrintContext(surveyId, orgId, reqUser, ipAddress, { mode = 'survey' } = {}) {
+  const survey = await getSurveyForEdit(surveyId, orgId, reqUser, ipAddress);
+  if (mode === 'address') {
+    if (!survey.canPrintAddress) {
+      const error = new Error('A completed survey with a delivery address is required to print the address.');
+      error.statusCode = 403;
+      throw error;
+    }
+  } else if (!survey.canPrintSurvey) {
+    const error = new Error('This survey has no submitted student response to print.');
+    error.statusCode = 403;
+    throw error;
+  }
+  const postTrainingSurveyAssistedResponseService = require('./postTrainingSurveyAssistedResponseService');
+  const postTrainingSurveySwagDeliveryService = require('./postTrainingSurveySwagDeliveryService');
+  const displayStudentResponse = await postTrainingSurveyAssistedResponseService.buildStaffDisplayStudentResponse(survey);
+  const surveyForSwagImage = displayStudentResponse
+    ? { ...survey, studentResponse: displayStudentResponse }
+    : survey;
+  const selectedSwagImage = await postTrainingSurveySwagDeliveryService.getSelectedSwagImage(
+    surveyForSwagImage,
+    reqUser
+  );
+  const appBrandingService = requireCoreModule('MVC/services/appBrandingService');
+  const logoUrl = normalizeText(appBrandingService.getBrand()?.logoUrl);
+  const includedEnrollments = (Array.isArray(survey.enrollments) ? survey.enrollments : [])
+    .filter((row) => row?.included !== false)
+    .map((row) => ({
+      classTitle: normalizeText(row.classTitle) || normalizeText(row.classId) || '—',
+      programLabel: normalizeText(row.programLabel) || normalizeText(row.programId) || '—',
+      teacherName: normalizeText(row.teacherName) || '—',
+      termLabel: normalizeText(row.termLabel) || '—'
+    }));
+  const eligibleSwagIds = survey.offerSwagAfterCompletion === false
+    ? []
+    : (Array.isArray(survey.eligibleSwagIds) ? survey.eligibleSwagIds : [])
+      .map((id) => String(id || '').trim())
+      .filter(Boolean);
+  let assignedSwagItems = [];
+  if (eligibleSwagIds.length) {
+    const swagRows = await schoolDataService.fetchAllData('swag', {}, reqUser);
+    const byId = new Map(
+      (Array.isArray(swagRows) ? swagRows : [])
+        .filter((row) => idsEqual(row?.orgId, orgId))
+        .map((row) => [String(row.id || ''), normalizeText(row.name) || String(row.id || '')])
+    );
+    const selectedId = normalizeText(displayStudentResponse?.swagOffer?.selection?.itemId);
+    assignedSwagItems = eligibleSwagIds.map((id) => ({
+      id,
+      name: byId.get(id) || id,
+      selected: selectedId && idsEqual(selectedId, id)
+    }));
+  }
+  const printedByName = await resolvePersonDisplayName(
+    reqUser,
+    getActorPersonId(reqUser),
+    schoolPersonAccessService.formatPersonName(reqUser?.person, reqUser?.name || 'Staff')
+  );
+  return {
+    survey,
+    displayStudentResponse,
+    selectedSwagImage,
+    logoUrl,
+    assigneeName: normalizeText(survey.assigneeNameSnapshot) || '—',
+    surveyNotes: normalizeText(survey.notes),
+    includedEnrollments,
+    assignedSwagItems,
+    printedAtLabel: formatSurveyCreatedDateTimeLabel(new Date().toISOString(), reqUser),
+    printedByName
+  };
+}
+
 async function recordEmailOutreachFromPlatform(surveyId, orgId, reqUser, { notes, ipAddress } = {}) {
   const survey = await getSurveyById(surveyId, orgId, reqUser, { ipAddress });
   await postTrainingSurveyUpdateAccessService.assertCanAddSurveyUpdate(reqUser, survey, ipAddress);
@@ -902,7 +1048,9 @@ async function recordEmailOutreachFromPlatform(surveyId, orgId, reqUser, { notes
     notes: normalizeText(notes).slice(0, 4000) || 'Survey email queued from the platform.'
   }, reqUser);
   return responseRepository.updateResponse(surveyId, orgId, (current) => {
-    if (['completed', 'closed'].includes(current.status)) return null;
+    if (isSurveyFulfillmentLocked(current.status) || normalizeText(current.status).toLowerCase() === 'completed') {
+      return null;
+    }
     return {
       status: 'in_progress',
       activityLog: postTrainingSurveyActivityService.appendActivityLog(current.activityLog, entry),
@@ -932,6 +1080,10 @@ module.exports = {
   firstSwagImageUrl,
   listSwagImages,
   markSurveyAsRead,
+  markSurveyAsSwagSent,
+  buildSurveyPrintContext,
+  isSurveyFulfillmentLocked,
+  resolveSurveyFulfillmentCapabilities,
   getSurveyActivityTimeline,
   addSurveyUpdate,
   recordEmailOutreachFromPlatform,

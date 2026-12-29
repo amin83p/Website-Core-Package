@@ -4,6 +4,7 @@
   const API_BASE = '/school/post-training-surveys/api';
   const HUB_SEARCH = '/school/student-management/api/students/search';
   const EDITABLE_STATUSES = new Set(['draft', 'new', 'in_progress']);
+  const SWAG_SENT_CONFIRM_MESSAGE = 'Mark this survey as SWAG Sent? The survey will be locked: staff cannot edit fields, add updates, or change the student response, and outstanding student links will stop working. This cannot be undone from the survey form.';
 
   const CHANNEL_LABELS = {
     email: 'Email',
@@ -23,7 +24,8 @@
     in_progress: { itemClass: 'pts-hub-item--progress', chipClass: 'pts-status-chip--progress', icon: 'bi-hourglass-split' },
     read: { itemClass: 'pts-hub-item--read', chipClass: 'pts-status-chip--read', icon: 'bi-check-circle-fill' },
     completed: { itemClass: 'pts-hub-item--completed', chipClass: 'pts-status-chip--completed', icon: 'bi-check-circle-fill' },
-    closed: { itemClass: 'pts-hub-item--closed', chipClass: 'pts-status-chip--closed', icon: 'bi-x-octagon-fill' }
+    closed: { itemClass: 'pts-hub-item--closed', chipClass: 'pts-status-chip--closed', icon: 'bi-x-octagon-fill' },
+    swag_sent: { itemClass: 'pts-hub-item--swag-sent', chipClass: 'pts-status-chip--swag-sent', icon: 'bi-box-seam-fill' }
   };
 
   let state = {
@@ -49,6 +51,9 @@
     notesByOutcome: { in_progress: [], completed: [], closed: [] },
     canManageSurveyUpdateReasons: false,
     canAdminEditCompletedSurvey: false,
+    canPrintSurvey: false,
+    canPrintAddress: false,
+    canMarkSwagSent: false,
     actionStateId: '',
     assigneeHistory: [],
     assigneeName: ''
@@ -509,6 +514,7 @@
     if (markClosedBtn) {
       markClosedBtn.classList.toggle('d-none', !canMarkSurveyClosed());
     }
+    syncPrintAndSwagActionButtons();
     document.querySelectorAll('.pts-survey-page-timeline-btn').forEach((btn) => {
       const showTimeline = state.canAddSurveyUpdate === true && Boolean(state.surveyId);
       btn.classList.toggle('d-none', !showTimeline);
@@ -550,7 +556,30 @@
     if (token === 'read') return 'Read (legacy)';
     if (token === 'completed') return 'Completed';
     if (token === 'closed') return 'Closed';
+    if (token === 'swag_sent') return 'SWAG Sent';
     return 'New';
+  }
+
+  function surveyPrintBaseUrl() {
+    const id = String(state.surveyId || '').trim();
+    return id ? '/school/post-training-surveys/' + encodeURIComponent(id) : '';
+  }
+
+  function syncPrintAndSwagActionButtons() {
+    const base = surveyPrintBaseUrl();
+    document.querySelectorAll('#ptsPrintSurvey').forEach((el) => {
+      const show = state.canPrintSurvey === true && Boolean(base);
+      el.classList.toggle('d-none', !show);
+      if (show) el.setAttribute('href', base + '/print');
+    });
+    document.querySelectorAll('#ptsPrintAddress').forEach((el) => {
+      const show = state.canPrintAddress === true && Boolean(base);
+      el.classList.toggle('d-none', !show);
+      if (show) el.setAttribute('href', base + '/print-address');
+    });
+    document.querySelectorAll('#ptsMarkSwagSent').forEach((el) => {
+      el.classList.toggle('d-none', state.canMarkSwagSent !== true);
+    });
   }
 
   function renderEnrollments() {
@@ -928,8 +957,47 @@
     state.canAddSurveyUpdate = survey?.canAddSurveyUpdate === true;
     state.canEditSurveyUpdateTimestamp = survey?.canEditSurveyUpdateTimestamp === true;
     state.canAdminEditCompletedSurvey = survey?.canAdminEditCompletedSurvey === true;
+    state.canPrintSurvey = survey?.canPrintSurvey === true;
+    state.canPrintAddress = survey?.canPrintAddress === true;
+    state.canMarkSwagSent = survey?.canMarkSwagSent === true;
     state.assigneeHistory = Array.isArray(survey?.assigneeHistory) ? survey.assigneeHistory.slice() : [];
     state.assigneeName = String(survey?.assigneeNameSnapshot || '');
+  }
+
+  async function markSwagSentById(surveyId, options) {
+    options = options || {};
+    const id = String(surveyId || state.surveyId || '').trim();
+    if (!id) return;
+    if (messageModalReady()) {
+      const answer = await global.showMessageModal({
+        title: 'SWAG Sent',
+        icon: 'warning',
+        message: SWAG_SENT_CONFIRM_MESSAGE,
+        buttons: [{ text: 'Cancel', class: 'btn-secondary' }, { text: 'SWAG Sent', class: 'btn-primary' }]
+      });
+      if (answer !== 'SWAG Sent') return;
+    }
+    const loadingToken = beginSurveyOperation('Update', 'Marking SWAG as sent…');
+    try {
+      const data = await fetchJson(API_BASE + '/' + encodeURIComponent(id) + '/mark-swag-sent', { method: 'POST' });
+      if (options.reload !== false) {
+        global.location.reload();
+        return data.survey;
+      }
+      if (data.survey) {
+        applySurveyToState(data.survey);
+        updateComposerChrome();
+      }
+      await showMessageModalAlert('Survey marked as SWAG Sent.', 'success');
+      return data.survey;
+    } finally {
+      endSurveyLoading(loadingToken);
+    }
+  }
+
+  async function markSwagSentFromPage() {
+    if (!state.surveyId || state.canMarkSwagSent !== true) return;
+    await markSwagSentById(state.surveyId);
   }
 
   async function markSurveyReadById(surveyId, options) {
@@ -1529,6 +1597,11 @@
     document.getElementById('ptsMarkSurveyClosed')?.addEventListener('click', () => {
       void markSurveyClosedFromPage();
     });
+    document.querySelectorAll('#ptsMarkSwagSent').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        void markSwagSentFromPage();
+      });
+    });
     document.getElementById('ptsComposerAddUpdate')?.addEventListener('click', () => {
       void openSurveyUpdateModalFromState();
     });
@@ -1638,6 +1711,7 @@
     handleSurveyButtonForStudent,
     deleteSurveyById,
     markSurveyReadById,
+    markSwagSentById,
     beginSurveyLoading,
     beginSurveyOperation,
     endSurveyLoading,
