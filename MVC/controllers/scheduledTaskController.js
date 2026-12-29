@@ -248,6 +248,9 @@ async function showOutboxList(req, res) {
   try {
     const query = buildListQuery(req, { sortBy: 'sendAt', sortDir: 'desc' });
     const schedulingTimezone = resolveSchedulingTimezone(req);
+    for (const key of ['senderMode__eq', 'providerProfileId__eq']) {
+      if (cleanText(req.query[key])) query[key] = cleanText(req.query[key]);
+    }
     const [rows, totalRows, outboxAccess, manageBtns] = await Promise.all([
       emailOutboxService.listEntries(query),
       emailOutboxService.countEntries({ ...query, page: undefined, limit: undefined }),

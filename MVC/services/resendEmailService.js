@@ -183,7 +183,7 @@ async function sendEmail({ to, subject, html, text, replyTo, from, meta, credent
       resendMessageId: String(body?.id || body?.message_id || '')
     });
 
-    await emailLedgerService.recordOutboundEmail({
+    if (credentials?.logDelivery !== false) await emailLedgerService.recordOutboundEmail({
       dateTime: createdAt,
       provider: 'resend',
       orgId: cleanText(sendMeta.orgId || sendMeta?.context?.orgId),

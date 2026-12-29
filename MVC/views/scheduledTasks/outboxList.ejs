@@ -24,6 +24,7 @@
   const hasOutboxFiltersApplied = Boolean(
     selectedStatusFilter
     || selectedOrgFilter
+    || stateFilters.senderMode__eq || stateFilters.providerProfileId__eq
     || selectedEventKeyFilter
   );
 %>
@@ -68,7 +69,19 @@
           <label class="form-label mb-1">Event Key</label>
           <input type="text" class="form-control size-md font-monospace" name="eventKey__eq" value="<%= selectedEventKeyFilter %>" placeholder="SCHOOL_UNCOMPLETED_SESSION_EMAIL">
         </div>
-        <div class="col-md-2 d-flex gap-2 justify-content-md-end">
+        <div class="col-md-3">
+          <label class="form-label mb-1" for="outboxMode">Sender mode</label>
+          <select id="outboxMode" class="form-select" name="senderMode__eq">
+            <option value="">All senders</option>
+            <option value="service" <%= stateFilters.senderMode__eq === 'service' ? 'selected' : '' %>>Service mailbox</option>
+            <option value="personal" <%= stateFilters.senderMode__eq === 'personal' ? 'selected' : '' %>>Personal mailbox</option>
+          </select>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label mb-1" for="outboxProfile">Assigned profile ID</label>
+          <input id="outboxProfile" class="form-control" name="providerProfileId__eq" value="<%= stateFilters.providerProfileId__eq || '' %>">
+        </div>
+        <div class="col-md-5 d-flex gap-2 justify-content-md-end">
           <a href="/scheduled-tasks/outbox" class="btn btn-outline-secondary btn-md">Reset</a>
           <button type="submit" class="btn btn-filled btn-primary btn-md">
             <i class="bi bi-funnel me-1"></i> Apply
@@ -140,7 +153,9 @@
                 aria-label="Select outbox email <%= row.id %>">
             </td>
           <% } %>
-          <td class="<%= showBulkActions ? '' : 'ps-4' %> small" data-column="to"><%= row.to %></td>
+          <td class="<%= showBulkActions ? '' : 'ps-4' %> small" data-column="to"><%= row.to %>
+            <div class="text-muted"><%= row.personalSend ? 'Personal' : 'Service' %> / <%= row.delivery?.sender || row.providerProfileId || 'Organization default' %></div>
+          </td>
           <td class="text-truncate" data-column="subject" style="max-width: 280px;" title="<%= row.subject || '' %>"><%= row.subject || '—' %></td>
           <td data-column="orgId"><%= row.orgId || '—' %></td>
           <td class="font-monospace small" data-column="eventKey"><%= row.eventKey || '—' %></td>

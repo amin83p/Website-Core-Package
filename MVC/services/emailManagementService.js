@@ -554,6 +554,7 @@ async function assertTemplateProviderSenderOrThrow({
   if (!profile) {
     throw new Error('Email provider profile is not available for this organization.');
   }
+  if (!senderTemplate) return;
   if (!Array.isArray(profile.verifiedDomains) || !profile.verifiedDomains.length) {
     throw new Error('Selected provider profile has no verified domains configured.');
   }

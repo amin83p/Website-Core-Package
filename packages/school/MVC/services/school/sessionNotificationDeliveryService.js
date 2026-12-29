@@ -1,7 +1,7 @@
 'use strict';
 
 const { requireCoreModule } = require('./schoolCoreModuleResolver');
-const resendEmailService = requireCoreModule('MVC/services/resendEmailService');
+const emailDelivery = requireCoreModule('MVC/services/emailDeliveryService');
 const emailDispatchService = requireCoreModule('MVC/services/emailDispatchService');
 const emailManagementService = requireCoreModule('MVC/services/emailManagementService');
 const emailOrgCapabilityService = requireCoreModule('MVC/services/emailOrgCapabilityService');
@@ -221,19 +221,10 @@ async function sendEmailNotification({
   } else {
     const credentials = await emailProviderProfileService.resolveProviderCredentials(
       orgId,
-      emailChannel.providerProfileId || ''
+      emailChannel.providerProfileId || '', { eventKey: 'SCHOOL_UNCOMPLETED_SESSION_EMAIL' }
     );
-    const sender = cleanText(resolved.payload.from) || cleanText(credentials.fromEmail) || undefined;
-    if (sender) {
-      emailProviderProfileService.validateSenderDomain(sender, credentials.verifiedDomains);
-    }
-    await resendEmailService.sendEmail({
+    await emailDelivery.sendService(credentials, {
       ...resolved.payload,
-      from: sender,
-      credentials: {
-        apiKey: credentials.apiKey,
-        from: credentials.fromEmail || sender
-      },
       meta: {
         orgId,
         eventKey: 'SCHOOL_UNCOMPLETED_SESSION_EMAIL',
@@ -336,19 +327,10 @@ async function sendDigestEmailNotification({
   }
   const credentials = await emailProviderProfileService.resolveProviderCredentials(
     orgId,
-    emailChannel.providerProfileId || ''
+    emailChannel.providerProfileId || '', { eventKey: 'SCHOOL_UNCOMPLETED_SESSION_EMAIL' }
   );
-  const sender = cleanText(resolved.payload.from) || cleanText(credentials.fromEmail) || undefined;
-  if (sender) {
-    emailProviderProfileService.validateSenderDomain(sender, credentials.verifiedDomains);
-  }
-  await resendEmailService.sendEmail({
+  await emailDelivery.sendService(credentials, {
     ...resolved.payload,
-    from: sender,
-    credentials: {
-      apiKey: credentials.apiKey,
-      from: credentials.fromEmail || sender
-    },
     meta: {
       orgId,
       purpose: 'uncompleted_session_digest_notification',

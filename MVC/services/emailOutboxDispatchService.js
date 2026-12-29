@@ -2,7 +2,7 @@
 
 const path = require('path');
 const emailDispatchService = require('./emailDispatchService');
-const resendEmailService = require('./resendEmailService');
+const emailDelivery = require('./emailDeliveryService');
 const emailProviderProfileService = require('./emailProviderProfileService');
 const emailOutboxService = require('./emailOutboxService');
 
@@ -38,47 +38,39 @@ async function sendOutboxRow(row = {}) {
   const injectedValues = row.injectedValues && typeof row.injectedValues === 'object' ? row.injectedValues : {};
 
   if (eventKey && templateId) {
-    await emailDispatchService.sendByEvent({
+    if (row.personalSend) throw new Error('Event mail requires a service sender.');
+    return emailDispatchService.sendByEvent({
       orgId,
       eventKey,
       to,
       injectedValues,
       templateId,
       providerProfileId,
-      meta: row.meta || {}
+      meta: { ...(row.meta || {}), outboxId: row.id }
     });
-    return;
   }
 
-  const credentials = await emailProviderProfileService.resolveProviderCredentials(orgId, providerProfileId);
-  const sender = cleanText(row.from) || cleanText(credentials.fromEmail) || undefined;
-  if (sender) {
-    emailProviderProfileService.validateSenderDomain(sender, credentials.verifiedDomains);
-  }
-  await resendEmailService.sendEmail({
+  const credentials = await emailProviderProfileService.resolveProviderCredentials(orgId, providerProfileId,
+    row.personalSend ? {} : { eventKey, meta: row.meta || {} });
+  return emailDelivery.sendQueued(row, credentials, {
     to: row.meta?.source === 'post_training_survey' && Array.isArray(row.meta.recipients) && row.meta.recipients.length
       ? row.meta.recipients
       : to,
     subject: cleanText(row.subject),
     text: cleanText(row.text),
     html: cleanText(row.html),
-    from: sender,
     replyTo: cleanText(row.replyTo) || undefined,
-    credentials: {
-      apiKey: credentials.apiKey,
-      from: credentials.fromEmail || sender
-    },
     meta: {
-      orgId,
-      eventKey: eventKey || 'EMAIL_OUTBOX',
-      purpose: 'scheduled_outbox_dispatch',
-      ...(row.meta || {})
+      ...(row.meta || {}),
+      outboxId: row.id, orgId, eventKey: eventKey || 'EMAIL_OUTBOX',
+      purpose: row.meta?.purpose || 'scheduled_outbox_dispatch'
     }
   });
 }
 
 const emailOutboxDispatchService = {
   async dispatchDue({ now = new Date(), orgId = '', logger = null } = {}) {
+    await require('./microsoftMailService').checkCertificates(logger);
     const batchLimit = parsePositiveInt(process.env.EMAIL_OUTBOX_DISPATCH_BATCH_SIZE, 50);
     const dueRows = await emailOutboxService.listDue(now, { limit: batchLimit, orgId });
     const metrics = { sent: 0, failed: 0, skipped: 0 };
@@ -90,7 +82,7 @@ const emailOutboxDispatchService = {
         continue;
       }
       try {
-        const claimed = await emailOutboxService.markSending(id, { expectedStatus: 'queued' });
+        const claimed = await emailOutboxService.markSending(id, { expectedStatus: 'queued', attemptCount: Number(row.attemptCount || 0) + 1 });
         if (!claimed) {
           metrics.skipped += 1;
           continue;
@@ -101,13 +93,18 @@ const emailOutboxDispatchService = {
           metrics.skipped += 1;
           continue;
         }
-        await sendOutboxRow(claimed);
-        const sentRow = await emailOutboxService.markSent(id);
+        const result = await sendOutboxRow(claimed);
+        const sentRow = await emailOutboxService.markSent(id, { delivery: result?.delivery });
         await syncSchoolPostTrainingSurveyStatus({ ...claimed, ...(sentRow || {}) }, 'sent');
         metrics.sent += 1;
         if (logger) logger.info(`Sent outbox email ${id} to ${cleanText(row.to)}`);
       } catch (error) {
-        const failedRow = await emailOutboxService.markFailed(id, error?.message || String(error));
+        if (error.retryAfterSeconds && Number(row.attemptCount || 0) < 4) {
+          await emailOutboxService.deferThrottled(id, error.retryAfterSeconds, error.delivery);
+          metrics.skipped += 1;
+          continue;
+        }
+        const failedRow = await emailOutboxService.markFailed(id, error?.message || String(error), { delivery: error.delivery });
         await syncSchoolPostTrainingSurveyStatus({ ...row, ...(failedRow || {}) }, 'failed', error?.message || String(error));
         metrics.failed += 1;
         if (logger) logger.error(`Failed outbox email ${id}: ${error?.message || error}`);

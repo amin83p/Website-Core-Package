@@ -6,7 +6,7 @@ const { encrypt, decrypt } = require('../utils/encyptors');
 const { idsEqual, toPublicId } = require('../utils/idAdapter');
 
 const DATA_PATH = path.join(__dirname, '../../data/emailProviderProfiles.json');
-const SUPPORTED_PROVIDERS = Object.freeze(['resend']);
+const SUPPORTED_PROVIDERS = Object.freeze(['resend', 'microsoft365']);
 
 if (!fsSync.existsSync(path.dirname(DATA_PATH))) {
   fsSync.mkdirSync(path.dirname(DATA_PATH), { recursive: true });
@@ -180,7 +180,11 @@ function normalizeProfileRecord(record = {}, existing = null, strict = false) {
   const incomingApiKey = cleanString(input.apiKey, { max: 8000, allowEmpty: true }) || '';
   let apiKeyEncrypted = cleanString(input.apiKeyEncrypted || base.apiKeyEncrypted, { max: 16000, allowEmpty: true }) || '';
   let apiKeyHint = cleanString(input.apiKeyHint || base.apiKeyHint, { max: 30, allowEmpty: true }) || '';
-  if (incomingApiKey) {
+  if (base.provider && provider !== base.provider) throw new Error('Create a separate profile to change providers.');
+  if (provider === 'microsoft365') {
+    apiKeyEncrypted = '';
+    apiKeyHint = '';
+  } else if (incomingApiKey) {
     apiKeyEncrypted = encrypt(incomingApiKey);
     apiKeyHint = buildKeyHint(incomingApiKey);
   }
@@ -191,7 +195,8 @@ function normalizeProfileRecord(record = {}, existing = null, strict = false) {
   if (strict) {
     if (!orgId) throw new Error('Organization is required.');
     if (!label) throw new Error('Profile label is required.');
-    if (!apiKeyEncrypted) throw new Error('API key is required.');
+    if (!defaultFromEmail) throw new Error('A default service email is required.');
+    if (provider === 'resend' && !apiKeyEncrypted) throw new Error('API key is required.');
   }
 
   return {
@@ -201,6 +206,9 @@ function normalizeProfileRecord(record = {}, existing = null, strict = false) {
     provider,
     label,
     defaultFromEmail,
+    mailSettings: input.mailSettings ?? base.mailSettings ?? null,
+    configurationHistory: input.configurationHistory ?? base.configurationHistory ?? [],
+    allowPersonal: provider === 'microsoft365' && (input.allowPersonal ?? base.allowPersonal) === true,
     verifiedDomains,
     isDefault,
     isActive,

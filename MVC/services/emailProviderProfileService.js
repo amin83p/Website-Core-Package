@@ -1,7 +1,8 @@
 const adminChekersService = require('./adminChekersService');
+const admin = require('./mailAdministrationService');
 const dataService = require('./dataService');
 const emailProviderProfileRepository = require('../repositories/emailProviderProfileRepository');
-const resendEmailService = require('./resendEmailService');
+const microsoftMail = require('./microsoftMailService');
 const { toPublicId, idsEqual } = require('../utils/idAdapter');
 const { resolveEmailManagementOrgContext } = require('../utils/emailTemplateOrgContext');
 
@@ -94,8 +95,29 @@ function buildProfileContextForSave(payload = {}, activeOrgId = '') {
     verifiedDomains: parseVerifiedDomainsInput(payload?.verifiedDomains),
     isActive: normalizeBoolean(payload?.isActive, true),
     isDefault: normalizeBoolean(payload?.isDefault, false),
+    allowPersonal: normalizeBoolean(payload.allowPersonal, false),
     apiKey: cleanString(payload?.apiKey, { max: 8000, allowEmpty: true }) || ''
   };
+}
+
+function validateProfile(profile) {
+  if (profile.isDefault && !profile.isActive) throw new Error('The organization default must be active.');
+  if (!/^[^\s<>,;@]+@[^\s<>,;@]+\.[^\s<>,;@]+$/.test(profile.defaultFromEmail)) {
+    throw new Error('Enter a default service email address.');
+  }
+  if (profile.provider === microsoftMail.GRAPH) {
+    const resolved = microsoftMail.resolveProfile(profile);
+    if (profile.isActive) {
+      const info = microsoftMail.describe(profile.orgId);
+      if (info.error) throw new Error(info.error);
+    }
+    profile.verifiedDomains = resolved.verifiedDomains;
+    profile.defaultFromEmail = resolved.fromEmail;
+    profile.allowPersonal = resolved.allowPersonal;
+    delete profile.apiKey;
+  } else {
+    validateSenderDomain(profile.defaultFromEmail, profile.verifiedDomains);
+  }
 }
 
 function validateSenderDomain(fromEmail = '', verifiedDomains = []) {
@@ -128,6 +150,8 @@ function mapProfileOptionRow(row = {}, source = 'org') {
   return {
     id: cleanString(row?.id, { max: 120, allowEmpty: true }) || '',
     label: cleanString(row?.label, { max: 220, allowEmpty: true }) || cleanString(row?.id, { max: 120, allowEmpty: true }) || '',
+    provider: row.provider || 'resend',
+    defaultFromEmail: row.defaultFromEmail || '',
     verifiedDomains: normalizeVerifiedDomainList(row?.verifiedDomains),
     isDefault: row?.isDefault === true,
     isActive: row?.isActive !== false,
@@ -149,7 +173,7 @@ async function listActiveProfilesByOrgId(orgId = '', options = {}) {
     },
     sort: { isDefault: -1, label: 1, id: 1 }
   });
-  return Array.isArray(rows) ? rows : [];
+  return Array.isArray(rows) ? rows.filter(row => idsEqual(row.orgId, activeOrgId) && row.isActive !== false) : [];
 }
 
 function parseSenderTemplateParts(senderTemplate = '') {
@@ -184,7 +208,7 @@ async function buildProviderOptionsForOrgId(activeOrgId = '') {
   let source = 'org';
   let rows = await listActiveProfilesByOrgId(orgToken);
   if (!rows.length && String(orgToken).toUpperCase() !== 'SYSTEM') {
-    rows = await listActiveProfilesByOrgId('SYSTEM');
+    rows = (await listActiveProfilesByOrgId('SYSTEM')).filter(row => row.provider !== microsoftMail.GRAPH);
     source = rows.length ? 'system' : 'org';
   }
   return {
@@ -194,10 +218,56 @@ async function buildProviderOptionsForOrgId(activeOrgId = '') {
   };
 }
 
+function templateSenders(options = [], events = []) {
+  const local = options.filter(row => row.source !== 'system');
+  const shared = options.filter(row => row.source === 'system');
+  const pairs = [['general', 'general'], ...events.map(row => [row.eventKey, admin.categoryFor(row.eventKey)])];
+  return Object.fromEntries(pairs.map(([key, category]) => {
+    const select = rows => rows.find(row => row.routes?.[category]) || rows.find(row => row.isDefault);
+    const fallback = select(local) || select(shared);
+    const address = row => {
+      const route = row?.routes?.[category];
+      return route && route !== 'default' ? route : row?.defaultFromEmail || '';
+    };
+    return [key, Object.fromEntries([['', address(fallback)], ...options.map(row => [row.id, address(row)])])];
+  }));
+}
+
+async function sharedProfiles(orgId, options = {}) {
+  if (!orgId || idsEqual(orgId, 'SYSTEM')) return [];
+  return (await listActiveProfilesByOrgId('SYSTEM', options)).filter(row => admin.sharedWith(row, orgId));
+}
+
+async function findProvider(orgId, category, options = {}) {
+  if (category) {
+    const local = await listActiveProfilesByOrgId(orgId, options);
+    const routed = local.find(row => row.mailSettings?.routes?.[category]);
+    if (routed) return routed;
+  }
+  const primary = await emailProviderProfileRepository.getDefaultProfile(orgId, options);
+  if (primary) return primary;
+  const shared = await sharedProfiles(orgId, options);
+  return shared.find(row => row.mailSettings?.routes?.[category]) || shared.find(row => row.isDefault);
+}
+
+async function ownedProfile(id, user) {
+  const profile = await dataService.getDataById('emailProviderProfiles', id, user);
+  return profile && idsEqual(profile.orgId, user.activeOrgId) ? profile : null;
+}
+
 const emailProviderProfileService = {
+  templateSenders,
   extractEmailDomain,
   getPlatformVerifiedDomains,
   validateSenderDomain,
+
+  async defaultSenderForAdmin(user) {
+    ensureOrgAdmin(user);
+    const orgId = toPublicId(user?.activeOrgId);
+    if (!orgId) return '';
+    const profile = await findProvider(orgId);
+    return profile?.defaultFromEmail || '';
+  },
 
   async listProfiles(query = {}, requestingUser = null) {
     ensureOrgAdmin(requestingUser);
@@ -205,20 +275,24 @@ const emailProviderProfileService = {
       page: Math.max(1, Number.parseInt(String(query?.page || '1'), 10) || 1),
       limit: Math.max(1, Number.parseInt(String(query?.limit || '20'), 10) || 20)
     };
-    return dataService.fetchDataPaged('emailProviderProfiles', query, requestingUser, { pagination });
+    const { mailOrgId, ...filters } = query;
+    return dataService.fetchDataPaged('emailProviderProfiles', { ...filters, orgId__eq: requestingUser.activeOrgId }, requestingUser, { pagination });
   },
 
   async getProfileById(id, requestingUser = null) {
     ensureOrgAdmin(requestingUser);
-    return dataService.getDataById('emailProviderProfiles', id, requestingUser);
+    return ownedProfile(id, requestingUser);
   },
 
   async createProfile(payload = {}, requestingUser = null) {
     ensureOrgAdmin(requestingUser);
+    if (!admin.isRoot(requestingUser)) admin.forbidden();
     const activeOrgId = await resolveEmailManagementOrgContext(requestingUser, { scopeLabel: 'email provider profiles' });
     const normalized = buildProfileContextForSave(payload, activeOrgId);
     if (!normalized.label) throw new Error('Profile label is required.');
-    if (!normalized.apiKey) throw new Error('API key is required.');
+    if (payload.mailSettings) await admin.configure(normalized, payload, requestingUser);
+    else validateProfile(normalized);
+    if (normalized.provider === 'resend' && !normalized.apiKey) throw new Error('API key is required.');
 
     const creator = buildCreator(requestingUser, activeOrgId);
     try {
@@ -237,14 +311,28 @@ const emailProviderProfileService = {
 
   async updateProfile(id, payload = {}, requestingUser = null) {
     ensureOrgAdmin(requestingUser);
-    const existing = await dataService.getDataById('emailProviderProfiles', id, requestingUser);
+    const existing = await ownedProfile(id, requestingUser);
     if (!existing) throw new Error('Email provider profile not found.');
 
+    if (!existing.mailSettings && !admin.isRoot(requestingUser)) admin.forbidden();
     const normalized = buildProfileContextForSave(
       { ...existing, ...(payload || {}) },
       existing.orgId
     );
     if (!normalized.label) throw new Error('Profile label is required.');
+    if (normalized.provider !== (existing.provider || 'resend')) throw new Error('Create a separate profile to change providers.');
+    // An operator must be able to retire a connection even after its
+    // certificate or mailbox allowlist has been removed from the host.
+    if (existing.mailSettings || payload.mailSettings) {
+      await admin.configure(normalized, payload, requestingUser, existing);
+    } else if (normalized.provider === microsoftMail.GRAPH && !normalized.isActive && !normalized.isDefault) {
+      normalized.defaultFromEmail = existing.defaultFromEmail;
+      normalized.verifiedDomains = existing.verifiedDomains;
+      normalized.allowPersonal = false;
+      delete normalized.apiKey;
+    } else {
+      validateProfile(normalized);
+    }
     if (!normalized.apiKey) delete normalized.apiKey;
 
     const creator = buildCreator(requestingUser, existing.orgId);
@@ -269,13 +357,23 @@ const emailProviderProfileService = {
 
   async deleteProfile(id, requestingUser = null) {
     ensureOrgAdmin(requestingUser);
-    return dataService.deleteData('emailProviderProfiles', id, requestingUser);
+    if (!admin.isRoot(requestingUser)) admin.forbidden();
+    if (!await ownedProfile(id, requestingUser)) throw new Error('Email provider profile not found.');
+    return dataService.deleteData('emailProviderProfiles', id, requestingUser, {
+      scope: { canViewAll: false, orgIds: [requestingUser.activeOrgId] }
+    });
   },
 
   async listProviderOptionsForTemplate(requestingUser = null) {
     ensureOrgAdmin(requestingUser);
     const activeOrgId = await resolveEmailManagementOrgContext(requestingUser, { scopeLabel: 'email provider profiles' });
-    return buildProviderOptionsForOrgId(activeOrgId);
+    const available = row => row.mailSettings?.allowAutomated !== false;
+    const local = (await listActiveProfilesByOrgId(activeOrgId)).filter(available);
+    const shared = (await sharedProfiles(activeOrgId)).filter(available);
+    const option = (row, source) => ({ ...mapProfileOptionRow(row, source), routes: row.mailSettings?.routes || {} });
+    return { orgId: activeOrgId, source: 'org', profiles: [
+      ...local.map(row => option(row, 'org')), ...shared.map(row => option(row, 'system'))
+    ] };
   },
 
   async resolveSelectableProviderProfile(profileId = '', activeOrgId = '', options = {}) {
@@ -293,7 +391,8 @@ const emailProviderProfileService = {
     if (idsEqual(profileOrgId, orgId)) {
       return mapProfileOptionRow(profile, 'org');
     }
-    if (String(orgId).toUpperCase() !== 'SYSTEM' && idsEqual(profileOrgId, 'SYSTEM')) {
+    if (admin.sharedWith(profile, orgId)) return mapProfileOptionRow(profile, 'system');
+    if (!profile.mailSettings && profile.provider !== microsoftMail.GRAPH && String(orgId).toUpperCase() !== 'SYSTEM' && idsEqual(profileOrgId, 'SYSTEM')) {
       const orgProfiles = await listActiveProfilesByOrgId(orgId, options);
       if (!orgProfiles.length) {
         return mapProfileOptionRow(profile, 'system');
@@ -308,8 +407,8 @@ const emailProviderProfileService = {
       id: row.id,
       label: row.label || row.id,
       name: row.label || row.id,
-      provider: 'resend',
-      defaultFromEmail: '',
+      provider: row.provider,
+      defaultFromEmail: row.defaultFromEmail,
       verifiedDomains: Array.isArray(row.verifiedDomains) ? row.verifiedDomains : [],
       isDefault: row.isDefault === true,
       isActive: row.isActive !== false
@@ -318,6 +417,7 @@ const emailProviderProfileService = {
 
   async resolveProviderCredentials(orgId = '', profileId = '', options = {}) {
     const activeOrgId = toPublicId(orgId) || '';
+    const category = options.eventKey !== undefined ? admin.categoryFor(options.eventKey, options.meta) : '';
     let profile = null;
 
     if (profileId) {
@@ -326,20 +426,33 @@ const emailProviderProfileService = {
         ...options
       });
       if (!profile) throw new Error('Email provider profile not found.');
-      if (activeOrgId && !idsEqual(profile.orgId, activeOrgId)) {
+      if (activeOrgId && !idsEqual(profile.orgId, activeOrgId) && !admin.sharedWith(profile, activeOrgId)) {
         throw new Error('Email provider profile does not belong to this organization.');
       }
       if (profile.isActive === false) {
         throw new Error('Email provider profile is not active.');
       }
     } else if (activeOrgId) {
-      profile = await emailProviderProfileRepository.getDefaultProfile(activeOrgId, {
-        scope: { canViewAll: true },
-        ...options
-      });
+      profile = await findProvider(activeOrgId, category, options);
     }
 
     if (profile) {
+      const shared = admin.sharedWith(profile, activeOrgId);
+      if (!activeOrgId || (!idsEqual(profile.orgId, activeOrgId) && !shared) || profile.isActive === false) {
+        throw new Error('Email provider is not active in this organization.');
+      }
+      const settings = profile.mailSettings;
+      if (category && settings?.allowAutomated === false) throw new Error('Automated email is disabled for this profile.');
+      const route = settings?.routes?.[category];
+      const sender = route && route !== 'default' ? route : profile.defaultFromEmail;
+      if (settings && !settings.mailboxes.some(row => row.active && row.email === sender)) {
+        throw new Error('The selected service mailbox is inactive or unavailable.');
+      }
+      if (profile.provider === microsoftMail.GRAPH) {
+        const credentials = microsoftMail.resolveProfile({ ...profile, defaultFromEmail: sender });
+        return { ...credentials, orgId: activeOrgId, allowPersonal: !shared && credentials.allowPersonal };
+      }
+      if (profile.provider && profile.provider !== 'resend') throw new Error('Unsupported email provider.');
       const apiKey = await emailProviderProfileRepository.getDecryptedApiKeyById(profile.id, {
         scope: { canViewAll: true },
         ...options
@@ -349,7 +462,8 @@ const emailProviderProfileService = {
         provider: profile.provider || 'resend',
         providerProfileId: profile.id,
         apiKey,
-        fromEmail: cleanString(profile.defaultFromEmail, { max: 320, allowEmpty: true }) || '',
+        mailSettings: settings,
+        fromEmail: cleanString(sender, { max: 320, allowEmpty: true }) || '',
         verifiedDomains: Array.isArray(profile.verifiedDomains) ? profile.verifiedDomains.slice() : [],
         source: 'org_profile'
       };

@@ -8,6 +8,7 @@ const { trackActionState } = require('../middleware/actionStateMiddleware');
 const { SECTIONS, OPERATIONS } = require('../../config/accessConstants');
 
 router.use(requireAuth);
+router.use(['/providers', '/ledger'], require('../services/mailAdministrationService').scope);
 
 const TEMPLATE_SECTION_ACCESS_IDS = [
   SECTIONS.EMAIL_TEMPLATES,
@@ -161,6 +162,20 @@ router.post(
   requireAccessAny(PROVIDER_SECTION_ACCESS_IDS, OPERATIONS.UPDATE),
   trackActionState(SECTIONS.EMAIL_PROVIDERS, OPERATIONS.UPDATE, { requireToken: true }),
   providerCtrl.editProvider
+);
+
+router.post(
+  '/providers/new/test',
+  requireAccessAny(PROVIDER_SECTION_ACCESS_IDS, OPERATIONS.CREATE),
+  trackActionState(SECTIONS.EMAIL_PROVIDERS, OPERATIONS.CREATE, { keepActive: true, requireToken: true }),
+  providerCtrl.testProvider
+);
+
+router.post(
+  '/providers/:id/test',
+  requireAccessAny(PROVIDER_SECTION_ACCESS_IDS, OPERATIONS.UPDATE),
+  trackActionState(SECTIONS.EMAIL_PROVIDERS, OPERATIONS.UPDATE, { keepActive: true, requireToken: true }),
+  providerCtrl.testProvider
 );
 
 router.post(

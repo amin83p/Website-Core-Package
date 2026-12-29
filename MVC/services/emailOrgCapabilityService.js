@@ -11,11 +11,7 @@ function cleanString(value, { max = 4000, allowEmpty = true } = {}) {
   return out.length > max ? out.slice(0, max) : out;
 }
 
-function resolveSenderAddress(renderedFrom = '', credentials = {}) {
-  return cleanString(renderedFrom, { max: 320, allowEmpty: true })
-    || cleanString(credentials?.fromEmail, { max: 320, allowEmpty: true })
-    || '';
-}
+const { serviceSender } = require('./emailDeliveryService');
 
 function buildSampleContextForEvent(eventKey = '') {
   const token = cleanString(eventKey, { max: 120, allowEmpty: true }).toUpperCase();
@@ -87,16 +83,9 @@ const emailOrgCapabilityService = {
     const providerProfileId = cleanString(options?.providerProfileId, { max: 120, allowEmpty: true });
     const sampleTo = cleanString(options?.sampleTo, { max: 320, allowEmpty: true }) || 'capability-check@example.com';
 
-    const credentials = await emailProviderProfileService.resolveProviderCredentials(
-      activeOrgId,
-      providerProfileId
-    );
-
     if (!eventKey) {
-      if (!credentials?.apiKey) {
-        throw new Error('No default email provider profile configured for this organization.');
-      }
-      return { orgId: activeOrgId, credentials };
+      const credentials = await emailProviderProfileService.resolveProviderCredentials(activeOrgId, providerProfileId);
+      return { orgId: activeOrgId, credentials, sender: serviceSender(credentials) };
     }
 
     const rendered = await emailManagementService.resolveTemplateForEvent({
@@ -114,16 +103,8 @@ const emailOrgCapabilityService = {
     const resolvedProfileId = providerProfileId
       || cleanString(rendered?.providerProfileId, { max: 120, allowEmpty: true })
       || '';
-    const resolvedCredentials = resolvedProfileId && resolvedProfileId !== credentials.providerProfileId
-      ? await emailProviderProfileService.resolveProviderCredentials(activeOrgId, resolvedProfileId)
-      : credentials;
-
-    const sender = resolveSenderAddress(rendered?.from, resolvedCredentials);
-    if (!sender) {
-      throw new Error('Sender address is missing. Configure a template sender or provider default from email.');
-    }
-
-    emailProviderProfileService.validateSenderDomain(sender, resolvedCredentials.verifiedDomains);
+    const resolvedCredentials = await emailProviderProfileService.resolveProviderCredentials(activeOrgId, resolvedProfileId, { eventKey });
+    const sender = serviceSender(resolvedCredentials);
 
     return {
       orgId: activeOrgId,

@@ -651,7 +651,7 @@ async function canDispatchInvitation(row) {
   return ['queued', 'issued'].includes(invite?.status) && !invite.sentAt;
 }
 
-async function sendPreparedEmail({ surveyId, orgId, reqUser, req, draftId, sendNow, sendAtLocal, notes, recipientEmails } = {}) {
+async function sendPreparedEmail({ surveyId, orgId, reqUser, req, draftId, sendNow, sendAtLocal, notes, recipientEmails, personalProfileId } = {}) {
   const prepared = await tokenRepository.getById(draftId, { orgId, surveyId });
   if (!prepared || prepared.status !== 'prepared' || (prepared.draftExpiresAt && new Date(prepared.draftExpiresAt).getTime() <= Date.now())) {
     const error = new Error('Survey email preview has expired or was already used.');
@@ -679,6 +679,9 @@ async function sendPreparedEmail({ surveyId, orgId, reqUser, req, draftId, sendN
     requestedRecipients: recipientEmails,
     forInAppPreview: false
   });
+  const route = personalProfileId
+    ? await requireCoreModule('MVC/services/emailDeliveryService').authorizeSurvey(req, orgId, personalProfileId, sendNow)
+    : {};
   const dedupeKey = `pts-email::${text(orgId)}::${text(surveyId)}::${text(prepared.id)}`;
   await tokenRepository.promotePrepared(prepared.id, {
     recipient: preview.to,
@@ -686,6 +689,7 @@ async function sendPreparedEmail({ surveyId, orgId, reqUser, req, draftId, sendN
     draftExpiresAt: ''
   }, { orgId, surveyId, status: 'queued' });
   const outbox = await emailOutboxService.enqueue({
+    ...route,
     orgId: text(orgId),
     to: preview.recipientEmails[0],
     subject: preview.subject,
@@ -697,6 +701,7 @@ async function sendPreparedEmail({ surveyId, orgId, reqUser, req, draftId, sendN
       source: SOURCE,
       purpose: PURPOSE,
       recipients: preview.recipientEmails,
+      actor: { userId: reqUser?.id || '' },
       surveyId: text(surveyId),
       attemptId: text(prepared.id),
       templateId: text(template.id),

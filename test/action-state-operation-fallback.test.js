@@ -47,6 +47,10 @@ function createReq() {
 function createRes() {
   return {
     statusCode: 200,
+    headers: {},
+    setHeader(name, value) {
+      this.headers[name] = value;
+    },
     payload: null,
     status(code) {
       this.statusCode = code;
@@ -155,6 +159,7 @@ test('action-state middleware keeps opted-in runtime tokens active after success
   assert.equal(req.actionStateId, 'ACTIVE-RUNTIME-TOKEN');
   assert.equal(res.statusCode, 200);
   assert.equal(res.payload.status, 'success');
+  assert.equal(res.headers['X-Action-State-Id'], 'ACTIVE-RUNTIME-TOKEN');
   assert.equal(updateCalls, 1);
   assert.equal(completeCalls, 0);
 });

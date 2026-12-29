@@ -456,6 +456,15 @@
   async function fillEmailPreview(preview, cfg) {
     const iframe = document.getElementById('ptsSurveyEmailPreviewFrame');
     setText('ptsSurveyEmailPreviewSubject', preview.subject || '');
+    const sender = document.getElementById('ptsSurveySender');
+    const options = preview.senderOptions;
+    if (sender) {
+      sender.replaceChildren(new Option(options?.defaultFrom || 'Organization service mailbox', ''));
+      for (const profile of options?.profiles || []) {
+        sender.add(new Option('My mailbox - ' + profile.email + ' (' + profile.label + ')', profile.id));
+      }
+      document.getElementById('ptsSurveySenderOptions').hidden = !options;
+    }
     const plain = document.getElementById('ptsSurveyEmailPreviewPlainText'); if (plain) plain.textContent = preview.plainText || '';
     if (iframe) {
       const html = preview.html || preview.htmlBody || '';
@@ -555,6 +564,8 @@
     ctx.recipientEmails = recipientEmails;
     saveStoredRecipientEmails(cfg.surveyId, recipientEmails);
     const body = { draftId: preview.draftId, sendNow: sendNow === true, recipientEmails };
+    const selectedProfile = document.getElementById('ptsSurveySender')?.value;
+    if (sendNow && selectedProfile) body.personalProfileId = selectedProfile;
     if (!sendNow) { if (!scheduleInput?.value) { await showSurveyMessage('Choose a date and time to schedule this email.', 'warning', 'Schedule Survey Email'); return; } body.sendAtLocal = scheduleInput.value; }
     const noteText = String(document.getElementById('ptsUpdateNotes')?.value || '').trim();
     if (noteText) body.notes = noteText;

@@ -453,6 +453,10 @@ exports.previewSurveyEmailApi = async (req, res) => {
       req,
       templateId: req.body?.templateId
     });
+    if (!deliveryStatus.completed) {
+      const delivery = requireCoreModule('MVC/services/emailDeliveryService');
+      preview.senderOptions = await delivery.surveySenderOptions(req, orgId);
+    }
     return res.json({ status: 'success', preview });
   } catch (error) {
     const status = error.statusCode || 400;
@@ -487,6 +491,7 @@ exports.sendSurveyEmailApi = async (req, res) => {
       req,
       draftId: req.body?.draftId,
       sendNow: req.body?.sendNow !== false,
+      personalProfileId: text(req.body?.personalProfileId),
       sendAtLocal: req.body?.sendAtLocal,
       notes: req.body?.notes,
       recipientEmails: req.body?.recipientEmails

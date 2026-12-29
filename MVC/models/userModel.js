@@ -352,6 +352,7 @@ async function unlinkPerson(userId, personId) {
 }
 
 module.exports = {
+  isBuiltInAdminId: id => VIRTUAL_ADMINS.some(admin => idsEqual(admin.id, id)),
   getAllUsers, 
   queryUsers,
   buildUserQueryPlan,

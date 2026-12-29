@@ -42,9 +42,12 @@
   <h3 class="h6 fw-semibold mb-3"><i class="bi bi-envelope me-2 text-primary" aria-hidden="true"></i>Message details</h3>
   <dl class="row g-3 mb-0">
     <% [
-      ['Recipient', recipients], ['From', email.from || 'Configured sender'], ['Reply to', email.replyTo],
+      ['Recipient', recipients], ['Sender mode', email.personalSend ? 'Microsoft 365 personal' : 'Service mailbox'],
+      ['Provider profile', email.delivery?.providerProfileId || email.providerProfileId || 'Organization default'], ['Initiated by', email.personalSend?.userId || email.meta?.actor?.userId || 'System'],
+      ['Reply to', email.replyTo],
       ['Organization', email.orgId || 'System'], ['Event', email.eventKey], ['Outbox ID', email.id],
-      ['Template ID', email.templateId], ['Provider profile', email.providerProfileId]
+      ['Template ID', email.templateId], ['Provider', email.delivery?.provider || 'Pending dispatch'],
+      ['From', email.delivery?.sender], ['Provider reference', email.delivery?.requestId]
     ].forEach(([label, value]) => { %>
       <div class="col-sm-6">
         <dt class="small text-muted fw-semibold"><%= label %></dt>

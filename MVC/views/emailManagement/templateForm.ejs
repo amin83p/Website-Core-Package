@@ -15,7 +15,6 @@
   const safeEventAssignments = (eventAssignments && typeof eventAssignments === 'object') ? eventAssignments : {};
   const currentTemplateId = String((typeof locals.currentTemplateId !== 'undefined' && locals.currentTemplateId) ? locals.currentTemplateId : '').trim();
   const safeProviderOptions = Array.isArray(providerOptions) ? providerOptions : [];
-  const providerOptionsSourceToken = String((typeof locals.providerOptionsSource !== 'undefined' && locals.providerOptionsSource) ? locals.providerOptionsSource : 'org').toLowerCase();
 %>
 
 <div class="sections-page">
@@ -158,25 +157,22 @@
                     >
                       <i class="bi bi-info-circle"></i>
                     </button>
-                    <% if (providerOptionsSourceToken === 'system') { %>
-                      <span class="badge bg-info-subtle text-info border">Using SYSTEM provider defaults</span>
-                    <% } %>
                   </div>
                   <select class="form-select" id="emailTemplateProviderSelect" name="providerProfileId">
-                    <option value="">Platform default (env)</option>
+                    <option value="" data-service="<%= safeProviderOptions.find(p => p.isDefault && p.source !== 'system')?.defaultFromEmail || '' %>">Organization default</option>
                     <% safeProviderOptions.forEach((profile) => { %>
                       <option
-                        value="<%= profile.id %>"
+                        value="<%= profile.id %>" data-service="<%= profile.defaultFromEmail || '' %>"
                         <%= String(profile.id || '') === selectedProviderProfileId ? 'selected' : '' %>
-                      ><%= profile.label || profile.id %><%= profile.isDefault ? ' (default)' : '' %></option>
+                      ><%= profile.label || profile.id %><%= profile.source === 'system' ? ' (shared)' : profile.isDefault ? ' (default)' : '' %></option>
                     <% }) %>
                   </select>
                   <div class="form-text" id="emailTemplateProviderEmptyHelp">
                     <% if (!safeProviderOptions.length) { %>
-                      No provider profiles found for your organization or SYSTEM defaults.
+                      No active provider profiles found for this organization.
                       <a href="/email-management/providers">Manage provider profiles</a>.
                     <% } else { %>
-                      Select a provider profile to choose a verified sender domain below. Leave empty to use org/platform fallback.
+                      Leave empty to use category routing and the organization default.
                     <% } %>
                   </div>
                   <div id="emailTemplateProviderDomainWarning" class="alert alert-warning border small py-2 px-3 mt-2 d-none" role="alert"></div>
@@ -184,35 +180,9 @@
               </div>
 
               <div class="mt-3">
-                <label class="form-label fw-bold small text-muted text-uppercase">Sender Template <span class="text-danger">*</span></label>
-                <div class="row g-2 align-items-end">
-                  <div class="col-md-5">
-                    <label class="form-label small text-muted mb-1" for="emailTemplateSenderLocalPart">Local part</label>
-                    <input
-                      type="text"
-                      class="form-control font-monospace"
-                      id="emailTemplateSenderLocalPart"
-                      placeholder="noreply or info@domain.com"
-                      value=""
-                    >
-                  </div>
-                  <div class="col-md-1 text-center pb-2 d-none d-md-block">
-                    <span class="text-muted fw-bold">@</span>
-                  </div>
-                  <div class="col-md-6">
-                    <label class="form-label small text-muted mb-1" for="emailTemplateSenderDomainSelect">Verified domain</label>
-                    <select class="form-select font-monospace" id="emailTemplateSenderDomainSelect" disabled>
-                      <option value="">Select provider first</option>
-                    </select>
-                  </div>
-                </div>
-                <input
-                  type="hidden"
-                  name="senderTemplate"
-                  id="emailTemplateSenderTemplateHidden"
-                  value="<%= row.senderTemplate || '' %>"
-                >
-                <div class="form-text">Pick a provider profile, then choose one of its verified domains. The composed address is saved as the sender template.</div>
+                <label class="form-label fw-bold small text-muted text-uppercase" for="emailTemplateServiceSender">Service sender</label>
+                <output id="emailTemplateServiceSender" class="form-control bg-light"></output>
+                <div class="form-text">The selected provider controls the sender. Resets and notifications always use a service mailbox.</div>
               </div>
 
               <div class="mt-3">
@@ -339,16 +309,8 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
-        <p class="mb-2">Assign a Resend provider profile to this template when you need credentials or sender settings that differ from your organization defaults.</p>
-        <p class="mb-2">After selecting a provider profile by name, choose a verified domain from that profile's allowlist for the sender address.</p>
-        <p class="mb-2"><strong>Fallback order at send time:</strong></p>
-        <ol class="small mb-3">
-          <li>Template <code>providerProfileId</code> (if set on this row)</li>
-          <li>Organization default provider profile</li>
-          <li>Platform environment fallback (<code>RESEND_*</code> settings)</li>
-        </ol>
-        <p class="mb-2">Custom sender addresses must use a domain listed in the selected profile's verified domains allowlist.</p>
-        <p class="mb-0">Leave this field empty to use the org/platform fallback chain automatically.</p>
+        <p>Choose a Resend or Microsoft 365 profile for this template, or use the organization's default profile.</p>
+        <p class="mb-0">Mail uses the service email configured on that profile. Personal addresses cannot be specified in a template.</p>
       </div>
       <div class="modal-footer">
         <a href="/email-management/providers" class="btn btn-outline-primary btn-sm">Manage Provider Profiles</a>
@@ -380,9 +342,6 @@
     const eventDisplayInput = document.getElementById('emailTemplateEventDisplay');
     const pickEventBtn = document.getElementById('emailTemplatePickEventBtn');
     const providerSelect = document.getElementById('emailTemplateProviderSelect');
-    const senderLocalPartInput = document.getElementById('emailTemplateSenderLocalPart');
-    const senderDomainSelect = document.getElementById('emailTemplateSenderDomainSelect');
-    const senderTemplateHidden = document.getElementById('emailTemplateSenderTemplateHidden');
     const providerDomainWarningNode = document.getElementById('emailTemplateProviderDomainWarning');
     const mainColumnNode = document.getElementById('emailTemplateMainColumn');
     const guideColumnNode = document.getElementById('emailTemplateGuideColumn');
@@ -427,9 +386,6 @@
     const isEditMode = <%- JSON.stringify(isEdit) %>;
     const selectedSection = <%- JSON.stringify(selectedSection || '') %>;
     const selectedOperation = <%- JSON.stringify(selectedOperation || '') %>;
-    const providerOptions = <%- JSON.stringify(safeProviderOptions) %>;
-    const initialSenderTemplate = <%- JSON.stringify(row.senderTemplate || '') %>;
-    const selectedProviderProfileId = <%- JSON.stringify(selectedProviderProfileId || '') %>;
     const guideStorageKey = 'emailTemplate.placeholderGuide.open';
     let imageInsertTargetEditorId = 'htmlTemplateEditorModalEditor';
     const savedImageLibraryFolderCache = new Map();
@@ -785,6 +741,7 @@
       const packageName = normalizeToken(selected?.packageName || 'CORE');
 
       if (eventKeyHidden) eventKeyHidden.value = key;
+      showSender();
       if (packageNameHidden) packageNameHidden.value = packageName;
       if (eventDisplayInput) eventDisplayInput.value = label;
       if (sectionIdHidden) sectionIdHidden.value = sectionId;
@@ -800,6 +757,7 @@
     }
 
     function syncTemplateKindUi() {
+      showSender();
       const isGeneral = getActiveTemplateKind() === 'general';
       if (templateEventSectionNode) {
         templateEventSectionNode.classList.toggle('d-none', isGeneral);
@@ -993,112 +951,14 @@
       ensureRichEditorPlaceholderPicker();
     }
 
-    function parseSenderTemplateParts(senderTemplate = '') {
-      const token = cleanText(senderTemplate);
-      if (!token) return { localPart: '', domain: '' };
-      const angleMatch = token.match(/^(.+)<[^@]+@([^>]+)>$/i);
-      if (angleMatch) {
-        return {
-          localPart: cleanText(angleMatch[1]).replace(/^["'\s]+|["'\s]+$/g, ''),
-          domain: cleanText(angleMatch[2]).toLowerCase()
-        };
-      }
-      const atIndex = token.lastIndexOf('@');
-      if (atIndex < 0) return { localPart: token, domain: '' };
-      return {
-        localPart: cleanText(token.slice(0, atIndex)),
-        domain: cleanText(token.slice(atIndex + 1)).toLowerCase()
-      };
-    }
-
-    function composeSenderTemplate(localPart = '', domain = '') {
-      const local = cleanText(localPart);
-      const domainToken = cleanText(domain).toLowerCase().replace(/^@+/, '');
-      if (!local && !domainToken) return '';
-      if (!domainToken) return local;
-      if (!local) return `noreply@${domainToken}`;
-      return `${local}@${domainToken}`;
-    }
-
-    function findProviderOption(profileId = '') {
-      const token = cleanText(profileId);
-      if (!token) return null;
-      return (Array.isArray(providerOptions) ? providerOptions : []).find((row) => cleanText(row?.id) === token) || null;
-    }
-
-    function updateProviderDomainWarning(message = '') {
-      if (!providerDomainWarningNode) return;
-      const text = cleanText(message);
-      if (!text) {
-        providerDomainWarningNode.classList.add('d-none');
-        providerDomainWarningNode.textContent = '';
-        return;
-      }
-      providerDomainWarningNode.classList.remove('d-none');
-      providerDomainWarningNode.textContent = text;
-    }
-
-    function populateSenderDomainOptions(profile = null, selectedDomain = '') {
-      if (!senderDomainSelect) return;
-      const domains = Array.isArray(profile?.verifiedDomains) ? profile.verifiedDomains : [];
-      senderDomainSelect.innerHTML = '';
-      const placeholder = document.createElement('option');
-      placeholder.value = '';
-      placeholder.textContent = profile ? 'Select verified domain' : 'Select provider first';
-      senderDomainSelect.appendChild(placeholder);
-      domains.forEach((domain) => {
-        const option = document.createElement('option');
-        option.value = domain;
-        option.textContent = domain;
-        if (cleanText(selectedDomain).toLowerCase() === cleanText(domain).toLowerCase()) {
-          option.selected = true;
-        }
-        senderDomainSelect.appendChild(option);
-      });
-      senderDomainSelect.disabled = !profile || !domains.length;
-      if (profile && !domains.length) {
-        updateProviderDomainWarning('Selected provider profile has no verified domains configured.');
-      } else {
-        updateProviderDomainWarning('');
-      }
-    }
-
-    function syncSenderTemplateHidden() {
-      if (!senderTemplateHidden) return;
-      const providerId = cleanText(providerSelect?.value || '');
-      const local = cleanText(senderLocalPartInput?.value || '');
-      const domain = cleanText(senderDomainSelect?.value || '');
-      if (!providerId) {
-        senderTemplateHidden.value = local;
-        return;
-      }
-      senderTemplateHidden.value = composeSenderTemplate(local, domain);
-    }
-
-    function applyProviderSelection(profileId = '', options = {}) {
-      const token = cleanText(profileId);
-      const profile = findProviderOption(token);
-      if (providerSelect && providerSelect.value !== token) {
-        providerSelect.value = token;
-      }
-      const rawSender = options.senderTemplate || initialSenderTemplate || senderTemplateHidden?.value || '';
-      const parsed = parseSenderTemplateParts(rawSender);
-      if (!profile) {
-        populateSenderDomainOptions(null, '');
-        if (senderLocalPartInput) {
-          senderLocalPartInput.value = cleanText(rawSender);
-        }
-        updateProviderDomainWarning('');
-        syncSenderTemplateHidden();
-        return;
-      }
-      populateSenderDomainOptions(profile, options.domain || parsed.domain);
-      if (senderLocalPartInput) {
-        senderLocalPartInput.value = options.localPart !== undefined
-          ? options.localPart
-          : (parsed.localPart || 'noreply');
-      }
-      syncSenderTemplateHidden();
+    function showSender() {
+      const option = providerSelect.selectedOptions[0];
+      const event = getActiveTemplateKind() === 'general' ? 'general' : eventKeyHidden.value;
+      const senders = <%- JSON.stringify(typeof serviceSenders !== 'undefined' ? serviceSenders : {}).replace(/</g, '\\u003c') %>;
+      const service = senders[event]?.[providerSelect.value] ?? option?.dataset.service;
+      document.getElementById('emailTemplateServiceSender').textContent = service || 'No service address configured';
+      providerDomainWarningNode.classList.toggle('d-none', Boolean(service));
+      providerDomainWarningNode.textContent = service ? '' : 'Configure an active provider with a default service email before sending.';
     }
 
     function setGuideOpen(isOpen, options = {}) {
@@ -1134,42 +994,9 @@
       }
     }
 
-    if (providerSelect) {
-      providerSelect.addEventListener('change', () => {
-        applyProviderSelection(providerSelect.value, {
-          localPart: senderLocalPartInput?.value || '',
-          domain: ''
-        });
-      });
-    }
-    if (senderLocalPartInput) {
-      senderLocalPartInput.addEventListener('input', syncSenderTemplateHidden);
-    }
-    if (senderDomainSelect) {
-      senderDomainSelect.addEventListener('change', syncSenderTemplateHidden);
-    }
-
-    applyProviderSelection(selectedProviderProfileId || providerSelect?.value || '');
+    providerSelect.addEventListener('change', showSender);
+    showSender();
     initPlaceholderGuideLayout();
-
-    function validateSenderBeforeSubmit() {
-      const providerId = cleanText(providerSelect?.value || '');
-      const senderValue = cleanText(senderTemplateHidden?.value || '');
-      if (!senderValue) {
-        return 'Sender template is required.';
-      }
-      if (!providerId) return '';
-      const profile = findProviderOption(providerId);
-      if (!profile) return 'Selected provider profile is not available.';
-      const domains = Array.isArray(profile.verifiedDomains) ? profile.verifiedDomains : [];
-      if (!domains.length) return 'Selected provider profile has no verified domains configured.';
-      const domain = parseSenderTemplateParts(senderValue).domain;
-      if (!domain) return 'Select a verified sender domain for the chosen provider profile.';
-      if (!domains.map((item) => cleanText(item).toLowerCase()).includes(domain)) {
-        return `Sender domain '${domain}' is not in the selected provider profile allowlist.`;
-      }
-      return '';
-    }
 
     if (pickEventBtn) {
       pickEventBtn.addEventListener('click', () => {
@@ -1329,17 +1156,6 @@
         });
         return;
       }
-      const senderValidationMessage = validateSenderBeforeSubmit();
-      if (senderValidationMessage) {
-        await showModalMessage({
-          title: 'Sender Configuration Required',
-          icon: 'warning',
-          message: senderValidationMessage,
-          buttons: [{ text: 'OK', class: 'btn-primary' }]
-        });
-        return;
-      }
-      syncSenderTemplateHidden();
       submitting = true;
 
       try {

@@ -122,6 +122,7 @@ function normalizeListQuery(raw = {}, requestingUser = null) {
 
   const provider = cleanString(source.provider__eq || source.provider, { max: 80, allowEmpty: true }).toLowerCase();
   if (provider) query.provider__eq = provider;
+  if (['personal', 'service'].includes(source.senderMode__eq)) query.senderMode__eq = source.senderMode__eq;
 
   return query;
 }

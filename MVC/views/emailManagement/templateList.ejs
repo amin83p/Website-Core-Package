@@ -115,7 +115,7 @@
 </div>
 
 <%- include('../partials/tablePages-search', {
-  placeholder: 'Search event, sender, recipient, subject...',
+  placeholder: 'Search event, recipient, subject...',
   fields: []
 }) %>
 
@@ -128,7 +128,7 @@
         <th class="draggable" data-column="orgId">Org <span class="sort-icon"></span></th>
         <th class="draggable" data-column="eventLabel">Email Event <span class="sort-icon"></span></th>
         <th class="draggable text-center" data-column="routeRole">Route <span class="sort-icon"></span></th>
-        <th class="draggable" data-column="senderTemplate">Sender <span class="sort-icon"></span></th>
+        <th class="draggable" data-column="providerProfileId">Service profile <span class="sort-icon"></span></th>
         <th class="draggable" data-column="recipientTemplate">Recipient <span class="sort-icon"></span></th>
         <th class="draggable" data-column="subjectTemplate">Subject <span class="sort-icon"></span></th>
         <th class="draggable text-center" data-column="isActive">Status <span class="sort-icon"></span></th>
@@ -162,7 +162,7 @@
               <span class="badge bg-primary-subtle text-primary border">Org override</span>
             <% } %>
           </td>
-          <td class="font-monospace text-truncate" style="max-width: 220px;"><%= row.senderTemplate || '-' %></td>
+          <td class="font-monospace text-truncate" style="max-width: 220px;"><%= row.providerProfileId || 'Organization default' %></td>
           <td class="font-monospace text-truncate" style="max-width: 260px;"><%= row.recipientTemplate || '-' %></td>
           <td class="text-truncate" style="max-width: 340px;"><%= row.subjectTemplate || '-' %></td>
           <td class="text-center">

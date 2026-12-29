@@ -57,7 +57,10 @@
         </div>
         <div class="col-md-4">
           <div class="small text-muted">Provider</div>
-          <div class="fw-bold"><%= row.provider || '-' %></div>
+          <div class="fw-bold"><%= row.provider === 'microsoft365' ? 'Microsoft 365' : row.provider || '-' %></div>
+          <div class="small"><%= meta.senderMode === 'personal' ? 'Personal mailbox' : 'Service mailbox' %></div>
+          <% if (meta.actor?.userId) { %><div class="small">Initiated by <%= meta.actor.userId %></div><% } %>
+          <% if (meta.requestId) { %><div class="small text-break">Request ID <%= meta.requestId %></div><% } %>
         </div>
         <div class="col-md-4">
           <div class="small text-muted">Provider Status Code</div>

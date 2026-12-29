@@ -268,6 +268,7 @@ async function showAddTemplateForm(req, res) {
       eventAssignments,
       currentTemplateId: '',
       providerOptions: providerOptionsResult?.profiles || [],
+      serviceSenders: emailProviderProfileService.templateSenders(providerOptionsResult?.profiles, eventCatalog),
       providerOptionsSource: providerOptionsResult?.source || 'org',
       isSystemMode,
       queryEventKey: cleanString(req.query?.eventKey, { max: 120, allowEmpty: true }).toUpperCase(),
@@ -288,8 +289,8 @@ async function showAddTemplateForm(req, res) {
 async function showEmailLedgerList(req, res) {
   try {
     const [result, activeOrgContext] = await Promise.all([
-      emailLedgerService.listEntries(req.query || {}, req.user),
-      resolveActiveOrgEmailContext(req.user)
+      emailLedgerService.listEntries(req.query || {}, req.mailUser || req.user),
+      resolveActiveOrgEmailContext(req.mailUser || req.user)
     ]);
     const rows = Array.isArray(result?.rows) ? result.rows : [];
     const pagination = result?.pagination || paginate(rows, req.query?.page, req.query?.limit).pagination;
@@ -329,7 +330,7 @@ async function showEmailLedgerList(req, res) {
 
 async function showEmailLedgerDetail(req, res) {
   try {
-    const row = await emailLedgerService.getEntryById(req.params.id, req.user);
+    const row = await emailLedgerService.getEntryById(req.params.id, req.mailUser || req.user);
     if (!row) {
       return res.status(404).render('error', {
         title: 'Not Found',
@@ -661,6 +662,7 @@ async function showEditTemplateForm(req, res) {
       eventAssignments,
       currentTemplateId: String(templateRow?.id || '').trim(),
       providerOptions: providerOptionsResult?.profiles || [],
+      serviceSenders: emailProviderProfileService.templateSenders(providerOptionsResult?.profiles, eventCatalog),
       providerOptionsSource: providerOptionsResult?.source || 'org',
       isSystemMode,
       includeModal: true,

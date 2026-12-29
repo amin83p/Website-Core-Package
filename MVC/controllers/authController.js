@@ -323,10 +323,11 @@ async function sendResetCodeEmail({ user = null, orgId = '', code = '', ttlMinut
     }
   });
 
-  startupLogger.success('AUTH', 'PASSWORD_RESET_EMAIL', 'Reset email sent successfully.', {
+  startupLogger.success('AUTH', 'PASSWORD_RESET_EMAIL', 'Reset email accepted by provider.', {
     email: maskEmailForLog(email),
     orgId: String(orgId || ''),
-    resendMessageId: String(sendResult?.id || sendResult?.message_id || '')
+    provider: sendResult?.delivery?.provider || '',
+    providerReference: String(sendResult?.delivery?.requestId || sendResult?.id || '')
   });
 }
 
@@ -583,7 +584,15 @@ async function completeLoginForUser(req, res, user, { provider = 'password', pro
   const token = authService.generateToken(user, maxDurationMins);
   const tokenSignature = token.split('.')[2];
 
-  await sessionService.createSession(user, orgId, buildDeviceInfo(req, provider), tokenSignature, {
+  const device = buildDeviceInfo(req, provider);
+  if (provider === 'microsoft' && providerAccount && !impersonatedByUserId) {
+    const account = sanitizeMicrosoftProviderAccount(providerAccount);
+    device.microsoftMail = {
+      reference: crypto.randomUUID(), tenantId: account.tenantId.toLowerCase(),
+      objectId: account.objectId.toLowerCase(), email: account.email.toLowerCase()
+    };
+  }
+  await sessionService.createSession(user, orgId, device, tokenSignature, {
     impersonatedByUserId: toPublicId(impersonatedByUserId)
   });
   await recordSuccessfulLogin(user, { provider, providerAccount });

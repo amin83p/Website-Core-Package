@@ -1,6 +1,6 @@
 const emailManagementService = require('./emailManagementService');
 const emailProviderProfileService = require('./emailProviderProfileService');
-const resendEmailService = require('./resendEmailService');
+const emailDelivery = require('./emailDeliveryService');
 const { getEmailEventByKey } = require('../../config/emailEventCatalog');
 const startupLogger = require('../utils/startupLogger');
 const { toPublicId } = require('../utils/idAdapter');
@@ -19,12 +19,6 @@ function parseAddressList(value) {
     .split(/[;,]+/g)
     .map((item) => cleanString(item, { max: 320, allowEmpty: true }))
     .filter(Boolean);
-}
-
-function resolveSenderAddress(renderedFrom = '', credentials = {}) {
-  return cleanString(renderedFrom, { max: 320, allowEmpty: true })
-    || cleanString(credentials.fromEmail, { max: 320, allowEmpty: true })
-    || '';
 }
 
 const emailDispatchService = {
@@ -59,14 +53,7 @@ const emailDispatchService = {
     const profileId = cleanString(providerProfileId, { max: 120, allowEmpty: true })
       || cleanString(rendered.providerProfileId, { max: 120, allowEmpty: true })
       || '';
-    const credentials = await emailProviderProfileService.resolveProviderCredentials(activeOrgId, profileId);
-
-    const sender = resolveSenderAddress(rendered.from, credentials);
-    if (!sender) {
-      throw new Error('Sender address is missing. Configure a provider profile default from email or template sender.');
-    }
-
-    emailProviderProfileService.validateSenderDomain(sender, credentials.verifiedDomains);
+    const credentials = await emailProviderProfileService.resolveProviderCredentials(activeOrgId, profileId, { eventKey: token, meta });
 
     const recipients = parseAddressList(to).length
       ? parseAddressList(to)
@@ -96,17 +83,12 @@ const emailDispatchService = {
       actor: actor && typeof actor === 'object' ? actor : {}
     };
 
-    return resendEmailService.sendEmail({
-      from: sender,
+    return emailDelivery.sendService(credentials, {
       to: recipients,
       subject: rendered.subject,
       text: rendered.text,
       html: rendered.html,
       replyTo: cleanString(replyTo, { max: 320, allowEmpty: true }) || undefined,
-      credentials: {
-        apiKey: credentials.apiKey,
-        from: credentials.fromEmail || sender
-      },
       meta: sendMeta
     });
   }

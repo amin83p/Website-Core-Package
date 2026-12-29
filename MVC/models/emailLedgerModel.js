@@ -149,6 +149,7 @@ function normalizeEmailLedgerRecord(record = {}, existing = null, strict = false
     eventKey: normalizeKeyToken(input.eventKey || base.eventKey || ''),
     status,
     provider,
+    senderMode: (input.meta ?? base.meta)?.senderMode === 'personal' ? 'personal' : 'service',
     providerMessageId: cleanString(providerIn.messageId || input.providerMessageId || base.providerMessageId, { max: 240, allowEmpty: true }) || '',
     providerStatusCode: Number(providerIn.statusCode || input.providerStatusCode || base.providerStatusCode || 0) || 0,
     errorMessage: cleanString(input.errorMessage || base.errorMessage, { max: 5000, allowEmpty: true }) || '',

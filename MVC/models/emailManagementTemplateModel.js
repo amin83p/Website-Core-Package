@@ -216,7 +216,7 @@ function normalizeTemplateRecord(record = {}, existing = null, strict = false) {
     if (templateKind === 'general' && !templateName) {
       throw new Error('Template name is required for general templates.');
     }
-    if (!senderTemplate) throw new Error('Sender template is required.');
+    // The selected provider supplies the service sender at dispatch.
     if (!recipientTemplate) throw new Error('Recipient template is required.');
     if (!subjectTemplate) throw new Error('Subject template is required.');
     if (!bodyTemplate) throw new Error('Body template is required.');

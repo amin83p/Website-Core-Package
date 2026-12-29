@@ -8,25 +8,25 @@
   btn_export: false,
   headerManageBtns: ['<a href="/dashboard/section-nav/EMAIL_MANAGEMENT" class="btn btn-filled btn-secondary btn-md"><i class="bi bi-speedometer2 me-1"></i> Email Dashboard</a>'],
   manageBtns: [
+    '<a href="/email-management/ledger" class="btn btn-outline-primary btn-md mb-2"><i class="bi bi-journal-check me-1"></i> Email Ledger</a>',
     '<a href="/email-management/templates" class="btn btn-outline-primary btn-md mb-2"><i class="bi bi-envelope-paper me-1"></i> Email Templates</a>',
-    '<a href="/email-management/routing" class="btn btn-outline-primary btn-md mb-2"><i class="bi bi-signpost-split me-1"></i> Event Routing</a>',
-    '<a href="/email-management/ledger" class="btn btn-outline-primary btn-md mb-2"><i class="bi bi-journal-check me-1"></i> Email Ledger</a>'
+    '<a href="/scheduled-tasks/outbox" class="btn btn-outline-primary btn-md mb-2"><i class="bi bi-send me-1"></i> Email Outbox</a>',
+    '<a href="/email-management/routing" class="btn btn-outline-primary btn-md mb-2"><i class="bi bi-signpost-split me-1"></i> Event Routing</a>'
   ]
 }) %>
 
 <%
   const orgContext = (activeOrgContext && typeof activeOrgContext === 'object') ? activeOrgContext : {};
   const orgLabel = String(orgContext.activeOrgLabel || 'Current organization').trim();
-  const isSystemOrgContext = orgContext.isSystemOrg === true;
 %>
 
 <div class="alert alert-light border mb-3 py-2 px-3 small">
   <i class="bi bi-building me-1"></i>
   Showing provider profiles for <strong><%= orgLabel %></strong>.
-  <% if (isSystemOrgContext) { %>
-    These profiles are platform defaults used when an organization has no provider configured.
+  <% if (typeof defaultSender !== 'undefined' && defaultSender) { %>
+    The default service address is <strong><%= defaultSender %></strong>.
   <% } else { %>
-    Only this organization's provider profiles are listed here.
+    <strong class="text-danger">Choose an active default profile with a service address before sending general mail.</strong>
   <% } %>
 </div>
 
@@ -68,6 +68,7 @@
           <select class="form-select size-md" name="provider__eq">
             <option value="">All providers</option>
             <option value="resend" <%= selectedProviderFilter === 'resend' ? 'selected' : '' %>>Resend</option>
+            <option value="microsoft365" <%= selectedProviderFilter === 'microsoft365' ? 'selected' : '' %>>Microsoft 365</option>
           </select>
         </div>
         <div class="col-md-3">
@@ -110,7 +111,7 @@
         <th class="draggable" data-column="provider">Provider <span class="sort-icon"></span></th>
         <th class="draggable" data-column="defaultFromEmail">Default From <span class="sort-icon"></span></th>
         <th class="draggable" data-column="verifiedDomains">Verified Domains <span class="sort-icon"></span></th>
-        <th class="draggable" data-column="apiKeyMasked">API Key <span class="sort-icon"></span></th>
+        <th class="draggable" data-column="apiKeyMasked">Credentials <span class="sort-icon"></span></th>
         <th class="draggable text-center" data-column="isActive">Status <span class="sort-icon"></span></th>
         <th class="draggable text-center" data-column="isDefault">Default <span class="sort-icon"></span></th>
         <th class="draggable" data-column="updatedAt">Updated <span class="sort-icon"></span></th>
@@ -142,7 +143,14 @@
               <span class="text-muted">-</span>
             <% } %>
           </td>
-          <td><code class="small"><%= row.apiKeyMasked || 'Not set' %></code></td>
+          <td><% if (row.provider === 'microsoft365') { %>
+              <% const cert = row.certificateStatus || {}; %>
+              <div class="small <%= cert.error || cert.warningDays ? 'text-danger fw-bold' : '' %>">
+                <%= cert.error || (cert.expiresAt ? 'Certificate expires ' + cert.expiresAt.slice(0, 10) : 'Certificate') %>
+                <% if (cert.warningDays) { %><br>Renew within <%= cert.days %> days<% } %>
+              </div>
+              <span class="small text-muted"><%= row.allowPersonal ? 'Service and personal' : 'Service only' %></span>
+            <% } else { %><code class="small"><%= row.apiKeyMasked || 'Not set' %></code><% } %></td>
           <td class="text-center">
             <% if (row.isActive !== false) { %>
               <span class="badge bg-success-subtle text-success border">Active</span>
@@ -177,14 +185,17 @@
                 <a href="/email-management/providers/<%= row.id %>" class="btn btn-outline-primary btn-sm">
                   <i class="bi bi-pencil-square me-2"></i>Edit
                 </a>
+                <% if (typeof mailAdmin !== 'undefined' && mailAdmin.root) { %>
                 <button
                   type="button"
                   class="btn btn-outline-danger btn-sm email-provider-delete-btn"
                   data-id="<%= row.id %>"
+                  data-expected-org="<%= orgContext.activeOrgId %>"
                   data-action-state-id="<%= actionStateId || '' %>"
                 >
                   <i class="bi bi-trash me-2"></i>Delete
                 </button>
+                <% } %>
               </div>
             </div>
           </td>
@@ -245,7 +256,7 @@
       closeLabel: 'Close filters'
     });
 
-    async function confirmDelete(id, actionStateId) {
+    async function confirmDelete(id, actionStateId, expectedOrg) {
       if (!id) return;
       const result = await showModalMessage({
         title: 'Confirm Delete',
@@ -260,11 +271,12 @@
         return;
       }
 
-      const payload = new URLSearchParams();
+      const payload = new URLSearchParams({ expectedOrgId: expectedOrg });
       if (actionStateId) payload.set('actionStateId', actionStateId);
       const response = await fetch('/email-management/providers/' + encodeURIComponent(id) + '/delete', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'x-ajax-request': 'true' },
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'x-ajax-request': 'true',
+          'CSRF-Token': document.querySelector('meta[name="csrf-token"]')?.content || '' },
         body: payload.toString()
       });
       let deleteResult = null;
@@ -290,7 +302,7 @@
       btn.addEventListener('click', async () => {
         btn.disabled = true;
         try {
-          await confirmDelete(btn.dataset.id || '', btn.dataset.actionStateId || '');
+          await confirmDelete(btn.dataset.id || '', btn.dataset.actionStateId || '', btn.dataset.expectedOrg);
         } finally {
           btn.disabled = false;
         }

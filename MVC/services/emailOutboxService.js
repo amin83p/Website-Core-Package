@@ -43,7 +43,9 @@ function buildRequeuePatch(entry = {}) {
     text: entry.text,
     from: entry.from,
     replyTo: entry.replyTo,
-    providerProfileId: entry.providerProfileId,
+    delivery: null,
+    personalSend: entry.personalSend || null,
+    providerProfileId: entry.providerProfileId || '',
     templateId: entry.templateId,
     injectedValues: entry.injectedValues,
     sendAt: entry.sendAt,
@@ -96,7 +98,9 @@ const emailOutboxService = {
               text: entry.text,
               from: entry.from,
               replyTo: entry.replyTo,
-              providerProfileId: entry.providerProfileId,
+              delivery: null,
+              personalSend: entry.personalSend || null,
+              providerProfileId: entry.providerProfileId || '',
               templateId: entry.templateId,
               injectedValues: entry.injectedValues,
               sendAt: entry.sendAt,
@@ -175,20 +179,31 @@ const emailOutboxService = {
   async markSending(id, options = {}) {
     return emailOutboxRepository.update(id, {
       status: 'sending',
-      attemptCount: 1
+      attemptCount: options.attemptCount || 1
     }, options);
   },
 
-  async markSent(id, options = {}) {
+  async deferThrottled(id, retryAfterSeconds, delivery) {
     return emailOutboxRepository.update(id, {
+      status: 'queued', sendNowRequested: false, delivery,
+      providerProfileId: delivery?.providerProfileId,
+      sendAt: new Date(Date.now() + retryAfterSeconds * 1000).toISOString(),
+      lastError: 'Microsoft 365 throttled this send. Retry scheduled.'
+    }, { expectedStatus: 'sending' });
+  },
+
+  async markSent(id, { delivery, ...options } = {}) {
+    return emailOutboxRepository.update(id, {
+      delivery,
       status: 'sent',
       sentAt: new Date().toISOString(),
       lastError: ''
     }, options);
   },
 
-  async markFailed(id, errorMessage = '', options = {}) {
+  async markFailed(id, errorMessage = '', { delivery, ...options } = {}) {
     return emailOutboxRepository.update(id, {
+      delivery,
       status: 'failed',
       lastError: cleanText(errorMessage).slice(0, 5000)
     }, options);

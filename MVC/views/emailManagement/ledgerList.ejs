@@ -28,6 +28,7 @@
   const selectedOperationFilter = String(stateFilters?.operationId__eq || '').toUpperCase();
   const hasEmailLedgerFiltersApplied = Boolean(
     String(stateFilters?.status__eq || '').trim()
+    || stateFilters.senderMode__eq
     || String(stateFilters?.provider__eq || '').trim()
     || String(stateFilters?.eventKey__eq || '').trim()
     || String(stateFilters?.sectionId__eq || '').trim()
@@ -68,6 +69,15 @@
           <select class="form-select size-md" name="provider__eq">
             <option value="">All</option>
             <option value="resend" <%= selectedProviderFilter === 'resend' ? 'selected' : '' %>>Resend</option>
+            <option value="microsoft365" <%= selectedProviderFilter === 'microsoft365' ? 'selected' : '' %>>Microsoft 365</option>
+          </select>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label mb-1" for="ledgerMode">Sender mode</label>
+          <select id="ledgerMode" class="form-select" name="senderMode__eq">
+            <option value="">All senders</option>
+            <option value="service" <%= stateFilters.senderMode__eq === 'service' ? 'selected' : '' %>>Service mailbox</option>
+            <option value="personal" <%= stateFilters.senderMode__eq === 'personal' ? 'selected' : '' %>>Personal mailbox</option>
           </select>
         </div>
         <div class="col-md-3">
@@ -142,7 +152,10 @@
             <div class="fw-semibold font-monospace"><%= row.eventKey || '-' %></div>
             <div class="small text-muted font-monospace"><%= (row.sectionId || '-') + '::' + (row.operationId || '-') %></div>
           </td>
-          <td class="font-monospace text-truncate" style="max-width: 220px;"><%= row.sender || '-' %></td>
+          <td class="font-monospace text-truncate" style="max-width: 220px;"><%= row.sender || '-' %>
+            <div class="small text-secondary"><%= row.provider === 'microsoft365' ? 'Microsoft 365' : 'Resend' %> / <%= row.senderMode || row.meta?.senderMode || 'Legacy' %></div>
+            <% if (row.meta?.actor?.userId) { %><small>By <%= row.meta.actor.userId %></small><% } %>
+          </td>
           <td>
             <div class="fw-semibold"><%= Number(row.recipientsCount || 0) %></div>
             <div class="small text-muted text-truncate font-monospace" style="max-width: 220px;"><%= row.recipientsPreview || '-' %></div>

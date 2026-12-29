@@ -100,6 +100,9 @@ function normalizePayloadValue(value) {
 const SENSITIVE_PAYLOAD_KEYS = new Set([
     'password',
     'passwordhash',
+    'apikey',
+    'apikeyencrypted',
+    'privatekey',
     'currentpassword',
     'newpassword',
     'confirmpassword',

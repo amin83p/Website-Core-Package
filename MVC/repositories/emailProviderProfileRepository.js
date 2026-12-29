@@ -246,6 +246,7 @@ const emailProviderProfileRepository = {
         }
 
         const { _id, ...toSet } = deepMerge(existing, normalized);
+        toSet.mailSettings = normalized.mailSettings;
         await collection.updateOne({ _id: existing._id }, { $set: toSet });
         const fresh = await collection.findOne({ _id: existing._id });
         return sanitizeRow(normalizeMongoDocument(fresh));
@@ -286,19 +287,8 @@ const emailProviderProfileRepository = {
     });
     if (Array.isArray(rows) && rows.length > 0) return rows[0];
 
-    const fallbackQuery = {
-      orgId__eq: toPublicId(orgId),
-      isActive__eq: true,
-      page: 1,
-      limit: 5
-    };
-    const fallbackRows = await this.list({
-      ...options,
-      scope: { canViewAll: true },
-      query: fallbackQuery,
-      sort: { updatedAt: -1, id: -1 }
-    });
-    return Array.isArray(fallbackRows) && fallbackRows.length > 0 ? fallbackRows[0] : null;
+    // Never route through an arbitrary active (possibly pilot) connection.
+    return null;
   },
 
   async getDecryptedApiKeyById(id, options = {}) {

@@ -1,18 +1,30 @@
 <%
-  const isEdit = Boolean(profile && profile.id);
   const row = profile || {};
-  const verifiedDomainsText = Array.isArray(row.verifiedDomains)
-    ? row.verifiedDomains.join('\n')
-    : String(row.verifiedDomains || '');
+  const editing = Boolean(row.id);
+  const { root, orgId, categories } = mailAdmin;
+  const provider = row.provider || 'microsoft365';
+  const canChoose = root || settings.allowOrgMailboxes;
+  const canRoute = root || settings.allowOrgRouting;
+  const flags = [
+    ['allowAutomated', 'Allow automated and scheduled mail', true],
+    ['logDelivery', 'Record successful delivery requests in the ledger', true],
+    ['saveToSentItems', 'Save service mail in Sent Items', true, true],
+    ['expiryWarnings', 'Warn in the worker log before certificate expiry', true, true],
+    ['allowPersonal', 'Allow staff to use their own Microsoft sign-in for immediate survey invitations', false, true]
+  ];
+  if (orgId !== 'SYSTEM') flags.push(
+    ['allowOrgMailboxes', 'Let organization admins choose defaults from approved mailboxes'],
+    ['allowOrgRouting', 'Let organization admins change category routing'],
+    ['allowOrgTests', 'Let organization admins send mailbox tests']
+  );
 %>
-
 <div class="sections-page">
   <div class="d-flex align-items-center justify-content-between mb-4">
     <div class="d-flex align-items-center gap-2 flex-wrap">
       <h1 class="page-heading size-md m-0">
-        <i class="bi bi-key me-2"></i><%= isEdit ? 'Edit Provider Profile' : 'Create Provider Profile' %>
+        <i class="bi bi-key me-2"></i><%= editing ? 'Edit Provider Profile' : 'Create Provider Profile' %>
       </h1>
-      <% if (isEdit) { %>
+      <% if (editing) { %>
         <span class="badge bg-primary border font-monospace">ID: <%= row.id %></span>
       <% } else { %>
         <span class="badge bg-success border">New Profile</span>
@@ -26,209 +38,206 @@
   </div>
 
   <div class="form-container wide" style="max-width: 1400px;">
-    <form id="emailProviderProfileForm" action="<%= isEdit ? ('/email-management/providers/' + row.id) : '/email-management/providers/new' %>" method="POST">
-      <input type="hidden" name="actionStateId" value="<%= actionStateId || '' %>">
+    <form id="emailProviderProfileForm" method="post" action="/email-management/providers/<%= editing ? row.id : 'new' %>"
+    data-expected-org="<%= orgId %>" data-root="<%= root %>" data-can-choose="<%= !!canChoose %>" data-can-route="<%= !!canRoute %>"
+    data-can-test="<%= !!(editing && row.isActive && (root || settings.allowOrgTests)) %>"
+    data-return="/email-management/providers">
+    <input type="hidden" name="actionStateId" value="<%= actionStateId %>">
+    <script type="application/json" id="mailInitial"><%- JSON.stringify({
+      mailboxes: settings.mailboxes, routes: settings.routes, defaultFrom: row.defaultFromEmail
+    }).replace(/</g, '\\u003c') %></script>
 
-      <div class="row g-3">
-        <div class="col-lg-7">
-          <div class="card border-0 shadow-sm h-100">
+      <%
+        const tabs = [['general', 'General'], ['mailboxes', 'Service mailboxes']];
+        if (root) tabs.push(['connection', 'Microsoft 365']);
+        tabs.push(['routing', 'Delivery by category']);
+        if (root) tabs.push(['access', 'Delivery and access']);
+        if (root && row.configurationHistory?.length) tabs.push(['history', 'History']);
+      %>
+      <ul class="nav nav-tabs mb-4" role="tablist" aria-label="Provider settings">
+        <% for (const [key, name] of tabs) { %>
+          <li class="nav-item" role="presentation" <%- key === 'connection' ? 'data-provider="microsoft365"' : '' %>>
+            <button class="nav-link <%= key === 'general' ? 'active' : '' %>" type="button" role="tab"
+              id="provider-<%= key %>-tab" data-bs-toggle="tab" data-bs-target="#provider-<%= key %>"
+              aria-controls="provider-<%= key %>" aria-selected="<%= key === 'general' %>"><%= name %></button>
+          </li>
+        <% } %>
+      </ul>
+      <div class="tab-content">
+        <div class="tab-pane show active" id="provider-general" role="tabpanel" aria-labelledby="provider-general-tab">
+          <div class="row g-3 mb-3">
+            <div class="col-lg-7">
+          <section class="card border-0 shadow-sm h-100" id="connection">
             <div class="card-header bg-white border-bottom">
               <h6 class="fw-bold m-0 text-primary"><i class="bi bi-key me-2"></i>Provider Credentials</h6>
-              <div class="small text-muted mt-1">Store Resend API credentials and sender defaults for this organization.</div>
             </div>
             <div class="card-body p-4">
-              <div class="row g-3">
-                <div class="col-md-8">
-                  <label class="form-label fw-bold" for="providerLabel">Label <span class="text-danger">*</span></label>
-                  <input type="text" id="providerLabel" class="form-control size-md" name="label" value="<%= row.label || '' %>" placeholder="e.g. Production Resend" required>
-                  <div class="form-text small">Unique name within this organization.</div>
-                </div>
-                <div class="col-md-4">
-                  <label class="form-label fw-bold" for="providerType">Provider</label>
-                  <select id="providerType" class="form-select size-md" name="provider">
-                    <option value="resend" <%= String(row.provider || 'resend').toLowerCase() === 'resend' ? 'selected' : '' %>>Resend</option>
+              <div class="row row-cols-1 row-cols-md-2 g-3 mb-3">
+                <label class="form-label fw-bold d-block flex-grow-1">Delivery service
+                  <select class="form-select size-md" name="provider" <%= editing ? 'disabled' : '' %>>
+                    <option value="microsoft365" <%= provider === 'microsoft365' ? 'selected' : '' %>>Microsoft 365</option>
+                    <option value="resend" <%= provider === 'resend' ? 'selected' : '' %>>Resend</option>
                   </select>
-                </div>
-                <div class="col-md-12">
-                  <label class="form-label fw-bold" for="providerDefaultFrom">Default From Email</label>
-                  <input type="email" id="providerDefaultFrom" class="form-control size-md font-monospace" name="defaultFromEmail" value="<%= row.defaultFromEmail || '' %>" placeholder="noreply@yourdomain.com">
-                  <div class="form-text small">Used when templates do not override the sender address.</div>
-                </div>
-                <div class="col-md-12">
-                  <label class="form-label fw-bold" for="providerVerifiedDomains">Verified Domains Allowlist</label>
-                  <textarea id="providerVerifiedDomains" class="form-control size-md font-monospace" name="verifiedDomains" rows="5" placeholder="example.com&#10;school.org"><%= verifiedDomainsText %></textarea>
-                  <div class="form-text small">One domain per line or comma-separated. Sender addresses must use one of these domains.</div>
-                </div>
-                <div class="col-md-12">
-                  <label class="form-label fw-bold" for="providerApiKey">API Key<% if (!isEdit) { %> <span class="text-danger">*</span><% } %></label>
-                  <input type="password" id="providerApiKey" class="form-control size-md font-monospace" name="apiKey" value="" autocomplete="new-password" <%= isEdit ? '' : 'required' %>>
-                  <% if (isEdit) { %>
-                    <div class="form-text small">Current key: <code><%= row.apiKeyMasked || 'Not set' %></code>. Leave blank to keep the existing key.</div>
-                  <% } else { %>
-                    <div class="form-text small">Stored encrypted. Only the last four characters are shown after save.</div>
-                  <% } %>
-                </div>
-                <div class="col-md-6">
-                  <div class="border rounded p-3 h-100 bg-light-subtle">
-                    <div class="d-flex justify-content-between gap-3 align-items-start">
-                      <div>
-                        <label class="fw-semibold mb-1" for="providerIsActive">Active</label>
-                        <div class="small text-muted">Inactive profiles cannot be selected for new template routing.</div>
-                      </div>
-                      <div class="form-check form-switch">
-                        <input class="form-check-input" type="checkbox" role="switch" name="isActive" value="true" id="providerIsActive" <%= row.isActive !== false ? 'checked' : '' %>>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div class="col-md-6">
-                  <div class="border rounded p-3 h-100 bg-light-subtle">
-                    <div class="d-flex justify-content-between gap-3 align-items-start">
-                      <div>
-                        <label class="fw-semibold mb-1" for="providerIsDefault">Default for organization</label>
-                        <div class="small text-muted">Used when templates do not specify a provider profile.</div>
-                      </div>
-                      <div class="form-check form-switch">
-                        <input class="form-check-input" type="checkbox" role="switch" name="isDefault" value="true" id="providerIsDefault" <%= row.isDefault === true ? 'checked' : '' %>>
-                      </div>
-                    </div>
-                  </div>
-                </div>
+                </label>
+                <label class="form-label fw-bold d-block flex-grow-1">Profile name<input name="label" class="form-control size-md" maxlength="220" required value="<%= row.label || '' %>" placeholder="School communications" <%= root ? '' : 'readonly' %>></label>
               </div>
+              <% if (root) { %>
+                <label class="form-label fw-bold d-block flex-grow-1">Approved domains<input class="form-control size-md" name="domains" required value="<%= settings.domains.join(', ') %>" placeholder="example.org, school.example.org"></label>
+                <label class="form-label fw-bold d-block flex-grow-1">Notes<input class="form-control size-md" name="description" maxlength="500" value="<%= settings.description || '' %>"></label>
+                <div data-provider="resend">
+                  <label class="form-label fw-bold d-block flex-grow-1">Resend API key <%= editing ? '(leave blank to keep the current key)' : '' %>
+                    <input type="password" class="form-control size-md" name="apiKey" autocomplete="new-password" placeholder="<%= row.apiKeyMasked || '' %>">
+                  </label>
+                </div>
+              <% } %>
             </div>
-          </div>
-        </div>
-
-        <div class="col-lg-5">
-          <div class="card border-0 shadow-sm h-100">
+          </section>
+            </div>
+            <div class="col-lg-5">
+          <section class="card border-0 shadow-sm mb-3">
             <div class="card-header bg-white border-bottom">
               <h6 class="fw-bold m-0 text-primary"><i class="bi bi-info-circle me-2"></i>Setup Guide</h6>
             </div>
-            <div class="card-body p-4 d-flex flex-column gap-3">
-              <div>
-                <div class="small text-muted mb-1">Routing behavior</div>
-                <div class="small">Templates can optionally reference a provider profile. If none is selected, dispatch uses the org default profile, then platform env fallback.</div>
+            <div class="card-body p-4">
+              <div class="small text-muted mb-1">Active organization</div>
+              <div class="fw-semibold mb-3"><%= activeOrgContext.activeOrgLabel %></div>
+              <div class="small text-muted mb-1">Service mail</div>
+              <p class="small text-muted">Register a shared address, then choose the default mailbox for password resets, notifications and other automated messages.</p>
+              <div class="border rounded p-3 bg-light-subtle">
+                <label class="form-check form-switch mb-2"><input class="form-check-input" name="isActive" type="checkbox" <%= row.isActive ? 'checked' : '' %> <%= root ? '' : 'disabled' %>> Active provider</label>
+                <label class="form-check form-switch mb-2"><input class="form-check-input" name="isDefault" type="checkbox" <%= row.isDefault ? 'checked' : '' %> <%= canChoose ? '' : 'disabled' %>> Default provider for <%= orgId === 'SYSTEM' ? 'global mail' : 'this organization' %></label>
               </div>
-              <div>
-                <div class="small text-muted mb-1">Domain validation</div>
-                <div class="small">Before send, the sender address domain must appear in the verified domains allowlist for the resolved profile.</div>
-              </div>
-              <div>
-                <div class="small text-muted mb-1">API key security</div>
-                <div class="small">Keys are encrypted at rest. Editing a profile does not reveal the full key; enter a new key only when rotating credentials.</div>
-              </div>
-              <% if (isEdit && row.orgId) { %>
-                <div>
-                  <div class="small text-muted mb-1">Organization</div>
-                  <div class="font-monospace small"><%= row.orgId %></div>
-                </div>
-              <% } %>
-              <div class="alert alert-light border small mb-0">
-                <i class="bi bi-shield-lock me-1"></i>
-                Only organization admins with Email Provider access can view or edit these credentials.
-              </div>
+              <% if (root) { %><p class="small text-muted">Leave the profile inactive to save a draft. Setting a new default replaces the previous default for this organization.</p><% } %>
+            </div>
+          </section>
             </div>
           </div>
         </div>
+        <div class="tab-pane" id="provider-mailboxes" role="tabpanel" aria-labelledby="provider-mailboxes-tab">
+          <section class="card border-0 shadow-sm mb-3" id="mailboxes">
+            <div class="card-header bg-white border-bottom">
+              <h6 class="fw-bold m-0 text-primary"><i class="bi bi-mailbox me-2"></i>Service mailboxes</h6>
+            </div>
+            <div class="card-body p-4">
+              <p class="small text-muted">Choose the default mailbox for general mail, including password resets and notifications. Only register shared service addresses. Personal mailboxes are reserved for staff actions.</p>
+              <div id="mailRows"></div>
+              <template id="mailRowTemplate">
+                <div class="mail-row d-flex align-items-end gap-3 flex-wrap border-top py-3">
+                  <label class="form-check mb-2"><input class="form-check-input" type="radio" name="defaultMailbox" required> Default</label>
+                  <label class="form-label fw-bold d-block flex-grow-1">Service address<input class="form-control size-md" data-field="email" type="email" required maxlength="254" placeholder="office@example.org"></label>
+                  <label class="form-label fw-bold d-block flex-grow-1">Purpose<input class="form-control size-md" data-field="purpose" maxlength="100" placeholder="General mail"></label>
+                  <label class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" data-field="active"> Active</label>
+                  <button type="button" class="btn btn-outline-primary btn-sm" data-test="mail">Send test</button>
+                  <button type="button" class="btn btn-outline-danger btn-sm" data-remove>Remove</button>
+                </div>
+              </template>
+              <% if (root) { %><button type="button" id="addMailbox" class="btn btn-outline-primary"><i class="bi bi-plus-lg me-1"></i>Add mailbox</button><% } %>
+              <% if (editing && row.isActive && (root || settings.allowOrgTests)) { %><p class="small text-muted">Each test sends one email to the saved service address from that same mailbox.</p><% } %>
+            </div>
+          </section>
+        </div>
+        <% if (root) { %>
+        <div class="tab-pane" id="provider-connection" role="tabpanel" aria-labelledby="provider-connection-tab">
+          <section class="card border-0 shadow-sm mb-3" data-provider="microsoft365" id="certificate">
+            <div class="card-header bg-white border-bottom">
+              <h6 class="fw-bold m-0 text-primary"><i class="bi bi-microsoft me-2"></i>Microsoft 365 Connection</h6>
+            </div>
+            <div class="card-body p-4">
+              <div class="row row-cols-1 row-cols-md-2 g-3 mb-3">
+                  <% for (const [name, label] of Object.entries({applicationName:'Application',staffDomain:'Staff sign-in domain',tenantId:'Tenant ID',clientId:'Client ID'})) { %>
+                    <label class="form-label fw-bold d-block flex-grow-1"><%= label %><input name="<%= name %>" class="form-control size-md" value="<%= settings[name] || '' %>"></label>
+                  <% } %>
+                  <label class="form-label fw-bold d-block flex-grow-1">Server certificate
+                    <select name="certificateId" class="form-select size-md">
+                      <% for (const item of settings.certificates) { %>
+                        <option value="<%= item.id %>" <%= item.id === settings.certificateId ? 'selected' : '' %>><%= item.id %></option>
+                      <% } %>
+                      <% if (settings.certificateId && !settings.certificates.some(item => item.id === settings.certificateId)) { %>
+                        <option selected value="<%= settings.certificateId %>"><%= settings.certificateId %> (unavailable)</option>
+                      <% } %>
+                    </select>
+                  </label>
+                  <div class="d-flex gap-2 align-items-end flex-wrap">
+                    <button class="btn btn-outline-secondary" type="button" data-test="certificate">Check certificate</button>
+                    <button class="btn btn-outline-primary" type="button" data-test="connection">Test connection</button>
+                  </div>
+                </div>
+                <p class="small text-muted">Keys stay on the server. Checking a certificate reads its validity and key match locally. Testing a connection signs in to Microsoft without sending mail.</p>
+                <% if (settings.certificate) { %><p class="small text-muted">Certificate at last save expires <%= settings.certificate.expiresAt.slice(0,10) %> UTC.</p><% } %>
+            </div>
+          </section>
+        </div>
+        <% } %>
+        <div class="tab-pane" id="provider-routing" role="tabpanel" aria-labelledby="provider-routing-tab">
+          <section class="card border-0 shadow-sm mb-3" id="routing">
+            <div class="card-header bg-white border-bottom">
+              <h6 class="fw-bold m-0 text-primary"><i class="bi bi-signpost-split me-2"></i>Delivery by category</h6>
+            </div>
+            <div class="card-body p-4">
+              <p class="form-text mt-0">A provider selected on a template or rule takes priority. Unassigned categories use the organization default unless another profile handles them.</p>
+              <div class="table-responsive" style="max-height: 32rem">
+                <table class="table table-hover align-middle mb-0" aria-label="Delivery by category">
+                  <thead class="table-light sticky-top">
+                    <tr><th scope="col">Category</th><th scope="col" class="w-50">Service mailbox</th></tr>
+                  </thead>
+                  <tbody>
+                    <% for (const [key, label] of Object.entries(categories)) { %>
+                      <tr>
+                        <th scope="row"><label class="fw-semibold mb-0" for="route-<%= key %>"><%= label %></label></th>
+                        <td><select class="form-select size-md" style="min-width: 12rem" id="route-<%= key %>" data-route="<%= key %>" <%= canRoute ? '' : 'disabled' %>></select></td>
+                      </tr>
+                    <% } %>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+        </div>
+        <% if (root) { %>
+        <div class="tab-pane" id="provider-access" role="tabpanel" aria-labelledby="provider-access-tab">
+          <section class="card border-0 shadow-sm mb-3">
+            <div class="card-header bg-white border-bottom">
+              <h6 class="fw-bold m-0 text-primary"><i class="bi bi-shield-lock me-2"></i>Delivery and Access</h6>
+            </div>
+            <div class="card-body p-4">
+              <% for (const [key,label,standard,ms] of flags) { %>
+                  <label class="form-check form-switch mb-2" <%- ms ? 'data-provider="microsoft365"' : '' %>>
+                    <input class="form-check-input" type="checkbox" name="<%= key %>" data-flag <%= (key === 'allowPersonal' ? row.allowPersonal : settings[key] ?? standard) ? 'checked' : '' %>> <%= label %>
+                  </label>
+                <% } %>
+                <% if (orgId === 'SYSTEM') { %>
+                  <h6 class="fw-bold mt-3">Share this service with organizations</h6>
+                  <p class="small text-muted">Only selected organizations may use this provider. Their own defaults take priority. Personal sending is never shared.</p>
+                  <div class="row row-cols-1 row-cols-md-2 g-3 mb-3">
+                  <% for (const org of mailAdmin.choices.filter(item => item.id !== 'SYSTEM')) { %>
+                    <label class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" data-share value="<%= org.id %>" <%= settings.sharedOrgIds?.includes(org.id) ? 'checked' : '' %>><%= org.name %></label>
+                  <% } %>
+                  </div>
+                <% } %>
+            </div>
+          </section>
+        </div>
+          <% if (row.configurationHistory?.length) { %>
+        <div class="tab-pane" id="provider-history" role="tabpanel" aria-labelledby="provider-history-tab">
+            <section class="card border-0 shadow-sm p-3 mb-3"><h6 class="fw-bold text-primary">Configuration history</h6>
+              <% for (const item of row.configurationHistory.slice().reverse()) { %>
+                <p class="small text-muted"><strong><%= item.action %> by <%= item.actor %></strong> · <%= item.at %><br><%= item.changes.join(', ') %></p>
+              <% } %>
+            </section>
+        </div>
+          <% } %>
+        <% } %>
       </div>
 
+      <div id="mailStatus" role="status" aria-live="polite"></div>
       <div class="button-row mt-4 pt-3 border-top">
+        <% if (canChoose || canRoute) { %>
         <button type="submit" class="btn btn-filled btn-primary btn-md" id="emailProviderSaveBtn">
-          <i class="bi bi-save me-1"></i> <%= isEdit ? 'Save Changes' : 'Create Profile' %>
+          <i class="bi bi-save me-1"></i> <%= editing ? 'Save Changes' : 'Create Profile' %>
         </button>
+        <% } %>
         <a href="/email-management/providers" class="btn btn-filled btn-secondary btn-md" id="emailProviderCancelBtn">Cancel</a>
       </div>
     </form>
   </div>
 </div>
-
-<script>
-  (function () {
-    async function showModalMessage(config = {}) {
-      if (typeof showMessageModal === 'function') {
-        return showMessageModal(config);
-      }
-      console.error('showMessageModal is unavailable.', config);
-      return null;
-    }
-
-    const form = document.getElementById('emailProviderProfileForm');
-    const saveBtn = document.getElementById('emailProviderSaveBtn');
-    const cancelBtn = document.getElementById('emailProviderCancelBtn');
-    let submitting = false;
-
-    function setBusy(button, label) {
-      if (!button) return;
-      if (!button.dataset.defaultHtml) button.dataset.defaultHtml = button.innerHTML;
-      button.disabled = true;
-      button.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>' + label;
-    }
-
-    function restore(button) {
-      if (!button) return;
-      button.disabled = false;
-      if (button.dataset.defaultHtml) button.innerHTML = button.dataset.defaultHtml;
-    }
-
-    if (!form) return;
-
-    form.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      if (submitting) return;
-      submitting = true;
-
-      try {
-        setBusy(saveBtn, 'Saving...');
-        if (cancelBtn) {
-          cancelBtn.classList.add('disabled');
-          cancelBtn.style.pointerEvents = 'none';
-          cancelBtn.setAttribute('aria-disabled', 'true');
-        }
-
-        const formData = new FormData(form);
-        formData.set('isActive', document.getElementById('providerIsActive')?.checked ? 'true' : 'false');
-        formData.set('isDefault', document.getElementById('providerIsDefault')?.checked ? 'true' : 'false');
-        const payload = new URLSearchParams();
-        for (const [key, value] of formData.entries()) payload.append(key, value);
-
-        const response = await fetch(form.action, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'x-ajax-request': 'true' },
-          body: payload.toString()
-        });
-
-        let result = null;
-        try {
-          result = await response.json();
-        } catch (_) {
-          result = { status: 'error', message: 'Unexpected response while saving provider profile.' };
-        }
-        if (!response.ok || result.status !== 'success') {
-          throw new Error(result.message || 'Failed to save provider profile.');
-        }
-
-        await showModalMessage({
-          title: 'Saved',
-          icon: 'success',
-          message: result.message || 'Provider profile saved successfully.',
-          buttons: [{ text: 'OK', class: 'btn-primary' }]
-        });
-        window.location.href = '/email-management/providers';
-      } catch (error) {
-        await showModalMessage({
-          title: 'Save Failed',
-          icon: 'error',
-          message: error?.message || 'Unable to save provider profile.',
-          buttons: [{ text: 'OK', class: 'btn-primary' }]
-        });
-        submitting = false;
-        restore(saveBtn);
-        if (cancelBtn) {
-          cancelBtn.classList.remove('disabled');
-          cancelBtn.style.pointerEvents = '';
-          cancelBtn.removeAttribute('aria-disabled');
-        }
-      }
-    });
-  })();
-</script>
