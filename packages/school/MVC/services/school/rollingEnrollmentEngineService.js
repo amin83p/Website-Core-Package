@@ -946,23 +946,22 @@ async function preflightRollingEnrollmentExecute({
         );
       }
 
-      const activeExisting = await classEnrollmentReadService.hasActiveEnrollmentForStudentInClass({
+      const overlapPreview = await classEnrollmentPeriodService.checkOverlap({
         classId: classData.id,
         studentId,
-        classItem: classData,
-        reqUser,
-        activeOrgId: classData?.orgId || reqUser?.activeOrgId || '',
-        referenceDate: normalized.startDate
+        startDate: normalized.startDate,
+        endDate: normalized.endDate,
+        programId
       });
-      if (activeExisting?.exists) {
-        const row = activeExisting.row || {};
+      if (overlapPreview?.hasOverlap) {
+        const row = overlapPreview.overlaps?.[0] || {};
         const periodId = toPublicId(row?.id || row?.enrollmentId || '');
         const start = String(row?.startDate || '').trim();
         const end = String(row?.endDate || '').trim();
         warnings.push({
           code: 'existing_enrollment',
           studentId,
-          message: 'This student already has an active class enrollment for this class.'
+          message: 'This enrollment overlaps an existing period for this class and program.'
             + (periodId ? ` (period ${periodId}` + (start ? `, ${start}${end ? ` → ${end}` : ''}` : '') + ')' : '.'),
           details: { periodId, startDate: start, endDate: end, status: String(row?.status || '').trim() }
         });

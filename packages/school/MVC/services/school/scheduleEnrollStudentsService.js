@@ -476,18 +476,10 @@ async function checkOneOnOneSessionOccupancy({ classData, sessions, reqUser, ses
   return { blocked: conflicts.length > 0, conflicts };
 }
 
-async function listStudentPickerExclusions({ classData, startDate, endDate, reqUser, activeOrgId }) {
-  const { studentIds } = await classEnrollmentReadService.listActiveStudentIdsForClass({
-    classId: classData.id,
-    classItem: classData,
-    reqUser,
-    activeOrgId,
-    startDate,
-    endDate,
-    sessionDates: [],
-    canonicalStatuses: ['active', 'planned', 'to_be_confirmed']
-  });
-  return Array.from(studentIds instanceof Set ? studentIds : []).map((id) => toPublicId(id)).filter(Boolean);
+async function listStudentPickerExclusions() {
+  // Enrollment overlap (date + program), session conflicts, and re-entry rules are enforced at
+  // execute/preflight time — do not hide students who already have a non-conflicting period.
+  return [];
 }
 
 async function findApprovedProgramRegistration(classData, student, reqUser, selectedProgramId = '') {

@@ -11,6 +11,8 @@ const {
 } = require('./helpers/scheduleViewerSource');
 const scheduleEnrollStudentsService = require('../MVC/services/school/scheduleEnrollStudentsService');
 const schoolDataService = require('../MVC/services/school/schoolDataService');
+const classEnrollmentPeriodService = require('../MVC/services/school/classEnrollmentPeriodService');
+const schoolRepositories = require('../MVC/repositories/school');
 
 function read(relPath) {
   return fs.readFileSync(path.join(root, relPath), 'utf8');
@@ -1211,4 +1213,59 @@ test('augmentRawRequestWithOneOnOneSessionScope sets unmarkSessionIds from linke
   assert.deepEqual(scoped.unmarkSessionIds, ['SES_A', 'SES_B']);
   assert.equal(scoped.sessionCapacityType, 'one_on_one');
   assert.deepEqual(scoped.students[0].unmarkSessionIds, ['SES_A', 'SES_B']);
+});
+
+test('listStudentPickerExclusions does not hide students with existing class enrollments', async () => {
+  const serviceSource = read('MVC/services/school/scheduleEnrollStudentsService.js');
+  assert.match(serviceSource, /listStudentPickerExclusions[\s\S]*return \[\]/);
+  const excluded = await scheduleEnrollStudentsService.listStudentPickerExclusions({
+    classData: { id: 'CLS_1' },
+    startDate: '2026-01-01',
+    endDate: '2026-06-01',
+    reqUser: {},
+    activeOrgId: 'ORG_1'
+  });
+  assert.deepEqual(excluded, []);
+});
+
+test('checkOverlap ignores concurrent periods for a different program on the same class', async () => {
+  const classId = 'CLS_MULTI';
+  const studentId = 'STU_MULTI';
+  const originalFindByClassIdInRange = schoolRepositories.classEnrollmentPeriods.findByClassIdInRange;
+  schoolRepositories.classEnrollmentPeriods.findByClassIdInRange = async () => ([{
+    id: 'PER_A',
+    classId,
+    studentId,
+    programId: 'PRG_A',
+    status: 'active',
+    startDate: '2026-01-01',
+    endDate: '2026-12-31'
+  }]);
+  classEnrollmentPeriodService.__setDependenciesForTest({
+    repositories: {
+      classEnrollmentPeriods: schoolRepositories.classEnrollmentPeriods
+    }
+  });
+  try {
+    const differentProgram = await classEnrollmentPeriodService.checkOverlap({
+      classId,
+      studentId,
+      startDate: '2026-02-01',
+      endDate: '2026-11-30',
+      programId: 'PRG_B'
+    });
+    assert.equal(differentProgram.hasOverlap, false);
+
+    const sameProgram = await classEnrollmentPeriodService.checkOverlap({
+      classId,
+      studentId,
+      startDate: '2026-02-01',
+      endDate: '2026-11-30',
+      programId: 'PRG_A'
+    });
+    assert.equal(sameProgram.hasOverlap, true);
+  } finally {
+    schoolRepositories.classEnrollmentPeriods.findByClassIdInRange = originalFindByClassIdInRange;
+    classEnrollmentPeriodService.__resetDependenciesForTest();
+  }
 });

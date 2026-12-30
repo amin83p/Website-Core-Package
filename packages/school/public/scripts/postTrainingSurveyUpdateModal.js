@@ -70,13 +70,41 @@
   }
   function getUpdateModalEl() { return document.getElementById('postTrainingSurveyUpdateModal'); }
   function getPreviewModalEl() { return document.getElementById('ptsSurveyEmailPreviewModal'); }
+  function mountPtsModal(el) {
+    if (!el || !global.SchoolModalStack || typeof global.SchoolModalStack.mountModalToBody !== 'function') return;
+    global.SchoolModalStack.mountModalToBody(el);
+  }
+  function raisePtsModal(el) {
+    if (!el || !global.SchoolModalStack || typeof global.SchoolModalStack.raiseAboveOpenModals !== 'function') return null;
+    return global.SchoolModalStack.raiseAboveOpenModals(el);
+  }
+  function clearPtsModalRaise(el) {
+    if (!el || !global.SchoolModalStack || typeof global.SchoolModalStack.clearRaise !== 'function') return;
+    global.SchoolModalStack.clearRaise(el);
+  }
   function getModalInstance(id, options = {}) {
     const el = document.getElementById(id);
     if (!el || !global.bootstrap?.Modal) return null;
+    mountPtsModal(el);
     return global.bootstrap.Modal.getOrCreateInstance(el, options);
   }
-  function showModal(id, options = {}) { getModalInstance(id, options)?.show(); }
-  function hideModal(id) { getModalInstance(id)?.hide(); }
+  function showModal(id, options = {}) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    mountPtsModal(el);
+    const instance = getModalInstance(id, options);
+    el.addEventListener('shown.bs.modal', () => {
+      raisePtsModal(el);
+    }, { once: true });
+    instance?.show();
+  }
+  function hideModal(id) {
+    const el = document.getElementById(id);
+    getModalInstance(id)?.hide();
+    if (el) {
+      el.addEventListener('hidden.bs.modal', () => clearPtsModalRaise(el), { once: true });
+    }
+  }
   function showError(el, message) {
     if (!el) return;
     el.textContent = String(message || '');
@@ -422,37 +450,6 @@
     updateSelection();
   }
 
-  function syncPreviewSurveyLink(preview) {
-    const linkInput = document.getElementById('ptsSurveyEmailPreviewLink');
-    const copyBtn = document.getElementById('ptsSurveyEmailCopyLink');
-    const copyGroup = document.getElementById('ptsSurveyEmailLinkCopyGroup');
-    const hint = document.getElementById('ptsSurveyEmailLinkCopyHint');
-    const surveyLink = String(preview?.surveyLink || '').trim();
-    const canCopyLink = preview?.canCopyLink === true && Boolean(surveyLink);
-    if (linkInput) linkInput.value = surveyLink;
-    if (copyGroup) copyGroup.classList.toggle('d-none', !surveyLink);
-    if (copyBtn) copyBtn.disabled = !canCopyLink;
-    if (hint) hint.classList.toggle('d-none', canCopyLink || preview?.previewOnly !== true);
-  }
-
-  async function copyPreviewSurveyLink() {
-    const ctx = getPreviewModalEl()?._ptsSurveyEmailPreviewCtx || {};
-    const preview = ctx.preview || {};
-    const link = String(preview.surveyLink || document.getElementById('ptsSurveyEmailPreviewLink')?.value || '').trim();
-    if (!link || preview.canCopyLink === false) return;
-    const button = document.getElementById('ptsSurveyEmailCopyLink');
-    if (button) button.disabled = true;
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error('Clipboard is not available in this browser.');
-      await navigator.clipboard.writeText(link);
-      if (typeof ctx.cfg?.showToast === 'function') await ctx.cfg.showToast('Survey link copied.', 'success');
-      else await showSurveyMessage('Survey link copied. Paste it into the student’s browser if the email button does not work.', 'success', 'Survey Email');
-    } catch (error) {
-      await showSurveyMessage(error.message || 'Unable to copy the survey link.', 'danger', 'Survey Email');
-    } finally {
-      if (button) button.disabled = preview.canCopyLink === false;
-    }
-  }
   async function fillEmailPreview(preview, cfg) {
     const iframe = document.getElementById('ptsSurveyEmailPreviewFrame');
     setText('ptsSurveyEmailPreviewSubject', preview.subject || '');
@@ -475,7 +472,6 @@
     const ctx = { cfg, preview, recipientEmails: preview.recipientEmails || (preview.to ? [preview.to.split(',')[0].trim()] : []) };
     if (modal) modal._ptsSurveyEmailPreviewCtx = ctx;
     renderPreviewRecipients(ctx);
-    syncPreviewSurveyLink(preview);
     const copy = document.getElementById('ptsSurveyEmailCopyForClient');
     if (copy) copy.disabled = preview.canCopy === false;
     const copyHint = document.getElementById('ptsSurveyEmailCopyHint');
@@ -637,11 +633,20 @@
     document.getElementById('ptsSurveyEmailSendNow')?.addEventListener('click', () => void sendEmail(true));
     document.getElementById('ptsSurveyEmailSchedule')?.addEventListener('click', () => void sendEmail(false));
     document.getElementById('ptsSurveyEmailCopyForClient')?.addEventListener('click', () => { void copyEmailPreviewForClient(); });
-    document.getElementById('ptsSurveyEmailCopyLink')?.addEventListener('click', () => { void copyPreviewSurveyLink(); });
     document.querySelectorAll('[data-pts-email-device]').forEach((button) => button.addEventListener('click', () => devicePreview(button.getAttribute('data-pts-email-device'))));
   }
+  function bindPtsModalStack(modalId) {
+    const el = document.getElementById(modalId);
+    if (!el || el.dataset.ptsModalStackBound === '1') return;
+    el.dataset.ptsModalStackBound = '1';
+    el.addEventListener('show.bs.modal', () => mountPtsModal(el));
+    el.addEventListener('hidden.bs.modal', () => clearPtsModalRaise(el));
+  }
+
   function installWhenReady() {
     if (!document.getElementById('postTrainingSurveyUpdateModal')) return;
+    bindPtsModalStack('postTrainingSurveyUpdateModal');
+    bindPtsModalStack('ptsSurveyEmailPreviewModal');
     installSurveyUpdateModal();
   }
   if (document.readyState === 'loading') {

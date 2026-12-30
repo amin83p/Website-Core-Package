@@ -1784,6 +1784,23 @@ function buildRollingEnrollmentProgramChoices(classData) {
   return out;
 }
 
+function rollingEnrollmentProgramChoiceLabel(choices, programId) {
+  const pid = toPublicId(programId);
+  if (!pid) return '';
+  const row = (Array.isArray(choices) ? choices : []).find((choice) => idsEqual(choice?.programId, pid));
+  return String(row?.label || row?.programId || pid).trim();
+}
+
+function throwMissingProgramRegistrationForIntendedProgram(choices, programId) {
+  const label = rollingEnrollmentProgramChoiceLabel(choices, programId) || toPublicId(programId);
+  const error = new Error(
+    `Not registered in ${label}. The student needs an approved program registration for the program you selected (within this class cycle) before enrollment can continue.`
+  );
+  error.code = 'MISSING_PROGRAM_REGISTRATION';
+  error.repairProgramId = toPublicId(programId);
+  throw error;
+}
+
 function parseShortcutIdArray(value) {
   if (Array.isArray(value)) return value.map((id) => toPublicId(id)).filter(Boolean);
   if (typeof value === 'string') {
@@ -2059,41 +2076,41 @@ async function resolveRollingEnrollmentProgramFromStudentRegistrations(req, clas
       && !classCycleEnrollmentPolicyService.isProgramRegistrationDateWithinCycle(classData, explicitReg.registrationDate)) {
       throw new Error('The selected program registration date falls outside this class cycle window.');
     }
-    const allowedLabels = [];
-    const allowedLabelKeys = new Set();
-    (Array.isArray(classData?.allowedProgramTerms) ? classData.allowedProgramTerms : []).forEach((row) => {
-      const pid = toPublicId(row?.programId);
-      if (!pid || allowedLabelKeys.has(pid)) return;
-      allowedLabelKeys.add(pid);
-      const name = String(row?.programName || '').trim();
-      if (!name) return;
-      const termName = String(row?.termName || '').trim();
-      const termId = toPublicId(row?.termId);
-      allowedLabels.push(termId && termName ? `${name} — ${termName}` : `${name} — Any term`);
-    });
-    const linkedProgramId = toPublicId(explicitReg?.programId);
-    let linkedProgramLabel = '';
-    if (linkedProgramId) {
-      const linkedRow = (Array.isArray(classData?.allowedProgramTerms) ? classData.allowedProgramTerms : [])
-        .find((row) => idsEqual(row?.programId, linkedProgramId));
-      linkedProgramLabel = String(linkedRow?.programName || '').trim();
+
+    if (explicitProgramId && !explicitPrId) {
+      const intendedLabel = rollingEnrollmentProgramChoiceLabel(choices, explicitProgramId);
+      const hasApprovedRegForIntended = progRegs.some((row) => idsEqual(row?.programId, explicitProgramId));
+      if (!hasApprovedRegForIntended) {
+        throwMissingProgramRegistrationForIntendedProgram(choices, explicitProgramId);
+      }
+      if (skipReasons.some((row) => row?.reason === 'outside_cycle')) {
+        throw new Error(
+          `Program registration for ${intendedLabel} is outside this class cycle window. Update the registration date or choose a different enrollment start date.`
+        );
+      }
+      if (skipReasons.some((row) => row?.reason === 'missing_required_term')) {
+        throw new Error(
+          `Program registration for ${intendedLabel} is on file, but the required term registration is missing. Register the student in the required term, then check eligibility again.`
+        );
+      }
+      throwMissingProgramRegistrationForIntendedProgram(choices, explicitProgramId);
     }
+
+    const linkedProgramId = toPublicId(explicitReg?.programId);
+    const linkedProgramLabel = linkedProgramId
+      ? rollingEnrollmentProgramChoiceLabel(choices, linkedProgramId)
+      : '';
     const requiredTerms = choices
       .filter((c) => toPublicId(c.termId))
-      .map((c) => `${c.label || c.programId} (term required)`);
+      .map((c) => String(c.label || c.programId).trim());
     const parts = [
-      'Rolling enrollment could not link this move to an approved student program registration on the target class.',
+      'This enrollment is linked to a program registration that does not match an approved registration on this class.',
       linkedProgramId
-        ? `The enrollment is tied to a program registration for ${linkedProgramLabel || 'another program'}, which is not usable on this class for this transfer.`
-        : (explicitProgramId
-          ? 'The enrollment’s intended program could not be matched to an approved student program registration on this class.'
-          : 'The enrollment’s linked program registration could not be matched.'),
-      allowedLabels.length
-        ? `This class allows: ${allowedLabels.join('; ')}.`
-        : 'This class has no allowed programs configured.',
+        ? `The linked registration is for ${linkedProgramLabel || 'another program'}, which cannot be used for enrollment here.`
+        : 'The linked program registration could not be matched to this class.',
       requiredTerms.length
-        ? `A term registration is required for: ${requiredTerms.join('; ')}. Open Rolling Enrollment for the target class, register the student in the required program and term, then try the transfer again.`
-        : 'Ensure the student has an approved program registration for one of the class’s allowed programs (within the class cycle), then try again.'
+        ? `Term registration is required for: ${requiredTerms.join('; ')}.`
+        : 'Register the student in an allowed program on this class, then try again.'
     ];
     throw new Error(parts.join(' '));
   }
@@ -2114,6 +2131,35 @@ async function resolveRollingEnrollmentProgramFromStudentRegistrations(req, clas
     throw new Error(
       'This student has no active program registration linked to this class. Register the student in a program listed under this class\'s allowed programs (and in the required term, if the class specifies one), then try again.'
     );
+  }
+
+  const explicitTermId = toPublicId(body?.termId);
+  if (explicitTermId && candidates.length > 1) {
+    const narrowed = candidates.filter((row) => idsEqual(row?.termId, explicitTermId));
+    if (narrowed.length === 1) {
+      candidates.length = 0;
+      candidates.push(...narrowed);
+    } else if (narrowed.length > 1) {
+      candidates.length = 0;
+      candidates.push(...narrowed);
+    }
+  }
+
+  if (!explicitPrId && !explicitProgramId) {
+    const distinctProgramIds = new Set(
+      candidates.map((row) => toPublicId(row?.programId)).filter(Boolean)
+    );
+    if (distinctProgramIds.size > 1) {
+      const error = new Error('Select the program for this enrollment.');
+      error.code = 'PROGRAM_CHOICE_REQUIRED';
+      error.candidates = candidates.map((row) => ({
+        programId: toPublicId(row?.programId),
+        termId: toPublicId(row?.termId),
+        programRegistrationId: toPublicId(row?.programRegistrationId),
+        registrationDate: String(row?.regDate || '').trim()
+      }));
+      throw error;
+    }
   }
 
   candidates.sort((a, b) => {
@@ -2377,33 +2423,128 @@ async function detectRollingEnrollmentScheduleConflicts(req, classData, student,
   };
 }
 
+async function buildRollingProgramResolutionFailurePayload(req, err) {
+  const message = String(err?.message || err || '');
+  const canCreatePriorCredits = await canAccessSchoolOperation(
+    req.user,
+    SECTIONS.SCHOOL_PRIOR_SUBJECT_CREDITS,
+    OPERATIONS.CREATE
+  );
+  const prerequisite = {
+    status: 'blocked',
+    issues: [message],
+    warnings: [],
+    missingSubjects: [],
+    canCreatePriorCredits,
+    repairProgramId: ''
+  };
+  if (err?.code === 'PROGRAM_CHOICE_REQUIRED') {
+    return {
+      status: 'success',
+      eligible: false,
+      programChoiceRequired: true,
+      message,
+      programCandidates: Array.isArray(err.candidates) ? err.candidates : [],
+      resolved: null,
+      prerequisite
+    };
+  }
+  if (err?.code === 'MISSING_PROGRAM_REGISTRATION') {
+    const repairProgramId = toPublicId(err.repairProgramId);
+    return {
+      status: 'success',
+      eligible: false,
+      needsProgramRegistration: true,
+      message,
+      resolved: null,
+      prerequisite: {
+        ...prerequisite,
+        repairProgramId
+      }
+    };
+  }
+  return {
+    status: 'success',
+    eligible: false,
+    message,
+    resolved: null,
+    prerequisite
+  };
+}
+
+function classifyRollingProgramOptionStatus(message) {
+  const token = String(message || '').trim().toLowerCase();
+  if (!token) return 'needs_program_registration';
+  if (token.includes('term registration')) return 'missing_term';
+  if (token.includes('cycle window') || token.includes('outside this class cycle')) return 'outside_cycle';
+  if (token.includes('no active program registration')) return 'needs_program_registration';
+  if (token.includes('not registered in')) return 'needs_program_registration';
+  if (token.includes('intended program could not be matched')) return 'needs_program_registration';
+  if (token.includes('could not be matched to an approved student program registration')) {
+    return 'needs_program_registration';
+  }
+  return 'blocked';
+}
+
+async function buildRollingEnrollmentProgramOptionsForStudent(req, classData, student) {
+  const choices = buildRollingEnrollmentProgramChoices(classData);
+  const options = [];
+  for (const choice of choices) {
+    const programId = toPublicId(choice?.programId);
+    if (!programId) continue;
+    const base = {
+      programId,
+      termId: toPublicId(choice?.termId),
+      label: String(choice?.label || programId).trim()
+    };
+    try {
+      const merged = await resolveRollingEnrollmentProgramFromStudentRegistrations(req, classData, student, {
+        programId,
+        termId: toPublicId(choice?.termId)
+      });
+      options.push({
+        ...base,
+        termId: toPublicId(merged?.termId) || base.termId,
+        status: 'ready',
+        programRegistrationId: toPublicId(merged?.programRegistrationId),
+        registrationDate: String(merged?.registrationDate || '').trim(),
+        message: ''
+      });
+    } catch (err) {
+      options.push({
+        ...base,
+        status: classifyRollingProgramOptionStatus(err?.message || err),
+        programRegistrationId: '',
+        registrationDate: '',
+        message: String(err?.message || err || '').trim()
+      });
+    }
+  }
+  return options;
+}
+
 async function buildRollingEnrollmentPrerequisitePayload(req, classData, student, {
   startDate = '',
-  programRegistrationId = ''
+  programRegistrationId = '',
+  programId = '',
+  termId = ''
 } = {}) {
   const effectiveStart = String(startDate || '').trim() || resolveOrgTodayFromRequest(req);
   let merged;
   try {
     merged = await resolveRollingEnrollmentProgramFromStudentRegistrations(req, classData, student, {
-      programRegistrationId
+      programRegistrationId,
+      programId: toPublicId(programId),
+      termId: toPublicId(termId)
     });
   } catch (err) {
-    return {
-      status: 'success',
-      eligible: false,
-      message: String(err?.message || err || ''),
-      resolved: null,
-      prerequisite: {
-        status: 'blocked',
-        issues: [String(err?.message || err || '')],
-        warnings: [],
-        missingSubjects: [],
-        canCreatePriorCredits: await canAccessSchoolOperation(req.user, SECTIONS.SCHOOL_PRIOR_SUBJECT_CREDITS, OPERATIONS.CREATE),
-        repairProgramId: ''
-      }
-    };
+    return buildRollingProgramResolutionFailurePayload(req, err);
   }
 
+  return buildRollingEnrollmentPrerequisiteSuccessPayload(req, classData, student, merged, effectiveStart);
+}
+
+async function buildRollingEnrollmentPrerequisiteSuccessPayload(req, classData, student, merged, effectiveStart) {
   const choices = buildRollingEnrollmentProgramChoices(classData);
   const labelRow = choices.find((c) => idsEqual(c.programId, merged.programId)
     && String(c.termId || '') === String(merged.termId || ''))
@@ -2464,6 +2605,8 @@ async function buildRollingEnrollmentEligibilityPayload(req, classData, student,
   startDate = '',
   endDate = '',
   programRegistrationId = '',
+  programId = '',
+  termId = '',
   workspaceSessions = null,
   attendableSessionIds = [],
   excludedSessionIds = []
@@ -2472,41 +2615,36 @@ async function buildRollingEnrollmentEligibilityPayload(req, classData, student,
   let merged;
   try {
     merged = await resolveRollingEnrollmentProgramFromStudentRegistrations(req, classData, student, {
-      programRegistrationId
+      programRegistrationId,
+      programId: toPublicId(programId),
+      termId: toPublicId(termId)
     });
   } catch (err) {
-    return {
-      status: 'success',
-      eligible: false,
-      message: String(err?.message || err || ''),
-      resolved: null,
-      prerequisite: {
-        status: 'blocked',
-        issues: [String(err?.message || err || '')],
-        warnings: [],
-        missingSubjects: [],
-        canCreatePriorCredits: await canAccessSchoolOperation(req.user, SECTIONS.SCHOOL_PRIOR_SUBJECT_CREDITS, OPERATIONS.CREATE),
-        repairProgramId: ''
-      }
-    };
+    return buildRollingProgramResolutionFailurePayload(req, err);
   }
 
-  const choices = buildRollingEnrollmentProgramChoices(classData);
-  const labelRow = choices.find((c) => idsEqual(c.programId, merged.programId)
-    && String(c.termId || '') === String(merged.termId || ''))
-    || choices.find((c) => idsEqual(c.programId, merged.programId));
-  const resolvedLabel = labelRow
-    ? labelRow.label
-    : [merged.programId, merged.termId].filter(Boolean).join(' — ');
-
-  const prereqPreview = await buildRollingEnrollmentPrerequisitePreview(
+  const basePrereqPayload = await buildRollingEnrollmentPrerequisiteSuccessPayload(
     req,
     classData,
     student,
-    merged.programId,
-    merged.termId,
+    merged,
     effectiveStart
   );
+  const prereqPreview = {
+    status: basePrereqPayload.prerequisite?.status,
+    enforcementMode: basePrereqPayload.prerequisite?.enforcementMode,
+    prerequisiteStatus: basePrereqPayload.prerequisite?.prerequisiteStatus,
+    issues: [...(basePrereqPayload.prerequisite?.issues || [])],
+    warnings: [...(basePrereqPayload.prerequisite?.warnings || [])],
+    capacity: basePrereqPayload.prerequisite?.capacity,
+    missingSubjects: basePrereqPayload.prerequisite?.missingSubjects,
+    repairProgramId: basePrereqPayload.prerequisite?.repairProgramId,
+    clbPlacement: basePrereqPayload.clbPlacement,
+    prerequisiteEvaluation: {
+      enforcementMode: basePrereqPayload.prerequisite?.enforcementMode,
+      prerequisiteStatus: basePrereqPayload.prerequisite?.prerequisiteStatus
+    }
+  };
 
   const normalizedStart = String(startDate || '').trim();
   const normalizedEnd = String(endDate || '').trim();
@@ -2532,25 +2670,15 @@ async function buildRollingEnrollmentEligibilityPayload(req, classData, student,
   return {
     status: 'success',
     eligible: prereqPreview.status !== 'error',
-    resolved: {
-      programId: merged.programId,
-      termId: merged.termId,
-      programRegistrationId: merged.programRegistrationId,
-      registrationDate: merged.registrationDate || '',
-      label: resolvedLabel
-    },
+    resolved: basePrereqPayload.resolved,
     prerequisite: {
       status: prereqPreview.status,
-      enforcementMode: prereqPreview.enforcementMode || prereqPreview.prerequisiteEvaluation?.enforcementMode || 'advisory',
-      prerequisiteStatus: prereqPreview.prerequisiteStatus || prereqPreview.prerequisiteEvaluation?.prerequisiteStatus || 'satisfied',
+      enforcementMode: prereqPreview.enforcementMode || 'advisory',
+      prerequisiteStatus: prereqPreview.prerequisiteStatus || 'satisfied',
       issues: Array.isArray(prereqPreview.issues) ? prereqPreview.issues : [],
       warnings: Array.isArray(prereqPreview.warnings) ? prereqPreview.warnings : [],
       capacity: (prereqPreview.capacity && typeof prereqPreview.capacity === 'object')
-        ? {
-          max: Number(prereqPreview.capacity.max || 0),
-          enrolled: Number(prereqPreview.capacity.enrolled || 0),
-          isAtCapacity: prereqPreview.capacity.isAtCapacity === true
-        }
+        ? prereqPreview.capacity
         : { max: 0, enrolled: 0, isAtCapacity: false },
       missingSubjects: Array.isArray(prereqPreview.missingSubjects) ? prereqPreview.missingSubjects : [],
       canCreatePriorCredits: await canAccessSchoolOperation(req.user, SECTIONS.SCHOOL_PRIOR_SUBJECT_CREDITS, OPERATIONS.CREATE),
@@ -2673,9 +2801,38 @@ async function previewRollingEnrollmentEligibility(req, res) {
       startDate,
       endDate: String(req.query.endDate || '').trim(),
       programRegistrationId: req.query.programRegistrationId,
+      programId: req.query.programId,
+      termId: req.query.termId,
       ...attendanceScope
     });
     return res.json(payload);
+  } catch (error) {
+    return res.status(400).json({ status: 'error', message: error.message });
+  }
+}
+
+async function getRollingEnrollmentProgramOptions(req, res) {
+  try {
+    const classId = toPublicId(req.params.classId || '');
+    const studentId = toPublicId(req.query.studentId || '');
+    if (!classId) throw new Error('classId is required.');
+    if (!studentId) throw new Error('studentId is required.');
+
+    const { classData } = await getClassByIdWithOrgCheck(classId, req.user, buildRouteAccessContext(req));
+    assertRollingWorkflowEnabledForClass(req, classData);
+
+    const student = await schoolDataService.getDataById('students', studentId, req.user);
+    if (!student) throw new Error('Student not found.');
+    if (!idsEqual(student?.orgId, classData?.orgId)) {
+      throw new Error('Student organization does not match the class organization.');
+    }
+
+    const options = await buildRollingEnrollmentProgramOptionsForStudent(req, classData, student);
+    return res.json({
+      status: 'success',
+      message: 'Rolling enrollment program options loaded.',
+      data: { options }
+    });
   } catch (error) {
     return res.status(400).json({ status: 'error', message: error.message });
   }
@@ -2707,6 +2864,8 @@ async function postRollingEnrollmentWorkspace(req, res) {
       startDate: String(req.body?.startDate || req.query?.startDate || '').trim(),
       endDate: String(req.body?.endDate || req.query?.endDate || '').trim(),
       programRegistrationId: req.body?.programRegistrationId || req.query?.programRegistrationId,
+      programId: req.body?.programId || req.query?.programId,
+      termId: req.body?.termId || req.query?.termId,
       workspaceSessions: workspace.sessions,
       ...attendanceScope
     });
@@ -2741,7 +2900,9 @@ async function postRollingEnrollmentPrerequisites(req, res) {
 
     const payload = await buildRollingEnrollmentPrerequisitePayload(req, classData, student, {
       startDate: String(req.body?.startDate || '').trim(),
-      programRegistrationId: req.body?.programRegistrationId
+      programRegistrationId: req.body?.programRegistrationId,
+      programId: req.body?.programId,
+      termId: req.body?.termId
     });
     return res.json({
       status: 'success',
@@ -6447,6 +6608,8 @@ module.exports = {
   buildRollingEnrollmentExportRows,
   exportRollingEnrollmentExcel,
   previewRollingEnrollmentEligibility,
+  getRollingEnrollmentProgramOptions,
+  buildRollingEnrollmentProgramOptionsForStudent,
   applyRollingClbPlacementCredits,
   assertRollingProgramRegistrationShortcutContext,
   previewClassEnrollmentWithTransactions,
@@ -6491,6 +6654,7 @@ module.exports = {
   previewEnrollmentMove,
   applyEnrollmentMove,
   resolveRollingEnrollmentProgramFromStudentRegistrations,
+  buildRollingEnrollmentEligibilityPayload,
   postEnrollmentSessionAlignment,
   postRollingEnrollmentWorkspace,
   postRollingEnrollmentPrerequisites,

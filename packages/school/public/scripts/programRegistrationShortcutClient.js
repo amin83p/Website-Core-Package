@@ -626,13 +626,21 @@
     }
   }
 
-  async function open() {
+  async function open(options) {
     if (!deps.canCreate) {
       await notifyOutcome('warning', 'You need Program Registration create access to register the student from here.', 'Access Required');
       return;
     }
     wireEventsOnce();
     resetModal();
+    const opts = (options && typeof options === 'object') ? options : {};
+    const preferredProgramId = String(opts.preferredProgramId || '').trim();
+    const initialProgramIds = Array.isArray(opts.initialProgramIds)
+      ? opts.initialProgramIds
+      : (preferredProgramId ? [preferredProgramId] : []);
+    if (initialProgramIds.length) {
+      writeSelectedProgramIds(initialProgramIds);
+    }
     getModal()?.show?.();
   }
 

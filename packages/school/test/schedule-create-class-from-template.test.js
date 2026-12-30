@@ -76,4 +76,7 @@ test('create class from template rail is wired on master schedule', () => {
 
   const modalPartial = read('MVC/views/school/class/partials/classCreateFromTemplateModal.ejs');
   assert.match(modalPartial, /cft_programWrap/);
+  assert.match(modalPartial, /class-create-from-template-dialog/);
+  assert.match(modalPartial, /overflow-y:\s*auto/);
+  assert.match(modalPartial, /overflow-x:\s*auto/);
 });

@@ -66,6 +66,11 @@ test('student management view and client expose workspace', () => {
   assert.match(studentManagementView, /studentClaimNumbersManager\.js/);
   assert.match(studentManagementView, /studentReferralLinksManager\.js/);
   assert.match(studentManagementView, /rollingStudentClbManager\.js/);
+  assert.match(studentManagementView, /postTrainingSurveyUpdateModal\.js/);
+  assert.match(
+    studentManagementView,
+    /postTrainingSurveyUpdateModal\.js[\s\S]*postTrainingSurveyComposer\.js/
+  );
   assert.match(studentManagementScript, /data-hub-students-card="claims"/);
   assert.match(studentManagementScript, /data-hub-students-card="clb"/);
   assert.match(studentManagementScript, /data-hub-students-card="referrals"/);

@@ -104,13 +104,22 @@ async function listStudentClassPeriods(classId, studentId, options = {}) {
   return (Array.isArray(rows) ? rows : []).filter((row) => idsEqual(row?.studentId, normalizedStudentId));
 }
 
+function periodConflictsWithIncomingProgram(row, incomingProgramId) {
+  const normalizedIncoming = toPublicId(incomingProgramId);
+  if (!normalizedIncoming) return true;
+  const existingProgramId = toPublicId(row?.programId);
+  if (!existingProgramId) return true;
+  return idsEqual(normalizedIncoming, existingProgramId);
+}
+
 async function checkOverlap({
   classId,
   studentId,
   startDate,
   endDate = '',
   excludePeriodId = '',
-  statuses = []
+  statuses = [],
+  programId = ''
 } = {}, options = {}) {
   const normalizedClassId = toPublicId(classId);
   const normalizedStudentId = toPublicId(studentId);
@@ -131,7 +140,8 @@ async function checkOverlap({
     .filter((row) => !excludedId || !idsEqual(row?.id, excludedId))
     .filter((row) => !TERMINAL_STATUSES.has(normalizeStatus(row?.status)))
     .filter((row) => !classEnrollmentPlanningService.isExcludedFromOverlapBlocking(row?.status))
-    .filter((row) => rangesOverlap(row?.startDate, row?.endDate, normalizedStart, normalizedEnd));
+    .filter((row) => rangesOverlap(row?.startDate, row?.endDate, normalizedStart, normalizedEnd))
+    .filter((row) => periodConflictsWithIncomingProgram(row, programId));
 
   return {
     hasOverlap: matches.length > 0,
@@ -244,7 +254,8 @@ async function assertCanCreateEnrollmentPeriod(input = {}, requestingUser = null
       studentId,
       startDate,
       endDate,
-      excludePeriodId: input.excludePeriodId
+      excludePeriodId: input.excludePeriodId,
+      programId: toPublicId(input.programId)
     }, options);
     if (overlapCheck.hasOverlap && input.allowOverlap !== true) {
       const sampleIds = overlapCheck.overlaps.slice(0, 5).map((row) => row.id).filter(Boolean).join(', ');

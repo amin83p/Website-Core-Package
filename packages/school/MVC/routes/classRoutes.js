@@ -332,6 +332,11 @@ router.get('/api/:classId/rolling-eligibility',
   trackActionState(SECTIONS.SCHOOL_ROLLING_ENROLLMENT, OPERATIONS.READ_ALL, { keepActive: true }),
   rollingCtrl.previewRollingEnrollmentEligibility);
 
+router.get('/api/:classId/rolling-enrollment-program-options',
+  requireAccess(SECTIONS.SCHOOL_ROLLING_ENROLLMENT, OPERATIONS.READ_ALL),
+  trackActionState(SECTIONS.SCHOOL_ROLLING_ENROLLMENT, OPERATIONS.READ_ALL, { keepActive: true }),
+  rollingCtrl.getRollingEnrollmentProgramOptions);
+
 router.post('/api/:classId/enrollment-session-alignment',
   requireAccess(SECTIONS.SCHOOL_ROLLING_ENROLLMENT, OPERATIONS.READ_ALL),
   trackActionState(SECTIONS.SCHOOL_ROLLING_ENROLLMENT, OPERATIONS.READ_ALL, { keepActive: true }),

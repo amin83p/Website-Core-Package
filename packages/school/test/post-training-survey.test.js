@@ -607,15 +607,17 @@ test('Open Survey uses new-tab links and respects the survey status', () => {
   }
   assert.match(updateModalPartial, /<a[^>]*id="ptsOpenAssistedSurvey"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/);
   assert.doesNotMatch(updateModalJs, /global\.open\(|global\.location\.assign\(/);
+  assert.match(updateModalJs, /SchoolModalStack\.raiseAboveOpenModals/);
+  assert.match(updateModalJs, /SchoolModalStack\.mountModalToBody/);
 });
 
-test('email preview modal exposes editable recipient, survey link copy, and primary action row', () => {
+test('email preview modal exposes editable recipient and primary action row', () => {
   assert.match(updateModalPartial, /id="ptsSurveyEmailRecipientInput"/);
-  assert.match(updateModalPartial, /id="ptsSurveyEmailCopyLink"/);
-  assert.match(updateModalPartial, /ptsSurveyEmailLinkNotice/);
+  assert.doesNotMatch(updateModalPartial, /id="ptsSurveyEmailCopyLink"/);
+  assert.doesNotMatch(updateModalPartial, /ptsSurveyEmailLinkNotice/);
+  assert.doesNotMatch(updateModalPartial, /ptsSurveyEmailPreviewLink/);
   assert.match(updateModalPartial, /pts-survey-primary-actions/);
   assert.match(updateModalPartial, /btnPtsViewSurveyTimeline/);
-  assert.match(updateModalJs, /copyPreviewSurveyLink/);
   assert.match(updateModalJs, /pts-email-recipient::/);
 });
 

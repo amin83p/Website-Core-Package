@@ -152,11 +152,21 @@
   }
 
   async function cancelComposer() {
+    const returnToHub = state.returnToHubOnComposerClose && !state.suppressComposerReturnToHub;
     await hidePtsModal('postTrainingSurveyComposerModal');
-    if (state.returnToHubOnComposerClose && !state.suppressComposerReturnToHub) {
-      showPtsModal('postTrainingSurveyPickerModal');
-      syncPtsModalChrome();
+    if (!returnToHub) return;
+    const sid = String(
+      state.studentId || document.getElementById('ptsSurveyPickerList')?.dataset?.studentId || ''
+    ).trim();
+    const sname = String(
+      state.studentName || document.getElementById('ptsSurveyPickerList')?.dataset?.studentName || ''
+    ).trim();
+    if (sid) {
+      await openSurveyHubForStudent(sid, sname);
+      return;
     }
+    showPtsModal('postTrainingSurveyPickerModal');
+    syncPtsModalChrome();
   }
 
   function showHubFlash(message) {

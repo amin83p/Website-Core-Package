@@ -1,5 +1,36 @@
+<style>
+  #classCreateFromTemplateModal .class-create-from-template-dialog {
+    max-width: min(36rem, calc(100vw - 1rem));
+    max-height: calc(100dvh - 1rem);
+    margin: 0.5rem auto;
+  }
+  #classCreateFromTemplateModal .modal-content {
+    max-height: calc(100dvh - 1rem);
+    display: flex;
+    flex-direction: column;
+  }
+  #classCreateFromTemplateModal #classCreateFromTemplateForm {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+  }
+  #classCreateFromTemplateModal .modal-header,
+  #classCreateFromTemplateModal .modal-footer {
+    flex-shrink: 0;
+  }
+  #classCreateFromTemplateModal .modal-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+    overflow-x: auto;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+</style>
 <div class="modal fade" id="classCreateFromTemplateModal" tabindex="-1" aria-labelledby="classCreateFromTemplateModalLabel" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-scrollable">
+  <div class="modal-dialog modal-dialog-scrollable modal-dialog-centered class-create-from-template-dialog">
     <div class="modal-content">
       <div class="modal-header">
         <h5 class="modal-title fw-bold" id="classCreateFromTemplateModalLabel">

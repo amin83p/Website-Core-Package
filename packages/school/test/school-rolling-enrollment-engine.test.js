@@ -543,6 +543,149 @@ test('execute auto-selects one-on-one hour-cap sessions when unmarkSessionIds om
   );
 });
 
+test('resolveRollingEnrollmentProgramFromStudentRegistrations requires programId when multiple programs match', async () => {
+  const controller = require('../MVC/controllers/school/classRollingEnrollmentController');
+  const originalFetch = schoolDataService.fetchData;
+  schoolDataService.fetchData = async (entityType) => {
+    if (entityType === 'studentProgramRegistrations') {
+      return [
+        {
+          id: 'REG/A',
+          orgId: 'ORG_900000',
+          studentId: 'STU_001',
+          programId: 'PROG/A',
+          status: 'registered',
+          registrationDate: '2026-01-01'
+        },
+        {
+          id: 'REG/B',
+          orgId: 'ORG_900000',
+          studentId: 'STU_001',
+          programId: 'PROG/B',
+          status: 'registered',
+          registrationDate: '2026-06-01'
+        }
+      ];
+    }
+    return [];
+  };
+  try {
+    const classRow = {
+      orgId: 'ORG_900000',
+      registrationMode: 'rolling',
+      cycleStartDate: '2026-01-01',
+      cycleEndDate: '2026-12-31',
+      allowedProgramTerms: [
+        { programId: 'PROG/A', programName: 'Program A' },
+        { programId: 'PROG/B', programName: 'Program B' }
+      ]
+    };
+    await assert.rejects(
+      () => controller.resolveRollingEnrollmentProgramFromStudentRegistrations(
+        { user: { id: 'USER_1' } },
+        classRow,
+        { id: 'STU_001' },
+        {}
+      ),
+      (err) => err?.code === 'PROGRAM_CHOICE_REQUIRED'
+    );
+  } finally {
+    schoolDataService.fetchData = originalFetch;
+  }
+});
+
+test('buildRollingEnrollmentProgramOptionsForStudent classifies ready vs missing registration', async () => {
+  const controller = require('../MVC/controllers/school/classRollingEnrollmentController');
+  const originalFetch = schoolDataService.fetchData;
+  schoolDataService.fetchData = async (entityType) => {
+    if (entityType === 'studentProgramRegistrations') {
+      return [{
+        id: 'REG/A',
+        orgId: 'ORG_900000',
+        studentId: 'STU_001',
+        programId: 'PROG/A',
+        status: 'registered',
+        registrationDate: '2026-01-01'
+      }];
+    }
+    return [];
+  };
+  try {
+    const classRow = {
+      orgId: 'ORG_900000',
+      registrationMode: 'rolling',
+      cycleStartDate: '2026-01-01',
+      cycleEndDate: '2026-12-31',
+      allowedProgramTerms: [
+        { programId: 'PROG/A', programName: 'Program A' },
+        { programId: 'PROG/B', programName: 'Program B' }
+      ]
+    };
+    const options = await controller.buildRollingEnrollmentProgramOptionsForStudent(
+      { user: { id: 'USER_1' } },
+      classRow,
+      { id: 'STU_001' }
+    );
+    const ready = options.find((row) => row.programId === 'PROG/A');
+    const missing = options.find((row) => row.programId === 'PROG/B');
+    assert.equal(ready?.status, 'ready');
+    assert.equal(missing?.status, 'needs_program_registration');
+    assert.match(String(missing?.message || ''), /Not registered in/i);
+  } finally {
+    schoolDataService.fetchData = originalFetch;
+  }
+});
+
+test('buildRollingEnrollmentEligibilityPayload returns programChoiceRequired without throwing', async () => {
+  const controller = require('../MVC/controllers/school/classRollingEnrollmentController');
+  const originalFetch = schoolDataService.fetchData;
+  schoolDataService.fetchData = async (entityType) => {
+    if (entityType === 'studentProgramRegistrations') {
+      return [
+        {
+          id: 'REG/A',
+          orgId: 'ORG_900000',
+          studentId: 'STU_001',
+          programId: 'PROG/A',
+          status: 'registered',
+          registrationDate: '2026-01-01'
+        },
+        {
+          id: 'REG/B',
+          orgId: 'ORG_900000',
+          studentId: 'STU_001',
+          programId: 'PROG/B',
+          status: 'registered',
+          registrationDate: '2026-06-01'
+        }
+      ];
+    }
+    return [];
+  };
+  try {
+    const classRow = {
+      orgId: 'ORG_900000',
+      registrationMode: 'rolling',
+      cycleStartDate: '2026-01-01',
+      cycleEndDate: '2026-12-31',
+      allowedProgramTerms: [
+        { programId: 'PROG/A', programName: 'Program A' },
+        { programId: 'PROG/B', programName: 'Program B' }
+      ]
+    };
+    const payload = await controller.buildRollingEnrollmentEligibilityPayload(
+      { user: { id: 'USER_1' } },
+      classRow,
+      { id: 'STU_001', orgId: 'ORG_900000' },
+      { startDate: '2026-02-01' }
+    );
+    assert.equal(payload.programChoiceRequired, true);
+    assert.equal(payload.eligible, false);
+  } finally {
+    schoolDataService.fetchData = originalFetch;
+  }
+});
+
 test('resolveRollingEnrollmentProgramFromStudentRegistrations honors intended programId', async () => {
   const controller = require('../MVC/controllers/school/classRollingEnrollmentController');
   const originalFetch = schoolDataService.fetchData;
@@ -602,4 +745,10 @@ test('rolling enrollment UI builds engine payload and calls execute endpoint', (
   assert.match(uiSource, /rolling-enrollment\/execute/);
   assert.match(uiSource, /sessionsToCreate/);
   assert.match(uiSource, /unmarkSessionIds/);
+  assert.match(uiSource, /inp_intendedProgramId/);
+  assert.match(uiSource, /rolling-eligibility\?studentId=/);
+  assert.match(uiSource, /programId=/);
+  assert.match(uiSource, /studentEngineRow\.programId/);
+  assert.match(uiSource, /sel_grp_intendedProgram/);
+  assert.match(uiSource, /rolling-enrollment-program-options/);
 });
