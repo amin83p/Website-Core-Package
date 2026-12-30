@@ -4,6 +4,8 @@
 
   function installMasterScheduleStaging(deps) {
         const SCHEDULE_STAGE_DURATION_CHIPS = [0.5, 1, 1.5, 2, 2.5, 3];
+        const SCHEDULE_STAGE_EXTENDED_DURATION_CHIPS = [3.5, 4, 4.5, 5, 6, 7, 8];
+        const SCHEDULE_STAGE_ALL_DURATION_CHIPS = SCHEDULE_STAGE_DURATION_CHIPS.concat(SCHEDULE_STAGE_EXTENDED_DURATION_CHIPS);
         const SCHEDULE_STAGE_DEFAULT_WEEKDAYS = [1, 2, 3, 4];
         const SCHEDULE_STAGE_COUNT_MIN = 1;
         const SCHEDULE_STAGE_COUNT_MAX = 72;
@@ -41,9 +43,9 @@
     
         function nearestScheduleStageDurationChip(hours) {
             const value = Number(hours || 0);
-            let best = SCHEDULE_STAGE_DURATION_CHIPS[0];
+            let best = SCHEDULE_STAGE_ALL_DURATION_CHIPS[0];
             let bestDiff = Infinity;
-            SCHEDULE_STAGE_DURATION_CHIPS.forEach((chip) => {
+            SCHEDULE_STAGE_ALL_DURATION_CHIPS.forEach((chip) => {
                 const diff = Math.abs(chip - value);
                 if (diff < bestDiff) {
                     bestDiff = diff;
@@ -51,6 +53,17 @@
                 }
             });
             return best;
+        }
+
+        function setActiveScheduleDraftEditDurationChip(hours) {
+            const group = document.getElementById('scheduleDraftEditDurationGroup');
+            if (!group) return;
+            const target = Number(hours);
+            group.querySelectorAll('[data-draft-edit-duration]').forEach((btn) => {
+                const chip = Number(btn.getAttribute('data-draft-edit-duration'));
+                btn.classList.toggle('active', chip === target);
+            });
+            group.querySelector('.session-stage-duration-more')?.classList.toggle('active', target > 3);
         }
 
         function formatScheduleStageClockLabel(time24) {
@@ -2817,7 +2830,7 @@
         const scheduleSessionMutationTokens = new Map();
     
         function isScheduleSavedSessionWorkActive() {
-            if (scheduleSessionEditOverlayMode !== 'saved') return false;
+            if (scheduleSessionEditOverlayMode !== 'saved' && scheduleSessionEditOverlayMode !== 'work') return false;
             const editOverlay = document.getElementById('scheduleDraftEditOverlay');
             const moveOverlay = document.getElementById('scheduleDraftMoveOverlay');
             return Boolean(
@@ -3215,6 +3228,15 @@
             scheduleSavedSessionEditEvent = event;
             openScheduleDraftEditOverlay(event, 'timeline');
         }
+
+        function openScheduleWorkSessionEditOverlay(event) {
+            if (!event || typeof deps.isScheduledWorkSessionScheduleEditable !== 'function'
+                || !deps.isScheduledWorkSessionScheduleEditable(event)) return;
+            scheduleSessionEditOverlayMode = 'work';
+            scheduleSavedSessionEditEvent = event;
+            scheduleDraftEditSessionId = String(event.activityEntryId || event.sessionId || event.id || '').trim();
+            openScheduleDraftEditOverlay(event, 'timeline');
+        }
     
         function openScheduleSavedSessionMoveOverlay(event) {
             if (!event || !deps.isScheduledClassSessionForQuickEdit(event)) return;
@@ -3227,11 +3249,15 @@
             if (!event) return;
             const overlay = document.getElementById('scheduleDraftEditOverlay');
             if (!overlay) return;
-            if (scheduleSessionEditOverlayMode !== 'saved') {
+            if (scheduleSessionEditOverlayMode !== 'saved' && scheduleSessionEditOverlayMode !== 'work') {
                 scheduleSessionEditOverlayMode = 'draft';
                 scheduleSavedSessionEditEvent = null;
             }
-            scheduleDraftEditSessionId = String(event.sessionId || event.id || '').trim();
+            scheduleDraftEditSessionId = String(
+                scheduleSessionEditOverlayMode === 'work'
+                    ? (event.activityEntryId || event.sessionId || event.id || '')
+                    : (event.sessionId || event.id || '')
+            ).trim();
             scheduleDraftEditSource = source === 'partialModal' ? 'partialModal' : 'timeline';
             const contextEl = document.getElementById('scheduleDraftEditOverlayContext');
             if (contextEl) {
@@ -3239,16 +3265,21 @@
             }
             const dateEl = document.getElementById('scheduleDraftEditDate');
             const startEl = document.getElementById('scheduleDraftEditStartTime');
+            const isWorkEdit = scheduleSessionEditOverlayMode === 'work';
             if (dateEl) {
                 dateEl.value = String(event.date || '').trim();
-                const canChangeDate = scheduleSessionEditOverlayMode !== 'saved' || deps.canScheduleSessionChangeDate(event);
+                const canChangeDate = isWorkEdit
+                    || scheduleSessionEditOverlayMode !== 'saved'
+                    || deps.canScheduleSessionChangeDate(event);
                 dateEl.disabled = !canChangeDate;
                 dateEl.readOnly = !canChangeDate;
                 dateEl.title = canChangeDate ? '' : 'This session cannot be moved to another date.';
             }
             if (startEl) {
                 startEl.value = String(event.start || '').trim();
-                const canChangeTime = scheduleSessionEditOverlayMode !== 'saved' || deps.canScheduleSessionChangeTime(event);
+                const canChangeTime = isWorkEdit
+                    || scheduleSessionEditOverlayMode !== 'saved'
+                    || deps.canScheduleSessionChangeTime(event);
                 startEl.disabled = !canChangeTime;
                 startEl.readOnly = !canChangeTime;
                 startEl.title = canChangeTime ? '' : 'This session time cannot be changed.';
@@ -3259,10 +3290,7 @@
                 errorEl.textContent = '';
             }
             const durationHours = nearestScheduleStageDurationChip(event.duration || event.scheduledDuration || 1);
-            overlay.querySelectorAll('[data-draft-edit-duration]').forEach((btn) => {
-                const hours = Number(btn.getAttribute('data-draft-edit-duration'));
-                btn.classList.toggle('active', hours === durationHours);
-            });
+            setActiveScheduleDraftEditDurationChip(durationHours);
             overlay.classList.add('session-enrollment-stage-standalone');
             if (overlay.parentElement !== document.body) {
                 document.body.appendChild(overlay);
@@ -3400,8 +3428,6 @@
         }
     
         function applyScheduleDraftEditOverlay() {
-            const sessionId = String(scheduleDraftEditSessionId || '').trim();
-            if (!sessionId) return;
             const values = readScheduleDraftEditFormValues();
             const errorEl = document.getElementById('scheduleDraftEditError');
             if (!values.date || !values.startTime) {
@@ -3411,6 +3437,25 @@
                 }
                 return;
             }
+            if (scheduleSessionEditOverlayMode === 'work' && scheduleSavedSessionEditEvent
+                && typeof deps.applyWorkSessionAssigneeScheduleUpdate === 'function') {
+                const endTime = deps.scheduleCalendarCore?.addDurationToTime
+                    ? deps.scheduleCalendarCore.addDurationToTime(values.startTime, values.durationHours)
+                    : values.startTime;
+                void deps.applyWorkSessionAssigneeScheduleUpdate({
+                    event: scheduleSavedSessionEditEvent,
+                    date: values.date,
+                    startTime: values.startTime,
+                    endTime,
+                    durationHours: values.durationHours,
+                    errorElementId: 'scheduleDraftEditError'
+                }).then((ok) => {
+                    if (ok) hideScheduleDraftEditOverlay();
+                });
+                return;
+            }
+            const sessionId = String(scheduleDraftEditSessionId || '').trim();
+            if (!sessionId) return;
             if (scheduleSessionEditOverlayMode === 'saved' && scheduleSavedSessionEditEvent) {
                 const originalDate = String(scheduleSavedSessionEditEvent.date || '').trim();
                 if (values.date !== originalDate && !deps.canScheduleSessionChangeDate(scheduleSavedSessionEditEvent)) {
@@ -3863,9 +3908,7 @@
                 }
                 const durationBtn = clickEvent.target.closest('[data-draft-edit-duration]');
                 if (durationBtn) {
-                    document.querySelectorAll('#scheduleDraftEditDurationGroup [data-draft-edit-duration]').forEach((btn) => {
-                        btn.classList.toggle('active', btn === durationBtn);
-                    });
+                    setActiveScheduleDraftEditDurationChip(Number(durationBtn.getAttribute('data-draft-edit-duration') || 0));
                 }
             });
     
@@ -3936,6 +3979,7 @@
       hideScheduleDraftEditOverlay,
       hideScheduleDraftMoveOverlay,
       openScheduleSavedSessionEditOverlay,
+      openScheduleWorkSessionEditOverlay,
       openScheduleSavedSessionMoveOverlay,
       openReviewStagedSessionsModal,
       openReviewClassScheduleModal,

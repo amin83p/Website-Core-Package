@@ -2,8 +2,13 @@
 
 (function attachActivityWorkSessionScheduleUtils(root) {
   function normalizeClockTime(value) {
-    const text = String(value || '').trim();
-    return /^\d{2}:\d{2}$/.test(text) ? text : '';
+    const token = String(value || '').trim();
+    if (!token) return '';
+    const match = token.match(/^(\d{1,2}):(\d{2})/);
+    if (!match) return '';
+    const hh = String(Math.max(0, Math.min(23, Number(match[1] || 0)))).padStart(2, '0');
+    const mm = String(Math.max(0, Math.min(59, Number(match[2] || 0)))).padStart(2, '0');
+    return `${hh}:${mm}`;
   }
 
   function clockToMinutes(value) {

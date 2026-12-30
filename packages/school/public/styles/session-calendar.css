@@ -3270,6 +3270,20 @@ html.schedule-master-schedule-page .modal-content,
   border-bottom: 1px solid var(--calendar-line) !important;
   border-radius: 1rem 1rem 0 0;
 }
+/* Global message modal (partials/modal.ejs): flush header/body, not schedule tool modals */
+html.schedule-master-schedule-page #messageModal .modal-header {
+  border-bottom: 0 !important;
+  padding-bottom: 0 !important;
+}
+html.schedule-master-schedule-page #messageModal .modal-footer {
+  border-top: 0 !important;
+  padding-top: 0 !important;
+}
+html.schedule-master-schedule-page #messageModal .modal-content {
+  border: 0;
+  border-radius: 12px;
+  box-shadow: var(--bs-box-shadow-lg);
+}
 .schedule-master-schedule-page .modal .modal-title,
 .session-enrollment-stage-panel .card-header h6 {
   font-weight: 650;

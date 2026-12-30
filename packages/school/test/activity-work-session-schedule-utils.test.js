@@ -49,6 +49,14 @@ test('planAssigneesToExistingEntries matches date range and status', () => {
   assert.equal(plan.patches[0].entryIndex, 0);
 });
 
+test('extendEntryTimes normalizes HH:MM:SS entry times and moves start earlier for assignee', () => {
+  const extended = utils.extendEntryTimes('09:00:00', '12:00:00', '08:00', '10:00');
+  assert.equal(extended.valid, true);
+  assert.equal(extended.startTime, '08:00');
+  assert.equal(extended.endTime, '12:00');
+  assert.equal(extended.extended, true);
+});
+
 test('planAssigneesToExistingEntries extends session times to fit assignee window', () => {
   const entries = [baseEntry({ startTime: '10:00', endTime: '11:00' })];
   const plan = utils.planAssigneesToExistingEntries(entries, baseOptions());

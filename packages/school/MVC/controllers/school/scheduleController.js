@@ -5283,6 +5283,50 @@ async function postUpdateWorkSessionSchedule(req, res) {
     }
 }
 
+async function postRelocateWorkSessionAssigneeSchedule(req, res) {
+    try {
+        const result = await scheduleSessionMutationService.relocateOrUpdateWorkSessionAssigneeFromSchedule(req.body || {}, req);
+        return res.json({ status: 'success', message: 'Work session updated.', data: result });
+    } catch (error) {
+        const statusCode = Number(error?.statusCode) || 400;
+        return res.status(statusCode).json({
+            status: 'error',
+            code: error?.code || '',
+            message: error.message || 'Unable to update work session assignee schedule.',
+            data: error?.data || null
+        });
+    }
+}
+
+async function postRemoveWorkSessionAssigneeFromSchedule(req, res) {
+    try {
+        const result = await scheduleSessionMutationService.removeWorkSessionAssigneeFromSchedule(req.body || {}, req);
+        return res.json({ status: 'success', message: 'Assignee removed from work session.', data: result });
+    } catch (error) {
+        const statusCode = Number(error?.statusCode) || 400;
+        return res.status(statusCode).json({
+            status: 'error',
+            code: error?.code || '',
+            message: error.message || 'Unable to remove work session assignee.'
+        });
+    }
+}
+
+async function postBulkUpdateWorkSessionAssigneeTiming(req, res) {
+    try {
+        const result = await scheduleSessionMutationService.bulkUpdateWorkSessionAssigneeTimingFromSchedule(req.body || {}, req);
+        return res.json({ status: 'success', message: 'Work session assignees updated.', data: result });
+    } catch (error) {
+        const statusCode = Number(error?.statusCode) || 400;
+        return res.status(statusCode).json({
+            status: 'error',
+            code: error?.code || '',
+            message: error.message || 'Unable to bulk update work session assignees.',
+            data: error?.data || null
+        });
+    }
+}
+
 async function getManageActivitiesPersonSummary(req, res) {
     try {
         const personId = normalizeId(req.query?.personId);
@@ -5777,6 +5821,9 @@ module.exports = {
     postUpdateClassSessionSchedule,
     postUpdateClassSessionStatus,
     postUpdateWorkSessionSchedule,
+    postRelocateWorkSessionAssigneeSchedule,
+    postRemoveWorkSessionAssigneeFromSchedule,
+    postBulkUpdateWorkSessionAssigneeTiming,
     getManageActivitiesPersonSummary,
     getManageActivitiesActivityOptions,
     postManageActivitiesAddAssigneePreview,

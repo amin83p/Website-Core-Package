@@ -112,6 +112,8 @@ test('master schedule viewer wires bulk select helpers and staging dep', () => {
   assert.match(source, /collectMatchingSessionsForEnrollmentBulkSelect/);
   assert.match(source, /loadBulkSelectEnrollmentScope/);
   assert.match(source, /one-on-one-enrollment\/scope/);
+  assert.match(source, /scheduleBulkSelectKind/);
+  assert.match(source, /isWorkSessionSelectionKey/);
 });
 
 test('bulk select apply expands view range without clearing selection via dedicated helpers', () => {

@@ -117,6 +117,7 @@
           <button type="button" class="btn btn-outline-secondary session-stage-chip" data-saved-bulk-edit-duration="2">2 Hrs</button>
           <button type="button" class="btn btn-outline-secondary session-stage-chip" data-saved-bulk-edit-duration="2.5">2:30 Hrs</button>
           <button type="button" class="btn btn-outline-secondary session-stage-chip" data-saved-bulk-edit-duration="3">3 Hrs</button>
+          <%- include('school/schedule/partials/sessionStageExtendedDurationMenu', { durationDataAttr: 'data-saved-bulk-edit-duration', durationMenuButtonId: 'scheduleSavedBulkEditDurationMoreMenu' }) %>
         </div>
       </div>
       <div class="small text-danger d-none" id="scheduleSavedBulkEditError" role="alert"></div>

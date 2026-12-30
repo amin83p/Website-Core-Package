@@ -505,8 +505,16 @@ test('schedule updates show waiting modal during applySavedSessionScheduleUpdate
 test('personSchedule uiAlert and uiConfirm route through window.showMessageModal', () => {
   const source = readMasterScheduleViewerJs();
   assert.match(source, /window\.showMessageModal/);
+  assert.match(source, /SchoolMessageUi\.showAlert/);
   assert.match(source, /inferScheduleAlertIcon/);
   assert.doesNotMatch(source, /return confirm\(/);
+  const sharedModals = fs.readFileSync(
+    path.join(root, 'MVC/views/school/schedule/partials/personScheduleSharedModals.ejs'),
+    'utf8'
+  );
+  assert.match(sharedModals, /personScheduleMessageModal/);
+  const calendarCss = fs.readFileSync(path.join(root, 'public/styles/session-calendar.css'), 'utf8');
+  assert.match(calendarCss, /#messageModal \.modal-header/);
 });
 
 test('saved session bulk edit exposes markup and applies schedule per session without changing date', () => {
@@ -516,6 +524,18 @@ test('saved session bulk edit exposes markup and applies schedule per session wi
   assert.match(view, /scheduleSavedBulkEditOverlay/);
   assert.match(view, /id="scheduleSavedBulkEditDate"[^>]*disabled/);
   assert.match(view, /data-saved-bulk-edit-duration="1"/);
+  const extendedDurationPartial = fs.readFileSync(
+    path.join(root, 'MVC/views/school/schedule/partials/sessionStageExtendedDurationMenu.ejs'),
+    'utf8'
+  );
+  assert.match(extendedDurationPartial, /session-stage-duration-more/);
+  assert.match(extendedDurationPartial, /bi-three-dots/);
+  const stagingModals = fs.readFileSync(
+    path.join(root, 'MVC/views/school/schedule/partials/personScheduleAdminStagingModals.ejs'),
+    'utf8'
+  );
+  assert.match(stagingModals, /sessionStageExtendedDurationMenu/);
+  assert.match(source, /showScheduleOperationWaitingModal/);
   assert.match(source, /function getSelectedSavedClassSessionEvents/);
   assert.match(source, /function openScheduleSavedBulkEditOverlay/);
   assert.match(source, /isSavedSessionMultiSelectContextMenu/);

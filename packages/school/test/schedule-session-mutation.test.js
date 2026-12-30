@@ -53,6 +53,32 @@ test('schedule routes expose saved session mutation endpoints', () => {
   );
   assert.match(routeSource, /postUpdateClassSessionStatus/);
   assert.match(routeSource, /postUpdateWorkSessionSchedule/);
+  assert.match(routeSource, /\/api\/relocate-work-session-assignee-schedule/);
+  assert.match(routeSource, /\/api\/remove-work-session-assignee-schedule/);
+  assert.match(routeSource, /\/api\/bulk-update-work-session-assignee-timing/);
+  assert.match(routeSource, /postRelocateWorkSessionAssigneeSchedule/);
+  assert.match(routeSource, /postRemoveWorkSessionAssigneeFromSchedule/);
+  assert.match(routeSource, /postBulkUpdateWorkSessionAssigneeTiming/);
+});
+
+test('scheduleSessionMutationService exposes work session assignee schedule mutations', () => {
+  const source = read('MVC/services/school/scheduleSessionMutationService.js');
+  assert.match(source, /relocateOrUpdateWorkSessionAssigneeFromSchedule/);
+  assert.match(source, /removeWorkSessionAssigneeFromSchedule/);
+  assert.match(source, /bulkUpdateWorkSessionAssigneeTimingFromSchedule/);
+  assert.match(source, /applyPlanToEntries/);
+});
+
+test('master schedule work sessions use assignee selection keys and relocate API', () => {
+  const viewerSource = read('public/scripts/masterScheduleViewer.js');
+  assert.match(viewerSource, /work::\$\{activityId\}::\$\{entryId\}::\$\{personId\}/);
+  assert.match(viewerSource, /relocate-work-session-assignee-schedule/);
+  assert.match(viewerSource, /openScheduleWorkSessionEditOverlay/);
+  assert.match(viewerSource, /getSelectedSavedWorkSessionEvents/);
+  const configSource = read('MVC/services/school/masterScheduleViewerClientConfig.js');
+  assert.match(configSource, /relocateWorkSessionAssigneeSchedule/);
+  assert.match(configSource, /removeWorkSessionAssigneeSchedule/);
+  assert.match(configSource, /bulkUpdateWorkSessionAssigneeTiming/);
 });
 
 test('master schedule bulk edit uses bulk update API instead of per-session posts', () => {

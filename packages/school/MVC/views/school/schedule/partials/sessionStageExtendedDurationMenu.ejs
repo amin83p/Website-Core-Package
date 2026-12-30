@@ -1,0 +1,24 @@
+<% const durationAttr = String(typeof durationDataAttr !== 'undefined' ? durationDataAttr : 'data-stage-duration'); %>
+<% const menuButtonId = String(typeof durationMenuButtonId !== 'undefined' ? durationMenuButtonId : 'sessionStageExtendedDurationMenu'); %>
+<div class="dropdown session-stage-duration-more-wrap">
+  <button
+    type="button"
+    class="btn btn-outline-secondary session-stage-chip session-stage-duration-more"
+    data-bs-toggle="dropdown"
+    aria-expanded="false"
+    aria-label="More session durations (over 3 hours)"
+    id="<%= menuButtonId %>"
+    title="More durations"
+  >
+    <i class="bi bi-three-dots" aria-hidden="true"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end py-1" aria-labelledby="<%= menuButtonId %>">
+    <li><button type="button" class="dropdown-item session-stage-duration-menu-item" <%= durationAttr %>="3.5">3:30 Hrs</button></li>
+    <li><button type="button" class="dropdown-item session-stage-duration-menu-item" <%= durationAttr %>="4">4 Hrs</button></li>
+    <li><button type="button" class="dropdown-item session-stage-duration-menu-item" <%= durationAttr %>="4.5">4:30 Hrs</button></li>
+    <li><button type="button" class="dropdown-item session-stage-duration-menu-item" <%= durationAttr %>="5">5 Hrs</button></li>
+    <li><button type="button" class="dropdown-item session-stage-duration-menu-item" <%= durationAttr %>="6">6 Hrs</button></li>
+    <li><button type="button" class="dropdown-item session-stage-duration-menu-item" <%= durationAttr %>="7">7 Hrs</button></li>
+    <li><button type="button" class="dropdown-item session-stage-duration-menu-item" <%= durationAttr %>="8">8 Hrs</button></li>
+  </ul>
+</div>

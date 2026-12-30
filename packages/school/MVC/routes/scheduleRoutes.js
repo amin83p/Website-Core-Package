@@ -390,6 +390,21 @@ router.post('/api/update-work-session-schedule',
   requireAccess(SECTIONS.SCHOOL_ACTIVITIES, OPERATIONS.UPDATE),
   trackActionState(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL),
   ctrl.postUpdateWorkSessionSchedule);
+router.post('/api/relocate-work-session-assignee-schedule',
+  requireAccess(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL),
+  requireAccess(SECTIONS.SCHOOL_ACTIVITIES, OPERATIONS.UPDATE),
+  trackActionState(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL),
+  ctrl.postRelocateWorkSessionAssigneeSchedule);
+router.post('/api/remove-work-session-assignee-schedule',
+  requireAccess(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL),
+  requireAccess(SECTIONS.SCHOOL_ACTIVITIES, OPERATIONS.UPDATE),
+  trackActionState(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL),
+  ctrl.postRemoveWorkSessionAssigneeFromSchedule);
+router.post('/api/bulk-update-work-session-assignee-timing',
+  requireAccess(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL),
+  requireAccess(SECTIONS.SCHOOL_ACTIVITIES, OPERATIONS.UPDATE),
+  trackActionState(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL),
+  ctrl.postBulkUpdateWorkSessionAssigneeTiming);
 router.get('/api/manage-activities/person-summary',
   requireAccess(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL),
   requireAccess(SECTIONS.SCHOOL_ACTIVITIES, OPERATIONS.UPDATE),

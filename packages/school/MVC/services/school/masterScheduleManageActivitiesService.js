@@ -654,5 +654,8 @@ module.exports = {
   saveAddAssigneeDraft,
   buildPlanForActivity,
   resolvePersonDisplayName,
-  parseStageScheduleInput
+  parseStageScheduleInput,
+  applyPlanToEntries,
+  assertPlanConflicts,
+  entryIsTimesheetLocked
 };

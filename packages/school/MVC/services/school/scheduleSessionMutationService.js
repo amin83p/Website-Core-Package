@@ -13,7 +13,19 @@ const sessionNavigationService = require('./sessionNavigationService');
 const classSessionCapacityService = require('./classSessionCapacityService');
 const rollingEnrollmentSessionAlignmentService = require('./rollingEnrollmentSessionAlignmentService');
 const activityWorkSessionService = require('./activityWorkSessionService');
+const activityService = require('./activityService');
 const sessionManagementService = require('./sessionManagementService');
+const workSessionScheduleConflictService = require('./workSessionScheduleConflictService');
+const workSessionAccessService = require('./workSessionAccessService');
+const masterScheduleManageActivitiesService = require('./masterScheduleManageActivitiesService');
+const path = require('path');
+const scheduleUtils = require(path.join(__dirname, '../../../public/scripts/activityWorkSessionScheduleUtils.js'));
+
+const {
+  applyPlanToEntries,
+  assertPlanConflicts,
+  entryIsTimesheetLocked
+} = masterScheduleManageActivitiesService;
 
 /**
  * Master Schedule's single session-schedule mutation boundary.
@@ -448,13 +460,324 @@ async function updateClassSessionStatus(input = {}, req = {}) {
   return { classId, sessionId, session: savedSessions[sessionIndex] || workingSession };
 }
 
-async function updateWorkSessionFromSchedule(input = {}, req = {}) {
+async function assertWorkSessionScheduleMutationAccess(req) {
   await assertScheduleMutationAccess(req);
   if (!activityWorkSessionService.canManageAllActivityWorkSessions(req.user, OPERATIONS.UPDATE)) {
     const error = new Error('You do not have permission to update work sessions from Master Schedule.');
     error.statusCode = 403;
     throw error;
   }
+}
+
+async function loadMutableWorkSessionContext(activityId, entryId, req, { mutation = true } = {}) {
+  const accessContext = schoolDataService.buildRouteAccessContext(req);
+  const context = await activityWorkSessionService.getWorkSessionContext(
+    activityId,
+    entryId,
+    req.user,
+    accessContext,
+    { mutation: mutation === true }
+  );
+  return { accessContext, context };
+}
+
+async function persistWorkSessionContextEntries(context, entries, reqUser) {
+  const { activity, snapshot } = context;
+  const savedActivity = await activityService.saveActivity({
+    ...activity,
+    entries,
+    attendees: activityService.flattenActivityAssignees(entries)
+  }, reqUser, {
+    backendMode: snapshot.backendMode,
+    expectedCurrentFields: {
+      entries: snapshot.persistedEntries,
+      orgId: activity.orgId,
+      status: activity.status,
+      audit: snapshot.current.audit,
+      updatedAt: snapshot.current.updatedAt,
+      locked: snapshot.current.locked
+    }
+  });
+  return savedActivity;
+}
+
+function resolveAssigneeEndTime(startTime, endTime, durationHours) {
+  const start = normalizeClockTime(startTime);
+  let end = normalizeClockTime(endTime);
+  if (!end && start) {
+    const hours = Number(durationHours);
+    if (Number.isFinite(hours) && hours > 0) {
+      end = normalizeClockTime(scheduleUtils.addDurationToTime(start, hours));
+    }
+  }
+  return { startTime: start, endTime: end };
+}
+
+async function fetchWorkSessionEventsForPerson({
+  orgId,
+  personId,
+  startDate,
+  endDate,
+  reqUser,
+  accessContext
+} = {}) {
+  const pid = toPublicId(personId);
+  if (!pid || !startDate || !endDate) return [];
+  return activityService.getScheduleEventsForPerson({
+    orgId: orgId || reqUser?.activeOrgId || '',
+    personId: pid,
+    startDate,
+    endDate,
+    reqUser,
+    accessContext,
+    includeDraftEntries: true
+  });
+}
+
+async function relocateOrUpdateWorkSessionAssigneeFromSchedule(input = {}, req = {}) {
+  await assertWorkSessionScheduleMutationAccess(req);
+  const activityId = toPublicId(input.activityId);
+  const entryId = toPublicId(input.entryId);
+  const personId = toPublicId(input.personId);
+  if (!activityId || !entryId || !personId) {
+    throw new Error('activityId, entryId, and personId are required.');
+  }
+  const targetDate = normalizeDateOnly(input.date);
+  const { startTime, endTime } = resolveAssigneeEndTime(input.startTime, input.endTime, input.durationHours);
+  if (!targetDate || !startTime || !endTime || startTime >= endTime) {
+    throw new Error('date, startTime, and endTime are required.');
+  }
+  const forceConflicts = workSessionScheduleConflictService.parseForceConflicts(input.forceConflicts);
+  const { accessContext, context } = await loadMutableWorkSessionContext(activityId, entryId, req);
+  const { activity, entry: sourceEntry, accessBundle } = context;
+  const priorEntries = activityService.getActivityEntries(activity);
+  const sourceIndex = priorEntries.findIndex((row) => idsEqual(row?.entryId, sourceEntry.entryId));
+  if (sourceIndex < 0) throw new Error('Work session entry not found.');
+  const assigneeRow = (Array.isArray(sourceEntry.assignees) ? sourceEntry.assignees : [])
+    .find((row) => idsEqual(row?.personId, personId));
+  if (!assigneeRow) throw new Error('Assignee not found on this work session.');
+
+  const sourceDate = normalizeDateOnly(sourceEntry.date);
+  const orgId = activity.orgId || req.user?.activeOrgId || '';
+
+  if (sourceDate === targetDate) {
+    const entryStart = scheduleUtils.normalizeClockTime(sourceEntry.startTime) || normalizeClockTime(sourceEntry.startTime);
+    const entryEnd = scheduleUtils.normalizeClockTime(sourceEntry.endTime) || normalizeClockTime(sourceEntry.endTime);
+    const extended = scheduleUtils.extendEntryTimes(entryStart, entryEnd, startTime, endTime);
+    if (!extended.valid) throw new Error('Work session end time must be after start time.');
+    const assigneePaidHours = calculateSessionDurationHours(startTime, endTime, input.durationHours);
+    const nextAssigneesForSave = sourceEntry.assignees.map((row) => (
+      idsEqual(row.personId, personId)
+        ? {
+          ...row,
+          startTime,
+          endTime,
+          ...(assigneePaidHours > 0 ? { paidHours: assigneePaidHours } : {})
+        }
+        : row
+    ));
+    await activityWorkSessionService.saveWorkSessionMetadata({
+      activityId,
+      entryId,
+      reqUser: req.user,
+      accessContext,
+      compact: true,
+      input: {
+        date: targetDate,
+        startTime: extended.startTime,
+        endTime: extended.endTime,
+        priorSessionStartTime: entryStart,
+        assignees: nextAssigneesForSave,
+        forceConflicts
+      }
+    });
+  } else {
+    const personName = String(assigneeRow.personName || assigneeRow.name || personId).trim();
+    const assigneeTemplate = {
+      ...assigneeRow,
+      personId,
+      personName,
+      startTime,
+      endTime
+    };
+    let workingEntries = priorEntries.slice();
+    const sourceAssigneesAfterRemove = (sourceEntry.assignees || []).filter((row) => !idsEqual(row.personId, personId));
+    workSessionAccessService.assertAssigneeRosterChanges({
+      priorEntryAssignees: sourceEntry.assignees,
+      nextAssigneePersonIds: sourceAssigneesAfterRemove.map((row) => row.personId),
+      createCapabilities: accessBundle.create,
+      deleteCapabilities: accessBundle.delete
+    });
+    workingEntries[sourceIndex] = {
+      ...sourceEntry,
+      assignees: sourceAssigneesAfterRemove
+    };
+    const plan = scheduleUtils.planPersonAssigneeToActivitySchedule(workingEntries, {
+      personId,
+      personName,
+      targetDates: [{ date: targetDate, startTime, endTime }],
+      assignee: assigneeTemplate,
+      reqStartTime: startTime,
+      reqEndTime: endTime,
+      allowedStatuses: new Set(['posted', 'draft']),
+      isEntryLocked: entryIsTimesheetLocked,
+      canAssignPerson: (entryRow, _entryIndex, pid) => activityService.isPersonEligibleForEntry(activity, entryRow, pid)
+    });
+    if (!plan.summary.included) {
+      throw new Error('Unable to schedule this assignee on the selected date.');
+    }
+    await assertPlanConflicts({
+      activity,
+      entries: workingEntries,
+      patches: plan.patches,
+      creates: plan.creates,
+      forceConflicts,
+      reqUser: req.user,
+      orgId,
+      accessContext
+    });
+    const nextEntries = applyPlanToEntries(activity.id, workingEntries, plan);
+    await persistWorkSessionContextEntries(context, nextEntries, req.user);
+  }
+
+  const events = await fetchWorkSessionEventsForPerson({
+    orgId,
+    personId,
+    startDate: targetDate,
+    endDate: targetDate,
+    reqUser: req.user,
+    accessContext
+  });
+  return {
+    activityId,
+    entryId,
+    personId,
+    date: targetDate,
+    startTime,
+    endTime,
+    events
+  };
+}
+
+async function removeWorkSessionAssigneeFromSchedule(input = {}, req = {}) {
+  await assertWorkSessionScheduleMutationAccess(req);
+  const activityId = toPublicId(input.activityId);
+  const entryId = toPublicId(input.entryId);
+  const personId = toPublicId(input.personId);
+  if (!activityId || !entryId || !personId) {
+    throw new Error('activityId, entryId, and personId are required.');
+  }
+  const { context } = await loadMutableWorkSessionContext(activityId, entryId, req);
+  const { activity, entry, accessBundle } = context;
+  const priorEntries = activityService.getActivityEntries(activity);
+  const entryIndex = priorEntries.findIndex((row) => idsEqual(row?.entryId, entry.entryId));
+  if (entryIndex < 0) throw new Error('Work session entry not found.');
+  const nextAssignees = (entry.assignees || []).filter((row) => !idsEqual(row.personId, personId));
+  if (nextAssignees.length === (entry.assignees || []).length) {
+    throw new Error('Assignee not found on this work session.');
+  }
+  workSessionAccessService.assertAssigneeRosterChanges({
+    priorEntryAssignees: entry.assignees,
+    nextAssigneePersonIds: nextAssignees.map((row) => row.personId),
+    createCapabilities: accessBundle.create,
+    deleteCapabilities: accessBundle.delete
+  });
+  const nextEntries = priorEntries.slice();
+  nextEntries[entryIndex] = { ...entry, assignees: nextAssignees };
+  await persistWorkSessionContextEntries(context, nextEntries, req.user);
+  return { activityId, entryId, personId, removed: true };
+}
+
+async function bulkUpdateWorkSessionAssigneeTimingFromSchedule(input = {}, req = {}) {
+  await assertWorkSessionScheduleMutationAccess(req);
+  const activityId = toPublicId(input.activityId);
+  const updates = Array.isArray(input.updates) ? input.updates : [];
+  if (!activityId) throw new Error('activityId is required.');
+  if (!updates.length) throw new Error('updates are required.');
+  const forceConflicts = workSessionScheduleConflictService.parseForceConflicts(input.forceConflicts);
+  const firstEntryId = toPublicId(updates[0]?.entryId);
+  const { accessContext, context } = await loadMutableWorkSessionContext(activityId, firstEntryId, req);
+  const { activity } = context;
+  const priorEntries = activityService.getActivityEntries(activity);
+  let workingEntries = priorEntries.slice();
+  const orgId = activity.orgId || req.user?.activeOrgId || '';
+  const touchedEntries = [];
+  updates.forEach((row) => {
+    const entryIdToken = toPublicId(row?.entryId);
+    const personId = toPublicId(row?.personId);
+    const date = normalizeDateOnly(row?.date);
+    const { startTime, endTime } = resolveAssigneeEndTime(row?.startTime, row?.endTime, row?.durationHours);
+    if (!entryIdToken || !personId || !date || !startTime || !endTime) {
+      throw new Error('Each update requires entryId, personId, date, startTime, and endTime.');
+    }
+    const entryIndex = workingEntries.findIndex((item) => idsEqual(item?.entryId, entryIdToken));
+    if (entryIndex < 0) throw new Error('Work session entry not found.');
+    const entry = workingEntries[entryIndex];
+    const priorEntry = priorEntries[entryIndex];
+    if (normalizeDateOnly(entry.date) !== date) {
+      throw new Error('Bulk work session edits cannot change dates.');
+    }
+    const entryStart = scheduleUtils.normalizeClockTime(entry.startTime) || normalizeClockTime(entry.startTime);
+    const entryEnd = scheduleUtils.normalizeClockTime(entry.endTime) || normalizeClockTime(entry.endTime);
+    const extended = scheduleUtils.extendEntryTimes(entryStart, entryEnd, startTime, endTime);
+    if (!extended.valid) throw new Error('Work session end time must be after start time.');
+    const assigneePaidHours = calculateSessionDurationHours(startTime, endTime, row?.durationHours);
+    const nextAssignees = (entry.assignees || []).map((assignee) => (
+      idsEqual(assignee.personId, personId)
+        ? {
+          ...assignee,
+          startTime,
+          endTime,
+          ...(assigneePaidHours > 0 ? { paidHours: assigneePaidHours } : {})
+        }
+        : assignee
+    ));
+    if (!(nextAssignees.some((assignee) => idsEqual(assignee.personId, personId)))) {
+      throw new Error('Assignee not found on work session entry.');
+    }
+    const nextEntry = {
+      ...entry,
+      startTime: extended.startTime,
+      endTime: extended.endTime,
+      durationHours: extended.durationHours,
+      assignees: nextAssignees
+    };
+    workingEntries[entryIndex] = nextEntry;
+    touchedEntries.push({ priorEntry, nextEntry });
+  });
+
+  await Promise.all(touchedEntries.map(({ priorEntry, nextEntry }) => workSessionScheduleConflictService.assertNoAssigneeScheduleConflicts({
+    orgId,
+    activityId,
+    entryId: nextEntry.entryId,
+    date: nextEntry.date,
+    startTime: nextEntry.startTime,
+    endTime: nextEntry.endTime,
+    assignees: nextEntry.assignees,
+    reqUser: req.user,
+    priorEntry,
+    status: nextEntry.status,
+    forceConflicts
+  })));
+  await persistWorkSessionContextEntries(context, workingEntries, req.user);
+  const personIds = [...new Set(updates.map((row) => toPublicId(row?.personId)).filter(Boolean))];
+  const dates = updates.map((row) => normalizeDateOnly(row?.date)).filter(Boolean).sort();
+  const eventsByPerson = {};
+  await Promise.all(personIds.map(async (pid) => {
+    eventsByPerson[pid] = await fetchWorkSessionEventsForPerson({
+      orgId,
+      personId: pid,
+      startDate: dates[0],
+      endDate: dates[dates.length - 1],
+      reqUser: req.user,
+      accessContext
+    });
+  }));
+  return { activityId, updated: updates.length, eventsByPerson };
+}
+
+async function updateWorkSessionFromSchedule(input = {}, req = {}) {
+  await assertWorkSessionScheduleMutationAccess(req);
 
   const activityId = toPublicId(input.activityId);
   const entryId = toPublicId(input.entryId);
@@ -466,17 +789,7 @@ async function updateWorkSessionFromSchedule(input = {}, req = {}) {
   const accessContext = schoolDataService.buildRouteAccessContext(req);
   const hasScheduleFields = input.date !== undefined || input.startTime !== undefined || input.endTime !== undefined;
   if (hasScheduleFields) {
-    await activityWorkSessionService.saveWorkSessionMetadata({
-      activityId,
-      entryId,
-      reqUser: req.user,
-      input: {
-        date: input.date,
-        startTime: input.startTime,
-        endTime: input.endTime
-      },
-      accessContext
-    });
+    return relocateOrUpdateWorkSessionAssigneeFromSchedule(input, req);
   }
 
   const completionStatus = String(input.completionStatus || '').trim().toLowerCase();
@@ -524,6 +837,9 @@ module.exports = {
   bulkUpdateClassSessionSchedule,
   updateClassSessionStatus,
   updateWorkSessionFromSchedule,
+  relocateOrUpdateWorkSessionAssigneeFromSchedule,
+  removeWorkSessionAssigneeFromSchedule,
+  bulkUpdateWorkSessionAssigneeTimingFromSchedule,
   isScheduledEditableSession,
   isSessionAdministrativelyLocked
 };

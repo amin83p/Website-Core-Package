@@ -1,0 +1,7 @@
+<%#
+  Master Schedule message dialogs use MVC/views/partials/modal.ejs (global showMessageModal).
+  scheduleController sets includeModal: true; include below only when layout did not.
+%>
+<% if (typeof includeModal === 'undefined' || includeModal !== true) { %>
+<%- include('partials/modal') %>
+<% } %>

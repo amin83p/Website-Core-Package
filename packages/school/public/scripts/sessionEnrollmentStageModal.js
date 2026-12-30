@@ -2,6 +2,8 @@
   'use strict';
 
   const DURATION_CHIPS = [0.5, 1, 1.5, 2, 2.5, 3];
+  const DURATION_CHIPS_EXTENDED = [3.5, 4, 4.5, 5, 6, 7, 8];
+  const DURATION_CHIPS_ALL = DURATION_CHIPS.concat(DURATION_CHIPS_EXTENDED);
   const DEFAULT_WEEKDAYS = [1, 2, 3, 4];
   const COUNT_MIN = 1;
   const COUNT_MAX = 72;
@@ -41,9 +43,9 @@
 
   function nearestDurationChip(hours) {
     const value = Number(hours || 0);
-    let best = DURATION_CHIPS[0];
+    let best = DURATION_CHIPS_ALL[0];
     let bestDiff = Infinity;
-    DURATION_CHIPS.forEach((chip) => {
+    DURATION_CHIPS_ALL.forEach((chip) => {
       const diff = Math.abs(chip - value);
       if (diff < bestDiff) {
         bestDiff = diff;
@@ -51,6 +53,17 @@
       }
     });
     return best;
+  }
+
+  function setActiveStageDurationChips(modalEl, hours) {
+    const group = modalEl?.querySelector('#sessionEnrollmentStageDurationGroup');
+    if (!group) return;
+    const target = Number(hours);
+    group.querySelectorAll('[data-stage-duration]').forEach((btn) => {
+      const chip = Number(btn.getAttribute('data-stage-duration'));
+      btn.classList.toggle('active', chip === target);
+    });
+    group.querySelector('.session-stage-duration-more')?.classList.toggle('active', target > 3);
   }
 
   function normalizeLimitMode(value) {
@@ -304,11 +317,7 @@
     }
 
     if (Number.isFinite(durationHours) && durationHours > 0) {
-      const durationChip = nearestDurationChip(durationHours);
-      el.querySelectorAll('[data-stage-duration]').forEach((btn) => {
-        const hours = Number(btn.getAttribute('data-stage-duration'));
-        btn.classList.toggle('active', hours === durationChip);
-      });
+      setActiveStageDurationChips(el, nearestDurationChip(durationHours));
     }
   }
 
@@ -319,11 +328,7 @@
     if (options.clearDurationWhenEmpty === true) {
       el.querySelectorAll('[data-stage-duration]').forEach((btn) => btn.classList.remove('active'));
     } else {
-      const durationHours = nearestDurationChip(options.durationHours || 1);
-      el.querySelectorAll('[data-stage-duration]').forEach((btn) => {
-        const hours = Number(btn.getAttribute('data-stage-duration'));
-        btn.classList.toggle('active', hours === durationHours);
-      });
+      setActiveStageDurationChips(el, nearestDurationChip(options.durationHours || 1));
     }
     const weekdaySet = new Set(weekdays);
     el.querySelectorAll('[data-stage-weekday]').forEach((btn) => {
@@ -508,8 +513,7 @@
 
     modalEl.querySelectorAll('[data-stage-duration]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        modalEl.querySelectorAll('[data-stage-duration]').forEach((row) => row.classList.remove('active'));
-        btn.classList.add('active');
+        setActiveStageDurationChips(modalEl, Number(btn.getAttribute('data-stage-duration') || 1));
         if (shouldRunRangeLimitPreview(modalEl) && stagingHooks?.updatePreview) {
           Promise.resolve(stagingHooks.updatePreview()).catch(() => {});
         }

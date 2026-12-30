@@ -31,6 +31,7 @@
           <button type="button" class="btn btn-outline-secondary session-stage-chip" data-stage-duration="2">2 Hrs</button>
           <button type="button" class="btn btn-outline-secondary session-stage-chip" data-stage-duration="2.5">2:30 Hrs</button>
           <button type="button" class="btn btn-outline-secondary session-stage-chip" data-stage-duration="3">3 Hrs</button>
+          <%- include('../schedule/partials/sessionStageExtendedDurationMenu', { durationDataAttr: 'data-stage-duration', durationMenuButtonId: 'sessionEnrollmentStageDurationMoreMenu' }) %>
         </div>
       </div>
       <div class="session-stage-section mb-3">
