@@ -8,6 +8,7 @@
   const canUseGlobalComparison = caps.canUseGlobalComparison === true || scheduleAccess.canUseGlobalComparison === true;
   const canDeleteClassSessions = caps.canDeleteClassSessions === true || scheduleAccess.canDeleteClassSessions === true;
   const canOpenRollingEnrollment = caps.canOpenRollingEnrollment === true || scheduleAccess.canOpenRollingEnrollment === true;
+  const canManageActivityAssignees = caps.canManageActivityAssignees === true || scheduleAccess.canManageActivityAssignees === true;
   const scheduleRoles = Array.isArray(scheduleAccess.availableRoles) ? scheduleAccess.availableRoles : [];
   const defaultRole = scheduleAccess.selectedRole || (scheduleRoles.length >= 1 ? scheduleRoles[0].key : '');
   const lockedPersonId = scheduleAccess.lockedPersonId || (typeof prefillId !== 'undefined' ? prefillId : '') || '';
@@ -134,7 +135,7 @@
   <div id="scheduleChoosePerson" class="text-center text-muted py-4" hidden>
     Search by name or browse people to open a schedule.
   </div>
-  <%- include('school/schedule/partials/personScheduleCalendarShell', { personScheduleIncludeAdminRail: true }) %>
+  <%- include('school/schedule/partials/personScheduleCalendarShell', { personScheduleIncludeAdminRail: true, personScheduleCanManageActivityAssignees: canManageActivityAssignees }) %>
 </div>
 
 <div class="modal fade" id="schedulePersonNoteModal" aria-labelledby="schedulePersonNoteModalTitle" tabindex="-1" aria-hidden="true">
@@ -176,6 +177,9 @@
 <%- include('school/schedule/partials/scheduleMergeSessionsModal') %>
 <%- include('school/schedule/partials/scheduleTakeOverSessionsModal') %>
 <%- include('school/schedule/partials/scheduleAddCoTeacherModal') %>
+<% if (canManageActivityAssignees) { %>
+<%- include('school/schedule/partials/scheduleManageActivitiesModal') %>
+<% } %>
 <% if (showCreateClassFromTemplateModal) { %>
 <%- include('school/class/partials/classCreateFromTemplateModal') %>
 <% } %>

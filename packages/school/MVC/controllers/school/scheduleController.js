@@ -40,6 +40,7 @@ const masterScheduleSessionCreatorService = require('../../services/school/maste
 const holidayController = require('./holidayController');
 const rollingEnrollmentSessionAlignmentService = require('../../services/school/rollingEnrollmentSessionAlignmentService');
 const scheduleSessionMutationService = require('../../services/school/scheduleSessionMutationService');
+const masterScheduleManageActivitiesService = require('../../services/school/masterScheduleManageActivitiesService');
 const sessionManagementService = require('../../services/school/sessionManagementService');
 const attendanceMarkAppearancePolicyModel = require('../../models/school/attendanceMarkAppearancePolicyModel');
 const schedulePersonNoteModel = require('../../models/school/schedulePersonNoteModel');
@@ -2190,7 +2191,8 @@ async function buildEventsForPersonAndRange({
     includeSessionManagement = false,
     sessionManagementOnly = false,
     targetSessionRefs = null,
-    orgTimeZone = ''
+    orgTimeZone = '',
+    includeDraftActivityEntries = false
 }) {
     const buildTimer = createPersonScheduleBuildTimer(`${normalizeId(personId)}:${startDate}:${endDate}`);
     const buildContext = resolveScheduleBuildContext(accessContext);
@@ -3150,7 +3152,8 @@ async function buildEventsForPersonAndRange({
         endDate,
         reqUser,
         accessContext,
-        subjectPersonScope
+        subjectPersonScope,
+        includeDraftEntries: includeDraftActivityEntries === true
     });
     if (buildContext.scheduleFetchMetrics) {
         buildContext.scheduleFetchMetrics.activityCount = Array.isArray(activityEvents) ? activityEvents.length : 0;
@@ -3601,6 +3604,7 @@ async function getPersonSchedule(req, res) {
             accessContext: routeAccessContext,
             skipEnrichment: minimalEnrichment,
             includeSessionManagement,
+            includeDraftActivityEntries: scheduleCapabilities.canManageActivityAssignees === true,
             orgTimeZone: req.orgTimeZone || req.user?.activeOrgTimeZone || ''
         });
 
@@ -5279,6 +5283,114 @@ async function postUpdateWorkSessionSchedule(req, res) {
     }
 }
 
+async function getManageActivitiesPersonSummary(req, res) {
+    try {
+        const personId = normalizeId(req.query?.personId);
+        if (!personId) throw new Error('personId is required.');
+        const accessContext = buildScheduleAccessContext(req);
+        const activeOrgId = String(req.user?.activeOrgId || '').trim();
+        const rows = await masterScheduleManageActivitiesService.listPersonActivitySummary({
+            personId,
+            reqUser: req.user,
+            accessContext,
+            orgId: activeOrgId
+        });
+        return res.json({ status: 'success', data: { activities: rows } });
+    } catch (error) {
+        return res.status(Number(error?.statusCode) || 400).json({
+            status: 'error',
+            message: error.message || 'Unable to load activities.'
+        });
+    }
+}
+
+async function getManageActivitiesActivityOptions(req, res) {
+    try {
+        const accessContext = buildScheduleAccessContext(req);
+        const activeOrgId = String(req.user?.activeOrgId || '').trim();
+        const activities = await masterScheduleManageActivitiesService.listActivityOptions({
+            reqUser: req.user,
+            accessContext,
+            orgId: activeOrgId
+        });
+        return res.json({ status: 'success', data: { activities } });
+    } catch (error) {
+        return res.status(Number(error?.statusCode) || 400).json({
+            status: 'error',
+            message: error.message || 'Unable to load activity options.'
+        });
+    }
+}
+
+async function postManageActivitiesAddAssigneePreview(req, res) {
+    try {
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const personId = normalizeId(body.personId);
+        const activityId = normalizeId(body.activityId);
+        if (!personId || !activityId) throw new Error('personId and activityId are required.');
+        const accessContext = buildScheduleAccessContext(req);
+        const personName = String(body.personName || '').trim()
+            || await masterScheduleManageActivitiesService.resolvePersonDisplayName(personId, req.user);
+        const activeOrgId = String(req.user?.activeOrgId || '').trim();
+        const result = await masterScheduleManageActivitiesService.previewAddAssignee({
+            activityId,
+            personId,
+            personName,
+            assigneePaid: body.assigneePaid !== false,
+            schedule: body.schedule || body,
+            reqUser: req.user,
+            accessContext,
+            orgId: activeOrgId
+        });
+        return res.json({ status: 'success', data: result });
+    } catch (error) {
+        return res.status(Number(error?.statusCode) || 400).json({
+            status: 'error',
+            message: error.message || 'Unable to preview activity assignees.'
+        });
+    }
+}
+
+async function postManageActivitiesAddAssigneeSaveDraft(req, res) {
+    try {
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const personId = normalizeId(body.personId);
+        const activityId = normalizeId(body.activityId);
+        if (!personId || !activityId) throw new Error('personId and activityId are required.');
+        const accessContext = buildScheduleAccessContext(req);
+        const activeOrgId = String(req.user?.activeOrgId || '').trim();
+        const personName = String(body.personName || '').trim()
+            || await masterScheduleManageActivitiesService.resolvePersonDisplayName(personId, req.user);
+        const result = await masterScheduleManageActivitiesService.saveAddAssigneeDraft({
+            activityId,
+            personId,
+            personName,
+            assigneePaid: body.assigneePaid !== false,
+            schedule: body.schedule || body,
+            selectedRowKeys: body.selectedRowKeys,
+            forceConflicts: body.forceConflicts,
+            reqUser: req.user,
+            accessContext,
+            orgId: activeOrgId,
+            startDate: normalizeDateOnly(body.startDate),
+            endDate: normalizeDateOnly(body.endDate)
+        });
+        return res.json({
+            status: 'success',
+            message: 'Activity work sessions saved as draft.',
+            data: result
+        });
+    } catch (error) {
+        const statusCode = Number(error?.statusCode) || 400;
+        return res.status(statusCode).json({
+            status: 'error',
+            code: error?.code || '',
+            message: error.message || 'Unable to save draft activity work sessions.',
+            data: error?.data || null
+        });
+    }
+}
+
 async function postScheduleViewerRefreshSessions(req, res) {
     try {
         const accessContext = buildScheduleAccessContext(req);
@@ -5665,6 +5777,10 @@ module.exports = {
     postUpdateClassSessionSchedule,
     postUpdateClassSessionStatus,
     postUpdateWorkSessionSchedule,
+    getManageActivitiesPersonSummary,
+    getManageActivitiesActivityOptions,
+    postManageActivitiesAddAssigneePreview,
+    postManageActivitiesAddAssigneeSaveDraft,
     showGlobalSchedulePage,
     getGlobalSchedule,
     buildScheduleViewerAccess,

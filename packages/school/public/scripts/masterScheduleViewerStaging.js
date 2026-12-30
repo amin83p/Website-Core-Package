@@ -201,10 +201,19 @@
         }
 
         function readScheduleStageLimitMode() {
+            const api = stageModalApi();
+            if (typeof api?.readLimitMode === 'function') return api.readLimitMode();
             const modalEl = getScheduleStageModalEl();
             const through = modalEl?.querySelector('#sessionEnrollmentStageLimitModeThroughDate');
+            const weeks = modalEl?.querySelector('#sessionEnrollmentStageLimitModeWeeks');
             if (through?.checked) return 'throughDate';
+            if (weeks?.checked) return 'weeks';
             return 'count';
+        }
+
+        function isScheduleRangeLimitMode() {
+            const mode = readScheduleStageLimitMode();
+            return mode === 'throughDate' || mode === 'weeks';
         }
 
         function readScheduleStageStartDate() {
@@ -256,7 +265,7 @@
                     : startTime;
             }
             syncScheduleStageContextHeader();
-            if (readScheduleStageLimitMode() === 'throughDate') {
+            if (isScheduleRangeLimitMode()) {
                 updateScheduleStageSessionPreview().catch(() => {});
             }
         }
@@ -298,7 +307,7 @@
             if (scheduleStageContext && startDate) scheduleStageContext.date = startDate;
             syncScheduleStageContextHeader();
             syncScheduleThroughDateStartMin();
-            if (readScheduleStageLimitMode() === 'throughDate') {
+            if (isScheduleRangeLimitMode()) {
                 updateScheduleStageSessionPreview().catch(() => {});
             }
         }
@@ -313,27 +322,10 @@
         }
 
         function syncScheduleStageLimitModeUi(limitMode) {
-            const modalEl = getScheduleStageModalEl();
-            if (!modalEl) return;
-            const mode = limitMode === 'throughDate' ? 'throughDate' : 'count';
-            const countRadio = modalEl.querySelector('#sessionEnrollmentStageLimitModeCount');
-            const throughRadio = modalEl.querySelector('#sessionEnrollmentStageLimitModeThroughDate');
-            if (countRadio) countRadio.checked = mode === 'count';
-            if (throughRadio) throughRadio.checked = mode === 'throughDate';
-            modalEl.classList.toggle('is-stage-limit-through-date', mode === 'throughDate');
-            const countSection = modalEl.querySelector('#sessionEnrollmentStageCountSection');
-            const throughSection = modalEl.querySelector('#sessionEnrollmentStageThroughDateSection');
-            if (countSection) countSection.classList.toggle('d-none', mode === 'throughDate');
-            if (throughSection) throughSection.classList.toggle('d-none', mode !== 'throughDate');
-            if (mode === 'throughDate') {
-                const throughInput = modalEl.querySelector('#sessionEnrollmentStageThroughDate');
-                const anchor = readScheduleStageStartDate();
-                if (throughInput && anchor && !String(throughInput.value || '').trim()) {
-                    throughInput.value = estimateDefaultScheduleStageThroughDate(anchor, readScheduleStageSessionCount());
-                }
-                if (throughInput && anchor) {
-                    throughInput.min = anchor;
-                }
+            const api = stageModalApi();
+            if (typeof api?.syncLimitModeUi === 'function') {
+                api.syncLimitModeUi(limitMode);
+                return;
             }
         }
 
@@ -385,7 +377,7 @@
                     btn.classList.toggle('active', hours === durationChip);
                 });
             }
-            if (readScheduleStageLimitMode() === 'throughDate') {
+            if (isScheduleRangeLimitMode()) {
                 updateScheduleStageSessionPreview().catch(() => {});
             }
         }
@@ -458,6 +450,20 @@
             previewEl.classList.remove('d-none');
         }
 
+        function setScheduleWeeksPreviewMessage(message, visible) {
+            const modalEl = getScheduleStageModalEl();
+            const previewEl = modalEl?.querySelector('#sessionEnrollmentStageWeeksPreview');
+            if (!previewEl) return;
+            const text = String(message || '').trim();
+            if (!visible || !text) {
+                previewEl.classList.add('d-none');
+                previewEl.textContent = '';
+                return;
+            }
+            previewEl.textContent = text;
+            previewEl.classList.remove('d-none');
+        }
+
         function bindScheduleThroughDatePreviewDelegation() {
             if (scheduleThroughDatePreviewDelegated) return;
             scheduleThroughDatePreviewDelegated = true;
@@ -466,6 +472,7 @@
                 if (!target) return;
                 const fieldId = String(target.id || '').trim();
                 if (fieldId !== 'sessionEnrollmentStageThroughDate'
+                    && fieldId !== 'sessionEnrollmentStageWeeksDisplay'
                     && fieldId !== 'sessionEnrollmentStageStartDate'
                     && fieldId !== 'sessionEnrollmentStageStartTime') return;
                 const modal = target.closest('#sessionEnrollmentStageModal');
@@ -488,26 +495,48 @@
             const modalEl = getScheduleStageModalEl();
             if (!modalEl || !scheduleStageContext) {
                 setScheduleThroughDatePreviewMessage('', false);
+                setScheduleWeeksPreviewMessage('', false);
                 return;
             }
-            if (readScheduleStageLimitMode() !== 'throughDate') {
+            const limitMode = readScheduleStageLimitMode();
+            if (!isScheduleRangeLimitMode()) {
                 setScheduleThroughDatePreviewMessage('', false);
+                setScheduleWeeksPreviewMessage('', false);
                 return;
             }
             const form = readScheduleStageFormValues();
             if (!form.weekdays.length) {
-                setScheduleThroughDatePreviewMessage('Select at least one weekday.', true);
+                const msg = 'Select at least one weekday.';
+                if (limitMode === 'weeks') setScheduleWeeksPreviewMessage(msg, true);
+                else setScheduleThroughDatePreviewMessage(msg, true);
                 return;
             }
-            if (!form.throughDate) {
-                setScheduleThroughDatePreviewMessage('Choose a through date to preview session count.', true);
-                return;
+            const startDate = form.startDate || readScheduleStageStartDate();
+            let projectedEnd = '';
+            if (limitMode === 'weeks') {
+                projectedEnd = deps.scheduleCalendarCore?.resolveStageRangeEnd
+                    ? deps.scheduleCalendarCore.resolveStageRangeEnd({
+                        limitMode: 'weeks',
+                        anchorDate: startDate,
+                        weekCount: form.weekCount
+                    })
+                    : '';
+                if (!projectedEnd) {
+                    setScheduleWeeksPreviewMessage('Choose a start date to preview session count.', true);
+                    setScheduleThroughDatePreviewMessage('', false);
+                    return;
+                }
+                setScheduleThroughDatePreviewMessage('', false);
+            } else {
+                setScheduleWeeksPreviewMessage('', false);
+                if (!form.throughDate) {
+                    setScheduleThroughDatePreviewMessage('Choose a through date to preview session count.', true);
+                    return;
+                }
+                projectedEnd = form.throughDate;
             }
             const token = ++scheduleStagePreviewToken;
-            const count = readScheduleStageSessionCount();
-            const projectedEnd = form.throughDate;
             let blockedDates = [];
-            const startDate = form.startDate || readScheduleStageStartDate();
             if (form.skipHolidays) {
                 if (!window.SessionEnrollmentCalendarModal) await deps.ensureSessionEnrollmentCalendarApi?.();
                 if (!window.SessionEnrollmentCalendarModal?.collectHolidayDatesForRange) {
@@ -526,7 +555,7 @@
                 startTime: readScheduleStageStartTime(),
                 durationHours: form.durationHours,
                 weekdays: form.weekdays,
-                limitMode: 'throughDate',
+                limitMode,
                 enrollmentStart: startDate,
                 enrollmentEnd: projectedEnd,
                 blockedDates,
@@ -536,18 +565,21 @@
                     teacherName: person?.name || ''
                 }
             };
+            if (limitMode === 'weeks') genOptions.weekCount = form.weekCount;
             const result = deps.scheduleCalendarCore?.generateRotatingWeekdaySessions
                 ? deps.scheduleCalendarCore.generateRotatingWeekdaySessions(genOptions)
                 : { sessions: [] };
             if (token !== scheduleStagePreviewToken) return;
-            setScheduleThroughDatePreviewMessage(
-                formatScheduleThroughDatePreviewMessage(
-                    result.sessions?.length || 0,
-                    result.sessions,
-                    form.throughDate
-                ),
-                true
+            const previewMessage = formatScheduleThroughDatePreviewMessage(
+                result.sessions?.length || 0,
+                result.sessions,
+                projectedEnd
             );
+            if (limitMode === 'weeks') {
+                setScheduleWeeksPreviewMessage(previewMessage, true);
+            } else {
+                setScheduleThroughDatePreviewMessage(previewMessage, true);
+            }
         }
 
         function isScheduleReviewAllClassesId(classId) {
@@ -1146,6 +1178,7 @@
                 count: 4,
                 skipHolidays: true,
                 limitMode: 'count',
+                weekCount: 4,
                 throughDate: '',
                 startDate: ''
             };
@@ -2400,13 +2433,23 @@
                 return;
             }
             if (scheduleStageContext) scheduleStageContext.date = anchorDate;
-            if (form.limitMode === 'throughDate') {
+            const limitMode = deps.scheduleCalendarCore?.normalizeStageLimitMode
+                ? deps.scheduleCalendarCore.normalizeStageLimitMode(form.limitMode)
+                : (form.limitMode === 'throughDate' ? 'throughDate' : form.limitMode === 'weeks' ? 'weeks' : 'count');
+            if (limitMode === 'throughDate') {
                 if (!form.throughDate) {
                     if (typeof deps.uiAlert === 'function') deps.uiAlert('Choose a through date.', 'Stage Sessions', { icon: 'info' });
                     return;
                 }
                 if (form.throughDate < anchorDate) {
                     if (typeof deps.uiAlert === 'function') deps.uiAlert('Through date must be on or after the slot date.', 'Stage Sessions', { icon: 'info' });
+                    return;
+                }
+            }
+            if (limitMode === 'weeks') {
+                const weekCount = Number(form.weekCount || 0);
+                if (!Number.isFinite(weekCount) || weekCount < 1) {
+                    if (typeof deps.uiAlert === 'function') deps.uiAlert('Choose how many weeks to stage.', 'Stage Sessions', { icon: 'info' });
                     return;
                 }
             }
@@ -2434,13 +2477,23 @@
             }
             try {
                 const count = readScheduleStageSessionCount();
-                const limitMode = form.limitMode === 'throughDate' ? 'throughDate' : 'count';
-                const projectedEnd = limitMode === 'throughDate'
-                    ? form.throughDate
-                    : deps.scheduleCalendarCore.addDaysIso(
+                let projectedEnd = '';
+                if (limitMode === 'throughDate') {
+                    projectedEnd = form.throughDate;
+                } else if (limitMode === 'weeks') {
+                    projectedEnd = deps.scheduleCalendarCore?.resolveStageRangeEnd
+                        ? deps.scheduleCalendarCore.resolveStageRangeEnd({
+                            limitMode: 'weeks',
+                            anchorDate,
+                            weekCount: form.weekCount
+                        })
+                        : '';
+                } else {
+                    projectedEnd = deps.scheduleCalendarCore.addDaysIso(
                         anchorDate,
                         Math.max(2, Math.ceil(count / 2) + 1) * 7 + 14
                     );
+                }
                 let blockedDates = [];
                 if (form.skipHolidays) {
                     if (!window.SessionEnrollmentCalendarModal) await deps.ensureSessionEnrollmentCalendarApi?.();
@@ -2472,12 +2525,16 @@
                     }
                 };
                 if (limitMode === 'count') genOptions.count = count;
+                if (limitMode === 'weeks') genOptions.weekCount = form.weekCount;
                 const result = deps.scheduleCalendarCore.generateRotatingWeekdaySessions(genOptions);
-                if (limitMode === 'throughDate' && result.sessions.length) {
+                const rangeEndLabel = limitMode === 'throughDate'
+                    ? form.throughDate
+                    : projectedEnd;
+                if (isScheduleRangeLimitMode() && result.sessions.length) {
                     const lastDate = String(result.sessions[result.sessions.length - 1]?.date || '').trim();
-                    if (lastDate && form.throughDate && lastDate < form.throughDate && typeof deps.uiAlert === 'function') {
+                    if (lastDate && rangeEndLabel && lastDate < rangeEndLabel && typeof deps.uiAlert === 'function') {
                         await deps.uiAlert(
-                            `Only sessions through ${lastDate} could be staged (through date ${form.throughDate}). Check holidays, conflicts, or the through-date year.`,
+                            `Only sessions through ${lastDate} could be staged (target end ${rangeEndLabel}). Check holidays, conflicts, or limits.`,
                             'Stage Sessions',
                             { icon: 'warning' }
                         );
@@ -2485,9 +2542,9 @@
                 }
                 if (!result.sessions.length) {
                     if (typeof deps.uiAlert === 'function') {
-                        const hint = limitMode === 'throughDate'
-                            ? 'No sessions could be generated. Adjust weekdays, through date, or holiday settings.'
-                            : 'No sessions could be generated. Adjust weekdays, count, or holiday settings.';
+                        const hint = limitMode === 'count'
+                            ? 'No sessions could be generated. Adjust weekdays, count, or holiday settings.'
+                            : 'No sessions could be generated. Adjust weekdays, date range, or holiday settings.';
                         deps.uiAlert(hint, 'Stage Sessions', { icon: 'warning' });
                     }
                     return;
@@ -2506,6 +2563,7 @@
                     weekdays: form.weekdays,
                     limitMode,
                     count: limitMode === 'count' ? count : undefined,
+                    weekCount: limitMode === 'weeks' ? form.weekCount : undefined,
                     throughDate: limitMode === 'throughDate' ? form.throughDate : undefined,
                     skipHolidays: form.skipHolidays,
                     anchorDate,
@@ -2572,7 +2630,7 @@
                     if (scheduleStageContext?.enrollmentCapPrefill) {
                         applyScheduleStageEnrollmentCapPrefill(scheduleStageContext.enrollmentCapPrefill);
                     }
-                    if (readScheduleStageLimitMode() === 'throughDate') {
+                    if (isScheduleRangeLimitMode()) {
                         updateScheduleStageSessionPreview().catch(() => {});
                     }
                 }),
@@ -2598,6 +2656,7 @@
                 weekdays: Array.isArray(context.weekdays) ? context.weekdays : SCHEDULE_STAGE_DEFAULT_WEEKDAYS,
                 count: context.count,
                 limitMode: context.limitMode,
+                weekCount: context.weekCount,
                 throughDate: context.throughDate,
                 skipHolidays: context.skipHolidays,
                 prefill: context.prefill || context.enrollmentCapPrefill,
@@ -3055,11 +3114,18 @@
                 const dow = Number(btn.getAttribute('data-stage-weekday'));
                 btn.classList.toggle('active', (params.weekdays || []).includes(dow));
             });
-            const editLimitMode = String(params.limitMode || 'count').trim() === 'throughDate' ? 'throughDate' : 'count';
+            const editLimitMode = deps.scheduleCalendarCore?.normalizeStageLimitMode
+                ? deps.scheduleCalendarCore.normalizeStageLimitMode(params.limitMode)
+                : (String(params.limitMode || 'count').trim() === 'throughDate' ? 'throughDate' : 'count');
             setScheduleStageLimitMode(editLimitMode);
             if (editLimitMode === 'throughDate') {
                 const throughInput = modalEl?.querySelector('#sessionEnrollmentStageThroughDate');
                 if (throughInput) throughInput.value = String(params.throughDate || '').trim();
+            } else if (editLimitMode === 'weeks') {
+                const api = stageModalApi();
+                if (typeof api?.syncWeeksDisplay === 'function') {
+                    api.syncWeeksDisplay(Number(params.weekCount || 4));
+                }
             } else {
                 syncScheduleStageCountDisplay(Number(params.count || 4));
             }

@@ -1133,7 +1133,8 @@ async function getScheduleEventsForPerson({
   reqUser,
   accessContext = {},
   versionOnly = false,
-  subjectPersonScope = null
+  subjectPersonScope = null,
+  includeDraftEntries = false
 } = {}) {
   const targetPersonId = normalizeId(personId);
   const schoolRepositories = require('../../repositories/school');
@@ -1150,11 +1151,15 @@ async function getScheduleEventsForPerson({
   for (const row of rows || []) {
     if (!belongsToOrg(row, orgId) || normalizeStatus(row.status) !== 'posted') continue;
     const activity = normalizeActivityRecord(row);
-    const entries = activity.entries.filter(entry =>
-      normalizeStatus(entry.status, 'posted') === 'posted'
-      && entry.date && entry.date >= startDate && entry.date <= endDate
-      && isPersonEligibleForEntry(activity, entry, targetPersonId)
-      && entry.assignees.some(attendee => idsEqual(attendee.personId, targetPersonId)));
+    const entries = activity.entries.filter(entry => {
+      const entryStatus = normalizeStatus(entry.status, 'posted');
+      const statusAllowed = entryStatus === 'posted'
+        || (includeDraftEntries === true && entryStatus === 'draft');
+      return statusAllowed
+        && entry.date && entry.date >= startDate && entry.date <= endDate
+        && isPersonEligibleForEntry(activity, entry, targetPersonId)
+        && entry.assignees.some(attendee => idsEqual(attendee.personId, targetPersonId));
+    });
     if (entries.length) activities.push({ activity, entries });
   }
   if (!activities.length) return [];
@@ -1175,6 +1180,8 @@ async function getScheduleEventsForPerson({
             ? (completionScan.isComplete ? 'completed' : 'pending_completion')
             : (isRecordedAttendanceStatus(attendeeStatus) ? attendeeStatus : 'pending_attendance');
           const timing = activityAssigneeTimingService.resolveAssigneeTiming({ assignee: attendee, entry });
+          const entryIsDraft = normalizeStatus(entry.status) === 'draft';
+          const draftEvent = includeDraftEntries === true && entryIsDraft;
           return {
             id: `ACT-${activity.id}-${entry.entryId}-${targetPersonId}`,
             activityId: activity.id,
@@ -1193,8 +1200,9 @@ async function getScheduleEventsForPerson({
             duration: resolveActivityTimesheetEntryHours(activity, attendee, entry),
             paidHours: resolveActivityTimesheetEntryHours(activity, attendee, entry),
             paid: activity.paid === true && attendee.paid !== false,
-            status,
-            statusLabel,
+            status: draftEvent ? 'draft' : status,
+            statusLabel: draftEvent ? 'Draft' : statusLabel,
+            isDraft: draftEvent === true,
             evaluationType,
             completionStatus: normalizeCompletionStatus(attendee),
             completionScan,
@@ -1202,7 +1210,7 @@ async function getScheduleEventsForPerson({
             roleLabel: activity.paid === true && attendee.paid !== false ? 'Paid Activity' : 'Activity',
             detailsUrl: `/school/activities/${encodeURIComponent(activity.id)}/work-sessions/${encodeURIComponent(entry.entryId)}/manage`,
             hasOverlap: false,
-            eventType: 'school_activity'
+            eventType: draftEvent ? 'school_activity_draft' : 'school_activity'
           };
         });
     });

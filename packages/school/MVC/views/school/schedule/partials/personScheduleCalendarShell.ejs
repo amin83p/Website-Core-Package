@@ -1,5 +1,6 @@
 <%
   const showCreateClassFromTemplateModal = typeof includeClassCreateFromTemplateModal !== 'undefined' && includeClassCreateFromTemplateModal === true;
+  const showManageActivitiesRail = typeof personScheduleCanManageActivityAssignees !== 'undefined' && personScheduleCanManageActivityAssignees === true;
 %>
   <div class="schedule-person-tabs" id="schedulePersonTabs"></div>
 
@@ -28,6 +29,9 @@
               <button type="button" class="btn btn-sm btn-outline-secondary schedule-view-icon-btn" data-schedule-admin-action="enroll-students" title="Enroll Students" aria-label="Enroll Students"><i class="bi bi-person-plus" aria-hidden="true"></i></button>
               <button type="button" class="btn btn-sm btn-outline-secondary schedule-view-icon-btn" data-schedule-admin-action="manage-enrollment" title="Manage Enrollment" aria-label="Manage Enrollment"><i class="bi bi-person-gear" aria-hidden="true"></i></button>
               <button type="button" class="btn btn-sm btn-outline-secondary schedule-view-icon-btn" data-schedule-admin-action="review-no-enrollment-sessions" title="Sessions with no enrollment" aria-label="Sessions with no enrollment"><i class="bi bi-person-dash" aria-hidden="true"></i></button>
+              <% if (showManageActivitiesRail) { %>
+              <button type="button" class="btn btn-sm btn-outline-secondary schedule-view-icon-btn schedule-admin-week-rail-group-start" data-schedule-admin-action="manage-activities" title="Manage Activities" aria-label="Manage Activities"><i class="bi bi-calendar2-event" aria-hidden="true"></i></button>
+              <% } %>
               <button type="button" class="btn btn-sm btn-outline-secondary schedule-view-icon-btn" data-schedule-admin-action="move-enrollments" title="Transfer/Move Enrollment(s) and Session(s)" aria-label="Transfer/Move Enrollment(s) and Session(s)"><i class="bi bi-arrow-left-right" aria-hidden="true"></i></button>
               <button type="button" class="btn btn-sm btn-outline-secondary schedule-view-icon-btn" data-schedule-admin-action="merge-sessions" title="Merge Sessions" aria-label="Merge Sessions"><i class="bi bi-intersect" aria-hidden="true"></i></button>
               <button type="button" class="btn btn-sm btn-outline-secondary schedule-view-icon-btn" data-schedule-admin-action="take-over-sessions" title="Take Over / Undo Take Over" aria-label="Take Over / Undo Take Over"><i class="bi bi-person-check" aria-hidden="true"></i></button>

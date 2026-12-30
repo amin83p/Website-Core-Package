@@ -123,7 +123,17 @@
       });
     }
 
-    if (String(event?.eventType || '') === 'school_activity') {
+    const activityEventType = String(event?.eventType || '');
+    if (activityEventType === 'school_activity' || activityEventType === 'school_activity_draft') {
+      if (activityEventType === 'school_activity_draft' || event?.isDraft === true) {
+        return buildScanResult({
+          state: 'pending',
+          isComplete: false,
+          scanLabel: 'Draft',
+          colors: { bg: '#f8f9fa', text: '#495057', border: '#adb5bd' },
+          iconClass: 'bi-pencil-square text-secondary'
+        });
+      }
       const scan = event?.completionScan && typeof event.completionScan === 'object' ? event.completionScan : null;
       const evaluationType = normalizeStatusCode(event?.evaluationType);
       const attendanceStatus = normalizeStatusCode(event?.status);

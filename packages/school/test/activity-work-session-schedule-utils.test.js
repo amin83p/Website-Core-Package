@@ -112,6 +112,68 @@ test('entryMatchesSchedule respects holidays and exception dates', () => {
   }));
   assert.equal(exceptionMatch.matches, false);
 });
+test('planPersonAssigneeToActivitySchedule updates existing entry and creates missing dates', () => {
+  const entries = [
+    baseEntry({ entryId: 'ENT/1', date: '2026-06-02' }),
+    baseEntry({ entryId: 'ENT/2', date: '2026-06-09', startTime: '10:00', endTime: '11:00' })
+  ];
+  const plan = utils.planPersonAssigneeToActivitySchedule(entries, {
+    personId: 'TEACHER/A',
+    personName: 'Teacher A',
+    startDate: '2026-06-02',
+    throughDate: '2026-06-16',
+    limitMode: 'throughDate',
+    weekdays: [2],
+    startTime: '09:00',
+    durationHours: 1,
+    reqStartTime: '09:00',
+    reqEndTime: '10:00',
+    allowedStatuses: new Set(['posted', 'draft']),
+    assigneePaid: true
+  });
+  assert.ok(plan.summary.updated >= 1);
+  assert.ok(plan.summary.created >= 1);
+  assert.equal(plan.rows.find((row) => row.changeType === 'updated')?.entryId, 'ENT/1');
+  assert.equal(plan.rows.find((row) => row.changeType === 'created')?.date, '2026-06-16');
+});
+
+test('listTargetDatesFromStageSchedule weeks mode spans calendar weeks from start date', () => {
+  const dates = utils.listTargetDatesFromStageSchedule({
+    startDate: '2026-06-02',
+    limitMode: 'weeks',
+    weekCount: 2,
+    weekdays: [2],
+    startTime: '09:00',
+    durationHours: 1,
+    skipHolidays: false
+  });
+  const dateTokens = dates.map((row) => row.date);
+  assert.deepEqual(dateTokens, ['2026-06-02', '2026-06-09']);
+});
+
+test('planPersonAssigneeToActivitySchedule skips when person already assigned on date', () => {
+  const entries = [
+    baseEntry({
+      assignees: [{ personId: 'TEACHER/A', personName: 'Teacher A' }]
+    })
+  ];
+  const plan = utils.planPersonAssigneeToActivitySchedule(entries, {
+    personId: 'TEACHER/A',
+    startDate: '2026-06-02',
+    count: 1,
+    limitMode: 'count',
+    weekdays: [2],
+    startTime: '09:00',
+    durationHours: 1,
+    reqStartTime: '09:00',
+    reqEndTime: '10:00',
+    allowedStatuses: new Set(['posted'])
+  });
+  assert.equal(plan.summary.created, 0);
+  assert.equal(plan.summary.updated, 0);
+  assert.equal(plan.summary.skipped, 1);
+});
+
 test('new assignees use their own requested hours inside a longer session', () => {
   const plan = utils.planAssigneesToExistingEntries([baseEntry()], baseOptions({
     reqStartTime: '09:15', reqEndTime: '10:45',

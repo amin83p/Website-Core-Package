@@ -22,6 +22,7 @@
     const canOpenRollingEnrollment = cfg.canOpenRollingEnrollment === true;
     const canAssignSessionReports = cfg.canAssignSessionReports === true;
     const canCreateClassFromTemplate = cfg.canCreateClassFromTemplate === true;
+    const canManageActivityAssignees = cfg.canManageActivityAssignees === true;
     const initialScheduleRoles = Array.isArray(cfg.initialScheduleRoles) ? cfg.initialScheduleRoles : [];
     const initialDefaultRole = String(cfg.initialDefaultRole || '');
     const initialLockedPersonId = String(cfg.initialLockedPersonId || '');
@@ -782,7 +783,8 @@
         return 'role-student';
     }
     function isSchoolActivityScheduleEvent(event) {
-        return String(event?.eventType || '').trim() === 'school_activity';
+        const type = String(event?.eventType || '').trim();
+        return type === 'school_activity' || type === 'school_activity_draft';
     }
 
     function resolveSchoolActivityAttendanceChip(event) {
@@ -937,7 +939,7 @@
                 event.caseSummary.totalCount != null ? `Total: ${event.caseSummary.totalCount}` : ''
             ].filter(Boolean).join(' | ')
             : '';
-        const isActivityEvent = String(event?.eventType || '').trim() === 'school_activity'
+        const isActivityEvent = isSchoolActivityScheduleEvent(event)
             || String(event?.targetType || '').trim() === 'activity';
         const hoursValue = isActivityEvent
             ? Number(event?.paidHours ?? event?.duration ?? 0)
@@ -2437,7 +2439,8 @@
     }
 
     function isWorkSessionScheduleEvent(event) {
-        return String(event?.eventType || '').trim() === 'school_activity'
+        const type = String(event?.eventType || '').trim();
+        return (type === 'school_activity' || type === 'school_activity_draft')
             && String(event?.activityEntryId || '').trim();
     }
 
@@ -2455,7 +2458,11 @@
         if (isWorkSessionScheduleEvent(event)) {
             const activityId = escapeHtml(String(event.activityId || '').trim());
             const entryId = escapeHtml(String(event.activityEntryId || '').trim());
-            return `${keyAttr} data-event-type="school_activity" data-activity-id="${activityId}" data-activity-entry-id="${entryId}"`;
+            const eventType = String(event?.eventType || '').trim() === 'school_activity_draft'
+                ? 'school_activity_draft'
+                : 'school_activity';
+            const draftAttr = event?.isDraft === true ? ' data-activity-draft="1"' : '';
+            return `${keyAttr} data-event-type="${eventType}" data-activity-id="${activityId}" data-activity-entry-id="${entryId}"${draftAttr}`;
         }
         if (!isClassSessionScheduleEvent(event)) return keyAttr;
         const classId = escapeHtml(String(event.classId || '').trim());
@@ -2466,7 +2473,7 @@
     }
 
     function resolveWorkSessionEventFromTarget(target) {
-        const block = target?.closest?.('[data-event-type="school_activity"][data-activity-entry-id]');
+        const block = target?.closest?.('[data-event-type="school_activity"][data-activity-entry-id], [data-event-type="school_activity_draft"][data-activity-entry-id]');
         if (!block) return null;
         const person = activeSchedulePerson();
         if (!person?.id) return null;
@@ -6107,6 +6114,11 @@
         personScheduleNoteRailHandler = typeof handler === 'function' ? handler : null;
     }
 
+    let manageActivitiesRailHandler = null;
+    function bindManageActivitiesRail(handler) {
+        manageActivitiesRailHandler = typeof handler === 'function' ? handler : null;
+    }
+
     const activeSchedulePersonChangeListeners = new Set();
     function bindActiveSchedulePersonChangeListener(handler) {
         if (typeof handler !== 'function') return;
@@ -8093,6 +8105,9 @@
             }
             if (action === 'person-schedule-note' && typeof personScheduleNoteRailHandler === 'function') {
                 void personScheduleNoteRailHandler();
+            }
+            if (action === 'manage-activities' && typeof manageActivitiesRailHandler === 'function') {
+                void manageActivitiesRailHandler();
             }
         });
         bindScheduleAdminWeekRailPositionSync();
@@ -10913,6 +10928,38 @@ if (canLoadAllSchedules) {
             hideScheduleSessionContextMenu,
             getScheduleSessionContextEvent: () => scheduleSessionContextEvent,
             applyScheduleSessionChangesInView
+        });
+    }
+    if (canManageActivityAssignees && typeof global.installMasterScheduleManageActivities === 'function') {
+        global.installMasterScheduleManageActivities({
+            uiAlert,
+            uiConfirm,
+            escapeHtml,
+            getConfig: readMasterScheduleViewerConfig,
+            bindManageActivitiesRail,
+            activeSchedulePerson,
+            getScheduleRange,
+            refreshScheduleActiveView,
+            applyScheduleSessionChangesInView,
+            mergeActivityScheduleEvents: mergePersonScheduleEventsIntoState,
+            showLoading: (options) => {
+                if (typeof global.showLoading === 'function') return global.showLoading(options);
+                return null;
+            },
+            hideLoading: (token) => {
+                if (typeof global.hideLoading === 'function') global.hideLoading(token ?? { force: true });
+            },
+            collectHolidayDatesForRange: async (startDate, endDate) => {
+                if (!window.SessionEnrollmentCalendarModal?.collectHolidayDatesForRange) {
+                    await ensureSessionEnrollmentCalendarApi?.();
+                }
+                if (window.SessionEnrollmentCalendarModal?.collectHolidayDatesForRange) {
+                    return window.SessionEnrollmentCalendarModal.collectHolidayDatesForRange(startDate, endDate);
+                }
+                return [];
+            },
+            ensureSessionEnrollmentCalendarApi,
+            bindSessionEnrollmentCalendarStackRaise
         });
     }
     if (canSelectAnyPerson && typeof global.installMasterScheduleManageEnrollment === 'function') {

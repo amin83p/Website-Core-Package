@@ -211,6 +211,12 @@ async function buildScheduleCapabilities(reqUser = {}, options = {}) {
     OPERATIONS.CREATE,
     orgContext
   ));
+  const canManageActivityAssignees = Boolean(isOperationAdmin && adminAuthorityService.isAdminForRequest(
+    reqUser,
+    SECTIONS.SCHOOL_ACTIVITIES,
+    OPERATIONS.UPDATE,
+    orgContext
+  ));
 
   const canRead = Boolean(readEval?.allowed);
   const canReadAll = Boolean(readAllEval?.allowed);
@@ -245,6 +251,7 @@ async function buildScheduleCapabilities(reqUser = {}, options = {}) {
     canLoadAllSchedules,
     canDeleteClassSessions,
     canAssignSessionReports,
+    canManageActivityAssignees,
     canOpenRollingEnrollment,
     activeOrgId,
     ...locked

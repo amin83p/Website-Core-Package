@@ -5,6 +5,7 @@
   const showCreateClassFromTemplateModal = typeof includeClassCreateFromTemplateModal !== 'undefined' && includeClassCreateFromTemplateModal === true;
   const reportAssignmentEnabled = caps.canAssignSessionReports === true || scheduleAccess.canAssignSessionReports === true;
   const canUseGlobalComparison = caps.canUseGlobalComparison === true || scheduleAccess.canUseGlobalComparison === true;
+  const canManageActivityAssignees = caps.canManageActivityAssignees === true || scheduleAccess.canManageActivityAssignees === true;
 %>
 <script src="/scripts/sessionEnrollmentStageModal.js"></script>
 <script src="/scripts/scheduleClassPickerTitleDisplay.js"></script>
@@ -49,3 +50,6 @@
 <script src="/scripts/masterScheduleCreateClassFromTemplate.js"></script>
 <% } %>
 <script src="/scripts/masterSchedulePersonNote.js"></script>
+<% if (canManageActivityAssignees) { %>
+<script src="/scripts/masterScheduleManageActivities.js"></script>
+<% } %>

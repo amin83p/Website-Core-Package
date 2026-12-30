@@ -1,0 +1,63 @@
+<div class="modal fade" id="scheduleManageActivitiesModal" tabindex="-1" aria-labelledby="scheduleManageActivitiesModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header bg-light">
+        <div>
+          <h5 class="modal-title fw-bold" id="scheduleManageActivitiesModalLabel"><i class="bi bi-calendar2-event me-2"></i>Manage Activities</h5>
+          <div class="small text-muted" id="scheduleManageActivitiesPersonLabel">Select a person tab first.</div>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div id="scheduleManageActivitiesLoading" class="text-center text-muted py-4 d-none">
+          <div class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></div>Loading activities…
+        </div>
+        <div id="scheduleManageActivitiesEmpty" class="alert alert-light border d-none mb-0">This person is not assigned to any activity work sessions yet.</div>
+        <div class="table-responsive border rounded d-none" id="scheduleManageActivitiesTableWrap">
+          <table class="table table-sm table-striped align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>Activity</th>
+                <th>Sessions</th>
+                <th class="text-end">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="scheduleManageActivitiesTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn_scheduleManageActivitiesAdd"><i class="bi bi-plus-lg me-1"></i>Add activity</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="scheduleManageActivitiesAddModal" tabindex="-1" aria-labelledby="scheduleManageActivitiesAddModalLabel" aria-hidden="true">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header bg-light py-2">
+        <h5 class="modal-title fw-bold" id="scheduleManageActivitiesAddModalLabel"><i class="bi bi-person-plus me-2"></i>Add activity assignee</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label fw-bold small" for="scheduleManageActivitiesActivitySelect">Activity</label>
+          <select id="scheduleManageActivitiesActivitySelect" class="form-select form-select-sm" aria-describedby="scheduleManageActivitiesActivityHelp">
+            <option value="">Choose an activity…</option>
+          </select>
+          <div class="form-text" id="scheduleManageActivitiesActivityHelp">School activities you can update.</div>
+        </div>
+        <div class="form-check form-switch mb-0">
+          <input class="form-check-input" type="checkbox" role="switch" id="scheduleManageActivitiesAssigneePaid" checked>
+          <label class="form-check-label fw-bold small" for="scheduleManageActivitiesAssigneePaid">Payable assignee</label>
+        </div>
+      </div>
+      <div class="modal-footer py-2">
+        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn_scheduleManageActivitiesOpenStage">Set schedule &amp; preview</button>
+      </div>
+    </div>
+  </div>
+</div>

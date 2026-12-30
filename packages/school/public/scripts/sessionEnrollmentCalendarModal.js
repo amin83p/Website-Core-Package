@@ -96,6 +96,10 @@
     return isScheduleReviewMode() && state.reviewKind === 'staged';
   }
 
+  function isActivityWorkSessionDraftPreview() {
+    return state?.activityWorkSessionDraftPreview === true;
+  }
+
   function isTeacherAvailabilityScheduleReview() {
     return isClassScheduleReview() && state?.teacherAvailabilityScheduleReview === true;
   }
@@ -504,13 +508,15 @@
     } else if (titleEl) {
       const classReviewTitle = allClassesReview ? 'Review schedule (all classes)' : 'Review class schedule';
       const classReviewFilteredTitle = `${classReviewTitle} (no enrollment)`;
-      titleEl.textContent = onHoldPreview
-        ? 'On-hold session preview'
-        : (manage
-          ? 'Manage enrollment sessions'
-          : (classScheduleReview
-            ? (filterNoEnrollment ? classReviewFilteredTitle : classReviewTitle)
-            : (partial ? 'Review staged sessions' : 'Select sessions')));
+      titleEl.textContent = isActivityWorkSessionDraftPreview()
+        ? 'Activity work sessions preview'
+        : (onHoldPreview
+          ? 'On-hold session preview'
+          : (manage
+            ? 'Manage enrollment sessions'
+            : (classScheduleReview
+              ? (filterNoEnrollment ? classReviewFilteredTitle : classReviewTitle)
+              : (partial ? 'Review staged sessions' : 'Select sessions'))));
     }
     if (hintEl) {
       const shiftEnrollmentPreview = isEnrollmentShiftOrTransferPreview();
@@ -520,6 +526,8 @@
           || 'Sessions before the move date stay on the source class. Highlighted sessions move to the target class.';
       } else if (isEnrollmentShiftPreview()) {
         hintEl.textContent = 'Saved enrollment sessions stay as-is; highlighted sessions are new or moved to a new date or time.';
+      } else if (isActivityWorkSessionDraftPreview()) {
+        hintEl.textContent = 'Highlighted work sessions are proposed draft adds. Click sessions to include or exclude, then save as draft.';
       } else if (teacherAvailabilityReview) {
         hintEl.textContent = 'Class sessions, work sessions, and approved leave for the master schedule date range. Read-only.';
       } else hintEl.textContent = onHoldPreview
@@ -539,14 +547,16 @@
               : 'Click empty grid space to stage sessions; click sessions to include or exclude.')));
     }
     if (saveBtn) {
-      saveBtn.textContent = isStagedSessionsReview()
-        ? 'Approve'
-        : (partial ? 'Apply to schedule' : 'Save selection');
+      saveBtn.textContent = isActivityWorkSessionDraftPreview()
+        ? 'Save as draft'
+        : (isStagedSessionsReview()
+          ? 'Approve'
+          : (partial ? 'Apply to schedule' : 'Save selection'));
     }
     if (dismissBtn) dismissBtn.textContent = enrollmentReview ? 'Back to enrollment' : 'Cancel';
     clearBtn?.classList.toggle('d-none', manage || onHoldPreview || enrollmentReview || teacherAvailabilityReview);
     teacherAvailabilityEnrollBtn?.classList.toggle('d-none', !teacherAvailabilityReview);
-    const hidePartialSave = partial && (
+    const hidePartialSave = partial && !isActivityWorkSessionDraftPreview() && (
       (classScheduleReview && (!(Array.isArray(state?.sessionsToCreate) && state.sessionsToCreate.length) || allClassesReview))
     );
     saveBtn?.classList.toggle('d-none', manage || onHoldPreview || enrollmentReview || hidePartialSave);
@@ -2659,12 +2669,19 @@
     });
     stageDurationHours = Number(params.durationHours || 1);
     stageWeekdays = new Set(Array.isArray(params.weekdays) ? params.weekdays : []);
-    const editLimitMode = String(params.limitMode || 'count').trim() === 'throughDate' ? 'throughDate' : 'count';
+    const editLimitMode = core.normalizeStageLimitMode
+      ? core.normalizeStageLimitMode(params.limitMode)
+      : (String(params.limitMode || 'count').trim() === 'throughDate' ? 'throughDate' : 'count');
     setStageLimitMode(editLimitMode);
     if (editLimitMode === 'throughDate') {
       const throughInput = stageModalEl?.querySelector('#sessionEnrollmentStageThroughDate')
         || qs('sessionEnrollmentStageThroughDate');
       if (throughInput) throughInput.value = String(params.throughDate || '').trim();
+    } else if (editLimitMode === 'weeks') {
+      const api = global.SessionEnrollmentStageModal;
+      if (typeof api?.syncWeeksDisplay === 'function') {
+        api.syncWeeksDisplay(Number(params.weekCount || 4));
+      }
     } else {
       syncStageCountDisplay(Number(params.count || 4));
     }
@@ -3076,10 +3093,30 @@
   }
 
   function readStageLimitMode() {
-    const el = stageModalEl?.querySelector('#sessionEnrollmentStageLimitModeThroughDate')
+    const api = global.SessionEnrollmentStageModal;
+    if (typeof api?.readLimitMode === 'function') return api.readLimitMode();
+    const through = stageModalEl?.querySelector('#sessionEnrollmentStageLimitModeThroughDate')
       || qs('sessionEnrollmentStageLimitModeThroughDate');
-    if (el?.checked) return 'throughDate';
+    const weeks = stageModalEl?.querySelector('#sessionEnrollmentStageLimitModeWeeks')
+      || qs('sessionEnrollmentStageLimitModeWeeks');
+    if (through?.checked) return 'throughDate';
+    if (weeks?.checked) return 'weeks';
     return 'count';
+  }
+
+  function isStageRangeLimitMode() {
+    const mode = readStageLimitMode();
+    return mode === 'throughDate' || mode === 'weeks';
+  }
+
+  function readStageWeekCount() {
+    const api = global.SessionEnrollmentStageModal;
+    if (typeof api?.readWeekCount === 'function') return api.readWeekCount();
+    const display = qs('sessionEnrollmentStageWeeksDisplay');
+    const raw = display && 'value' in display ? display.value : display?.textContent;
+    const value = Number(raw || 4);
+    if (!Number.isFinite(value)) return 4;
+    return core.clampStageWeekCount ? core.clampStageWeekCount(value) : Math.max(1, Math.min(52, Math.round(value)));
   }
 
   function readStageThroughDate() {
@@ -3221,28 +3258,10 @@
   }
 
   function syncStageLimitModeUi(limitMode) {
-    stageModalEl = resolveStageOverlayEl();
-    if (!stageModalEl) return;
-    const mode = limitMode === 'throughDate' ? 'throughDate' : 'count';
-    const countRadio = stageModalEl.querySelector('#sessionEnrollmentStageLimitModeCount');
-    const throughRadio = stageModalEl.querySelector('#sessionEnrollmentStageLimitModeThroughDate');
-    if (countRadio) countRadio.checked = mode === 'count';
-    if (throughRadio) throughRadio.checked = mode === 'throughDate';
-    stageModalEl.classList.toggle('is-stage-limit-through-date', mode === 'throughDate');
-    const countSection = stageModalEl.querySelector('#sessionEnrollmentStageCountSection');
-    const throughSection = stageModalEl.querySelector('#sessionEnrollmentStageThroughDateSection');
-    if (countSection) countSection.classList.toggle('d-none', mode === 'throughDate');
-    if (throughSection) throughSection.classList.toggle('d-none', mode !== 'throughDate');
-    if (mode === 'throughDate') {
-      const throughInput = stageModalEl.querySelector('#sessionEnrollmentStageThroughDate');
-      const anchorDate = readStageStartDate();
-      if (throughInput && anchorDate) {
-        throughInput.min = anchorDate;
-        throughInput.removeAttribute('max');
-        if (!String(throughInput.value || '').trim()) {
-          throughInput.value = estimateDefaultStageThroughDate();
-        }
-      }
+    const api = global.SessionEnrollmentStageModal;
+    if (typeof api?.syncLimitModeUi === 'function') {
+      api.syncLimitModeUi(limitMode);
+      return;
     }
   }
 
@@ -3265,10 +3284,19 @@
   }
 
   function resolveStageHolidayRangeEnd() {
-    if (readStageLimitMode() === 'throughDate') {
+    const limitMode = readStageLimitMode();
+    const anchorDate = readStageStartDate();
+    if (limitMode === 'throughDate') {
       const through = readStageThroughDate();
       if (through) return resolveStageThroughDateForGeneration(through);
       return estimateStageGenerationEndDate();
+    }
+    if (limitMode === 'weeks') {
+      return core.resolveStageRangeEnd({
+        limitMode: 'weeks',
+        anchorDate,
+        weekCount: readStageWeekCount()
+      });
     }
     return isPartialMode() ? estimateStageGenerationEndDate() : core.normalizeDateOnly(state?.endDate || '');
   }
@@ -3276,6 +3304,13 @@
   function estimateStageGenerationEndDate() {
     const count = readStageSessionCount();
     const anchorDate = readStageStartDate();
+    if (typeof core.estimateStageHolidayRangeEnd === 'function') {
+      return core.estimateStageHolidayRangeEnd({
+        limitMode: 'count',
+        anchorDate,
+        count
+      });
+    }
     const weeksSpan = Math.max(2, Math.ceil(count / 2) + 1);
     return core.addDaysIso(anchorDate, weeksSpan * 7 + 14);
   }
@@ -3315,6 +3350,12 @@
     let enrollmentEnd;
     if (limitMode === 'throughDate') {
       enrollmentEnd = resolveStageThroughDateForGeneration(readStageThroughDate());
+    } else if (limitMode === 'weeks') {
+      enrollmentEnd = core.resolveStageRangeEnd({
+        limitMode: 'weeks',
+        anchorDate: stageStartDate,
+        weekCount: readStageWeekCount()
+      });
     } else {
       enrollmentEnd = isPartialMode()
         ? estimateStageGenerationEndDate()
@@ -3337,6 +3378,7 @@
       blockedDates
     };
     if (limitMode === 'count') options.count = count;
+    if (limitMode === 'weeks') options.weekCount = readStageWeekCount();
     return options;
   }
 
@@ -3380,6 +3422,10 @@
         return;
       }
     }
+    if (limitMode === 'weeks' && readStageWeekCount() < 1) {
+      showStageFormError('Choose how many weeks to stage.');
+      return;
+    }
     const createBtn = qs('btn_sessionEnrollmentStageCreate');
     if (createBtn) {
       createBtn.disabled = true;
@@ -3388,9 +3434,9 @@
     try {
       const result = core.generateRotatingWeekdaySessions(await buildStageGenerationOptions());
       if (!result.sessions.length) {
-        const hint = limitMode === 'throughDate'
-          ? 'No sessions fit in the enrollment window. Adjust weekdays, through date, or enrollment dates.'
-          : 'No sessions fit in the enrollment window. Adjust weekdays, count, or enrollment dates.';
+        const hint = limitMode === 'count'
+          ? 'No sessions fit in the enrollment window. Adjust weekdays, count, or enrollment dates.'
+          : 'No sessions fit in the enrollment window. Adjust weekdays, date range, or enrollment dates.';
         showStageFormError(hint);
         return;
       }
@@ -3406,6 +3452,7 @@
           weekdays: readStageWeekdays(),
           limitMode,
           count: limitMode === 'count' ? readStageSessionCount() : undefined,
+          weekCount: limitMode === 'weeks' ? readStageWeekCount() : undefined,
           throughDate: limitMode === 'throughDate' ? resolveStageThroughDateForGeneration(readStageThroughDate()) : undefined,
           skipHolidays: Boolean(qs('sessionEnrollmentStageSkipHolidays')?.checked),
           anchorDate,
@@ -3537,6 +3584,21 @@
     previewEl.classList.remove('d-none');
   }
 
+  function setStageWeeksPreviewMessage(message, visible) {
+    stageModalEl = resolveStageOverlayEl();
+    const previewEl = stageModalEl?.querySelector('#sessionEnrollmentStageWeeksPreview')
+      || qs('sessionEnrollmentStageWeeksPreview');
+    if (!previewEl) return;
+    const text = String(message || '').trim();
+    if (!visible || !text) {
+      previewEl.classList.add('d-none');
+      previewEl.textContent = '';
+      return;
+    }
+    previewEl.textContent = text;
+    previewEl.classList.remove('d-none');
+  }
+
   function bindStageThroughDatePreviewDelegation() {
     if (stageThroughDatePreviewDelegated) return;
     stageThroughDatePreviewDelegated = true;
@@ -3545,6 +3607,7 @@
       if (!target) return;
       const fieldId = String(target.id || '').trim();
       if (fieldId !== 'sessionEnrollmentStageThroughDate'
+        && fieldId !== 'sessionEnrollmentStageWeeksDisplay'
         && fieldId !== 'sessionEnrollmentStageStartDate'
         && fieldId !== 'sessionEnrollmentStageStartTime') return;
       const modal = target.closest('#sessionEnrollmentStageModal');
@@ -3570,15 +3633,18 @@
     if (!stageContext || !state) {
       if (warningEl) warningEl.classList.add('d-none');
       setStageThroughDatePreviewMessage('', false);
+      setStageWeeksPreviewMessage('', false);
       return;
     }
     const token = ++stageCapacityPreviewToken;
-    if (readStageLimitMode() === 'throughDate' && !readStageThroughDate()) {
+    const limitMode = readStageLimitMode();
+    if (limitMode === 'throughDate' && !readStageThroughDate()) {
       if (token !== stageCapacityPreviewToken) return;
       if (warningEl) {
         warningEl.classList.add('d-none');
         warningEl.textContent = '';
       }
+      setStageWeeksPreviewMessage('', false);
       setStageThroughDatePreviewMessage('Choose a through date to preview session count.', true);
       syncStageHolidayHint(
         isPartialMode() ? readStageStartDate() : state.startDate,
@@ -3586,17 +3652,31 @@
       ).catch(() => {});
       return;
     }
+    if (limitMode === 'weeks' && !readStageStartDate()) {
+      if (token !== stageCapacityPreviewToken) return;
+      setStageThroughDatePreviewMessage('', false);
+      setStageWeeksPreviewMessage('Choose a start date to preview session count.', true);
+      return;
+    }
     const genOptions = await buildStageGenerationOptions();
     const preview = core.generateRotatingWeekdaySessions(genOptions);
     if (token !== stageCapacityPreviewToken) return;
-    if (readStageLimitMode() === 'throughDate') {
+    if (isStageRangeLimitMode()) {
       if (warningEl) {
         warningEl.classList.add('d-none');
         warningEl.textContent = '';
       }
-      setStageThroughDatePreviewMessage(formatStageThroughDatePreviewMessage(preview.sessions.length), true);
+      const message = formatStageThroughDatePreviewMessage(preview.sessions.length);
+      if (limitMode === 'weeks') {
+        setStageThroughDatePreviewMessage('', false);
+        setStageWeeksPreviewMessage(message, true);
+      } else {
+        setStageWeeksPreviewMessage('', false);
+        setStageThroughDatePreviewMessage(message, true);
+      }
     } else {
       setStageThroughDatePreviewMessage('', false);
+      setStageWeeksPreviewMessage('', false);
       const requested = readStageSessionCount();
       if (warningEl) {
         if (preview.capacity < requested) {
@@ -3737,7 +3817,9 @@
     stageModalEl.querySelector('.session-stage-limit-mode')?.addEventListener('change', (event) => {
       const input = event.target;
       if (!input || input.name !== 'sessionEnrollmentStageLimitMode') return;
-      const mode = String(input.value || '').trim() === 'throughDate' ? 'throughDate' : 'count';
+      const mode = core.normalizeStageLimitMode
+        ? core.normalizeStageLimitMode(input.value)
+        : (String(input.value || '').trim() === 'throughDate' ? 'throughDate' : 'count');
       setStageLimitMode(mode);
       updateStageCapacityWarning().catch(() => {});
     });
@@ -4589,6 +4671,18 @@
 
     qs('btn_sessionEnrollmentCalendarSave')?.addEventListener('click', () => {
       if (!state || isEnrollmentReview()) return;
+      if (isActivityWorkSessionDraftPreview()) {
+        const summary = core.summarizeSelectionFromEvents(allEvents, state.selectedSet);
+        const payload = {
+          selectedSessionIds: Array.from(state.selectedSet),
+          sessionsToCreate: Array.isArray(state.sessionsToCreate) ? state.sessionsToCreate.slice() : [],
+          summary,
+          viewRange: state.viewRange ? { ...state.viewRange } : null
+        };
+        if (state.onSave) state.onSave(payload);
+        getModal()?.hide();
+        return;
+      }
       if (isStagedSessionsReview()) {
         getModal()?.hide();
         return;
@@ -4736,11 +4830,12 @@
     });
   }
 
-  function mapStagedRowToPartialEvent(row, classId, classLabel, selectedSet) {
+  function mapStagedRowToPartialEvent(row, classId, classLabel, selectedSet, options = {}) {
     const sessionId = String(row?.sessionId || '').trim();
     const date = core.normalizeDateOnly(row?.date);
     const start = String(row?.startTime || row?.start || '').trim();
     const end = String(row?.endTime || row?.end || '').trim();
+    const activityDraftPreview = options.activityWorkSessionDraftPreview === true;
     return {
       sessionId,
       classId: String(classId || '').trim(),
@@ -4749,13 +4844,14 @@
       end,
       durationHours: Number(row?.durationHours || 0),
       teacherName: String(row?.teacherName || '').trim() || 'Teacher',
-      title: String(classLabel || '').trim(),
+      title: String(row?.classLabel || row?.title || classLabel || '').trim(),
       manageable: false,
       manageSessionUrl: '',
-      selectable: false,
+      selectable: activityDraftPreview,
       excludeReason: '',
       isStaged: true,
       stagingAttemptId: String(row?.stagingAttemptId || '').trim(),
+      previewSlotIndex: row?.previewSlotIndex,
       selected: false
     };
   }
@@ -4834,10 +4930,13 @@
       sessionsToCreate.map((row) => String(row?.sessionId || '').trim()).filter(Boolean)
     );
     const stagedSessionIds = new Set(selectedSet);
+    const activityWorkSessionDraftPreview = options.activityWorkSessionDraftPreview === true;
     const stagedEvents = sessionsToCreate.map((row) => {
       const rowClassId = String(row?.classId || classId || '').trim();
       const rowLabel = String(row?.classLabel || row?.className || classLabel || '').trim();
-      return mapStagedRowToPartialEvent(row, rowClassId, rowLabel, selectedSet);
+      return mapStagedRowToPartialEvent(row, rowClassId, rowLabel, selectedSet, {
+        activityWorkSessionDraftPreview
+      });
     });
     const persistedEvents = existingEvents
       .filter((ev) => teacherAvailabilityScheduleReview
@@ -5016,7 +5115,8 @@
         : null,
       onTeacherAvailabilityEnrollStudents: typeof options.onTeacherAvailabilityEnrollStudents === 'function'
         ? options.onTeacherAvailabilityEnrollStudents
-        : null
+        : null,
+      activityWorkSessionDraftPreview: options.activityWorkSessionDraftPreview === true
     };
 
     syncModalChromeForMode();

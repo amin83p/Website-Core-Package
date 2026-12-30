@@ -2792,15 +2792,72 @@
     return null;
   }
 
+  const STAGE_WEEK_COUNT_MAX = 52;
+
+  function normalizeStageLimitMode(value) {
+    const mode = String(value || 'count').trim();
+    if (mode === 'throughDate' || mode === 'weeks') return mode;
+    return 'count';
+  }
+
+  function clampStageWeekCount(value) {
+    return Math.max(1, Math.min(STAGE_WEEK_COUNT_MAX, Math.round(Number(value) || 4)));
+  }
+
+  function resolveStageRangeEnd({
+    limitMode,
+    anchorDate,
+    throughDate,
+    weekCount
+  } = {}) {
+    const mode = normalizeStageLimitMode(limitMode);
+    const anchor = normalizeDateOnly(anchorDate);
+    if (!anchor) return '';
+    if (mode === 'throughDate') {
+      return normalizeDateOnly(throughDate || '');
+    }
+    if (mode === 'weeks') {
+      const weeks = clampStageWeekCount(weekCount);
+      return addDaysIso(anchor, (weeks * 7) - 1);
+    }
+    return '';
+  }
+
+  function isStageRangeLimitMode(limitMode) {
+    const mode = normalizeStageLimitMode(limitMode);
+    return mode === 'throughDate' || mode === 'weeks';
+  }
+
+  function estimateStageHolidayRangeEnd({
+    limitMode,
+    anchorDate,
+    count,
+    weekCount,
+    throughDate
+  } = {}) {
+    const mode = normalizeStageLimitMode(limitMode);
+    const anchor = normalizeDateOnly(anchorDate);
+    if (!anchor) return '';
+    if (mode === 'throughDate') {
+      return normalizeDateOnly(throughDate || '');
+    }
+    if (mode === 'weeks') {
+      return resolveStageRangeEnd({ limitMode: 'weeks', anchorDate: anchor, weekCount });
+    }
+    const sessionCount = Math.max(1, Math.min(72, Number(count || 4)));
+    const weeksSpan = Math.max(2, Math.ceil(sessionCount / 2) + 1);
+    return addDaysIso(anchor, weeksSpan * 7 + 14);
+  }
+
   function generateRotatingWeekdaySessions(options = {}) {
     const anchorDate = normalizeDateOnly(options.anchorDate);
     const startTime = String(options.startTime || '').trim();
     const durationHours = Number(options.durationHours || 0);
     const weekdays = normalizeWeekdays(options.weekdays);
-    const limitMode = String(options.limitMode || 'count').trim() === 'throughDate' ? 'throughDate' : 'count';
+    const limitMode = normalizeStageLimitMode(options.limitMode);
     const count = Math.max(1, Math.min(72, Number(options.count || 1)));
     const enrollmentStart = normalizeDateOnly(options.enrollmentStart || '');
-    const enrollmentEnd = normalizeDateOnly(options.enrollmentEnd || '');
+    let enrollmentEnd = normalizeDateOnly(options.enrollmentEnd || '');
     const existingSessions = Array.isArray(options.existingSessions) ? options.existingSessions : [];
     const alreadyStaged = Array.isArray(options.alreadyStaged) ? options.alreadyStaged : [];
     const blockedDates = normalizeBlockedDates(options.blockedDates);
@@ -2811,9 +2868,16 @@
     const emptyResult = (requested) => ({ sessions: [], requested, created: 0, capacity: 0 });
 
     if (!anchorDate || !startTime || !durationHours || !weekdays.length) {
-      return emptyResult(limitMode === 'throughDate' ? null : count);
+      return emptyResult(isStageRangeLimitMode(limitMode) ? null : count);
     }
-    if (limitMode === 'throughDate' && !enrollmentEnd) {
+    if (!enrollmentEnd && limitMode === 'weeks') {
+      enrollmentEnd = resolveStageRangeEnd({
+        limitMode: 'weeks',
+        anchorDate,
+        weekCount: options.weekCount
+      });
+    }
+    if (isStageRangeLimitMode(limitMode) && !enrollmentEnd) {
       return emptyResult(null);
     }
 
@@ -2829,12 +2893,12 @@
     if (enrollmentStart && enrollmentStart > rangeStart) rangeStart = enrollmentStart;
 
     let rangeEnd = enrollmentEnd;
-    if (!rangeEnd && limitMode !== 'throughDate') {
+    if (!rangeEnd && limitMode === 'count') {
       const weeksSpan = Math.max(2, Math.ceil(count / 2) + 1);
       rangeEnd = addDaysIso(anchorDate, weeksSpan * 7 + 14);
     }
     if (!rangeEnd || rangeEnd < rangeStart) {
-      return emptyResult(limitMode === 'throughDate' ? null : count);
+      return emptyResult(isStageRangeLimitMode(limitMode) ? null : count);
     }
 
     const anchorDow = new Date(`${anchorDate}T12:00:00`).getDay();
@@ -2938,14 +3002,14 @@
     const COUNT_MODE_CAP = 72;
     const THROUGH_DATE_MAX = 2000;
     let maxPlace = COUNT_MODE_CAP;
-    if (limitMode === 'throughDate') {
+    if (isStageRangeLimitMode(limitMode)) {
       const spanDays = daysBetweenInclusive(rangeStart, rangeEnd);
       maxPlace = Math.min(THROUGH_DATE_MAX, Math.max(1, spanDays * weekdays.length));
     }
 
     const allSessions = generateUpTo(maxPlace);
 
-    if (limitMode === 'throughDate') {
+    if (isStageRangeLimitMode(limitMode)) {
       return {
         sessions: allSessions,
         requested: null,
@@ -3372,6 +3436,11 @@
     minutesToTime24,
     addDurationToTime,
     normalizeWeekdays,
+    normalizeStageLimitMode,
+    clampStageWeekCount,
+    resolveStageRangeEnd,
+    isStageRangeLimitMode,
+    estimateStageHolidayRangeEnd,
     buildRotationWeekdayOrder,
     generateRotatingWeekdaySessions,
     resolveGridClickContext,

@@ -21,6 +21,7 @@ function buildMasterScheduleViewerClientConfig({
   const canOpenRollingEnrollment = caps.canOpenRollingEnrollment === true || access.canOpenRollingEnrollment === true;
   const canUseGlobalComparison = caps.canUseGlobalComparison === true || access.canUseGlobalComparison === true;
   const canAssignSessionReports = caps.canAssignSessionReports === true || access.canAssignSessionReports === true;
+  const canManageActivityAssignees = caps.canManageActivityAssignees === true || access.canManageActivityAssignees === true;
 
   const scheduleRoles = Array.isArray(access.availableRoles) ? access.availableRoles : [];
   const defaultRole = access.selectedRole || (scheduleRoles.length >= 1 ? scheduleRoles[0].key : '');
@@ -39,6 +40,7 @@ function buildMasterScheduleViewerClientConfig({
     canOpenRollingEnrollment,
     canUseGlobalComparison,
     canAssignSessionReports,
+    canManageActivityAssignees,
     canCreateClassFromTemplate: canCreateClassFromTemplate === true,
     initialScheduleRoles: scheduleRoles,
     initialDefaultRole: defaultRole,
@@ -63,7 +65,11 @@ function buildMasterScheduleViewerClientConfig({
       sessionCreatorBootstrap: '/school/schedules/api/session-creator/bootstrap',
       sessionCreatorClasses: '/school/schedules/api/session-creator/classes',
       sessionCreatorPreflight: '/school/schedules/api/session-creator/preflight',
-      sessionCreatorExecute: '/school/schedules/api/session-creator/execute'
+      sessionCreatorExecute: '/school/schedules/api/session-creator/execute',
+      manageActivitiesPersonSummary: '/school/schedules/api/manage-activities/person-summary',
+      manageActivitiesActivityOptions: '/school/schedules/api/manage-activities/activity-options',
+      manageActivitiesAddAssigneePreview: '/school/schedules/api/manage-activities/add-assignee/preview',
+      manageActivitiesAddAssigneeSaveDraft: '/school/schedules/api/manage-activities/add-assignee/save-draft'
     },
     constants: {
       commitTimeoutMs: 120000,

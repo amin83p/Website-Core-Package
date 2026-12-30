@@ -5,6 +5,8 @@
   const DEFAULT_WEEKDAYS = [1, 2, 3, 4];
   const COUNT_MIN = 1;
   const COUNT_MAX = 72;
+  const WEEKS_MIN = 1;
+  const WEEKS_MAX = 52;
   const DEFAULT_PRIMARY_LABEL = 'Create staged sessions';
 
   let bound = false;
@@ -51,6 +53,46 @@
     return best;
   }
 
+  function normalizeLimitMode(value) {
+    const fn = core().normalizeStageLimitMode;
+    if (typeof fn === 'function') return fn(value);
+    const mode = String(value || 'count').trim();
+    if (mode === 'throughDate' || mode === 'weeks') return mode;
+    return 'count';
+  }
+
+  function readWeekCount(modalEl) {
+    const display = modalEl?.querySelector('#sessionEnrollmentStageWeeksDisplay');
+    const raw = display && 'value' in display ? display.value : display?.textContent;
+    const value = Number(raw || 4);
+    if (!Number.isFinite(value)) return 4;
+    const clampFn = core().clampStageWeekCount;
+    if (typeof clampFn === 'function') return clampFn(value);
+    return Math.max(WEEKS_MIN, Math.min(WEEKS_MAX, Math.round(value)));
+  }
+
+  function syncWeeksDisplay(weekCount, modalEl) {
+    const el = modalEl || getEl();
+    const clampFn = core().clampStageWeekCount;
+    const normalized = typeof clampFn === 'function'
+      ? clampFn(weekCount)
+      : Math.max(WEEKS_MIN, Math.min(WEEKS_MAX, Math.round(Number(weekCount) || 4)));
+    const display = el?.querySelector('#sessionEnrollmentStageWeeksDisplay');
+    if (display) {
+      if ('value' in display) display.value = String(normalized);
+      else display.textContent = String(normalized);
+    }
+    el?.querySelectorAll('[data-stage-weeks]').forEach((btn) => {
+      const chip = Number(btn.getAttribute('data-stage-weeks'));
+      btn.classList.toggle('active', chip === normalized);
+    });
+  }
+
+  function shouldRunRangeLimitPreview(modalEl) {
+    const mode = readLimitMode(modalEl);
+    return mode === 'throughDate' || mode === 'weeks';
+  }
+
   function readSessionCount(modalEl) {
     const display = modalEl?.querySelector('#sessionEnrollmentStageCountDisplay');
     const raw = display && 'value' in display ? display.value : display?.textContent;
@@ -76,7 +118,9 @@
   function readLimitMode(modalEl) {
     const el = modalEl || getEl();
     const through = el?.querySelector('#sessionEnrollmentStageLimitModeThroughDate');
+    const weeks = el?.querySelector('#sessionEnrollmentStageLimitModeWeeks');
     if (through?.checked) return 'throughDate';
+    if (weeks?.checked) return 'weeks';
     return 'count';
   }
 
@@ -166,15 +210,20 @@
   function syncLimitModeUi(limitMode, modalEl) {
     const el = modalEl || getEl();
     if (!el) return;
-    const mode = limitMode === 'throughDate' ? 'throughDate' : 'count';
+    const mode = normalizeLimitMode(limitMode);
     const countRadio = el.querySelector('#sessionEnrollmentStageLimitModeCount');
+    const weeksRadio = el.querySelector('#sessionEnrollmentStageLimitModeWeeks');
     const throughRadio = el.querySelector('#sessionEnrollmentStageLimitModeThroughDate');
     if (countRadio) countRadio.checked = mode === 'count';
+    if (weeksRadio) weeksRadio.checked = mode === 'weeks';
     if (throughRadio) throughRadio.checked = mode === 'throughDate';
     el.classList.toggle('is-stage-limit-through-date', mode === 'throughDate');
+    el.classList.toggle('is-stage-limit-weeks', mode === 'weeks');
     const countSection = el.querySelector('#sessionEnrollmentStageCountSection');
+    const weeksSection = el.querySelector('#sessionEnrollmentStageWeeksSection');
     const throughSection = el.querySelector('#sessionEnrollmentStageThroughDateSection');
-    if (countSection) countSection.classList.toggle('d-none', mode === 'throughDate');
+    if (countSection) countSection.classList.toggle('d-none', mode !== 'count');
+    if (weeksSection) weeksSection.classList.toggle('d-none', mode !== 'weeks');
     if (throughSection) throughSection.classList.toggle('d-none', mode !== 'throughDate');
     if (mode === 'throughDate') {
       const throughInput = el.querySelector('#sessionEnrollmentStageThroughDate');
@@ -209,6 +258,7 @@
       durationHours,
       weekdays: normalizedWeekdays,
       count: readSessionCount(modalEl),
+      weekCount: readWeekCount(modalEl),
       skipHolidays: Boolean(modalEl?.querySelector('#sessionEnrollmentStageSkipHolidays')?.checked),
       limitMode: readLimitMode(modalEl),
       throughDate: readThroughDate(modalEl),
@@ -281,6 +331,7 @@
       btn.classList.toggle('active', weekdaySet.has(dow));
     });
     syncCountDisplay(options.count || 4, el);
+    syncWeeksDisplay(options.weekCount || 4, el);
     setLimitMode(options.limitMode || 'count', el);
     const throughInput = el.querySelector('#sessionEnrollmentStageThroughDate');
     if (throughInput && options.throughDate) throughInput.value = options.throughDate;
@@ -459,7 +510,7 @@
       btn.addEventListener('click', () => {
         modalEl.querySelectorAll('[data-stage-duration]').forEach((row) => row.classList.remove('active'));
         btn.classList.add('active');
-        if (readLimitMode(modalEl) === 'throughDate' && stagingHooks?.updatePreview) {
+        if (shouldRunRangeLimitPreview(modalEl) && stagingHooks?.updatePreview) {
           Promise.resolve(stagingHooks.updatePreview()).catch(() => {});
         }
       });
@@ -469,7 +520,7 @@
       btn.addEventListener('click', () => {
         btn.classList.toggle('active');
         if (!modalEl.querySelectorAll('[data-stage-weekday].active').length) btn.classList.add('active');
-        if (readLimitMode(modalEl) === 'throughDate' && stagingHooks?.updatePreview) {
+        if (shouldRunRangeLimitPreview(modalEl) && stagingHooks?.updatePreview) {
           Promise.resolve(stagingHooks.updatePreview()).catch(() => {});
         }
       });
@@ -500,11 +551,47 @@
       });
     });
 
+    modalEl.querySelector('#btn_sessionEnrollmentStageWeeksDown')?.addEventListener('click', () => {
+      syncWeeksDisplay(readWeekCount(modalEl) - 1, modalEl);
+      if (shouldRunRangeLimitPreview(modalEl) && stagingHooks?.updatePreview) {
+        Promise.resolve(stagingHooks.updatePreview()).catch(() => {});
+      }
+    });
+    modalEl.querySelector('#btn_sessionEnrollmentStageWeeksUp')?.addEventListener('click', () => {
+      syncWeeksDisplay(readWeekCount(modalEl) + 1, modalEl);
+      if (shouldRunRangeLimitPreview(modalEl) && stagingHooks?.updatePreview) {
+        Promise.resolve(stagingHooks.updatePreview()).catch(() => {});
+      }
+    });
+    modalEl.querySelectorAll('[data-stage-weeks]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        syncWeeksDisplay(Number(btn.getAttribute('data-stage-weeks') || 1), modalEl);
+        if (shouldRunRangeLimitPreview(modalEl) && stagingHooks?.updatePreview) {
+          Promise.resolve(stagingHooks.updatePreview()).catch(() => {});
+        }
+      });
+    });
+    modalEl.querySelector('#sessionEnrollmentStageWeeksDisplay')?.addEventListener('change', () => {
+      syncWeeksDisplay(readWeekCount(modalEl), modalEl);
+      if (shouldRunRangeLimitPreview(modalEl) && stagingHooks?.updatePreview) {
+        Promise.resolve(stagingHooks.updatePreview()).catch(() => {});
+      }
+    });
+    modalEl.querySelector('#sessionEnrollmentStageWeeksDisplay')?.addEventListener('input', () => {
+      const display = modalEl.querySelector('#sessionEnrollmentStageWeeksDisplay');
+      if (!display || !('value' in display)) return;
+      const parsed = Number(display.value);
+      if (!Number.isFinite(parsed)) return;
+      modalEl.querySelectorAll('[data-stage-weeks]').forEach((chipBtn) => {
+        const chip = Number(chipBtn.getAttribute('data-stage-weeks'));
+        chipBtn.classList.toggle('active', chip === Math.round(parsed));
+      });
+    });
+
     modalEl.querySelector('.session-stage-limit-mode')?.addEventListener('change', (event) => {
       const input = event.target;
       if (!input || input.name !== 'sessionEnrollmentStageLimitMode') return;
-      const mode = String(input.value || '').trim() === 'throughDate' ? 'throughDate' : 'count';
-      setLimitMode(mode, modalEl);
+      setLimitMode(normalizeLimitMode(input.value), modalEl);
     });
 
     modalEl.querySelector('#sessionEnrollmentStageThroughDate')?.addEventListener('change', () => {
@@ -517,7 +604,7 @@
     const onStartFieldChange = () => {
       syncContextHeader(modalEl);
       syncThroughDateStartMin(modalEl);
-      if (readLimitMode(modalEl) === 'throughDate' && stagingHooks?.updatePreview) {
+      if (shouldRunRangeLimitPreview(modalEl) && stagingHooks?.updatePreview) {
         Promise.resolve(stagingHooks.updatePreview()).catch(() => {});
       }
       if (typeof stagingHooks?.onStartFieldChange === 'function') stagingHooks.onStartFieldChange();
@@ -551,6 +638,8 @@
     readStartDate,
     readStartTime24,
     readSessionCount,
+    readWeekCount,
+    syncWeeksDisplay,
     readLimitMode,
     nearestDurationChip,
     DEFAULT_PRIMARY_LABEL

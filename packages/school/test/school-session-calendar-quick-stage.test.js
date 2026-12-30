@@ -228,6 +228,45 @@ test('resolveGridClickContext returns null without valid grid target', () => {
   assert.equal(core.resolveGridClickContext({}, 0, 0, {}), null);
 });
 
+test('generateRotatingWeekdaySessions weeks mode matches equivalent through date window', () => {
+  const core = loadSessionCalendarCore();
+  const anchorDate = '2026-01-05';
+  const throughEnd = core.resolveStageRangeEnd({
+    limitMode: 'weeks',
+    anchorDate,
+    weekCount: 2
+  });
+  const weeksResult = core.generateRotatingWeekdaySessions({
+    anchorDate,
+    startTime: '09:00',
+    durationHours: 1,
+    weekdays: [1],
+    limitMode: 'weeks',
+    weekCount: 2,
+    enrollmentStart: anchorDate,
+    existingSessions: [],
+    alreadyStaged: []
+  });
+  const throughResult = core.generateRotatingWeekdaySessions({
+    anchorDate,
+    startTime: '09:00',
+    durationHours: 1,
+    weekdays: [1],
+    limitMode: 'throughDate',
+    enrollmentStart: anchorDate,
+    enrollmentEnd: throughEnd,
+    existingSessions: [],
+    alreadyStaged: []
+  });
+
+  assert.equal(throughEnd, '2026-01-18');
+  assert.equal(weeksResult.created, throughResult.created);
+  assert.deepEqual(
+    weeksResult.sessions.map((row) => row.date),
+    throughResult.sessions.map((row) => row.date)
+  );
+});
+
 test('generateRotatingWeekdaySessions throughDate mode fills window through inclusive end', () => {
   const core = loadSessionCalendarCore();
   const result = core.generateRotatingWeekdaySessions({

@@ -90,6 +90,49 @@ function scheduleFieldsChanged(priorEntry = {}, next = {}) {
     || normalizeClockTime(priorEntry?.endTime) !== normalizeClockTime(next?.endTime);
 }
 
+function matchAssigneeScheduleConflicts({
+  activityId = '',
+  entryId = '',
+  date = '',
+  startTime = '',
+  endTime = '',
+  assignee = {},
+  personId = '',
+  personName = '',
+  events = []
+} = {}) {
+  const sessionDate = normalizeDateOnly(date);
+  const sessionStart = normalizeClockTime(startTime);
+  const sessionEnd = normalizeClockTime(endTime);
+  if (!sessionDate || !sessionStart || !sessionEnd) return [];
+
+  const normalizedPersonId = toPublicId(personId || assignee?.personId);
+  if (!normalizedPersonId) return [];
+
+  const entryStub = { date: sessionDate, startTime: sessionStart, endTime: sessionEnd };
+  const timing = activityAssigneeTimingService.resolveAssigneeTiming({ assignee, entry: entryStub });
+  const assigneeStart = normalizeClockTime(timing?.startTime);
+  const assigneeEnd = normalizeClockTime(timing?.endTime);
+  if (!assigneeStart || !assigneeEnd) return [];
+
+  const matches = [];
+  (Array.isArray(events) ? events : []).forEach((event) => {
+    if (isSameWorkSessionScheduleEvent(event, activityId, entryId)) return;
+    const window = resolveEventWindow(event);
+    if (window.date !== sessionDate) return;
+    if (!clockWindowsOverlap(assigneeStart, assigneeEnd, window.start, window.end)) return;
+    matches.push({
+      personId: normalizedPersonId,
+      date: sessionDate,
+      teacherName: personName,
+      conflictClass: resolveEventLabel(event),
+      existTime: `${window.start} - ${window.end}`,
+      conflictType: String(event?.eventType || event?.targetType || 'schedule').trim() || 'schedule'
+    });
+  });
+  return matches;
+}
+
 async function detectWorkSessionAssigneeScheduleConflicts({
   orgId = '',
   activityId = '',
@@ -120,14 +163,6 @@ async function detectWorkSessionAssigneeScheduleConflicts({
   const conflicts = [];
 
   async function checkPerson(personId) {
-    const matches = [];
-    const personName = schoolPersonAccessService.formatPersonName(personDisplayMap.get(personId), personId);
-    const assigneeRow = rows.find((row) => idsEqual(row?.personId, personId)) || { personId };
-    const timing = activityAssigneeTimingService.resolveAssigneeTiming({ assignee: assigneeRow, entry: entryStub });
-    const assigneeStart = normalizeClockTime(timing?.startTime);
-    const assigneeEnd = normalizeClockTime(timing?.endTime);
-    if (!assigneeStart || !assigneeEnd) return matches;
-
     const scheduleResult = await scheduleController.buildEventsForPersonAndRange({
       personId,
       startDate: sessionDate,
@@ -139,21 +174,19 @@ async function detectWorkSessionAssigneeScheduleConflicts({
       activeOrgId: orgId
     });
     const events = Array.isArray(scheduleResult?.events) ? scheduleResult.events : [];
-    events.forEach((event) => {
-      if (isSameWorkSessionScheduleEvent(event, activityId, entryId)) return;
-      const window = resolveEventWindow(event);
-      if (window.date !== sessionDate) return;
-      if (!clockWindowsOverlap(assigneeStart, assigneeEnd, window.start, window.end)) return;
-      matches.push({
-        personId,
-        date: sessionDate,
-        teacherName: personName,
-        conflictClass: resolveEventLabel(event),
-        existTime: `${window.start} - ${window.end}`,
-        conflictType: String(event?.eventType || event?.targetType || 'schedule').trim() || 'schedule'
-      });
+    const personName = schoolPersonAccessService.formatPersonName(personDisplayMap.get(personId), personId);
+    const assigneeRow = rows.find((row) => idsEqual(row?.personId, personId)) || { personId };
+    return matchAssigneeScheduleConflicts({
+      activityId,
+      entryId,
+      date: sessionDate,
+      startTime: sessionStart,
+      endTime: sessionEnd,
+      assignee: assigneeRow,
+      personId,
+      personName,
+      events
     });
-    return matches;
   }
 
   // Bound concurrent schedule reads and keep the original assignee order.
@@ -205,6 +238,7 @@ async function assertNoAssigneeScheduleConflicts(options = {}) {
 
 module.exports = {
   detectWorkSessionAssigneeScheduleConflicts,
+  matchAssigneeScheduleConflicts,
   assertNoAssigneeScheduleConflicts,
   scheduleFieldsChanged,
   parseForceConflicts
