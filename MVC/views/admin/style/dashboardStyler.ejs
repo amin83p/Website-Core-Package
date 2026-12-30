@@ -22,6 +22,7 @@
               </div>
               <div class="card-body bg-light">
                   <form id="dashForm" action="/styles/dashboard/save" method="POST">
+                      <p class="small text-muted">The gradient end, icons and corner glow follow <a href="/styles">site colors</a> until you customize them. Match the site color to restore the link.</p>
                       
                       <ul class="nav nav-pills nav-fill mb-4" id="pills-tab" role="tablist">
                           <li class="nav-item">
@@ -236,10 +237,7 @@
 <script>
     function updatePreview(varName, val) {
         // Sync Inputs
-        const shortName = varName.replace('--dash-', '').replace(/-([a-z])/g, g => g[1].toUpperCase());
-        const inputId = 'val_' + shortName;
-        
-        const textInput = document.getElementById(inputId);
+        const textInput = document.getElementById('dashForm').elements.namedItem(varName);
         if(textInput) textInput.value = val;
 
         // Apply Globally
@@ -248,7 +246,7 @@
 
     document.getElementById('dashForm').addEventListener('submit', async (e) => {
         e.preventDefault();
-        const btn = document.querySelector('button[type="submit"]');
+        const btn = document.querySelector('button[form="dashForm"][type="submit"]');
         const originalHtml = btn.innerHTML;
         btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Saving...';
         btn.disabled = true;

@@ -178,7 +178,7 @@
 <script>
 document.addEventListener('DOMContentLoaded', () => {
     const data = JSON.parse(document.getElementById('chartData').textContent);
-    const newsBlue = '#006e68';
+    const newsAccent = getComputedStyle(document.documentElement).getPropertyValue('--color-site-accent').trim();
 
     const ctxViews = document.getElementById('viewsChart');
     if (ctxViews) {
@@ -189,13 +189,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 datasets: [{
                     label: 'Views',
                     data: data.views,
-                    borderColor: newsBlue,
-                    backgroundColor: 'rgba(0, 110, 104, 0.10)',
+                    borderColor: newsAccent,
+                    backgroundColor: newsAccent + '1a',
                     tension: 0.4,
                     fill: true,
                     borderWidth: 2,
                     pointBackgroundColor: '#fff',
-                    pointBorderColor: newsBlue,
+                    pointBorderColor: newsAccent,
                     pointRadius: 4
                 }]
             },
@@ -219,7 +219,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 labels: ['Logged In', 'Guest / Public'],
                 datasets: [{
                     data: [70, 30],
-                    backgroundColor: [newsBlue, 'rgba(215, 225, 231, 0.85)'],
+                    backgroundColor: [newsAccent, 'rgba(215, 225, 231, 0.85)'],
                     borderWidth: 0,
                     hoverOffset: 4
                 }]

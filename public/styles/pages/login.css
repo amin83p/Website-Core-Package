@@ -7,8 +7,8 @@ body.login-page-body {
 }
 
 .login-page-main {
-  --color-primary: #006e68;
-  --color-primary-ghost: #edf7f5;
+  --color-primary: var(--color-site-accent);
+  --color-primary-ghost: var(--color-site-soft);
   color: #0c2339;
   font-family: Manrope, 'Segoe UI', sans-serif;
 }
@@ -203,7 +203,7 @@ main.pte-public-main.home-public-main.login-page-main {
   font-weight: 700;
   letter-spacing: 0.02em;
   border: none;
-  background: #006e68;
+  background: var(--color-primary);
 }
 
 .login-submit-btn:hover { background: #0c2339; }

@@ -20,7 +20,7 @@
   background: var(--home-ink);
   color: white;
 }
-.pte-feature-focus-copy > span, .pte-feature-focus-icon { color: #86e1d6; }
+.pte-feature-focus-copy > span, .pte-feature-focus-icon { color: color-mix(in srgb, var(--home-primary) 40%, white); }
 .pte-feature-focus-icon, .pte-skill-icon { font-size: 2rem; margin-bottom: 1rem; }
 .pte-feature-focus-card .pte-feature-focus-copy p, .pte-package-join-banner p { color: #c8dae5; }
 .pte-feature-focus-copy h3 { margin-top: .65rem; }
@@ -38,7 +38,7 @@
 .pte-info-points { list-style: none; margin-top: 1rem; padding: 0; }
 .pte-info-points li { display: flex; gap: .75rem; }
 .pte-info-points i, .pte-skill-icon { color: var(--home-primary); }
-.pte-practice .pte-type-card + .pte-type-card { border-top: 1px solid #cee3df; padding-top: 1rem; margin-top: 1rem; }
+.pte-practice .pte-type-card + .pte-type-card { border-top: 1px solid color-mix(in srgb, var(--home-soft) 87%, var(--home-primary)); padding-top: 1rem; margin-top: 1rem; }
 .pte-skills-header, .pte-skills-metrics, .pte-skill-task-head, .pte-package-card-top,
 .pte-package-join-banner, .pte-package-notice {
   display: flex;
@@ -71,7 +71,7 @@
   background: var(--home-soft);
 }
 .pte-skill-slide { padding-bottom: 5rem; }
-.pte-skill-task-head { padding-bottom: .7rem; border-bottom: 1px solid #cee3df; }
+.pte-skill-task-head { padding-bottom: .7rem; border-bottom: 1px solid color-mix(in srgb, var(--home-soft) 87%, var(--home-primary)); }
 .pte-skill-task { display: flex; align-items: baseline; gap: .85rem; }
 .pte-skill-task span { color: var(--home-primary); font-weight: 700; }
 .pte-skill-showcase .pte-skill-control {

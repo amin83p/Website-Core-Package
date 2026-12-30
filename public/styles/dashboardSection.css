@@ -15,7 +15,7 @@
 .ud-banner-actions .badge { white-space: normal; background: var(--home-soft) !important; border-color: var(--home-border) !important; color: var(--home-primary) !important; box-shadow: none !important; }
 .ud-dashboard-hero-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr)); gap: 1rem; margin-bottom: var(--panel-gap); }
 .ud-dashboard-hero-feed { min-width: 0; }
-.ud-dashboard-hero-feed .wod-school-dash-card { --tint: #e8f6f3; --tone: #07665f; }
+.ud-dashboard-hero-feed .wod-school-dash-card { --tint: var(--home-soft); --tone: var(--home-primary); }
 .ud-dashboard-hero-feed .wotd-school-dash-card { --tint: #eef3fb; --tone: #345488; }
 .ud-dashboard-hero-row .ud-dashboard-hero-feed :is(.wod-school-dash-card, .wotd-school-dash-card) {
   display: flex;
@@ -165,8 +165,8 @@
   border-color: rgba(148, 163, 184, 0.48);
 }
 .ud-search-overlay-input:focus {
-  border-color: rgba(0, 110, 104, 0.55);
-  box-shadow: 0 0 0 0.2rem rgba(0, 110, 104, 0.16);
+  border-color: color-mix(in srgb, var(--home-primary) 55%, transparent);
+  box-shadow: 0 0 0 0.2rem color-mix(in srgb, var(--home-primary) 16%, transparent);
 }
 .ud-search-overlay-clear {
   right: 11px;
@@ -235,7 +235,7 @@
 .ud-module-drag-handle:hover,
 .ud-module-drag-handle:focus-visible {
   color: #0c2339;
-  border-color: rgba(0, 110, 104, 0.45);
+  border-color: color-mix(in srgb, var(--home-primary) 45%, transparent);
   opacity: 1;
 }
 .ud-module-drag-handle.is-disabled {
@@ -247,7 +247,7 @@
   opacity: 0.55;
 }
 .ud-module-reorder-item.ud-module-drop-target {
-  outline: 2px dashed rgba(0, 110, 104, 0.55);
+  outline: 2px dashed color-mix(in srgb, var(--home-primary) 55%, transparent);
   outline-offset: 3px;
   border-radius: 12px;
 }
@@ -280,7 +280,7 @@
 .ud-module-visibility-btn:hover,
 .ud-module-visibility-btn:focus-visible {
   color: #0c2339;
-  border-color: rgba(0, 110, 104, 0.45);
+  border-color: color-mix(in srgb, var(--home-primary) 45%, transparent);
 }
 .ud-module-reorder-item.ud-module-hidden-dimmed {
   opacity: 0.55;
@@ -318,18 +318,18 @@
   transform: translateY(-50%);
 }
 .ud-add-shortcut-tile {
-  border: 2px dashed rgba(0, 110, 104, 0.45);
-  background: rgba(237, 247, 245, 0.55);
-  color: #006e68;
+  border: 2px dashed color-mix(in srgb, var(--home-primary) 45%, transparent);
+  background: color-mix(in srgb, var(--home-soft) 55%, transparent);
+  color: var(--home-primary);
   min-height: 100%;
   cursor: pointer;
   transition: background 0.15s ease, border-color 0.15s ease;
 }
 .ud-add-shortcut-tile:hover,
 .ud-add-shortcut-tile:focus-visible {
-  background: rgba(219, 241, 238, 0.85);
-  border-color: rgba(0, 110, 104, 0.75);
-  color: #006e68;
+  background: color-mix(in srgb, var(--home-soft) 92%, var(--home-primary));
+  border-color: color-mix(in srgb, var(--home-primary) 75%, transparent);
+  color: var(--home-primary);
 }
 .ud-add-shortcut-modal .modal-content.ud-add-shortcut-modal-content {
   background: #ffffff;
@@ -377,7 +377,7 @@
   border: 1px solid #cbd5e1;
   border-radius: 6px;
   background: #fff;
-  color: #006e68;
+  color: var(--color-site-accent);
   font-weight: 700;
   font-size: 1rem;
   line-height: 1;

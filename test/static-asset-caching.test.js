@@ -38,6 +38,11 @@ test('resolveCacheControl uses long immutable cache for versioned static assets 
   assert.equal(cacheControl, `public, max-age=${LONG_CACHE_SECONDS}, immutable`);
 });
 
+test('editor-managed main.css is revalidated even within a versioned production build', () => {
+  const req = { path: '/styles/main.css', query: { v: 'abc123' } };
+  assert.equal(resolveCacheControl(req, { isProduction: true }), 'no-cache');
+});
+
 test('resolveCacheControl keeps short revalidation for unversioned static assets in production', () => {
   const req = { path: '/scripts/main.js', query: {} };
   const cacheControl = resolveCacheControl(req, { isProduction: true });

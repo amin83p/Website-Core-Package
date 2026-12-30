@@ -27,7 +27,7 @@ body.home-public-body main.home-public-main {
 .home-pro h2 { font-size: clamp(1.75rem, 3vw, 2.4rem); }
 .home-pro h3 { font-size: 1.2rem; letter-spacing: -.025em; line-height: 1.35; }
 .home-pro p { margin: .7rem 0 0; color: var(--home-muted); line-height: 1.72; }
-.home-pro :is(a, button):focus-visible { outline: 3px solid #359997; outline-offset: 4px; }
+.home-pro :is(a, button):focus-visible { outline: 3px solid color-mix(in srgb, var(--home-primary) 80%, white); outline-offset: 4px; }
 
 .home-kicker,
 .home-pro .pte-section-heading > span,
@@ -152,7 +152,7 @@ body.home-public-body main.home-public-main {
 /* Only change the banner versions of the shared learning widgets. */
 .home-daily-widgets { display: grid; gap: 1rem; }
 .home-daily-widget { min-width: 0; }
-.home-wod-lead { --tint: #e8f6f3; --tone: #07665f; }
+.home-wod-lead { --tint: var(--home-soft); --tone: var(--home-primary); }
 .home-wotd-lead { --tint: #eef3fb; --tone: #345488; }
 .home-pro .home-daily-widget :is(.wod-home-pte-banner, .wotd-home-pte-banner) {
   margin: 0;
@@ -266,12 +266,12 @@ body.home-public-body main.home-public-main {
 .home-tag-grid span {
   font-size: .88rem;
   padding: .45rem .75rem;
-  color: #155954;
+  color: var(--home-primary);
   border-radius: .45rem;
   background: #fff;
   font-weight: 600;
 }
-.home-note-card { border-top: 1px solid #cbdedc; padding-top: 1.5rem; margin-top: 2rem; }
+.home-note-card { border-top: 1px solid color-mix(in srgb, var(--home-soft) 87%, var(--home-primary)); padding-top: 1.5rem; margin-top: 2rem; }
 .home-note-title { font-weight: 800; }
 
 .home-support-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); }
@@ -303,12 +303,12 @@ body.home-public-body main.home-public-main {
   gap: 2rem;
 }
 .home-cta > div:first-child { flex: 1 1 30rem; }
-.home-cta > div:first-child > span { color: #80ded1; }
+.home-cta > div:first-child > span { color: color-mix(in srgb, var(--home-primary) 40%, white); }
 .home-pro .home-cta p { color: #c8dae5; }
 .home-pro .pte-final-actions { margin: 0; }
 .home-pro .pte-btn-light { background: white; color: var(--home-ink); }
 .home-pro .pte-btn-outline-light { border-color: #7690a3; color: white; }
-.home-pro :is(.pte-btn-light, .pte-btn-outline-light):hover { color: var(--home-ink); background: #acede4; }
+.home-pro :is(.pte-btn-light, .pte-btn-outline-light):hover { color: var(--home-ink); background: var(--home-soft); }
 
 @media (min-width: 992px) {
   .home-hero:has(.home-showcase-block) { grid-template-columns: 1.04fr 1fr; }

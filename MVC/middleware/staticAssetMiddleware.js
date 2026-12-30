@@ -51,7 +51,8 @@ function resolveCacheControl(req, options = {}) {
   const isProduction = options.isProduction !== undefined ? options.isProduction : isProductionEnv();
   const cacheProfile = String(options.cacheProfile || 'static').trim().toLowerCase();
 
-  if (!isProduction) {
+  // The Visual Theme Editor updates main.css between builds. Revalidate its ETag.
+  if (!isProduction || readRequestPath(req) === '/styles/main.css') {
     return 'no-cache';
   }
 

@@ -143,6 +143,23 @@
                     <div class="tab-content">
                         
                         <div class="tab-pane fade show active" id="tab-colors">
+                            <h6 class="fw-bold mb-1">Site Highlights &amp; Accents</h6>
+                            <p class="small text-muted mb-3">Choose a light background and a darker color for links, icons and buttons across public pages and dashboards.</p>
+                            <div class="row g-3 mb-4">
+                                <% (grouped['Site Colors'] || []).forEach(v => { %>
+                                    <div class="col-md-6">
+                                        <label class="form-label small fw-bold" for="picker<%= v.key %>"><%= v.label %></label>
+                                        <div class="input-group">
+                                            <input type="color" class="form-control form-control-color" id="picker<%= v.key %>"
+                                                   value="<%= v.value %>" oninput="updateVar('<%= v.key %>', this.value)">
+                                            <input type="text" class="form-control font-monospace" name="<%= v.key %>"
+                                                   aria-label="<%= v.label %> hex code" value="<%= v.value %>"
+                                                   required pattern="#[0-9a-fA-F]{6}" title="Enter # followed by six hex digits"
+                                                   oninput="if (this.validity.valid) updateVar(this.name, this.value)">
+                                        </div>
+                                    </div>
+                                <% }) %>
+                            </div>
                             <h6 class="fw-bold text-primary mb-3">Core Color Palette</h6>
                             <div class="row g-3">
                                 <% (grouped['Colors'] || []).forEach(v => { %>
@@ -184,7 +201,7 @@
                             </div>
                             <div class="row g-3">
                                 <% Object.keys(grouped).forEach(cat => { 
-                                     if(['Colors', 'Spacing & Layout'].includes(cat)) return;
+                                     if(['Site Colors', 'Colors', 'Spacing & Layout'].includes(cat)) return;
                                      grouped[cat].forEach(v => { %>
                                     <div class="col-md-6">
                                         <label class="form-label small fw-bold text-muted mb-1"><%= v.key %></label>
@@ -207,6 +224,14 @@
                         <span class="badge bg-white text-dark border">Interactive</span>
                     </div>
                     <div class="card-body bg-light text-center" id="livePreviewBox">
+                        <div class="mb-4">
+                            <div class="small text-muted text-uppercase fw-bold mb-2">Site Highlights &amp; Accents</div>
+                            <div class="rounded p-3 d-flex align-items-center justify-content-between gap-2 flex-wrap"
+                                 style="background: var(--color-site-soft); color: var(--color-site-accent)">
+                                <span class="fw-bold"><i class="bi bi-grid me-2"></i>Dashboard</span>
+                                <span class="rounded px-3 py-1 text-white fw-bold" style="background: var(--color-site-accent)">Open</span>
+                            </div>
+                        </div>
                         
                         <div class="mb-4">
                             <label class="form-label small text-muted text-uppercase fw-bold mb-2">Palette Test</label>
@@ -260,6 +285,8 @@
         // Sync input
         const input = document.querySelector(`input[name="${key}"]`);
         if(input && input !== document.activeElement) input.value = val;
+        const picker = document.getElementById('picker' + key);
+        if (picker && picker.value !== val) picker.value = val;
         
         // Apply to Document Root for live preview
         document.documentElement.style.setProperty(key, val);
@@ -267,7 +294,7 @@
 
     document.getElementById('themeForm').addEventListener('submit', async (e) => {
         e.preventDefault();
-        const btn = document.querySelector('button[type="submit"]');
+        const btn = document.querySelector('button[form="themeForm"][type="submit"]');
         const originalHtml = btn.innerHTML;
         btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Saving...';
         btn.disabled = true;
@@ -284,19 +311,46 @@
 
             const result = await res.json();
             if (result.status === 'success') {
-                if(typeof showMessageModal === 'function') {
-                    await showMessageModal({ title: 'Theme Saved', icon: 'success', message: 'Global styles updated successfully.', buttons: [{text:'OK', class:'btn-success'}]});
+                const successMessage = String(result.message || 'Global styles updated successfully.').trim();
+                if (typeof window.showMessageModal === 'function' && document.getElementById('messageModal')) {
+                    await window.showMessageModal({
+                        title: 'Theme Saved',
+                        icon: 'success',
+                        message: successMessage,
+                        buttons: [{ text: 'OK', class: 'btn-success' }]
+                    });
+                } else {
+                    alert(successMessage);
                 }
                 btn.disabled = false;
                 btn.innerHTML = originalHtml;
             } else {
-                alert('Error: ' + result.message);
+                const errorMessage = String(result.message || 'Unable to save theme.').trim();
+                if (typeof window.showMessageModal === 'function' && document.getElementById('messageModal')) {
+                    await window.showMessageModal({
+                        title: 'Save Failed',
+                        icon: 'error',
+                        message: errorMessage,
+                        buttons: [{ text: 'OK', class: 'btn-danger' }]
+                    });
+                } else {
+                    alert('Error: ' + errorMessage);
+                }
                 btn.disabled = false;
                 btn.innerHTML = originalHtml;
             }
         } catch (err) {
             console.error(err);
-            alert('Network error.');
+            if (typeof window.showMessageModal === 'function' && document.getElementById('messageModal')) {
+                await window.showMessageModal({
+                    title: 'Save Failed',
+                    icon: 'error',
+                    message: 'Network error while saving theme.',
+                    buttons: [{ text: 'OK', class: 'btn-danger' }]
+                });
+            } else {
+                alert('Network error.');
+            }
             btn.disabled = false;
             btn.innerHTML = originalHtml;
         }

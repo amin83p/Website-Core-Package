@@ -11,7 +11,7 @@
   padding-block: 0;
 }
 [data-app-dashboard] :is(a, button, [tabindex]):focus-visible {
-  outline: 3px solid #359997;
+  outline: 3px solid color-mix(in srgb, var(--home-primary) 80%, white);
   outline-offset: 3px;
 }
 [data-app-dashboard] .page-heading,

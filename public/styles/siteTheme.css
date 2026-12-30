@@ -4,8 +4,8 @@
 .home-pro, [data-app-dashboard], .pts-public-main {
   --home-ink: #0c2339;
   --home-muted: #4d6072;
-  --home-primary: #006e68;
-  --home-soft: #edf7f5;
+  --home-primary: var(--color-site-accent);
+  --home-soft: var(--color-site-soft);
   --home-border: #dce5e9;
   color: var(--home-ink);
   font-family: Manrope, 'Segoe UI', sans-serif;

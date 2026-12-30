@@ -24,13 +24,13 @@ main.pte-public-main.home-public-main {
 }
 
 .home-pro {
-  --home-primary: #006e68;
+  --home-primary: var(--color-site-accent);
   --home-primary-dark: #0c2339;
   --home-ink: #0c2339;
   --home-muted: #4d6072;
   --home-border: #dce5e9;
   --home-surface: #ffffff;
-  --home-soft: #edf7f5;
+  --home-soft: var(--color-site-soft);
   font-family: 'Manrope', 'Segoe UI', sans-serif;
   isolation: isolate;
   padding-top: clamp(1rem, 2.5vw, 1.75rem);
@@ -107,7 +107,7 @@ main.pte-public-main.home-public-main {
   border: 1px solid rgba(10, 102, 194, 0.22);
   border-radius: 999px;
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.65) inset;
-  color: var(--home-primary, #006e68);
+  color: var(--home-primary);
   display: inline-flex;
   font-size: 0.82rem;
   font-weight: 700;

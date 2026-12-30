@@ -22,22 +22,22 @@ body.public-form-body {
 .public-form-body .unsubscribe-hero {
   max-width: 720px;
   margin-inline: auto;
-  background: #edf7f5;
+  background: var(--color-site-soft);
   border-radius: 1rem;
 }
-.public-form-body .text-primary { color: #006e68 !important; }
-.public-form-body .bg-primary-subtle { background: #edf7f5 !important; }
+.public-form-body .text-primary { color: var(--color-site-accent) !important; }
+.public-form-body .bg-primary-subtle { background: var(--color-site-soft) !important; }
 .public-form-body :is(h1, .public-join-card h3) {
   font-weight: 800;
   color: #0c2339;
   letter-spacing: -.04em;
 }
 .public-form-body :is(.form-control, .form-select):focus {
-  border-color: #006e68;
-  box-shadow: 0 0 0 .2rem #edf7f5;
+  border-color: var(--color-site-accent);
+  box-shadow: 0 0 0 .2rem var(--color-site-soft);
 }
 .public-form-body main .btn-primary { background: #0c2339; border-color: #0c2339; }
-.public-form-body main .btn-primary:hover { background: #006e68; border-color: #006e68; }
+.public-form-body main .btn-primary:hover { background: var(--color-site-accent); border-color: var(--color-site-accent); }
 @media (max-width: 767.98px) {
   html body.public-form-body main.container { width: 100%; max-width: 36rem; padding-inline: 1.25rem; }
 }

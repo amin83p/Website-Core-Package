@@ -5,8 +5,23 @@ const path = require('path');
 // PATH TO MAIN.CSS
 const cssPath = path.join(__dirname, '../../public/styles/main.css');
 
+const siteColors = {
+    '--color-site-soft': 'Highlight background',
+    '--color-site-accent': 'Accent color'
+};
+const dashboardSiteColors = {
+    '--dash-hero-bg-2': '--color-site-soft',
+    '--dash-icon-bg': '--color-site-soft',
+    '--dash-icon-color': '--color-site-accent',
+    '--dash-accent-color': '--color-site-soft'
+};
+
 // MARKER FOR BUTTON SECTION
 const BUTTON_SECTION_MARKER = '/* ==========================================================================\n   15. CUSTOM BUTTONS (MANAGED BY BUTTON STUDIO)\n   ========================================================================== */';
+
+const STYLE_EDITOR_PAGE_LOCALS = Object.freeze({
+    includeModal: true
+});
 
 /* ==========================================================================
    HELPERS
@@ -23,21 +38,22 @@ const getCategory = (key) => {
 };
 
 // Helper: Parse CSS Variables
-async function parseCssVariables() {
+function extractCssVariables(content, includeDashboard = false) {
+    const variables = {};
+    for (const [, block] of content.matchAll(/:root\s*{([^}]*)}/g)) {
+        for (const [, key, value] of block.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) {
+            variables[key] = value.trim();
+        }
+        // The global editor manages the first block. Dashboard defaults live further down.
+        if (!includeDashboard) break;
+    }
+    return variables;
+}
+
+async function parseCssVariables({ includeDashboard = false } = {}) {
     try {
         const content = await fs.readFile(cssPath, 'utf8');
-        const rootMatch = content.match(/:root\s*{([^}]*)}/s);
-        if (!rootMatch) return {};
-
-        const rootContent = rootMatch[1];
-        const variables = {};
-        const varRegex = /--([\w-]+)\s*:\s*([^;]+);/g;
-        let match;
-
-        while ((match = varRegex.exec(rootContent)) !== null) {
-            variables[`--${match[1]}`] = match[2].trim();
-        }
-        return variables;
+        return extractCssVariables(content, includeDashboard);
     } catch (err) {
         console.error("Error reading CSS:", err);
         throw new Error("Could not read style file.");
@@ -119,12 +135,13 @@ async function showStyleEditor(req, res) {
         
         const grouped = {};
         Object.keys(variables).forEach(key => {
-            const cat = getCategory(key);
+            const cat = siteColors[key] ? 'Site Colors' : getCategory(key);
             if (!grouped[cat]) grouped[cat] = [];
-            grouped[cat].push({ key, value: variables[key] });
+            grouped[cat].push({ key, value: variables[key], label: siteColors[key] });
         });
 
         res.render('admin/style/styleEditor', {
+            ...STYLE_EDITOR_PAGE_LOCALS,
             title: 'Visual Theme Editor',
             grouped,
             user: req.user,
@@ -141,21 +158,31 @@ async function showStyleEditor(req, res) {
 
 async function saveStyles(req, res) {
     try {
-        const updates = req.body; 
+        const updates = { ...req.body };
+        for (const key of Object.keys(siteColors)) {
+            if (Object.hasOwn(updates, key) && (typeof updates[key] !== 'string' || !/^#[\da-f]{6}$/i.test(updates[key]))) {
+                return res.status(400).json({ status: 'error', message: 'Use six-digit hex colors such as #336699.' });
+            }
+        }
         let content = await fs.readFile(cssPath, 'utf8');
+
+        // Dashboard Styler posts hex values for every picker, including inherited colors.
+        const globals = extractCssVariables(content);
+        for (const [key, source] of Object.entries(dashboardSiteColors)) {
+            if (typeof updates[key] === 'string' && updates[key].toLowerCase() === globals[source]?.toLowerCase()) {
+                updates[key] = 'var(' + source + ')';
+            }
+        }
 
         // Backup
         await fs.writeFile(`${cssPath}.backup`, content);
 
-        // Replace Variable Values
-        Object.keys(updates).forEach(key => {
-            if (key.startsWith('--')) {
-                const regex = new RegExp(`(${key}\\s*:\\s*)([^;]+)(;)`, 'g');
-                if (regex.test(content)) {
-                    content = content.replace(regex, `$1${updates[key]}$3`);
-                }
-            }
-        });
+        // Leave scoped overrides (such as the wide and full page layouts) intact.
+        content = content.replace(/:root\s*{[^}]*}/g, block =>
+            block.replace(/((--[\w-]+)\s*:\s*)[^;]+;/g, (declaration, prefix, key) =>
+                Object.hasOwn(updates, key) ? prefix + updates[key] + ';' : declaration
+            )
+        );
 
         await fs.writeFile(cssPath, content);
 
@@ -372,7 +399,11 @@ async function showHeaderStyler(req, res) {
 
 async function showDashboardStyler(req, res) {
     try {
-        const variables = await parseCssVariables();
+        const variables = await parseCssVariables({ includeDashboard: true });
+        // Color inputs need a literal hex value, even when the CSS inherits a site color.
+        for (const [key, source] of Object.entries(dashboardSiteColors)) {
+            if (variables[key] === 'var(' + source + ')') variables[key] = variables[source];
+        }
         
         const dashVars = {
             // Hero

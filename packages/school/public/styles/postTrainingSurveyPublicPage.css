@@ -171,7 +171,7 @@ main.pts-public-main [hidden] { display: none !important; }
   border-color: var(--home-primary);
   box-shadow: 0 0 0 .2rem rgb(0 110 104 / 12%);
 }
-.pts-survey-page :is(a, button):focus-visible { outline: 3px solid #359997; outline-offset: 3px; }
+.pts-survey-page :is(a, button):focus-visible { outline: 3px solid color-mix(in srgb, var(--home-primary) 80%, white); outline-offset: 3px; }
 .pts-survey-page .form-label { font-size: .91rem; }
 .pts-survey-page .form-control[readonly] { background-color: var(--home-soft); color: var(--home-primary); font-weight: 700; }
 .pts-public-progress output {

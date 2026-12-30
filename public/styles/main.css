@@ -26,6 +26,9 @@
    ========================================================================== */
 :root {
   /* --- Color Palette --- */
+  --color-site-soft: #d3e3fd;
+  --color-site-accent: #3f78fd;
+
   --color-primary: #007bff;
   --color-primary-dark: #0056b3;
   --color-primary-light: #e7f1ff;
@@ -3881,7 +3884,7 @@ footer {
 :root {
   /* --- Dashboard Config --- */
   --dash-hero-bg-1: #ffffff;     /* Gradient Start */
-  --dash-hero-bg-2: #f3faf9;     /* Gradient End */
+  --dash-hero-bg-2: var(--color-site-soft);
   --dash-hero-border: #dce5e9;
   --dash-hero-text: #0c2339;
   --dash-hero-radius: 16px;
@@ -3897,9 +3900,9 @@ footer {
   --dash-card-shadow: none;
   --dash-card-hover-shadow: 0 6px 18px rgba(12,35,57,.07);
   
-  --dash-icon-bg: #edf7f5;
-  --dash-icon-color: #006e68;
-  --dash-accent-color: #dcefeb; /* Radial glow in corner */
+  --dash-icon-bg: var(--color-site-soft);
+  --dash-icon-color: var(--color-site-accent);
+  --dash-accent-color: var(--color-site-soft); /* Radial glow in corner */
 }
 
 /* Hero Section */

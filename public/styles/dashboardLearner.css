@@ -23,7 +23,7 @@
 }
 .pte-hub-orbit-core { grid-row: span 3; color: var(--home-primary); font-size: 2.25rem; }
 .pte-hub-mini-stat { display: grid; gap: .15rem; }
-.pte-hub-mini-stat + .pte-hub-mini-stat { border-top: 1px solid #cfe3e1; padding-top: .6rem; }
+.pte-hub-mini-stat + .pte-hub-mini-stat { border-top: 1px solid color-mix(in srgb, var(--home-soft) 87%, var(--home-primary)); padding-top: .6rem; }
 .pte-hub-mini-stat span, .pte-hub-report-link strong + span { color: var(--home-muted); font-size: .87rem; }
 .pte-hub-section-grid { display: grid; gap: 1.1rem; grid-template-columns: repeat(auto-fit,minmax(min(100%,18rem),1fr)); }
 .pte-hub-card-body { display: flex; flex-direction: column; height: 100%; padding: 1.4rem; }

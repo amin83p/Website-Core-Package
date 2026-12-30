@@ -41,7 +41,7 @@ body.public-zoom-centered-body main.container { padding-block: 0 clamp(3rem, 6vw
   color: var(--home-primary);
   font: 600 .95rem/1.7 ui-monospace, Consolas, monospace;
 }
-.public-content .pte-highlight-chip + .pte-highlight-chip { border-top: 1px solid #cee3df; }
+.public-content .pte-highlight-chip + .pte-highlight-chip { border-top: 1px solid color-mix(in srgb, var(--home-soft) 87%, var(--home-primary)); }
 .public-content .pte-highlight-chip span { font-size: .93rem; color: var(--home-muted); }
 .public-content .pte-section-heading { max-width: 50rem; margin-bottom: 1.75rem; }
 .public-content :is(.offer-direct-header, .contact-direct-header, .about-role-title-wrap) {
@@ -136,7 +136,7 @@ body.public-zoom-centered-body main.container { padding-block: 0 clamp(3rem, 6vw
   padding: 1.6rem 0;
 }
 .offer-item-no { font: 600 1rem/1.6 ui-monospace, Consolas, monospace; color: var(--home-primary); }
-.offer-note { padding-top: 1.5rem; margin-top: 1.5rem; border-top: 1px solid #cee3df; }
+.offer-note { padding-top: 1.5rem; margin-top: 1.5rem; border-top: 1px solid color-mix(in srgb, var(--home-soft) 87%, var(--home-primary)); }
 .offer-service-panel { margin-top: var(--section-gap); }
 .about-field-grid, .contact-experience-grid {
   display: grid;
@@ -213,7 +213,7 @@ body.public-zoom-centered-body main.container { padding-block: 0 clamp(3rem, 6vw
 .contact-method-body, .contact-fileMeta { min-width: 0; }
 .contact-experience-item img { width: 100%; aspect-ratio: 16 / 10; object-fit: contain; background: var(--home-soft); border-radius: .75rem; }
 .contact-status:empty { display: none; }
-.contact-status:not(:empty) { background: #edf7f5; padding: 1rem; border-radius: .6rem; color: #155954; }
+.contact-status:not(:empty) { background: var(--home-soft); padding: 1rem; border-radius: .6rem; color: var(--home-primary); }
 .contact-status[data-type="error"] { color: #8a1e2c; background: #fff0ed; }
 .contact-refCode { font: 700 1.2rem/1.7 monospace; overflow-wrap: anywhere; }
 
