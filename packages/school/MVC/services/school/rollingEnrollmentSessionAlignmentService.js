@@ -954,11 +954,15 @@ async function appendBatchSessions({
   });
   let cycleEndDateExtended = false;
 
-  if (proposedCycleEndDate && proposedCycleEndDate !== previousCycleEndDate) {
+  if (
+    proposedCycleEndDate
+    && proposedCycleEndDate !== previousCycleEndDate
+    && previousCycleEndDate
+  ) {
     if (skipClassCycleUpdate) {
       /* Master Schedule saves sessions without mutating class cycle dates. */
     } else if (!extendCycleEndDate) {
-      throw new Error(`New sessions extend beyond the cycle end date (${previousCycleEndDate || 'not set'}). Confirm cycle extension to add sessions through ${proposedCycleEndDate}.`);
+      throw new Error(`New sessions extend beyond the cycle end date (${previousCycleEndDate}). Confirm cycle extension to add sessions through ${proposedCycleEndDate}.`);
     } else {
       workingClassData = await schoolDataService.updateData('classes', classData.id, {
         cycleEndDate: proposedCycleEndDate
@@ -1337,10 +1341,18 @@ function parseGapBatchSpec(source = {}, defaults = {}) {
   };
 }
 
-async function previewGapBatchSessions({ classData, batchSpec = {}, reqUser, additionalSessions = [] } = {}) {
+async function previewGapBatchSessions({
+  classData,
+  batchSpec = {},
+  reqUser,
+  additionalSessions = [],
+  existingSessions: existingSessionsOverride = null
+} = {}) {
   if (!classData?.id) throw new Error('classData.id is required.');
   const schoolDataService = resolveSchoolDataService();
-  const existingSessions = await schoolDataService.getClassSessions(classData.id, reqUser);
+  const existingSessions = Array.isArray(existingSessionsOverride)
+    ? existingSessionsOverride
+    : await schoolDataService.getClassSessions(classData.id, reqUser);
   const stagedSessions = Array.isArray(additionalSessions) ? additionalSessions : [];
   const mergedExistingSessions = [...existingSessions, ...stagedSessions];
   const proposedSessions = generateBatchSessionRows({
@@ -1584,11 +1596,15 @@ async function commitStagedSessions({
   });
   let cycleEndDateExtended = false;
 
-  if (proposedCycleEndDate && proposedCycleEndDate !== previousCycleEndDate) {
+  if (
+    proposedCycleEndDate
+    && proposedCycleEndDate !== previousCycleEndDate
+    && previousCycleEndDate
+  ) {
     if (skipClassCycleUpdate) {
       /* Master Schedule saves sessions without mutating class cycle dates. */
     } else if (!extendCycleEndDate) {
-      throw new Error(`New sessions extend beyond the cycle end date (${previousCycleEndDate || 'not set'}). Confirm cycle extension to add sessions through ${proposedCycleEndDate}.`);
+      throw new Error(`New sessions extend beyond the cycle end date (${previousCycleEndDate}). Confirm cycle extension to add sessions through ${proposedCycleEndDate}.`);
     } else {
       workingClassData = await schoolDataService.updateData('classes', classData.id, {
         cycleEndDate: proposedCycleEndDate

@@ -11058,6 +11058,14 @@ if (canLoadAllSchedules) {
             activeSchedulePerson
         });
     }
+    if (canSelectAnyPerson && typeof global.installMasterScheduleSessionCreator === 'function') {
+        global.installMasterScheduleSessionCreator({
+            refreshScheduleViewWithHolidays,
+            reloadLoadedSchedulePersons,
+            getConfig: readMasterScheduleViewerConfig,
+            ensureProgramPickerStyles: () => loadAdminStyles(adminAssets?.pickerCss)
+        });
+    }
     function installMasterSchedulePageWidthLock() {
         const root = document.documentElement;
         const enforce = () => {

@@ -1744,24 +1744,24 @@ body.session-enrollment-calendar-modal-open #scheduleBulkSessionDeleteModal.show
   display: block !important;
 }
 
-/* One-on-one enrollment adjust modal — layout & sections */
-#scheduleOneOnOneEnrollmentAdjustModal .schedule-one-on-one-adjust-shell {
+/* Shared schedule dialog styles for Adjust Enrollment and Session Creator. */
+:is(#scheduleOneOnOneEnrollmentAdjustModal, #masterScheduleSessionCreatorModal) .schedule-one-on-one-adjust-shell {
   border: 1px solid rgba(13, 110, 253, 0.12);
   box-shadow: 0 1.25rem 2.5rem rgba(15, 23, 42, 0.12);
   overflow: hidden;
 }
 
-#scheduleOneOnOneEnrollmentAdjustModal .schedule-one-on-one-adjust-header {
+:is(#scheduleOneOnOneEnrollmentAdjustModal, #masterScheduleSessionCreatorModal) .schedule-one-on-one-adjust-header {
   background: linear-gradient(180deg, rgba(13, 110, 253, 0.08) 0%, rgba(255, 255, 255, 0) 100%);
   border-bottom: 1px solid rgba(15, 23, 42, 0.06);
   padding-bottom: 0.85rem;
 }
 
-#scheduleOneOnOneEnrollmentAdjustModal .schedule-one-on-one-adjust-body {
+:is(#scheduleOneOnOneEnrollmentAdjustModal, #masterScheduleSessionCreatorModal) .schedule-one-on-one-adjust-body {
   background: var(--bs-body-bg, #fff);
 }
 
-#scheduleOneOnOneEnrollmentAdjustModal .schedule-one-on-one-adjust-hero {
+:is(#scheduleOneOnOneEnrollmentAdjustModal, #masterScheduleSessionCreatorModal) .schedule-one-on-one-adjust-hero {
   border: 1px solid rgba(13, 110, 253, 0.15);
   border-radius: 0.65rem;
   background: linear-gradient(135deg, rgba(13, 110, 253, 0.06) 0%, rgba(248, 249, 250, 0.9) 55%);
@@ -1779,7 +1779,7 @@ body.session-enrollment-calendar-modal-open #scheduleBulkSessionDeleteModal.show
   color: var(--bs-secondary-color, #6c757d);
 }
 
-#scheduleOneOnOneEnrollmentAdjustModal .schedule-one-on-one-adjust-stat-label {
+:is(#scheduleOneOnOneEnrollmentAdjustModal, #masterScheduleSessionCreatorModal) .schedule-one-on-one-adjust-stat-label {
   font-size: 0.68rem;
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -1787,7 +1787,7 @@ body.session-enrollment-calendar-modal-open #scheduleBulkSessionDeleteModal.show
   color: var(--bs-secondary-color, #6c757d);
 }
 
-#scheduleOneOnOneEnrollmentAdjustModal .schedule-one-on-one-adjust-stat-value {
+:is(#scheduleOneOnOneEnrollmentAdjustModal, #masterScheduleSessionCreatorModal) .schedule-one-on-one-adjust-stat-value {
   font-size: 0.92rem;
   font-weight: 600;
   line-height: 1.35;
@@ -1880,7 +1880,7 @@ body.session-enrollment-calendar-modal-open #scheduleBulkSessionDeleteModal.show
   color: var(--bs-secondary-color, #6c757d);
 }
 
-#scheduleOneOnOneEnrollmentAdjustModal .schedule-one-on-one-adjust-section-title {
+:is(#scheduleOneOnOneEnrollmentAdjustModal, #masterScheduleSessionCreatorModal) .schedule-one-on-one-adjust-section-title {
   font-size: 1rem;
   font-weight: 600;
 }
@@ -2045,14 +2045,14 @@ body.session-enrollment-calendar-modal-open #scheduleBulkSessionDeleteModal.show
   gap: 0.75rem;
 }
 
-#scheduleOneOnOneEnrollmentAdjustModal .schedule-one-on-one-adjust-step {
+:is(#scheduleOneOnOneEnrollmentAdjustModal, #masterScheduleSessionCreatorModal) .schedule-one-on-one-adjust-step {
   border: 1px solid rgba(15, 23, 42, 0.08);
   border-radius: 0.6rem;
   padding: 0.75rem 0.9rem;
   background: rgba(248, 249, 250, 0.65);
 }
 
-#scheduleOneOnOneEnrollmentAdjustModal .schedule-one-on-one-adjust-step-label {
+:is(#scheduleOneOnOneEnrollmentAdjustModal, #masterScheduleSessionCreatorModal) .schedule-one-on-one-adjust-step-label {
   font-size: 0.68rem;
   font-weight: 700;
   letter-spacing: 0.05em;
@@ -2081,7 +2081,7 @@ body.session-enrollment-calendar-modal-open #scheduleBulkSessionDeleteModal.show
   max-width: 14rem;
 }
 
-#scheduleOneOnOneEnrollmentAdjustModal .schedule-one-on-one-adjust-footer {
+:is(#scheduleOneOnOneEnrollmentAdjustModal, #masterScheduleSessionCreatorModal) .schedule-one-on-one-adjust-footer {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -2092,7 +2092,7 @@ body.session-enrollment-calendar-modal-open #scheduleBulkSessionDeleteModal.show
   padding: 0.85rem 1rem;
 }
 
-#scheduleOneOnOneEnrollmentAdjustModal .schedule-one-on-one-adjust-footer-end {
+:is(#scheduleOneOnOneEnrollmentAdjustModal, #masterScheduleSessionCreatorModal) .schedule-one-on-one-adjust-footer-end {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -2101,7 +2101,7 @@ body.session-enrollment-calendar-modal-open #scheduleBulkSessionDeleteModal.show
   margin-left: auto;
 }
 
-#scheduleOneOnOneEnrollmentAdjustModal .schedule-one-on-one-adjust-back {
+:is(#scheduleOneOnOneEnrollmentAdjustModal, #masterScheduleSessionCreatorModal) .schedule-one-on-one-adjust-back {
   display: inline-flex;
   align-items: center;
   gap: 0.55rem;
@@ -2122,24 +2122,24 @@ body.session-enrollment-calendar-modal-open #scheduleBulkSessionDeleteModal.show
     background-color 0.15s ease;
 }
 
-#scheduleOneOnOneEnrollmentAdjustModal .schedule-one-on-one-adjust-back:not(:disabled):hover {
+:is(#scheduleOneOnOneEnrollmentAdjustModal, #masterScheduleSessionCreatorModal) .schedule-one-on-one-adjust-back:not(:disabled):hover {
   transform: translateX(-2px);
   border-color: rgba(13, 110, 253, 0.45);
   box-shadow: 0 0.35rem 0.75rem rgba(13, 110, 253, 0.12);
   background: rgba(13, 110, 253, 0.04);
 }
 
-#scheduleOneOnOneEnrollmentAdjustModal .schedule-one-on-one-adjust-back:disabled {
+:is(#scheduleOneOnOneEnrollmentAdjustModal, #masterScheduleSessionCreatorModal) .schedule-one-on-one-adjust-back:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
 
-#scheduleOneOnOneEnrollmentAdjustModal .schedule-one-on-one-adjust-back:focus-visible {
+:is(#scheduleOneOnOneEnrollmentAdjustModal, #masterScheduleSessionCreatorModal) .schedule-one-on-one-adjust-back:focus-visible {
   outline: 0;
   box-shadow: 0 0 0 0.25rem rgba(13, 110, 253, 0.35);
 }
 
-#scheduleOneOnOneEnrollmentAdjustModal .schedule-one-on-one-adjust-back-chevron {
+:is(#scheduleOneOnOneEnrollmentAdjustModal, #masterScheduleSessionCreatorModal) .schedule-one-on-one-adjust-back-chevron {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2151,7 +2151,7 @@ body.session-enrollment-calendar-modal-open #scheduleBulkSessionDeleteModal.show
   font-size: 0.95rem;
 }
 
-#scheduleOneOnOneEnrollmentAdjustModal .schedule-one-on-one-adjust-back-kicker {
+:is(#scheduleOneOnOneEnrollmentAdjustModal, #masterScheduleSessionCreatorModal) .schedule-one-on-one-adjust-back-kicker {
   display: block;
   font-size: 0.62rem;
   font-weight: 700;
@@ -2160,7 +2160,7 @@ body.session-enrollment-calendar-modal-open #scheduleBulkSessionDeleteModal.show
   color: var(--bs-secondary-color, #6c757d);
 }
 
-#scheduleOneOnOneEnrollmentAdjustModal .schedule-one-on-one-adjust-back-destination {
+:is(#scheduleOneOnOneEnrollmentAdjustModal, #masterScheduleSessionCreatorModal) .schedule-one-on-one-adjust-back-destination {
   display: block;
   font-size: 0.82rem;
   font-weight: 600;
@@ -2168,6 +2168,7 @@ body.session-enrollment-calendar-modal-open #scheduleBulkSessionDeleteModal.show
 
 /* Enrollment adjust, stage, and calendar modals — hover / focus affordance */
 #scheduleOneOnOneEnrollmentAdjustModal .btn:not(:disabled):not(.btn-close),
+#masterScheduleSessionCreatorModal button.btn:not(:disabled):not(.btn-close),
 #sessionEnrollmentStageModal .btn:not(:disabled):not(.btn-close),
 #sessionEnrollmentCalendarModal .btn:not(:disabled):not(.btn-close) {
   transition:
@@ -2180,6 +2181,7 @@ body.session-enrollment-calendar-modal-open #scheduleBulkSessionDeleteModal.show
 }
 
 #scheduleOneOnOneEnrollmentAdjustModal .btn:not(:disabled):not(.btn-close):hover,
+#masterScheduleSessionCreatorModal button.btn:not(:disabled):not(.btn-close):hover,
 #sessionEnrollmentStageModal .btn:not(:disabled):not(.btn-close):hover,
 #sessionEnrollmentCalendarModal .btn:not(:disabled):not(.btn-close):hover {
   transform: translateY(-1px);
@@ -2187,6 +2189,7 @@ body.session-enrollment-calendar-modal-open #scheduleBulkSessionDeleteModal.show
 }
 
 #scheduleOneOnOneEnrollmentAdjustModal .btn:not(:disabled):not(.btn-close):focus-visible,
+#masterScheduleSessionCreatorModal button.btn:not(:disabled):not(.btn-close):focus-visible,
 #sessionEnrollmentStageModal .btn:not(:disabled):not(.btn-close):focus-visible,
 #sessionEnrollmentCalendarModal .btn:not(:disabled):not(.btn-close):focus-visible {
   outline: 0;
@@ -2220,7 +2223,7 @@ body.session-enrollment-calendar-modal-open #scheduleBulkSessionDeleteModal.show
   filter: brightness(1.08);
 }
 
-#scheduleOneOnOneEnrollmentAdjustModal .modal-footer .btn-primary:not(:disabled):hover,
+:is(#scheduleOneOnOneEnrollmentAdjustModal, #masterScheduleSessionCreatorModal) .modal-footer .btn-primary:not(:disabled):hover,
 #sessionEnrollmentStageModal .btn-primary:not(:disabled):hover,
 #sessionEnrollmentCalendarModal .modal-footer .btn-primary:not(:disabled):hover {
   filter: brightness(1.05);

@@ -36,6 +36,7 @@ const scheduleTakeOverSessionsService = require('../../services/school/scheduleT
 const scheduleAddCoTeacherService = require('../../services/school/scheduleAddCoTeacherService');
 const scheduleStagedCommitService = require('../../services/school/scheduleStagedCommitService');
 const { buildMasterScheduleViewerClientConfig } = require('../../services/school/masterScheduleViewerClientConfig');
+const masterScheduleSessionCreatorService = require('../../services/school/masterScheduleSessionCreatorService');
 const holidayController = require('./holidayController');
 const rollingEnrollmentSessionAlignmentService = require('../../services/school/rollingEnrollmentSessionAlignmentService');
 const scheduleSessionMutationService = require('../../services/school/scheduleSessionMutationService');
@@ -5329,6 +5330,117 @@ async function postScheduleViewerRefreshSessions(req, res) {
     }
 }
 
+async function getMasterScheduleSessionCreatorBootstrap(req, res) {
+    try {
+        const activeOrgId = getActiveScheduleOrgId(req.user);
+        if (!activeOrgId) {
+            return res.status(400).json({ status: 'error', message: 'Active organization is required.' });
+        }
+        const programs = await schoolDataService.fetchAllData('programs', {}, req.user);
+        const programChoices = buildHubProgramChoicesFromPrograms(programs, activeOrgId);
+        return res.json({
+            status: 'success',
+            orgId: activeOrgId,
+            programChoices
+        });
+    } catch (error) {
+        return res.status(Number(error?.statusCode) || 400).json({
+            status: 'error',
+            message: error?.message || 'Unable to load session creator classes.'
+        });
+    }
+}
+
+async function postMasterScheduleSessionCreatorClasses(req, res) {
+    try {
+        const activeOrgId = getActiveScheduleOrgId(req.user);
+        if (!activeOrgId) {
+            return res.status(400).json({ status: 'error', message: 'Active organization is required.' });
+        }
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const programMeta = Array.isArray(body.programs) ? body.programs : [];
+        const result = await masterScheduleSessionCreatorService.listEligibleClassesForPrograms({
+            activeOrgId,
+            reqUser: req.user,
+            startDate: body.startDate,
+            endDate: body.endDate,
+            programIds: body.programIds,
+            programLabelById: new Map(
+                programMeta
+                    .map((row) => {
+                        const programId = toPublicId(row?.programId || row?.id);
+                        const label = String(row?.label || row?.name || '').trim();
+                        return programId ? [programId, label || programId] : null;
+                    })
+                    .filter(Boolean)
+            )
+        });
+        return res.json({ status: 'success', ...result });
+    } catch (error) {
+        return res.status(Number(error?.statusCode) || 400).json({
+            status: 'error',
+            message: error?.message || 'Unable to load classes for session creator.'
+        });
+    }
+}
+
+async function postMasterScheduleSessionCreatorPreflight(req, res) {
+    try {
+        const activeOrgId = getActiveScheduleOrgId(req.user);
+        if (!activeOrgId) {
+            return res.status(400).json({ status: 'error', message: 'Active organization is required.' });
+        }
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const result = await masterScheduleSessionCreatorService.preflightBulk({
+            activeOrgId,
+            reqUser: req.user,
+            startDate: body.startDate,
+            endDate: body.endDate,
+            daysOfWeek: body.daysOfWeek,
+            classIds: body.classIds,
+            programIds: body.programIds,
+            skipHolidays: body.skipHolidays,
+            classTimes: body.classTimes
+        });
+        return res.json({ status: 'success', ...result });
+    } catch (error) {
+        return res.status(Number(error?.statusCode) || 400).json({
+            status: 'error',
+            message: error?.message || 'Unable to run session creator preflight.'
+        });
+    }
+}
+
+async function postMasterScheduleSessionCreatorExecute(req, res) {
+    try {
+        const activeOrgId = getActiveScheduleOrgId(req.user);
+        if (!activeOrgId) {
+            return res.status(400).json({ status: 'error', message: 'Active organization is required.' });
+        }
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const extendCycleEndDate = body.extendCycleEndDate !== false
+            && String(body.extendCycleEndDate).toLowerCase() !== 'false';
+        const result = await masterScheduleSessionCreatorService.executeBulk({
+            activeOrgId,
+            reqUser: req.user,
+            startDate: body.startDate,
+            endDate: body.endDate,
+            daysOfWeek: body.daysOfWeek,
+            classIds: body.classIds,
+            programIds: body.programIds,
+            skipHolidays: body.skipHolidays,
+            classTimes: body.classTimes,
+            extendCycleEndDate
+        });
+        return res.json({ status: 'success', ...result });
+    } catch (error) {
+        return res.status(Number(error?.statusCode) || 400).json({
+            status: 'error',
+            message: error?.message || 'Unable to create sessions.'
+        });
+    }
+}
+
 async function getTeacherProgramSlotAvailabilityBootstrap(req, res) {
     try {
         const activeOrgId = getActiveScheduleOrgId(req.user);
@@ -5504,6 +5616,10 @@ module.exports = {
     pickerSchoolSchedulePersons,
     listActiveTeacherSchedulePersons,
     getTeacherProgramSlotAvailabilityBootstrap,
+    getMasterScheduleSessionCreatorBootstrap,
+    postMasterScheduleSessionCreatorClasses,
+    postMasterScheduleSessionCreatorPreflight,
+    postMasterScheduleSessionCreatorExecute,
     getTeacherProgramQualifiedTeachers,
     putTeacherProgramQualifiedTeachers,
     postTeacherProgramSlotAvailability,

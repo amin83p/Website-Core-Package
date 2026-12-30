@@ -1,0 +1,156 @@
+<div class="modal fade" id="masterScheduleSessionCreatorModal" tabindex="-1" aria-hidden="true" aria-labelledby="masterScheduleSessionCreatorModalTitle" aria-describedby="msscModalSubtitle" data-bs-focus="false" data-bs-backdrop="static" data-bs-keyboard="false">
+  <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable schedule-one-on-one-adjust-dialog">
+    <div class="modal-content schedule-one-on-one-adjust-shell mssc-modal">
+      <div class="modal-header schedule-one-on-one-adjust-header">
+        <div class="min-w-0">
+          <h5 class="modal-title mb-1" id="masterScheduleSessionCreatorModalTitle">
+            <i class="bi bi-calendar-plus me-1" aria-hidden="true"></i>Session Creator
+          </h5>
+          <p class="small text-muted mb-0 schedule-one-on-one-adjust-subtitle" id="msscModalSubtitle">Plan sessions for rolling group classes.</p>
+        </div>
+        <ol class="mssc-steps" aria-label="Session Creator progress" aria-live="polite">
+          <% ['Schedule', 'Programs', 'Classes', 'Review'].forEach((label, index) => { %>
+            <li<% if (index === 0) { %> aria-current="step"<% } %>>
+              <span class="mssc-step-number" aria-hidden="true"><%= index + 1 %></span><%= label %>
+            </li>
+          <% }); %>
+        </ol>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body schedule-one-on-one-adjust-body mssc-modal-body">
+        <div id="msscLoading" class="schedule-one-on-one-adjust-loading text-center text-muted py-5 d-none" role="status">
+          <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+          <span id="msscLoadingLabel">Loading…</span>
+        </div>
+
+        <div id="msscPeriodSummary" class="schedule-one-on-one-adjust-hero mssc-summary mb-3 d-none"></div>
+
+        <div id="msscStepSetup" class="schedule-one-on-one-adjust-panel mssc-step-panel">
+          <div class="schedule-one-on-one-adjust-section-head mb-3">
+            <h6 class="schedule-one-on-one-adjust-section-title mb-1">Schedule window</h6>
+            <p class="small text-muted mb-0">Choose a date range and the days classes meet. You can review the sessions before creating them.</p>
+          </div>
+          <div class="schedule-one-on-one-adjust-step mssc-dates mb-3">
+            <div>
+              <label class="schedule-one-on-one-adjust-step-label" for="msscStartDate">Start date *</label>
+              <input type="date" class="form-control form-control-sm" id="msscStartDate" autocomplete="off" required>
+            </div>
+            <div>
+              <label class="schedule-one-on-one-adjust-step-label" for="msscEndDate">End date *</label>
+              <input type="date" class="form-control form-control-sm" id="msscEndDate" autocomplete="off" required>
+            </div>
+            <div class="form-check form-switch">
+              <input class="form-check-input" type="checkbox" role="switch" id="msscSkipHolidays" checked>
+              <label class="form-check-label small fw-semibold" for="msscSkipHolidays">Skip holidays and days off</label>
+            </div>
+          </div>
+          <div class="schedule-one-on-one-adjust-section-label small fw-semibold text-uppercase text-muted mb-2">Days of the week *</div>
+          <div class="d-flex flex-wrap gap-2 mb-2" id="msscWeekdayToggles" role="group" aria-label="Days of the week">
+            <% const msscDays = [['Sun', 0], ['Mon', 1], ['Tue', 2], ['Wed', 3], ['Thu', 4], ['Fri', 5], ['Sat', 6]]; %>
+            <% msscDays.forEach(([label, idx]) => { %>
+              <input type="checkbox" class="btn-check" name="msscWeekday" id="msscWeekday<%= idx %>" value="<%= idx %>" autocomplete="off"<%= [1,2,3,4,5].includes(idx) ? ' checked' : '' %>>
+              <label class="btn btn-outline-primary btn-sm" for="msscWeekday<%= idx %>"><%= label %></label>
+            <% }); %>
+          </div>
+        </div>
+
+        <div id="msscStepPrograms" class="schedule-one-on-one-adjust-panel mssc-step-panel d-none">
+          <div class="mssc-section-head">
+            <div>
+              <h6 class="schedule-one-on-one-adjust-section-title mb-1">Selected programs <span class="mssc-count" id="msscProgramCount" aria-live="polite"></span></h6>
+              <p class="small text-muted mb-0">Choose at least one program. Classes can match any program you select.</p>
+            </div>
+            <button type="button" class="btn btn-outline-primary btn-sm" id="msscPickProgramsBtn">
+              <i class="bi bi-journal-bookmark me-1" aria-hidden="true"></i>Add programs
+            </button>
+          </div>
+          <div class="mssc-table-wrap mssc-program-table-wrap">
+            <table class="mssc-table" aria-label="Selected programs">
+              <thead>
+                <tr>
+                  <th scope="col">Program</th>
+                  <th scope="col" class="text-end mssc-col-actions">Action</th>
+                </tr>
+              </thead>
+              <tbody id="msscProgramTableBody">
+                <tr><td colspan="2" class="text-muted small text-center py-4">No programs selected yet.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="msscStepClasses" class="schedule-one-on-one-adjust-panel mssc-step-panel d-none">
+          <div class="mssc-section-head">
+            <div>
+              <h6 class="schedule-one-on-one-adjust-section-title mb-1">Matching classes <span class="mssc-count" id="msscClassCount" aria-live="polite"></span></h6>
+              <p class="small text-muted mb-0">Select classes and check their start and end times. Only classes with active instructors and overlapping enrollment are shown.</p>
+            </div>
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="msscSelectAllClassesBtn">Select all</button>
+          </div>
+          <div class="mssc-table-wrap mssc-class-table-wrap">
+            <table class="mssc-table mssc-class-table" aria-label="Matching classes">
+              <thead>
+                <tr>
+                  <th scope="col" class="mssc-col-check">
+                    <input type="checkbox" class="form-check-input" id="msscToggleAllClasses" title="Toggle all" aria-label="Toggle all classes">
+                  </th>
+                  <th scope="col" class="mssc-col-class">
+                    <span class="d-none d-md-inline">Class</span>
+                    <label class="d-md-none" for="msscToggleAllClasses">Select all classes</label>
+                  </th>
+                  <th scope="col" class="mssc-col-teacher">Teacher</th>
+                  <th scope="col" class="mssc-col-enroll text-end">Enrollment</th>
+                  <th scope="col" class="mssc-col-time">Start</th>
+                  <th scope="col" class="mssc-col-time">End</th>
+                </tr>
+              </thead>
+              <tbody id="msscClassTableBody">
+                <tr><td colspan="6" class="text-muted small text-center py-4 mssc-class-empty">Continue from the previous step to load classes.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="msscStepPreflight" class="schedule-one-on-one-adjust-panel mssc-step-panel d-none">
+          <h6 class="schedule-one-on-one-adjust-section-title mb-2">Review sessions</h6>
+          <div id="msscPreflightSummary" class="mssc-review-summary mb-3" aria-live="polite"></div>
+          <div class="mssc-table-wrap mssc-preflight-table-wrap">
+            <table class="mssc-table mssc-preflight-table" aria-label="Results by class">
+              <thead>
+                <tr>
+                  <th scope="col" class="mssc-col-class">Class</th>
+                  <th scope="col" class="text-end mssc-preflight-col-create">To create</th>
+                  <th scope="col" class="text-end mssc-preflight-col-skip">Skip existing</th>
+                  <th scope="col" class="mssc-preflight-col-notes">Notes</th>
+                </tr>
+              </thead>
+              <tbody id="msscPreflightTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer schedule-one-on-one-adjust-footer">
+        <div id="msscFormAlert" class="alert alert-warning small py-2 w-100 d-none" role="alert"></div>
+        <button type="button" class="schedule-one-on-one-adjust-back d-none" id="msscBackBtn">
+          <span class="schedule-one-on-one-adjust-back-chevron" aria-hidden="true"><i class="bi bi-arrow-left"></i></span>
+          <span class="schedule-one-on-one-adjust-back-copy">
+            <span class="schedule-one-on-one-adjust-back-kicker">Back</span>
+            <span class="schedule-one-on-one-adjust-back-destination" id="msscBackDestination"></span>
+          </span>
+        </button>
+        <div class="schedule-one-on-one-adjust-footer-end">
+          <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+          <button type="button" class="btn btn-primary btn-sm" id="msscNextBtn">
+            <span id="msscNextLabel">Next</span><i class="bi bi-arrow-right ms-1" aria-hidden="true"></i>
+          </button>
+          <button type="button" class="btn btn-primary btn-sm d-none" id="msscGenerateBtn">
+            <i class="bi bi-eye me-1" aria-hidden="true"></i>Preview sessions
+          </button>
+          <button type="button" class="btn btn-primary btn-sm d-none" id="msscConfirmBtn">
+            <i class="bi bi-check2-circle me-1" aria-hidden="true"></i>Create sessions
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

@@ -388,53 +388,18 @@ function filterSessionsForConflictWindow(sessions = [], startDate = '', endDate 
   return rows.filter((row) => sessionDateInWindow(row?.date, startDate, endDate));
 }
 
-async function detectSessionConflicts({
-  classId = '',
-  sessions = [],
-  activeOrgId = '',
-  reqUser,
-  fallbackTeacherId = '',
-  includeExternalScheduleConflicts = false,
-  externalFocusSessionIds = [],
-  excludeSessionKeys = [],
-  instructorPersonId = '',
-  startDate = '',
-  endDate = ''
+function buildTeacherDayMapFromClassSessions({
+  scopedClasses = [],
+  classSessionsById = new Map(),
+  statusMap = {},
+  teacherIdentityLookup = new Map()
 } = {}) {
-  const parsedSessions = Array.isArray(sessions) ? sessions : [];
-  const statusMap = await sessionStatusPolicyService.getStatusMap(activeOrgId, { includeInactive: true });
-  const teacherIdentityLookup = await buildTeacherIdentityLookup({ activeOrgId, reqUser });
-  const scopedInstructorId = cleanPersonId(instructorPersonId || fallbackTeacherId);
-  const allClasses = await schoolDataService.fetchAllData('classes', {}, reqUser);
-  let scopedClasses = (Array.isArray(allClasses) ? allClasses : []).filter((row) => {
-    if (!activeOrgId) return true;
-    return idsEqual(row?.orgId, activeOrgId);
-  });
-  if (scopedInstructorId) {
-    scopedClasses = scopedClasses.filter((row) => isPersonInstructorOnClass(row, scopedInstructorId));
-  }
-  const classIdTitleMap = new Map(
-    scopedClasses.map((row) => [toPublicId(row?.id), String(row?.title || row?.id || '').trim()])
-  );
-  const classSessionsBundle = await Promise.all(
-    scopedClasses.map(async (row) => ({
-      classId: toPublicId(row?.id),
-      sessions: filterSessionsForConflictWindow(
-        await schoolDataService.getClassSessions(row?.id, reqUser),
-        startDate,
-        endDate
-      )
-    }))
-  );
-  const classSessionsById = new Map(
-    classSessionsBundle.map((bundle) => [toPublicId(bundle?.classId), Array.isArray(bundle?.sessions) ? bundle.sessions : []])
-  );
   const teacherDayMap = new Map();
-  classSessionsBundle.forEach((bundle) => {
-    const sourceClassId = String(bundle?.classId || '').trim();
-    const sourceClassRow = scopedClasses.find((row) => idsEqual(row?.id, sourceClassId));
+  (Array.isArray(scopedClasses) ? scopedClasses : []).forEach((sourceClassRow) => {
+    const sourceClassId = toPublicId(sourceClassRow?.id);
+    if (!sourceClassId) return;
     const classFallbackTeacherId = cleanPersonId(sourceClassRow?.instructors?.[0]?.personId);
-    const sessionRows = Array.isArray(bundle?.sessions) ? bundle.sessions : [];
+    const sessionRows = classSessionsById.get(sourceClassId) || [];
     sessionRows.forEach((sessionRow) => {
       if (sessionStatusPolicyService.shouldExcludeFromTeacherIndexByMap(statusMap, {
         status: sessionRow?.status,
@@ -463,6 +428,105 @@ async function detectSessionConflicts({
       });
     });
   });
+  return teacherDayMap;
+}
+
+async function buildTeacherScheduleConflictPrefetch({
+  activeOrgId = '',
+  reqUser,
+  instructorPersonId = '',
+  startDate = '',
+  endDate = ''
+} = {}) {
+  const statusMap = await sessionStatusPolicyService.getStatusMap(activeOrgId, { includeInactive: true });
+  const teacherIdentityLookup = await buildTeacherIdentityLookup({ activeOrgId, reqUser });
+  const scopedInstructorId = cleanPersonId(instructorPersonId);
+  const allClasses = await schoolDataService.fetchAllData('classes', {}, reqUser);
+  let scopedClasses = (Array.isArray(allClasses) ? allClasses : []).filter((row) => {
+    if (!activeOrgId) return true;
+    return idsEqual(row?.orgId, activeOrgId);
+  });
+  if (scopedInstructorId) {
+    scopedClasses = scopedClasses.filter((row) => isPersonInstructorOnClass(row, scopedInstructorId));
+  }
+  const classIdTitleMap = new Map(
+    scopedClasses.map((row) => [toPublicId(row?.id), String(row?.title || row?.id || '').trim()])
+  );
+  const classSessionsBundle = await Promise.all(
+    scopedClasses.map(async (row) => ({
+      classId: toPublicId(row?.id),
+      sessions: filterSessionsForConflictWindow(
+        await schoolDataService.getClassSessions(row?.id, reqUser),
+        startDate,
+        endDate
+      )
+    }))
+  );
+  const classSessionsById = new Map(
+    classSessionsBundle.map((bundle) => [toPublicId(bundle?.classId), Array.isArray(bundle?.sessions) ? bundle.sessions : []])
+  );
+  const teacherDayMap = buildTeacherDayMapFromClassSessions({
+    scopedClasses,
+    classSessionsById,
+    statusMap,
+    teacherIdentityLookup
+  });
+  return {
+    statusMap,
+    teacherIdentityLookup,
+    scopedClasses,
+    classIdTitleMap,
+    classSessionsById,
+    teacherDayMap
+  };
+}
+
+async function detectSessionConflicts({
+  classId = '',
+  sessions = [],
+  activeOrgId = '',
+  reqUser,
+  fallbackTeacherId = '',
+  includeExternalScheduleConflicts = false,
+  externalFocusSessionIds = [],
+  excludeSessionKeys = [],
+  instructorPersonId = '',
+  startDate = '',
+  endDate = '',
+  teacherConflictPrefetch = null
+} = {}) {
+  const parsedSessions = Array.isArray(sessions) ? sessions : [];
+  const scopedInstructorId = cleanPersonId(instructorPersonId || fallbackTeacherId);
+  let statusMap;
+  let teacherIdentityLookup;
+  let scopedClasses;
+  let classIdTitleMap;
+  let classSessionsById;
+  let teacherDayMap;
+  if (teacherConflictPrefetch && typeof teacherConflictPrefetch === 'object') {
+    ({
+      statusMap,
+      teacherIdentityLookup,
+      scopedClasses,
+      classIdTitleMap,
+      classSessionsById,
+      teacherDayMap
+    } = teacherConflictPrefetch);
+  } else {
+    const loaded = await buildTeacherScheduleConflictPrefetch({
+      activeOrgId,
+      reqUser,
+      instructorPersonId: scopedInstructorId,
+      startDate,
+      endDate
+    });
+    statusMap = loaded.statusMap;
+    teacherIdentityLookup = loaded.teacherIdentityLookup;
+    scopedClasses = loaded.scopedClasses;
+    classIdTitleMap = loaded.classIdTitleMap;
+    classSessionsById = loaded.classSessionsById;
+    teacherDayMap = loaded.teacherDayMap;
+  }
   const excludeSessionKeySet = new Set(
     (Array.isArray(excludeSessionKeys) ? excludeSessionKeys : [])
       .map((key) => String(key || '').trim())
@@ -759,7 +823,8 @@ async function detectStudentScheduleConflicts({
   proposedSessions = [],
   studentPersonEntries = [],
   excludeClassIds = [],
-  reqUser
+  reqUser,
+  studentEventsCache = null
 } = {}) {
   const sessions = Array.isArray(proposedSessions) ? proposedSessions : [];
   const entries = Array.isArray(studentPersonEntries) ? studentPersonEntries : [];
@@ -777,16 +842,26 @@ async function detectStudentScheduleConflicts({
   const conflicts = [];
 
   const scheduleController = resolveScheduleController();
+  const eventCache = studentEventsCache instanceof Map ? studentEventsCache : null;
   for (const entry of entries) {
-  // eslint-disable-next-line no-await-in-loop
-    const scheduleResult = await scheduleController.buildEventsForPersonAndRange({
-      personId: entry.personId,
-      startDate,
-      endDate,
-      reqUser,
-      activeOrgId: orgId
-    });
-    const studentEvents = scheduleController.filterScheduleEventsForRole(scheduleResult?.events, 'student');
+    const cacheKey = cleanPersonId(entry.personId);
+    let studentEvents;
+    if (cacheKey && eventCache?.has(cacheKey)) {
+      studentEvents = eventCache.get(cacheKey);
+    } else {
+      // eslint-disable-next-line no-await-in-loop
+      const scheduleResult = await scheduleController.buildEventsForPersonAndRange({
+        personId: entry.personId,
+        startDate,
+        endDate,
+        reqUser,
+        activeOrgId: orgId
+      });
+      studentEvents = scheduleController.filterScheduleEventsForRole(scheduleResult?.events, 'student');
+      if (cacheKey && eventCache) {
+        eventCache.set(cacheKey, studentEvents);
+      }
+    }
 
     sessions.forEach((session, sessionIndex) => {
       const date = normalizeDateOnlyValue(session?.date);
@@ -840,7 +915,12 @@ async function evaluateEnrollmentGapBatchConflicts({
   proposedSessions = [],
   teacherId = '',
   enrollingStudentId = '',
-  reqUser
+  reqUser,
+  teacherConflictPrefetch = null,
+  studentsPreload = null,
+  studentEventsCache = null,
+  conflictStartDate = '',
+  conflictEndDate = ''
 } = {}) {
   const classId = toPublicId(classData?.id);
   const activeOrgId = String(classData?.orgId || reqUser?.activeOrgId || '').trim();
@@ -852,7 +932,11 @@ async function evaluateEnrollmentGapBatchConflicts({
     activeOrgId,
     reqUser,
     fallbackTeacherId,
-    includeExternalScheduleConflicts: true
+    includeExternalScheduleConflicts: true,
+    instructorPersonId: fallbackTeacherId,
+    startDate: normalizeDateOnlyValue(conflictStartDate),
+    endDate: normalizeDateOnlyValue(conflictEndDate),
+    teacherConflictPrefetch
   });
 
   const sessionDates = (Array.isArray(proposedSessions) ? proposedSessions : [])
@@ -870,8 +954,13 @@ async function evaluateEnrollmentGapBatchConflicts({
     ? [...activeRosterResult.studentIds]
     : [];
 
-  const allStudents = await schoolDataService.fetchAllData('students', {}, reqUser);
-  const studentRows = Array.isArray(allStudents) ? allStudents : [];
+  let studentRows;
+  if (Array.isArray(studentsPreload)) {
+    studentRows = studentsPreload;
+  } else {
+    const allStudents = await schoolDataService.fetchAllData('students', {}, reqUser);
+    studentRows = Array.isArray(allStudents) ? allStudents : [];
+  }
   const studentDisplayNameMap = await buildStudentDisplayNameMap(studentRows, reqUser);
   const studentPersonMap = new Map(
     studentRows
@@ -916,7 +1005,8 @@ async function evaluateEnrollmentGapBatchConflicts({
       classId,
       proposedSessions,
       studentPersonEntries: rosterEntries,
-      reqUser
+      reqUser,
+      studentEventsCache
     });
 
   const enrollingStudentConflicts = enrollingEntry
@@ -925,7 +1015,8 @@ async function evaluateEnrollmentGapBatchConflicts({
       classId,
       proposedSessions,
       studentPersonEntries: [enrollingEntry],
-      reqUser
+      reqUser,
+      studentEventsCache
     })
     : [];
 
@@ -1177,6 +1268,7 @@ function buildEnrollmentGapConflictReview({
 
 module.exports = {
   detectSessionConflicts,
+  buildTeacherScheduleConflictPrefetch,
   isSessionConflictExcludedForPerson,
   detectStudentScheduleConflicts,
   evaluateEnrollmentGapBatchConflicts,

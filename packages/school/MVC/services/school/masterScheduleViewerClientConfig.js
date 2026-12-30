@@ -59,7 +59,11 @@ function buildMasterScheduleViewerClientConfig({
       updateWorkSessionSchedule: '/school/schedules/api/update-work-session-schedule',
       bulkDeleteSessionsPreview: '/school/schedules/api/bulk-delete-sessions/preview',
       bulkDeleteSessions: '/school/schedules/api/bulk-delete-sessions',
-      refreshScheduleSessions: '/school/schedules/api/schedule-viewer/refresh-sessions'
+      refreshScheduleSessions: '/school/schedules/api/schedule-viewer/refresh-sessions',
+      sessionCreatorBootstrap: '/school/schedules/api/session-creator/bootstrap',
+      sessionCreatorClasses: '/school/schedules/api/session-creator/classes',
+      sessionCreatorPreflight: '/school/schedules/api/session-creator/preflight',
+      sessionCreatorExecute: '/school/schedules/api/session-creator/execute'
     },
     constants: {
       commitTimeoutMs: 120000,

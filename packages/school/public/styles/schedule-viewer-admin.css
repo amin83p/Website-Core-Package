@@ -571,3 +571,223 @@
     .schedule-week-nav strong { margin: 0 0 0 auto; font-size: .95rem; }
     .schedule-week-options button { min-height: 44px; }
 }
+
+/* Session Creator shares its dialog, panels and footer with Adjust Enrollment. */
+#masterScheduleSessionCreatorModal {
+    --mssc-line: rgba(15, 23, 42, .12);
+    --mssc-soft: rgba(13, 110, 253, .07);
+    --mssc-blue: var(--bs-primary, #0d6efd);
+    --mssc-ink: #173f78;
+}
+#masterScheduleSessionCreatorModal .modal-header { gap: 1rem; }
+#masterScheduleSessionCreatorModal .modal-header .btn-close { margin-left: 0; }
+#masterScheduleSessionCreatorModal .mssc-steps {
+    display: flex;
+    align-items: center;
+    padding: 0;
+    margin: 0 0 0 auto;
+    list-style: none;
+    font-size: .82rem;
+    font-weight: 600;
+    color: #59687c;
+}
+#masterScheduleSessionCreatorModal .mssc-steps li { display: flex; align-items: center; gap: .45rem; }
+#masterScheduleSessionCreatorModal .mssc-steps li + li::before {
+    content: "";
+    width: clamp(.9rem, 2vw, 2rem);
+    height: 1px;
+    margin-left: .45rem;
+    background: #cad5e4;
+}
+#masterScheduleSessionCreatorModal .mssc-step-number {
+    display: grid;
+    place-items: center;
+    width: 1.65rem;
+    height: 1.65rem;
+    border-radius: 50%;
+    border: 1px solid #cad5e4;
+    background: white;
+    font-size: .77rem;
+}
+#masterScheduleSessionCreatorModal .mssc-steps [aria-current] { color: var(--mssc-ink); }
+#masterScheduleSessionCreatorModal .mssc-steps [aria-current] .mssc-step-number {
+    color: white;
+    background: var(--mssc-blue);
+    border-color: var(--mssc-blue);
+    box-shadow: 0 0 0 .2rem var(--mssc-soft);
+}
+#masterScheduleSessionCreatorModal .is-complete .mssc-step-number { background: #e1edff; border-color: transparent; font-size: 0; }
+#masterScheduleSessionCreatorModal .is-complete .mssc-step-number::before {
+    content: "";
+    width: .4rem;
+    height: .72rem;
+    margin-bottom: .1rem;
+    border: solid var(--mssc-ink);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+}
+#masterScheduleSessionCreatorModal .mssc-section-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: .75rem;
+    margin-bottom: .85rem;
+}
+#masterScheduleSessionCreatorModal .mssc-section-head .btn { flex-shrink: 0; }
+#masterScheduleSessionCreatorModal .mssc-dates {
+    display: grid;
+    grid-template-columns: 1fr 1fr minmax(15rem, .9fr);
+    align-items: end;
+    gap: 1rem;
+}
+#masterScheduleSessionCreatorModal .mssc-dates > div { min-width: 0; }
+#masterScheduleSessionCreatorModal .mssc-dates .form-switch { align-self: end; margin-bottom: .45rem; }
+#masterScheduleSessionCreatorModal :is(.form-switch, .form-check-input, .form-check-label) { cursor: pointer; }
+#masterScheduleSessionCreatorModal .form-control {
+    min-height: 2.35rem;
+    padding: .4rem .6rem;
+    border: 1px solid #c8d2de;
+    background: white;
+    color: var(--bs-body-color, #212529);
+    font-variant-numeric: tabular-nums;
+}
+#masterScheduleSessionCreatorModal .form-control:focus { border-color: var(--mssc-blue); box-shadow: 0 0 0 .2rem var(--mssc-soft); }
+#masterScheduleSessionCreatorModal .mssc-summary, #masterScheduleSessionCreatorModal .mssc-review-summary {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: .7rem 1.25rem;
+}
+#masterScheduleSessionCreatorModal .mssc-summary > div + div { padding-left: 1.25rem; border-left: 1px solid var(--mssc-line); }
+#masterScheduleSessionCreatorModal .schedule-one-on-one-adjust-stat-value { margin-top: .18rem; font-variant-numeric: tabular-nums; }
+#masterScheduleSessionCreatorModal .mssc-review-summary {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: .6rem;
+}
+#masterScheduleSessionCreatorModal .mssc-review-summary > div {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    background: #f8f9fb;
+    border: 1px solid var(--mssc-line);
+    border-radius: .6rem;
+    padding: .6rem .8rem;
+}
+#masterScheduleSessionCreatorModal .mssc-review-summary > div:nth-child(2) { background: var(--mssc-soft); color: var(--mssc-ink); border-color: #bcd6fd; }
+#masterScheduleSessionCreatorModal .mssc-review-summary .schedule-one-on-one-adjust-stat-value { font-size: 1.25rem; }
+#masterScheduleSessionCreatorModal .mssc-table-wrap {
+    max-height: min(44vh, 26rem);
+    overflow: auto;
+    border: 1px solid var(--mssc-line);
+    border-radius: .65rem;
+}
+#masterScheduleSessionCreatorModal .mssc-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: .86rem; }
+#masterScheduleSessionCreatorModal .mssc-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    color: #465670;
+    background: #f1f5fa;
+    font-size: .75rem;
+    font-weight: 600;
+    padding: .6rem .85rem;
+    border-bottom: 1px solid var(--mssc-line);
+    white-space: nowrap;
+}
+#masterScheduleSessionCreatorModal .mssc-table td { padding: .65rem .85rem; vertical-align: middle; overflow-wrap: anywhere; }
+#masterScheduleSessionCreatorModal .mssc-table tbody tr + tr td { border-top: 1px solid #e7edf4; }
+#masterScheduleSessionCreatorModal .mssc-table tbody tr:hover { background: #f8fafc; }
+#masterScheduleSessionCreatorModal .mssc-table .mssc-empty { text-align: center; padding: 2rem 1rem; color: #5d6c7d; }
+#masterScheduleSessionCreatorModal .mssc-empty i { display: block; font-size: 1.45rem; color: var(--mssc-blue); margin-bottom: .4rem; }
+#masterScheduleSessionCreatorModal .mssc-col-actions { width: 7.5rem; }
+#masterScheduleSessionCreatorModal .mssc-remove-program { white-space: nowrap; border-color: transparent; font-size: .8rem; }
+#masterScheduleSessionCreatorModal .mssc-class-row--disabled { color: var(--bs-secondary-color); }
+#masterScheduleSessionCreatorModal .mssc-class-row:has(.form-check-input:checked) { background: #f7faff; box-shadow: inset 3px 0 #87b5fa; }
+#masterScheduleSessionCreatorModal .mssc-class-row:focus-within { background: #eef5ff; }
+#masterScheduleSessionCreatorModal .mssc-class-title { font-size: .9rem; font-weight: 600; line-height: 1.35; }
+#masterScheduleSessionCreatorModal .mssc-time-hint { font-size: .76rem; margin-top: .15rem; }
+#masterScheduleSessionCreatorModal .mssc-col-check { width: 2.8rem; text-align: center; }
+#masterScheduleSessionCreatorModal .mssc-col-check input { margin: 0; width: 1.05rem; height: 1.05rem; vertical-align: middle; }
+#masterScheduleSessionCreatorModal .mssc-col-enroll { width: 6rem; }
+#masterScheduleSessionCreatorModal .mssc-col-time { width: 10rem; }
+#masterScheduleSessionCreatorModal .mssc-time-input { min-width: 8.25rem; font-size: .86rem; }
+#masterScheduleSessionCreatorModal :is(.mssc-count,.mssc-enroll-badge,.mssc-preflight-count) {
+    display: inline-flex;
+    gap: .35rem;
+    align-items: center;
+    justify-content: center;
+    min-width: 2rem;
+    border-radius: 2rem;
+    padding: .2rem .6rem;
+    color: var(--mssc-ink);
+    background: #e4efff;
+    font-size: .78rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    vertical-align: middle;
+}
+#masterScheduleSessionCreatorModal .mssc-count { margin-left: .3rem; }
+#masterScheduleSessionCreatorModal .mssc-preflight-col-notes { width: 42%; }
+#masterScheduleSessionCreatorModal .mssc-preflight-count--create { background: #daf2e5; color: #125738; }
+#masterScheduleSessionCreatorModal .mssc-preflight-count--skip { background: #e9edf3; color: #465670; }
+#masterScheduleSessionCreatorModal .mssc-preflight-msg-list { margin: 0; padding-left: 1.05rem; font-size: .82rem; }
+#masterScheduleSessionCreatorModal .mssc-preflight-msg-list + .mssc-preflight-msg-list { margin-top: .35rem; }
+#masterScheduleSessionCreatorModal .mssc-preflight-msg-list--error { color: #a72434; }
+#masterScheduleSessionCreatorModal .mssc-preflight-msg-list--warn { color: #80500b; }
+#masterScheduleSessionCreatorModal .mssc-preflight-row--warn { box-shadow: inset 3px 0 #e9a420; }
+#masterScheduleSessionCreatorModal .mssc-preflight-row--error { box-shadow: inset 3px 0 #cf3546; }
+#masterScheduleSessionCreatorModal .modal-footer > * { margin-block: 0; }
+#masterScheduleSessionCreatorModal #msscFormAlert { margin: 0; max-height: 20vh; overflow: auto; }
+
+@media (max-width: 991.98px) {
+    #masterScheduleSessionCreatorModal .modal-header { flex-wrap: wrap; gap: .75rem; }
+    #masterScheduleSessionCreatorModal .mssc-steps { order: 1; width: 100%; justify-content: center; margin: 0; }
+    #masterScheduleSessionCreatorModal .mssc-dates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #masterScheduleSessionCreatorModal .mssc-dates .form-switch { grid-column: 1 / -1; margin: 0; }
+    #masterScheduleSessionCreatorModal .mssc-review-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    #masterScheduleSessionCreatorModal .schedule-one-on-one-adjust-dialog { max-width: min(96vw, 54rem); }
+    #masterScheduleSessionCreatorModal .mssc-class-table :is(th,td) { padding-inline: .55rem; }
+}
+@media (max-width: 767.98px) {
+    #masterScheduleSessionCreatorModal .mssc-summary { display: flex; flex-wrap: wrap; padding: .75rem; gap: .5rem 1rem; }
+    #masterScheduleSessionCreatorModal .mssc-summary > div + div { padding-left: 0; border: 0; }
+    #masterScheduleSessionCreatorModal .mssc-summary .schedule-one-on-one-adjust-stat-value { font-size: .8rem; }
+    #masterScheduleSessionCreatorModal .mssc-section-head { flex-wrap: wrap; }
+    #masterScheduleSessionCreatorModal :is(.mssc-class-table-wrap,.mssc-preflight-table-wrap) { max-height: none; }
+    #masterScheduleSessionCreatorModal :is(.mssc-class-table,.mssc-preflight-table) { display: block; }
+    #masterScheduleSessionCreatorModal :is(.mssc-class-table,.mssc-preflight-table) tbody { display: block; }
+    #masterScheduleSessionCreatorModal .mssc-class-table thead tr { display: flex; align-items: center; background: #f1f5fa; }
+    #masterScheduleSessionCreatorModal .mssc-class-table thead th { position: static; border: 0; }
+    #masterScheduleSessionCreatorModal .mssc-class-table thead th:nth-child(n+3), #masterScheduleSessionCreatorModal .mssc-preflight-table thead { display: none; }
+    #masterScheduleSessionCreatorModal .mssc-class-table thead { display: block; }
+    #masterScheduleSessionCreatorModal .mssc-class-row {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: .55rem .7rem;
+        align-items: center;
+        padding: .85rem;
+    }
+    #masterScheduleSessionCreatorModal .mssc-class-row + tr { border-top: 1px solid var(--mssc-line); }
+    #masterScheduleSessionCreatorModal .mssc-table .mssc-class-row td { border: none; padding: 0; width: auto; min-width: 0; }
+    #masterScheduleSessionCreatorModal .mssc-class-table .mssc-class-row { position: relative; }
+    #masterScheduleSessionCreatorModal .mssc-class-table .mssc-class-row .mssc-col-check { position: absolute; top: .85rem; left: .85rem; }
+    #masterScheduleSessionCreatorModal .mssc-class-table .mssc-class-row .mssc-col-class { grid-column: 1 / -1; padding-left: 1.65rem; }
+    #masterScheduleSessionCreatorModal .mssc-preflight-row :is(.mssc-col-class,.mssc-preflight-col-notes) { grid-column: 1 / -1; }
+    #masterScheduleSessionCreatorModal .mssc-class-row [data-label]::before { content: attr(data-label); display: block; font-size: .75rem; color: #52647a; margin-bottom: .25rem; }
+    #masterScheduleSessionCreatorModal .mssc-time-input { min-width: 0; }
+    #masterScheduleSessionCreatorModal .mssc-preflight-row [data-label] { text-align: left !important; }
+}
+@media (max-width: 575.98px) {
+    #masterScheduleSessionCreatorModal .schedule-one-on-one-adjust-dialog { height: 100%; max-width: none; margin: 0; }
+    #masterScheduleSessionCreatorModal .mssc-modal { height: 100%; border-radius: 0; }
+    #masterScheduleSessionCreatorModal .modal-header .min-w-0 { flex: 1; min-width: 0; }
+    #masterScheduleSessionCreatorModal .mssc-steps { justify-content: space-between; font-size: .74rem; }
+    #masterScheduleSessionCreatorModal .mssc-steps li { flex-direction: column; gap: .18rem; }
+    #masterScheduleSessionCreatorModal .mssc-steps li + li::before { display: none; }
+    #masterScheduleSessionCreatorModal .mssc-review-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #masterScheduleSessionCreatorModal .modal-footer { padding: .75rem; gap: .5rem; }
+    #masterScheduleSessionCreatorModal .modal-footer > * { margin: 0; }
+    #masterScheduleSessionCreatorModal .schedule-one-on-one-adjust-back-destination { display: none; }
+    #masterScheduleSessionCreatorModal .schedule-one-on-one-adjust-back-kicker { font-size: .72rem; }
+    #masterScheduleSessionCreatorModal .modal-footer .btn { padding-inline: .55rem; }
+    #masterScheduleSessionCreatorModal .mssc-dates { grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+}

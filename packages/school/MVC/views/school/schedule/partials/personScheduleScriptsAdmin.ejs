@@ -40,6 +40,9 @@
 <script src="/scripts/masterScheduleMergeSessions.js"></script>
 <script src="/scripts/masterScheduleTakeOverSessions.js"></script>
 <script src="/scripts/masterScheduleAddCoTeacher.js"></script>
+<% if (canUseGlobalComparison) { %>
+<script src="<%= typeof staticAssetUrl === 'function' ? staticAssetUrl('/scripts/masterScheduleSessionCreatorModal.js') : '/scripts/masterScheduleSessionCreatorModal.js' %>"></script>
+<% } %>
 <script src="/scripts/schoolModalStack.js"></script>
 <%- include('school/partials/schoolProgramPickerScripts') %>
 <% if (showCreateClassFromTemplateModal) { %>
