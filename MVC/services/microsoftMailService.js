@@ -143,15 +143,7 @@ function certificateLocation(orgId, id) {
 // Always execute here, even when the gateway itself has railway_proxy enabled.
 // The gateway resolves its own organization aliases and never returns the key or token.
 async function validateOnServer(orgId, id, application) {
-  const files = certificateLocation(orgId, id);
-  debugMailValidateLog('microsoftMailService.js:validateOnServer:start', 'validateOnServer start', {
-    certificateId: String(id || '').slice(0, 80),
-    hasApplication: Boolean(application),
-    volumeRoot: volumeRoot().replaceAll('\\', '/'),
-    certificatePath: files.certificatePath.replaceAll('\\', '/'),
-    privateKeyPath: files.privateKeyPath.replaceAll('\\', '/')
-  });
-  const pair = certificate(files);
+  const pair = certificate(certificateLocation(orgId, id));
   if (application) {
     const { tenantId, clientId } = application;
     if (typeof tenantId !== 'string' || typeof clientId !== 'string' || !uuid.test(tenantId) || !uuid.test(clientId)) {
@@ -295,16 +287,7 @@ function decodeMailFile(bytes, label) {
     if (inner.includes('-----BEGIN ')) return Buffer.from(inner, 'utf8');
     return decoded;
   }
-  const leadingHex = raw.slice(0, 16).toString('hex');
-  debugMailValidateLog('microsoftMailService.js:decodeMailFile:fail', 'decodeMailFile unrecognized', {
-    label,
-    byteLength: raw.length,
-    leadingHex,
-    hasUtf8Begin: text.includes('-----BEGIN '),
-    encodedLength: encoded.length,
-    utf16LeNoBom: looksUtf16LeNoBom(raw)
-  }, 'mail-cert-decode');
-  throw new Error('Unrecognized Microsoft mail ' + label + ' file (' + raw.length + ' bytes, leading ' + leadingHex + '). Check that the complete PEM, DER or Base64 file was uploaded.');
+  throw new Error('Unrecognized Microsoft mail ' + label + ' file. Check that the complete PEM, DER or Base64 file was uploaded.');
 }
 
 function parseMailKey(bytes) {
@@ -318,70 +301,15 @@ function parseMailKey(bytes) {
   return createPrivateKey(raw);
 }
 
-function debugMailValidateLog(location, message, data = {}, hypothesisId = 'mail-cert') {
-  const payload = {
-    sessionId: 'b1f297',
-    location,
-    message,
-    data,
-    timestamp: Date.now(),
-    hypothesisId,
-    runId: 'mail-cert-verify'
-  };
-  // #region agent log
-  try {
-    console.error('[debug-b1f297]', JSON.stringify(payload));
-  } catch { /* ignore */ }
-  fetch('http://127.0.0.1:7806/ingest/c7fa1798-3774-4efe-9724-2848436aa81e', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Debug-Session-Id': 'b1f297' },
-    body: JSON.stringify(payload)
-  }).catch(() => {});
-  // #endregion
-}
-
 function certificate(config) {
-  let certFile;
-  let keyFile;
-  try {
-    certFile = decodeMailFile(readCertificateFile(config, false), 'certificate');
-  } catch (error) {
-    debugMailValidateLog('microsoftMailService.js:certificate:decode-cert', 'decode certificate failed', {
-      stage: 'decode-cert',
-      error: error.message,
-      hasDirectory: Boolean(config?.directory)
-    });
-    throw error;
-  }
+  const certFile = decodeMailFile(readCertificateFile(config, false), 'certificate');
   let cert;
   let key;
   try { cert = new X509Certificate(certFile); }
-  catch (error) {
-    debugMailValidateLog('microsoftMailService.js:certificate:parse-cert', 'parse certificate failed', {
-      stage: 'parse-cert',
-      certLeadingByte: certFile?.[0],
-      certLength: certFile?.length || 0
-    });
-    throw new Error('Cannot parse the Microsoft mail certificate. Check that the certificate file contains the complete X.509 certificate.');
-  }
-  try {
-    keyFile = decodeMailFile(readCertificateFile(config, true), 'private key');
-  } catch (error) {
-    debugMailValidateLog('microsoftMailService.js:certificate:decode-key', 'decode private key failed', {
-      stage: 'decode-key',
-      error: error.message
-    });
-    throw error;
-  }
+  catch { throw new Error('Cannot parse the Microsoft mail certificate. Check that the certificate file contains the complete X.509 certificate.'); }
+  const keyFile = decodeMailFile(readCertificateFile(config, true), 'private key');
   try { key = parseMailKey(keyFile); }
-  catch (error) {
-    debugMailValidateLog('microsoftMailService.js:certificate:parse-key', 'parse private key failed', {
-      stage: 'parse-key',
-      keyLeadingByte: keyFile?.[0],
-      keyLength: keyFile?.length || 0
-    });
-    throw new Error('Cannot parse the Microsoft mail private key. Check that the key file contains an unencrypted RSA private key.');
-  }
+  catch { throw new Error('Cannot parse the Microsoft mail private key. Check that the key file contains an unencrypted RSA private key.'); }
   if (key.asymmetricKeyType !== 'rsa' || key.asymmetricKeyDetails.modulusLength < 2048) {
     throw new Error('Use an RSA private key of at least 2048 bits for the Microsoft mail certificate.');
   }
@@ -389,11 +317,6 @@ function certificate(config) {
   const days = Math.ceil((Date.parse(cert.validTo) - Date.now()) / 86400000);
   if (days <= 0 || Date.parse(cert.validFrom) > Date.now()) throw new Error('Microsoft mail certificate is expired or not yet valid.');
   const thumbprint = cert.fingerprint256.replaceAll(':', '');
-  debugMailValidateLog('microsoftMailService.js:certificate:ok', 'certificate pair validated', {
-    stage: 'ok',
-    days,
-    thumbprintPrefix: thumbprint.slice(0, 8)
-  });
   return { key, thumbprint, expiresAt: new Date(cert.validTo).toISOString(), days };
 }
 

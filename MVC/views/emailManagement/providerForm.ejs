@@ -106,6 +106,7 @@
               <div class="border rounded p-3 bg-light-subtle">
                 <label class="form-check form-switch mb-2"><input class="form-check-input" name="isActive" type="checkbox" <%= row.isActive ? 'checked' : '' %> <%= root ? '' : 'disabled' %>> Active provider</label>
                 <label class="form-check form-switch mb-2"><input class="form-check-input" name="isDefault" type="checkbox" <%= row.isDefault ? 'checked' : '' %> <%= canChoose ? '' : 'disabled' %>> Default provider for <%= orgId === 'SYSTEM' ? 'global mail' : 'this organization' %></label>
+                <p class="small text-muted mb-0">Active and default do not require delivery categories on this profile. Categories stay with whichever profile already handles them until you reassign them.</p>
               </div>
               <% if (root) { %><p class="small text-muted">Leave the profile inactive to save a draft. Changing the default keeps existing category assignments in place.</p><% } %>
             </div>
@@ -184,7 +185,7 @@
               <h6 class="fw-bold m-0 text-primary"><i class="bi bi-signpost-split me-2"></i>Delivery by category</h6>
             </div>
             <div class="card-body p-4">
-              <p class="form-text mt-0">Choose a mailbox only for categories this profile should handle. Each category can have one active provider. A provider selected on a template or rule takes priority.</p>
+              <p class="form-text mt-0">Choose a mailbox only for categories this profile should handle. Each category can belong to one active provider at a time. To move a category here, open the other provider, set that category to <strong>Unassigned</strong>, save, then assign it on this profile. A provider selected on a template or rule takes priority.</p>
               <div class="table-responsive" style="max-height: 32rem">
                 <table class="table table-hover align-middle mb-0" aria-label="Delivery by category">
                   <thead class="table-light sticky-top">

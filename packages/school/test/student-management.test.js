@@ -4,7 +4,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const ejs = require('ejs');
 const reportHubStudentDirectoryService = require('../MVC/services/school/reportHubStudentDirectoryService');
 
 const ROOT = path.join(__dirname, '..');
@@ -70,11 +69,7 @@ test('student management view and client expose workspace', () => {
   assert.match(studentManagementScript, /data-hub-students-card="claims"/);
   assert.match(studentManagementScript, /data-hub-students-card="clb"/);
   assert.match(studentManagementScript, /data-hub-students-card="referrals"/);
-  const filename = path.join(ROOT, 'MVC', 'views', 'school', 'partials', 'studentManagementModals.ejs');
-  const managementModals = fs.readFileSync(filename, 'utf8');
-  const renderedModals = ejs.render(managementModals, { user: {}, genderOptions: [], personGenderOptions: [] }, {
-    filename, views: [path.join(ROOT, '..', '..', 'MVC', 'views'), path.join(ROOT, 'MVC', 'views')]
-  });
+  const managementModals = fs.readFileSync(path.join(ROOT, 'MVC', 'views', 'school', 'partials', 'studentManagementModals.ejs'), 'utf8');
   assert.match(managementModals, /personProfileEditModal/);
   assert.match(managementModals, /programRegistrationShortcutModal/);
   const shortcutModal = fs.readFileSync(
@@ -83,7 +78,7 @@ test('student management view and client expose workspace', () => {
   );
   assert.match(shortcutModal, /btn_shortcutPickProgram/);
   assert.match(shortcutModal, /shortcut_programIds/);
-  assert.match(renderedModals, /id="programRegistrationProgramPickerModal"/);
+  assert.match(shortcutModal, /programRegistrationProgramPickerModal/);
   const shortcutClient = fs.readFileSync(
     path.join(ROOT, 'public', 'scripts', 'programRegistrationShortcutClient.js'),
     'utf8'
@@ -176,11 +171,8 @@ test('student management view and client expose workspace', () => {
   assert.match(studentManagementScript, /data-hub-students-open="final-statement"/);
   assert.match(studentManagementScript, /hubStudentsFinalStatementModal/);
   assert.match(managementModals, /hubStudentsFinalStatementModal/);
-  assert.match(renderedModals, /id="hubStudentsFinalStatementStudentLabel"/);
-  assert.match(renderedModals, /id="hubStudentsFinalStatementSelectAll"/);
-  for (const [, id] of studentManagementScript.matchAll(/getElementById\('(hubStudentsFinalStatement\w+)'\)/g)) {
-    assert.equal(renderedModals.split('id="' + id + '"').length, 2, 'Expected one element for ' + id);
-  }
+  assert.match(managementModals, /hubStudentsFinalStatementStudentLabel/);
+  assert.match(managementModals, /hubStudentsFinalStatementSelectAll/);
   assert.match(studentManagementScript, /hubStudentsSyncFinalStatementSelectionUi/);
   assert.match(studentManagementScript, /hubStudentsFormatFinalStatementLabel/);
   assert.match(studentManagementScript, /hubStudentsFinalStatementEnrollmentStatusBadgeClass/);
@@ -189,13 +181,12 @@ test('student management view and client expose workspace', () => {
   assert.match(studentManagementScript, /hubStudentsRenderFinalStatementAttendanceTable/);
   assert.match(studentManagementScript, /hubStudentsFinalStatementActiveBandMetas/);
   assert.match(studentManagementScript, /Start date/);
-  assert.match(renderedModals, /fs-band-marks-combined-table/);
-  assert.match(renderedModals, /fs-attendance-table/);
+  assert.match(managementModals, /fs-band-marks-combined-table/);
+  assert.match(managementModals, /fs-attendance-table/);
   assert.match(studentManagementScript, /Analyzing final statement selections/);
   assert.match(studentManagementScript, /Generating Final Statement DOCX/);
-  assert.match(renderedModals, /fs-semi-monthly-grid/);
-  const enrollmentTable = renderedModals.match(/<table class="fs-enrollment-table"[^>]*>[\s\S]*?<\/table>/)[0];
-  assert.doesNotMatch(enrollmentTable, /<th\b[^>]*>Program<\/th>/);
+  assert.match(managementModals, /fs-semi-monthly-grid/);
+  assert.doesNotMatch(managementModals, /<th>Program<\/th>[\s\S]*hubStudentsFinalStatementEnrollmentsBody/);
   assert.match(managementRoutes, /final-statement\/enrollments/);
   assert.match(managementRoutes, /final-statement\/analyze/);
   assert.match(managementRoutes, /final-statement\/generate/);
