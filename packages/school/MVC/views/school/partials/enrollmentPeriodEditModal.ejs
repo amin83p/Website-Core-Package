@@ -2,6 +2,10 @@
   const editCycleStartDate = typeof cycleStartDate !== 'undefined' ? String(cycleStartDate || '').trim() : '';
   const editCycleEndDate = typeof cycleEndDate !== 'undefined' ? String(cycleEndDate || '').trim() : '';
   const editFunderOptions = Array.isArray(typeof funderOptions !== 'undefined' ? funderOptions : null) ? funderOptions : [];
+  const editProgramChoices = Array.isArray(typeof enrollmentProgramChoices !== 'undefined' ? enrollmentProgramChoices : null)
+    ? enrollmentProgramChoices
+    : [];
+  const editSingleProgram = editProgramChoices.length === 1 ? editProgramChoices[0] : null;
 %>
 <div class="modal fade" id="editPeriodModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
@@ -12,7 +16,43 @@
       </div>
       <div class="modal-body">
         <input type="hidden" id="edit_periodId">
+        <input type="hidden" id="edit_intendedProgramId" value="<%= editSingleProgram ? String(editSingleProgram.programId || '') : '' %>">
+        <input type="hidden" id="edit_intendedTermId" value="<%= editSingleProgram ? String(editSingleProgram.termId || '') : '' %>">
+        <input type="hidden" id="edit_programRegistrationId" value="">
         <div class="row g-2">
+          <div class="col-12 d-none" id="wrap_edit_currentEnrollmentProgram">
+            <label class="form-label" for="edit_currentEnrollmentProgramLabel">Current program on this enrollment</label>
+            <input type="text" class="form-control bg-light" id="edit_currentEnrollmentProgramLabel" readonly tabindex="-1" value="">
+            <div class="form-text compact-help">This program is not allowed on this class. Choose an allowed program below.</div>
+          </div>
+          <div class="col-12 d-none" id="wrap_edit_intendedProgram">
+            <label class="form-label" for="edit_sel_intendedProgram">Allowed program for this enrollment *</label>
+            <select id="edit_sel_intendedProgram" class="form-select">
+              <option value="">Select program…</option>
+              <% editProgramChoices.forEach((ch) => { %>
+              <option
+                value="<%= String(ch.programId || '') %>"
+                data-program-id="<%= String(ch.programId || '') %>"
+                data-term-id="<%= String(ch.termId || '') %>"
+                data-choice-label="<%= String(ch.label || '') %>"
+              ><%= String(ch.label || ch.programId || '') %></option>
+              <% }); %>
+            </select>
+            <div class="form-text compact-help">
+              Switch among programs allowed on this class. The student must have an approved program registration (and term, if required).
+            </div>
+          </div>
+          <div class="col-12 d-none" id="wrap_edit_intendedProgramReadonly">
+            <label class="form-label" for="edit_programLabelReadonly">Program</label>
+            <input type="text" class="form-control bg-light" id="edit_programLabelReadonly" readonly tabindex="-1"
+              value="<%= editSingleProgram ? String(editSingleProgram.label || editSingleProgram.programId || '') : '' %>">
+          </div>
+          <div class="col-12" id="wrap_edit_enrollmentRegistration">
+            <label class="form-label" id="lbl_edit_enrollmentRegistration">Program registration</label>
+            <div id="edit_enrollmentRegistrationPanel" class="form-control bg-light small py-2" style="min-height: 2.4rem;">
+              <span class="text-muted">Program registration is checked when you change program or start date.</span>
+            </div>
+          </div>
           <div class="col-md-6">
             <label class="form-label">Start Date *</label>
             <input type="date" id="edit_startDate" class="form-control"<% if (editCycleStartDate) { %> min="<%= editCycleStartDate %>"<% } %><% if (editCycleEndDate) { %> max="<%= editCycleEndDate %>"<% } %>>

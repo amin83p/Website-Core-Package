@@ -20,6 +20,9 @@
   const studentOptionsJson = jsonForScript(Array.isArray(studentOptions) ? studentOptions : []);
   const funderOptionsJson = jsonForScript(Array.isArray(funderOptions) ? funderOptions : []);
   const enrollmentProgramChoicesJson = jsonForScript(Array.isArray(enrollmentProgramChoices) ? enrollmentProgramChoices : []);
+  const rollingProgramLabelByIdJson = jsonForScript(
+    rollingProgramLabelById && typeof rollingProgramLabelById === 'object' ? rollingProgramLabelById : {}
+  );
   const canCreateProgramRegistrationsJson = jsonForScript(Boolean(typeof canCreateProgramRegistrations !== 'undefined' && canCreateProgramRegistrations));
   const canCreatePriorSubjectCreditsJson = jsonForScript(Boolean(typeof canCreatePriorSubjectCredits !== 'undefined' && canCreatePriorSubjectCredits));
   const classInstructors = Array.isArray(c.instructors) ? c.instructors : [];
@@ -2796,7 +2799,12 @@
   </div>
 </div>
 
-<%- include('school/partials/enrollmentPeriodEditModal') %>
+<%- include('school/partials/enrollmentPeriodEditModal', {
+  cycleStartDate: typeof cycleStartDate !== 'undefined' ? cycleStartDate : '',
+  cycleEndDate: typeof cycleEndDate !== 'undefined' ? cycleEndDate : '',
+  funderOptions: typeof funderOptions !== 'undefined' ? funderOptions : [],
+  enrollmentProgramChoices: Array.isArray(enrollmentProgramChoices) ? enrollmentProgramChoices : []
+}) %>
 
 <div class="modal fade" id="enrollmentNoteModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered">
@@ -3200,6 +3208,29 @@
   const funderOptions = <%- funderOptionsJson %>;
   const funderLabelById = new Map((Array.isArray(funderOptions) ? funderOptions : []).map((row) => [String(row.id || ''), String(row.label || row.id || '')]));
   const enrollmentProgramChoices = <%- enrollmentProgramChoicesJson %>;
+  const rollingProgramLabelById = <%- rollingProgramLabelByIdJson %>;
+
+  function resolveProgramChoiceLabel(programId, termId, fallback) {
+    const pid = String(programId || '').trim();
+    const fb = String(fallback || '').trim();
+    if (!pid) return fb || '—';
+    if (fb && fb !== pid) return fb;
+    const fromChoice = (Array.isArray(enrollmentProgramChoices) ? enrollmentProgramChoices : [])
+      .find((row) => String(row?.programId || '').trim() === pid);
+    if (fromChoice?.label) return String(fromChoice.label).trim();
+    const fromOrg = rollingProgramLabelById && typeof rollingProgramLabelById === 'object'
+      ? String(rollingProgramLabelById[pid] || '').trim()
+      : '';
+    if (fromOrg) return fromOrg;
+    return fb || pid;
+  }
+
+  function enrollmentProgramIdOnClass(programId) {
+    const pid = String(programId || '').trim();
+    if (!pid) return false;
+    return (Array.isArray(enrollmentProgramChoices) ? enrollmentProgramChoices : [])
+      .some((row) => String(row?.programId || '').trim() === pid);
+  }
   const canCreateProgramRegistrations = <%- canCreateProgramRegistrationsJson %>;
   const canCreatePriorSubjectCredits = <%- canCreatePriorSubjectCreditsJson %>;
   const canManageEnrollmentOffice = <%- canManageEnrollmentOfficeJson %>;
@@ -4059,6 +4090,7 @@
   let moveSourcePeriodRow = null;
   let approvedEditCloseStatusPayload = null;
   let editModalCurrentRow = null;
+  let editEnrollmentRepairContext = null;
   let approvedOnHoldPayload = null;
   let onHoldModalCurrentRow = null;
   const OPEN_EDITABLE_ENROLLMENT_STATUSES = ['active', 'to_be_confirmed', 'waiting_list'];
@@ -4094,6 +4126,15 @@
   function isStudentConflictMessage(message) {
     const text = String(message || '').toLowerCase();
     return text.includes('scheduling conflicts detected with the student\'s existing schedule');
+  }
+
+  function isSameClassEnrollmentPrerequisiteIssue(message) {
+    const text = String(message || '').toLowerCase();
+    return text.includes('already actively enrolled in this class');
+  }
+
+  function isEditIgnorablePrerequisiteIssue(message) {
+    return isStudentConflictMessage(message) || isSameClassEnrollmentPrerequisiteIssue(message);
   }
 
   function formatStudentScheduleConflictPreviewHtml(conflicts) {
@@ -4171,6 +4212,15 @@
   }
 
   function getShortcutStudentFromContext() {
+    const editCtx = editEnrollmentRepairContext;
+    if (editCtx?.studentId) {
+      const studentId = String(editCtx.studentId || '').trim();
+      const row = editModalCurrentRow || {};
+      return {
+        id: studentId,
+        label: String(row?.studentLabel || studentId).trim()
+      };
+    }
     const ctx = groupEnrollmentResultRepairContext;
     if (ctx?.entry?.id) {
       return {
@@ -4182,6 +4232,8 @@
   }
 
   function getShortcutRegistrationDate() {
+    const editCtx = editEnrollmentRepairContext;
+    if (editCtx?.startDate) return String(editCtx.startDate || '').trim();
     const ctx = groupEnrollmentResultRepairContext;
     if (ctx?.entry?.startDate) return String(ctx.entry.startDate || '').trim();
     return String(qs('inp_startDate')?.value || '').trim() || orgTodayFallback();
@@ -4189,6 +4241,245 @@
 
   function enrollmentProgramPickerRequired() {
     return Array.isArray(enrollmentProgramChoices) && enrollmentProgramChoices.length > 1;
+  }
+
+  function enrollmentEditProgramPickerRequired(row) {
+    const choices = Array.isArray(enrollmentProgramChoices) ? enrollmentProgramChoices : [];
+    if (choices.length > 1) return true;
+    const rowProgramId = String(row?.programId || '').trim();
+    return choices.length === 1 && !!rowProgramId && !enrollmentProgramIdOnClass(rowProgramId);
+  }
+
+  function setEditModalSectionHidden(elementId, hidden) {
+    const el = qs(elementId);
+    if (!el) return;
+    el.classList.toggle('d-none', hidden);
+  }
+
+  function applyEditProgramPickerUi(row) {
+    const choices = Array.isArray(enrollmentProgramChoices) ? enrollmentProgramChoices : [];
+    const rowProgramId = String(row?.programId || '').trim();
+    const onClass = !rowProgramId || enrollmentProgramIdOnClass(rowProgramId);
+    const showPicker = enrollmentEditProgramPickerRequired(row);
+    const showCurrentMismatch = !!rowProgramId && !onClass;
+    const single = choices.length === 1 ? choices[0] : null;
+    setEditModalSectionHidden('wrap_edit_currentEnrollmentProgram', !showCurrentMismatch);
+    setEditModalSectionHidden('wrap_edit_intendedProgram', !showPicker);
+    setEditModalSectionHidden('wrap_edit_intendedProgramReadonly', showPicker || !single);
+    const editProgramReadonly = qs('edit_programLabelReadonly');
+    if (editProgramReadonly && single && !showPicker) {
+      editProgramReadonly.value = resolveProgramChoiceLabel(
+        single.programId,
+        single.termId,
+        single.label
+      );
+    }
+  }
+
+  function readEditEnrollmentProgramFieldsFromSelect() {
+    return readEnrollmentProgramFieldsFromSelect(qs('edit_sel_intendedProgram'));
+  }
+
+  function syncEditProgramSelectionToHidden() {
+    const fields = readEditEnrollmentProgramFieldsFromSelect();
+    if (!fields.programId) return;
+    if (qs('edit_intendedProgramId')) qs('edit_intendedProgramId').value = fields.programId;
+    if (qs('edit_intendedTermId')) qs('edit_intendedTermId').value = fields.termId;
+    if (qs('edit_programRegistrationId')) qs('edit_programRegistrationId').value = '';
+  }
+
+  function syncEditResolvedEnrollmentProgramFields(resolved) {
+    if (!resolved || typeof resolved !== 'object') return;
+    if (qs('edit_intendedProgramId') && resolved.programId) {
+      qs('edit_intendedProgramId').value = String(resolved.programId || '').trim();
+    }
+    if (qs('edit_programRegistrationId')) {
+      qs('edit_programRegistrationId').value = String(resolved.programRegistrationId || '').trim();
+    }
+    if (qs('edit_intendedTermId')) {
+      qs('edit_intendedTermId').value = String(resolved.termId || '').trim();
+    }
+    const sel = qs('edit_sel_intendedProgram');
+    if (!sel || !resolved.programId) return;
+    const pid = String(resolved.programId || '').trim();
+    const tid = String(resolved.termId || '').trim();
+    for (let i = 0; i < sel.options.length; i += 1) {
+      const opt = sel.options[i];
+      if (String(opt.getAttribute('data-program-id') || '').trim() !== pid) continue;
+      const optTerm = String(opt.getAttribute('data-term-id') || '').trim();
+      if (tid && optTerm && optTerm !== tid) continue;
+      sel.selectedIndex = i;
+      break;
+    }
+  }
+
+  function editRollingEligibilityRequestExtras() {
+    const selFields = readEditEnrollmentProgramFieldsFromSelect();
+    let programId = String(qs('edit_intendedProgramId')?.value || '').trim();
+    let termId = String(qs('edit_intendedTermId')?.value || '').trim();
+    if (selFields.programId) {
+      programId = selFields.programId;
+      termId = selFields.termId;
+      if (qs('edit_intendedProgramId')) qs('edit_intendedProgramId').value = programId;
+      if (qs('edit_intendedTermId')) qs('edit_intendedTermId').value = termId;
+    }
+    const row = editModalCurrentRow || {};
+    const rowProgramId = String(row?.programId || '').trim();
+    let programRegistrationId = String(qs('edit_programRegistrationId')?.value || '').trim();
+    const selectedAllowed = programId && enrollmentProgramIdOnClass(programId);
+    if (!selectedAllowed) {
+      programId = '';
+      termId = '';
+    }
+    if (programRegistrationId && rowProgramId && programId && programId !== rowProgramId) {
+      programRegistrationId = '';
+    }
+    if (programRegistrationId && rowProgramId && !enrollmentProgramIdOnClass(rowProgramId)) {
+      programRegistrationId = '';
+    }
+    const extras = {};
+    if (programId) extras.programId = programId;
+    if (termId) extras.termId = termId;
+    if (programRegistrationId) extras.programRegistrationId = programRegistrationId;
+    const periodId = String(editModalCurrentRow?.id || qs('edit_periodId')?.value || '').trim();
+    if (periodId) extras.excludeEnrollmentPeriodId = periodId;
+    return extras;
+  }
+
+  function setEditRegistrationPanelHtml(html) {
+    const panel = qs('edit_enrollmentRegistrationPanel');
+    if (panel) panel.innerHTML = html;
+  }
+
+  function renderEditProgramRegistrationShortcutPanel(message) {
+    const body = formatRichServerMessageHtml(
+      message || 'This student needs an approved program registration for the selected program before enrollment can continue.'
+    );
+    if (!canCreateProgramRegistrations) {
+      setEditRegistrationPanelHtml(
+        '<div class="border border-danger-subtle rounded bg-danger-subtle px-3 py-2 mb-0">'
+        + '<div class="fw-semibold text-danger mb-1">Program registration required</div>'
+        + '<div class="small text-body-secondary mb-2">' + body + '</div>'
+        + '<div class="alert alert-warning border py-2 mb-0 small">You need Program Registration create access to register and finalize the student from here.</div>'
+        + '</div>'
+      );
+      return;
+    }
+    setEditRegistrationPanelHtml(
+      '<div class="border border-danger-subtle rounded bg-danger-subtle px-3 py-2 mb-0">'
+      + '<div class="fw-semibold text-danger mb-1">Program registration required</div>'
+      + '<div class="small text-body-secondary mb-2">' + body + '</div>'
+      + '<div class="d-flex flex-wrap align-items-center gap-2">'
+      + '<button type="button" class="btn btn-sm btn-primary" id="btn_edit_openProgramRegistrationShortcut">'
+      + '<i class="bi bi-journal-plus me-1"></i>Register Student In Program'
+      + '</button>'
+      + '<span class="small text-muted">Registration date will default to this enrollment’s start date.</span>'
+      + '</div>'
+      + '</div>'
+    );
+  }
+
+  async function openEditProgramRegistrationShortcutModal() {
+    if (!canCreateProgramRegistrations) {
+      await showMsg('Access Required', 'warning', 'You need Program Registration create access to register and finalize the student from here.');
+      return;
+    }
+    const row = editModalCurrentRow || {};
+    const studentId = String(row?.studentId || '').trim();
+    if (!studentId) {
+      await showMsg('Student missing', 'warning', 'Student context is missing for this enrollment.');
+      return;
+    }
+    const startDate = String(qs('edit_startDate')?.value || row?.startDate || '').trim() || orgTodayFallback();
+    editEnrollmentRepairContext = { studentId, startDate, periodId: String(row?.id || '').trim() };
+    const fields = readEditEnrollmentProgramFieldsFromSelect();
+    const preferredProgramId = String(fields.programId || qs('edit_intendedProgramId')?.value || '').trim();
+    await ProgramRegistrationShortcut.open({
+      preferredProgramId,
+      initialProgramIds: preferredProgramId ? [preferredProgramId] : []
+    });
+  }
+
+  async function refreshEditEnrollmentProgramEligibility() {
+    const row = editModalCurrentRow || {};
+    const studentId = String(row?.studentId || '').trim();
+    const startDate = String(qs('edit_startDate')?.value || row?.startDate || '').trim();
+    const rowProgramId = String(row?.programId || '').trim();
+    if (!studentId) {
+      setEditRegistrationPanelHtml('<span class="text-muted">Student context is missing for this enrollment.</span>');
+      return;
+    }
+    if (!startDate) {
+      setEditRegistrationPanelHtml('<span class="text-muted">Enter a start date to verify program registration.</span>');
+      return;
+    }
+    const selFields = readEditEnrollmentProgramFieldsFromSelect();
+    const pendingProgramId = String(selFields.programId || qs('edit_intendedProgramId')?.value || '').trim();
+    if (!pendingProgramId || !enrollmentProgramIdOnClass(pendingProgramId)) {
+      const currentLabel = resolveProgramChoiceLabel(rowProgramId, row?.termId, row?.programLabel);
+      const hint = rowProgramId && !enrollmentProgramIdOnClass(rowProgramId)
+        ? 'This enrollment is on <strong>' + htmlEscape(currentLabel) + '</strong>, which is not allowed on this class. Choose an allowed program below, then we will check registration.'
+        : 'Choose an allowed program below to verify program registration.';
+      setEditRegistrationPanelHtml('<span class="text-muted">' + hint + '</span>');
+      return;
+    }
+    try {
+      const result = await requestJson(
+        '/school/classes/api/' + encodeURIComponent(classId) + '/rolling-enrollment-prerequisites',
+        'POST',
+        { studentId, startDate, ...editRollingEligibilityRequestExtras() }
+      );
+      const data = result?.data;
+      if (!data) {
+        setEditRegistrationPanelHtml('<span class="text-danger">Unable to check eligibility.</span>');
+        return;
+      }
+      if (shouldRenderProgramRegistrationShortcut(data)) {
+        const msg = data.message || (data.prerequisite?.issues || [])[0] || '';
+        const repairProgramId = String(data.prerequisite?.repairProgramId || '').trim();
+        if (repairProgramId) {
+          const sel = qs('edit_sel_intendedProgram');
+          if (sel) {
+            for (let i = 0; i < sel.options.length; i += 1) {
+              const opt = sel.options[i];
+              if (String(opt.getAttribute('data-program-id') || '').trim() === repairProgramId) {
+                sel.selectedIndex = i;
+                syncEditProgramSelectionToHidden();
+                break;
+              }
+            }
+          }
+        }
+        renderEditProgramRegistrationShortcutPanel(msg);
+        return;
+      }
+      if (data.resolved) syncEditResolvedEnrollmentProgramFields(data.resolved);
+      if (data.resolved && data.prerequisite) {
+        const filteredIssues = (data.prerequisite.issues || []).filter((msg) => !isEditIgnorablePrerequisiteIssue(msg));
+        const ok = (data.eligible === true || (data.resolved?.programRegistrationId && filteredIssues.length === 0))
+          && filteredIssues.length === 0;
+        const issuesHtml = filteredIssues
+          .map((t) => formatRichServerMessageHtml(t))
+          .join('<br>');
+        let inner = '<div class="fw-semibold text-dark">' + formatResolvedRegistrationLabel(data.resolved) + '</div>';
+        inner += enrollmentStartBeforeRegistrationWarning(data.resolved);
+        if (issuesHtml) inner += '<div class="text-danger small mt-1">' + issuesHtml + '</div>';
+        if (ok) {
+          inner += '<div class="text-success small mt-1">Program registration is valid for this enrollment. Save to apply this program to the period.</div>';
+        }
+        setEditRegistrationPanelHtml(inner);
+        return;
+      }
+      const message = data.message || (data.prerequisite?.issues || []).join(' ') || 'Not eligible for the selected program.';
+      setEditRegistrationPanelHtml('<div class="text-danger small">' + formatRichServerMessageHtml(message) + '</div>');
+    } catch (error) {
+      setEditRegistrationPanelHtml('<div class="text-danger small">' + formatRichServerMessageHtml(error?.message || 'Eligibility check failed.') + '</div>');
+    }
+  }
+
+  async function handleEditProgramSelectionChanged() {
+    if (qs('edit_programRegistrationId')) qs('edit_programRegistrationId').value = '';
+    await refreshEditEnrollmentProgramEligibility();
   }
 
   function readEnrollmentProgramFieldsFromSelect(selectEl) {
@@ -4338,12 +4629,19 @@
         if (groupEnrollmentResultRepairContext?.mode === 'program') {
           groupEnrollmentResultRepairContext = null;
         }
+        if (editEnrollmentRepairContext) {
+          editEnrollmentRepairContext = null;
+        }
       },
       onAfterOneShotSuccess: async function () {
+        const editCtx = editEnrollmentRepairContext;
         const resultCtx = groupEnrollmentResultRepairContext;
         await hideBootstrapModalAndWait(programShortcutModalEl);
         cleanupRollingModalLayer();
-        if (resultCtx?.entry?.id) {
+        if (editCtx?.studentId) {
+          await refreshEditEnrollmentProgramEligibility();
+          editEnrollmentRepairContext = null;
+        } else if (resultCtx?.entry?.id) {
           await refreshGroupEnrollmentResultPrereq(resultCtx.resultIndex);
           groupEnrollmentResultRepairContext = null;
         } else {
@@ -4351,7 +4649,18 @@
         }
       },
       onRetryFinalized: async function () {
+        const editCtx = editEnrollmentRepairContext;
         const resultCtx = groupEnrollmentResultRepairContext;
+        if (editCtx?.studentId) {
+          showBusy('Refreshing program registration...');
+          await refreshEditEnrollmentProgramEligibility();
+          editEnrollmentRepairContext = null;
+          programShortcutModal?.hide();
+          await hideBootstrapModalAndWait(programShortcutModalEl);
+          cleanupRollingModalLayer();
+          await showMsg('Registration refreshed', 'success', 'Program registration finalized. Review the panel, then save the enrollment period.');
+          return;
+        }
         if (resultCtx) {
           showBusy('Refreshing prerequisites...');
           await refreshGroupEnrollmentResultPrereq(resultCtx.resultIndex);
@@ -13250,8 +13559,33 @@
     await refreshClaimNumberSelect('edit_claimNumber', resolveEnrollmentPeriodStudentId(row), resolveClaimSelectToken(row));
     if (qs('edit_targetSessionCount')) qs('edit_targetSessionCount').value = row?.targetSessionCount ? String(row.targetSessionCount) : '';
     if (qs('edit_targetHours')) qs('edit_targetHours').value = row?.targetHours ? String(row.targetHours) : '';
+    const rowProgramId = String(row?.programId || '').trim();
+    const rowTermId = String(row?.termId || '').trim();
+    const rowProgramLabel = resolveProgramChoiceLabel(rowProgramId, rowTermId, row?.programLabel);
+    applyEditProgramPickerUi(row);
+    if (qs('edit_currentEnrollmentProgramLabel')) {
+      qs('edit_currentEnrollmentProgramLabel').value = rowProgramLabel || '—';
+    }
+    if (qs('edit_intendedProgramId')) qs('edit_intendedProgramId').value = rowProgramId;
+    if (qs('edit_intendedTermId')) qs('edit_intendedTermId').value = rowTermId;
+    if (qs('edit_programRegistrationId')) qs('edit_programRegistrationId').value = String(row?.programRegistrationId || '').trim();
+    const editProgramSel = qs('edit_sel_intendedProgram');
+    if (editProgramSel && rowProgramId) {
+      let matched = false;
+      for (let i = 0; i < editProgramSel.options.length; i += 1) {
+        const opt = editProgramSel.options[i];
+        if (String(opt.getAttribute('data-program-id') || '').trim() !== rowProgramId) continue;
+        const optTerm = String(opt.getAttribute('data-term-id') || '').trim();
+        if (rowTermId && optTerm && optTerm !== rowTermId) continue;
+        editProgramSel.selectedIndex = i;
+        matched = true;
+        break;
+      }
+      if (!matched) editProgramSel.value = '';
+    }
     applyEnrollmentCapUi();
     syncEditStatusUi(row);
+    void refreshEditEnrollmentProgramEligibility();
     editModal.show();
   }
 
@@ -13425,6 +13759,16 @@
               : (String(row?.funderType || 'funder').trim() || 'funder')
           }
         : resolveFunderSelectionFromSelect('edit_funder');
+      syncEditProgramSelectionToHidden();
+      const editSelFields = readEditEnrollmentProgramFieldsFromSelect();
+      const editProgramId = String(editSelFields.programId || qs('edit_intendedProgramId')?.value || '').trim();
+      const editTermId = String(editSelFields.termId || qs('edit_intendedTermId')?.value || '').trim();
+      const editProgramRegistrationId = String(qs('edit_programRegistrationId')?.value || '').trim();
+      const priorProgramId = String(row?.programId || '').trim();
+      if (enrollmentEditProgramPickerRequired(row) && !editProgramId) {
+        await showMsg('Validation', 'warning', 'Select an allowed program for this enrollment.');
+        return;
+      }
       const editPayload = {
         startDate,
         endDate: String(qs('edit_endDate')?.value || '').trim(),
@@ -13436,6 +13780,13 @@
         sessionCountPolicy: 'all_non_na',
         sessionCapacityType: readSessionCapacityTypeFromSelect('edit_sessionCapacityType')
       };
+      if (editProgramId) editPayload.programId = editProgramId;
+      if (editTermId) editPayload.termId = editTermId;
+      if (editProgramRegistrationId) editPayload.programRegistrationId = editProgramRegistrationId;
+      if (editProgramId && priorProgramId && editProgramId !== priorProgramId && !isOpenEditableEnrollmentStatus(priorStatus)) {
+        await showMsg('Validation', 'warning', 'Program can only be changed while the enrollment is active, waiting list, or to be confirmed.');
+        return;
+      }
       if (statusPayload.mode === 'open') {
         editPayload.status = nextOpenStatus;
       }
@@ -14488,6 +14839,13 @@
       return;
     }
 
+    const editProgramShortcutBtn = event.target.closest('#btn_edit_openProgramRegistrationShortcut');
+    if (editProgramShortcutBtn) {
+      event.preventDefault();
+      void openEditProgramRegistrationShortcutModal();
+      return;
+    }
+
     const programShortcutBtn = event.target.closest('#btn_openProgramRegistrationShortcut');
     if (programShortcutBtn) {
       event.preventDefault();
@@ -15051,6 +15409,12 @@
   });
   qs('btn_confirmReentry')?.addEventListener('click', submitReentry);
   qs('btn_confirmEditPeriod')?.addEventListener('click', submitEditPeriod);
+  qs('edit_sel_intendedProgram')?.addEventListener('change', () => {
+    void handleEditProgramSelectionChanged();
+  });
+  qs('edit_startDate')?.addEventListener('change', () => {
+    void refreshEditEnrollmentProgramEligibility();
+  });
   qs('btn_saveEnrollmentNote')?.addEventListener('click', saveEnrollmentNote);
   qs('btn_confirmChargeEnrollment')?.addEventListener('click', submitChargeableEnrollment);
   qs('btn_saveDraftEnrollment')?.addEventListener('click', saveExistingDraftEnrollment);

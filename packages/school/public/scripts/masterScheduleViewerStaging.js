@@ -622,18 +622,27 @@
             const ids = Array.isArray(item?.allowedProgramIds) ? item.allowedProgramIds : [];
             if (!terms.length && !ids.length) return false;
 
+            let result = false;
             if (terms.length) {
                 const matches = terms.filter((row) => pickerIdsEqual(row?.programId, programId));
-                if (!matches.length) return false;
-                const termId = toPickerPublicId(requiredTermId);
-                if (!termId) return true;
-                const requiringTerm = matches.filter((row) => toPickerPublicId(row?.termId));
-                if (!requiringTerm.length) return true;
-                return requiringTerm.some((row) => pickerIdsEqual(row?.termId, termId))
-                    || matches.some((row) => !toPickerPublicId(row?.termId));
+                if (matches.length) {
+                    const termId = toPickerPublicId(requiredTermId);
+                    if (!termId) {
+                        result = true;
+                    } else {
+                        const requiringTerm = matches.filter((row) => toPickerPublicId(row?.termId));
+                        if (!requiringTerm.length) {
+                            result = true;
+                        } else {
+                            result = requiringTerm.some((row) => pickerIdsEqual(row?.termId, termId))
+                                || matches.some((row) => !toPickerPublicId(row?.termId));
+                        }
+                    }
+                }
+            } else {
+                result = ids.some((id) => pickerIdsEqual(id, programId));
             }
-
-            return ids.some((id) => pickerIdsEqual(id, programId));
+            return result;
         }
 
         function scheduleClassPickerRenderOptionsFromFlow(options = {}) {

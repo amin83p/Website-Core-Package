@@ -1267,6 +1267,37 @@ function attachFunderLabelsToPeriodRows(periodRows, funderOptions = []) {
   }));
 }
 
+function formatOrgProgramDisplayLabel(program) {
+  if (!program || typeof program !== 'object') return '';
+  const code = String(program.code || '').trim();
+  const name = String(program.name || program.title || program.programName || '').trim();
+  return [code, name].filter(Boolean).join(' - ') || name;
+}
+
+function attachProgramLabelsToPeriodRows(periodRows, orgPrograms) {
+  const lookup = buildProgramLookup(orgPrograms);
+  return (Array.isArray(periodRows) ? periodRows : []).map((row) => {
+    const programId = toPublicId(row?.programId);
+    if (!programId) return row;
+    const existing = String(row?.programLabel || '').trim();
+    if (existing && existing !== programId) return row;
+    const program = lookup.get(programId);
+    const label = formatOrgProgramDisplayLabel(program) || programId;
+    return { ...row, programLabel: label };
+  });
+}
+
+function buildRollingProgramLabelById(orgPrograms) {
+  const out = {};
+  (Array.isArray(orgPrograms) ? orgPrograms : []).forEach((program) => {
+    const programId = toPublicId(program?.id);
+    if (!programId) return;
+    const label = formatOrgProgramDisplayLabel(program);
+    if (label) out[programId] = label;
+  });
+  return out;
+}
+
 async function loadFunderRecordOrThrow(reqUser, orgId, funderId) {
   const id = toPublicId(funderId);
   if (!id) throw new Error('Selected funder was not found.');
@@ -1526,7 +1557,9 @@ async function showRollingEnrollmentPage(req, res) {
           studentGender: display.studentGender
         };
       });
+    const orgPrograms = await schoolDataService.fetchAllData('programs', {}, req.user);
     periodRows = attachFunderLabelsToPeriodRows(periodRows, funderOptions);
+    periodRows = attachProgramLabelsToPeriodRows(periodRows, orgPrograms);
 
     periodRows = rollingEnrollmentPeriodFilterService.filterEnrollmentPeriodRows(periodRows, req.query, {
       orgToday: resolveOrgTodayFromRequest(req),
@@ -1550,8 +1583,8 @@ async function showRollingEnrollmentPage(req, res) {
     );
 
     const rollingProgramChoicesBase = buildRollingEnrollmentProgramChoices(classData);
-    const orgPrograms = await schoolDataService.fetchAllData('programs', {}, req.user);
     const enrollmentProgramChoices = enrichProgramChoices(rollingProgramChoicesBase, buildProgramLookup(orgPrograms));
+    const rollingProgramLabelById = buildRollingProgramLabelById(orgPrograms);
 
     res.render('school/class/rollingEnrollment', {
       title: `Rolling Enrollment: ${classData?.title || classData?.id || ''}`,
@@ -1561,6 +1594,7 @@ async function showRollingEnrollmentPage(req, res) {
       funderOptions,
       periodRows,
       enrollmentProgramChoices,
+      rollingProgramLabelById,
       canCreateProgramRegistrations: await canCreateOrgScopedItem(req.user, { scopeLabel: 'program registrations' }),
       canCreatePriorSubjectCredits: await canAccessSchoolOperation(req.user, SECTIONS.SCHOOL_PRIOR_SUBJECT_CREDITS, OPERATIONS.CREATE),
       tableName: ROLLING_ENROLLMENT_TABLE_NAME,
@@ -1675,12 +1709,14 @@ async function buildRollingEnrollmentExportRows(req) {
       return (Number.isFinite(aSeq) ? aSeq : 0) - (Number.isFinite(bSeq) ? bSeq : 0);
     });
 
-  const [students, funderOptions] = await Promise.all([
+  const [students, funderOptions, orgPrograms] = await Promise.all([
     schoolDataService.fetchAllData('students', {}, req.user),
-    loadActiveFunderOptions(req.user, classData.orgId)
+    loadActiveFunderOptions(req.user, classData.orgId),
+    schoolDataService.fetchAllData('programs', {}, req.user)
   ]);
   periodRows = await attachStudentLabelsToEnrollmentPeriodRows(periodRows, req.user, students);
   periodRows = attachFunderLabelsToPeriodRows(periodRows, funderOptions);
+  periodRows = attachProgramLabelsToPeriodRows(periodRows, orgPrograms);
   periodRows = rollingEnrollmentPeriodFilterService.filterEnrollmentPeriodRows(periodRows, req.query, {
     orgToday: resolveOrgTodayFromRequest(req),
     searchableFields: ROLLING_ENROLLMENT_SEARCHABLE_FIELDS
@@ -1789,6 +1825,19 @@ function rollingEnrollmentProgramChoiceLabel(choices, programId) {
   if (!pid) return '';
   const row = (Array.isArray(choices) ? choices : []).find((choice) => idsEqual(choice?.programId, pid));
   return String(row?.label || row?.programId || pid).trim();
+}
+
+async function resolveOrgProgramDisplayLabel(req, programId, orgId) {
+  const pid = toPublicId(programId);
+  const classOrgId = toPublicId(orgId);
+  if (!pid) return '';
+  try {
+    const program = await schoolDataService.getDataById('programs', pid, req.user);
+    if (!program || (classOrgId && !idsEqual(program?.orgId, classOrgId))) return pid;
+    return formatOrgProgramDisplayLabel(program) || pid;
+  } catch (_) {
+    return pid;
+  }
 }
 
 function throwMissingProgramRegistrationForIntendedProgram(choices, programId) {
@@ -2097,9 +2146,13 @@ async function resolveRollingEnrollmentProgramFromStudentRegistrations(req, clas
     }
 
     const linkedProgramId = toPublicId(explicitReg?.programId);
-    const linkedProgramLabel = linkedProgramId
-      ? rollingEnrollmentProgramChoiceLabel(choices, linkedProgramId)
-      : '';
+    let linkedProgramLabel = '';
+    if (linkedProgramId) {
+      const choiceRow = choices.find((choice) => idsEqual(choice?.programId, linkedProgramId));
+      linkedProgramLabel = choiceRow?.label
+        ? String(choiceRow.label).trim()
+        : await resolveOrgProgramDisplayLabel(req, linkedProgramId, classOrgId);
+    }
     const requiredTerms = choices
       .filter((c) => toPublicId(c.termId))
       .map((c) => String(c.label || c.programId).trim());
@@ -2228,7 +2281,8 @@ async function buildRollingEnrollmentPrerequisitePreview(req, classData, student
     classes: [classData],
     reqUser: req.user,
     activeOrgId: toPublicId(classData?.orgId),
-    referenceDate: effectiveDate
+    referenceDate: effectiveDate,
+    excludeEnrollmentPeriodId: toPublicId(req.body?.excludeEnrollmentPeriodId)
   });
   const existingRosterClassIds = existingRosterResult.classIds || new Set();
 
@@ -2549,9 +2603,13 @@ async function buildRollingEnrollmentPrerequisiteSuccessPayload(req, classData, 
   const labelRow = choices.find((c) => idsEqual(c.programId, merged.programId)
     && String(c.termId || '') === String(merged.termId || ''))
     || choices.find((c) => idsEqual(c.programId, merged.programId));
-  const resolvedLabel = labelRow
-    ? labelRow.label
-    : [merged.programId, merged.termId].filter(Boolean).join(' — ');
+  let resolvedLabel = labelRow ? String(labelRow.label || '').trim() : '';
+  if (!resolvedLabel) {
+    resolvedLabel = await resolveOrgProgramDisplayLabel(req, merged.programId, classData?.orgId);
+  }
+  if (!resolvedLabel) {
+    resolvedLabel = [merged.programId, merged.termId].filter(Boolean).join(' — ');
+  }
 
   const prereqPreview = await buildRollingEnrollmentPrerequisitePreview(
     req,
@@ -5096,6 +5154,30 @@ async function editClassEnrollmentPeriod(req, res) {
         claimNumberId: String(periodRow?.claimNumberId || '').trim()
       };
 
+    const openEditableStatuses = classEnrollmentSessionApplicabilityService.OPEN_EDITABLE_STATUSES;
+    let programPatch = {};
+    if (req.body?.programId !== undefined) {
+      const nextProgramId = toPublicId(req.body.programId);
+      const currentProgramId = toPublicId(periodRow?.programId);
+      if (nextProgramId && !idsEqual(nextProgramId, currentProgramId)) {
+        if (!openEditableStatuses.has(currentStatus)) {
+          throw new Error('Program can only be changed while the enrollment is active, waiting list, or to be confirmed.');
+        }
+        const student = await schoolDataService.getDataById('students', periodRow.studentId, req.user);
+        if (!student) throw new Error('Student not found for enrollment period.');
+        const resolved = await resolveRollingEnrollmentProgramFromStudentRegistrations(req, classData, student, {
+          programId: nextProgramId,
+          termId: req.body?.termId,
+          programRegistrationId: req.body?.programRegistrationId
+        });
+        programPatch = {
+          programId: resolved.programId,
+          termId: resolved.termId,
+          programRegistrationId: resolved.programRegistrationId
+        };
+      }
+    }
+
     const updated = await schoolDataService.updateClassEnrollmentPeriod(periodId, {
       startDate,
       endDate,
@@ -5103,6 +5185,7 @@ async function editClassEnrollmentPeriod(req, res) {
       funderType: funderSelection.funderType,
       funderId: funderSelection.funderId,
       ...periodClaimPatch,
+      ...programPatch,
       reasonStart: String(req.body?.reasonStart || periodRow?.reasonStart || '').trim(),
       targetSessionCount,
       targetHours,

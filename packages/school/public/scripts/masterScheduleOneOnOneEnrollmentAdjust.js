@@ -1683,11 +1683,15 @@
         await deps.uiAlert?.(message, 'Transfer', { icon: 'warning' });
         return null;
       }
+      const scopedProgramId = transferPickerProgramId(state.scope);
+      const scopedProgramLabel = clean(state.scope?.transferClassPickerProgramLabel || state.scope?.enrollmentProgramLabel);
       return new Promise((resolve) => {
         void modalApi.open({
           teacherPersonId: state.teacherPersonId,
           redirectOnSuccess: false,
-          pickProgramFirst: true,
+          pickProgramFirst: !scopedProgramId,
+          programId: scopedProgramId || undefined,
+          programLabel: scopedProgramLabel || undefined,
           onSuccess: async (result) => {
             const classId = clean(result?.classId || result?.id);
             resolve(classId || null);
@@ -1739,6 +1743,7 @@
           oneOnOneOnly: true,
           excludeClassIds: sourceClassId ? [sourceClassId] : [],
           requiredProgramId,
+          requiredProgramLabel: clean(scope?.transferClassPickerProgramLabel || scope?.enrollmentProgramLabel),
           requiredTermId,
           allowCreateClass: true,
           subtitle,

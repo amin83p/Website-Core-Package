@@ -283,19 +283,35 @@ const classEnrollmentReadService = {
     classes = [],
     reqUser,
     activeOrgId = '',
-    referenceDate = ''
+    referenceDate = '',
+    excludeEnrollmentPeriodId = ''
   } = {}) {
     const normalizedStudentId = toPublicId(studentId);
     if (!normalizedStudentId) return { source: 'none', classIds: new Set(), usedFallback: false };
 
     const canonicalRows = await loadCanonicalOrgPeriods({ reqUser, activeOrgId });
+    const excludedPeriodId = toPublicId(excludeEnrollmentPeriodId);
+    const openRows = canonicalRows
+      .filter((row) => idsEqual(row?.studentId, normalizedStudentId))
+      .filter((row) => isOpenCanonicalPeriod(row, referenceDate));
     const canonicalSet = new Set(
-      canonicalRows
-        .filter((row) => idsEqual(row?.studentId, normalizedStudentId))
-        .filter((row) => isOpenCanonicalPeriod(row, referenceDate))
+      openRows
         .map((row) => toPublicId(row?.classId))
         .filter(Boolean)
     );
+
+    if (excludedPeriodId) {
+      const excludedRow = openRows.find((row) => idsEqual(row?.id, excludedPeriodId));
+      if (excludedRow) {
+        const excludedClassId = toPublicId(excludedRow?.classId);
+        const hasOtherOpenOnClass = openRows.some((row) =>
+          idsEqual(row?.classId, excludedClassId) && !idsEqual(row?.id, excludedPeriodId)
+        );
+        if (!hasOtherOpenOnClass && excludedClassId) {
+          canonicalSet.delete(excludedClassId);
+        }
+      }
+    }
 
     return { source: 'canonical', classIds: canonicalSet, usedFallback: false };
   },

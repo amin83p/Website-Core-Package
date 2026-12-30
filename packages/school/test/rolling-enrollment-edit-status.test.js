@@ -98,6 +98,25 @@ test('editClassEnrollmentPeriod allows open status transitions with attendance g
   assert.match(controllerSource, /Cannot change to Waiting List or To Be Confirmed when attendance has been recorded/);
 });
 
+test('edit enrollment modal supports switching program among class choices', () => {
+  const partial = fs.readFileSync(path.join(__dirname, '../MVC/views/school/partials/enrollmentPeriodEditModal.ejs'), 'utf8');
+  assert.match(partial, /id="edit_sel_intendedProgram"/);
+  assert.match(partial, /edit_intendedProgramId/);
+  assert.match(partial, /id="edit_currentEnrollmentProgramLabel"/);
+  assert.match(viewSource, /refreshEditEnrollmentProgramEligibility/);
+  assert.match(viewSource, /editPayload\.programId/);
+  assert.match(viewSource, /resolveProgramChoiceLabel/);
+  assert.match(viewSource, /if \(!fields\.programId\) return;/);
+  assert.match(viewSource, /function enrollmentEditProgramPickerRequired\(/);
+  assert.match(viewSource, /function applyEditProgramPickerUi\(/);
+  assert.match(controllerSource, /resolveRollingEnrollmentProgramFromStudentRegistrations\(req, classData, student/);
+  assert.match(controllerSource, /Program can only be changed while the enrollment is active/);
+  assert.match(controllerSource, /attachProgramLabelsToPeriodRows/);
+  assert.match(controllerSource, /excludeEnrollmentPeriodId/);
+  assert.match(viewSource, /excludeEnrollmentPeriodId/);
+  assert.match(viewSource, /btn_edit_openProgramRegistrationShortcut/);
+});
+
 test('closeClassEnrollmentPeriod supports withdrawn close workflow', () => {
   assert.match(controllerSource, /async function closeClassEnrollmentPeriod/);
   assert.match(controllerSource, /closeClassEnrollmentPeriod\(periodId, \{\s*status: 'withdrawn'/);
