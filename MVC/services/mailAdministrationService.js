@@ -115,13 +115,9 @@ function normalizeSettings(input, profile) {
     settings.tenantId = lower(raw.tenantId);
     settings.clientId = lower(raw.clientId);
     settings.staffDomain = lower(raw.staffDomain);
-    settings.certificateId = text(raw.certificateId);
+    settings.certificateId = graph.certificateIdForInput(profile.orgId, raw.certificateId);
     if (!guid.test(settings.tenantId) || !guid.test(settings.clientId)) throw new Error('Enter valid tenant and client IDs.');
     if (!domains.includes(settings.staffDomain)) throw new Error('Include the staff domain in approved domains.');
-    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(settings.certificateId)) throw new Error('Select a server certificate.');
-    if (profile.isActive && !graph.certificateOptions(profile.orgId).some(item => item.id === settings.certificateId)) {
-      throw new Error('Select a server certificate.');
-    }
   }
   return settings;
 }
@@ -136,12 +132,22 @@ async function validateAssignments(profile) {
     const choices = await orgChoices();
     if (config.sharedOrgIds.some(id => !choices.some(row => idsEqual(id, row.id)))) throw new Error('Unknown organization for sharing.');
   }
-  if (!profile.isActive || !Object.keys(config.routes).length) return;
+  const assigned = Object.keys(config.routes);
+  if (!profile.isActive || !assigned.length) return;
   const rows = await repository.list({ scope: { canViewAll: false, orgIds: [profile.orgId] }, query: { page: 1, limit: 5000 } });
+  const conflicts = new Set();
+  const owners = [];
   for (const row of rows) {
-    if (row.isActive === false || idsEqual(profile.id, row.id)) continue;
-    const conflict = Object.keys(config.routes).find(key => row.mailSettings?.routes?.[key]);
-    if (conflict) throw new Error(categories[conflict] + ' already uses another profile. Clear that assignment first.');
+    if (!idsEqual(row.orgId, profile.orgId) || row.isActive === false || idsEqual(profile.id, row.id)) continue;
+    const keys = assigned.filter(key => row.mailSettings?.routes?.[key]);
+    if (!keys.length) continue;
+    for (const key of keys) conflicts.add(key);
+    owners.push('“' + row.label + '” already handles ' + keys.map(key => categories[key]).join(', ') + '.');
+  }
+  if (conflicts.size) {
+    const message = owners.join(' ') + ' Changing the default provider keeps these assignments in place. ' +
+      'To move a category, first set it to Unassigned on its current profile.';
+    throw Object.assign(new Error(message), { statusCode: 409, conflictingRoutes: [...conflicts] });
   }
 }
 
@@ -169,7 +175,7 @@ async function configure(profile, payload, user, previous = null) {
   profile.mailSettings = mailSettings;
   if (profile.provider === graph.GRAPH) {
     delete profile.apiKey;
-    const info = graph.inspectCertificate(profile.orgId, mailSettings.certificateId);
+    const info = await graph.inspectCertificate(profile.orgId, mailSettings.certificateId);
     if (profile.isActive && info.error) throw new Error(info.error + ' Save as inactive until the certificate is installed.');
     mailSettings.certificate = info.error ? null : { thumbprint: info.thumbprint, expiresAt: info.expiresAt };
   } else {
@@ -213,7 +219,13 @@ function formOptions(profile, admin) {
     mailboxes: initial.mailboxes.filter(row => row.active), routes: initial.routes,
     allowOrgRouting: initial.allowOrgRouting, allowOrgMailboxes: initial.allowOrgMailboxes, allowOrgTests: initial.allowOrgTests
   };
-  return { ...initial, certificates: graph.certificateOptions(admin.orgId) };
+  const certificates = graph.certificateOptions(admin.orgId);
+  if (!profile && !info.tenantId) {
+    const choices = certificates.filter(item => item.installed !== false);
+    if (choices.length === 1 && choices[0].volume) initial.certificateId = choices[0].id;
+  }
+  return { ...initial, certificates, volumeRoot: graph.volumeRoot(), certificateInput: graph.certificateInput(initial.certificateId),
+    railwayProxy: require('./uploadStoragePolicyService').isRailwayGatewayBackend() };
 }
 
 module.exports = { categories, isRoot, scope, categoryFor, sharedWith, configure, formOptions, normalizeSettings, forbidden };

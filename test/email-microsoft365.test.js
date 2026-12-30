@@ -26,6 +26,12 @@ const profile = { id: 'mail', provider: 'microsoft365', orgId, label: 'School', 
   allowPersonal: true, isDefault: true, isActive: true };
 
 function setup(t, overrides = {}) {
+  const previousMode = process.env.UPLOAD_MODE;
+  process.env.UPLOAD_MODE = 'local';
+  t.after(() => {
+    if (previousMode === undefined) delete process.env.UPLOAD_MODE;
+    else process.env.UPLOAD_MODE = previousMode;
+  });
   const config = { orgId, tenantId: randomUUID(), clientId: randomUUID(), staffDomain: 'school.example',
     allowPersonal: true, serviceMailboxes: [from], ...overrides };
   const previous = process.env.MICROSOFT_MAIL_CONNECTIONS;
@@ -241,7 +247,7 @@ test('certificate transport sends to the correct mailbox and records acceptance,
   await delivery.sendService(managed, msg);
   assert.equal(JSON.parse(request.mock.calls.at(-1).arguments[1].body).saveToSentItems, false);
   assert.equal(history.mock.callCount(), count);
-  assert.equal(graph.inspectCertificate(orgId, 'legacy').warningDays, 7);
+  assert.equal((await graph.inspectCertificate(orgId, 'legacy')).warningDays, 7);
   assert.deepEqual(graph.certificateOptions(orgId).find(item => item.id === 'legacy'), { id: 'legacy' });
   status = 429;
   await assert.rejects(delivery.sendService(credentials, msg), { retryAfterSeconds: 17 });

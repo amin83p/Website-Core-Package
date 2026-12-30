@@ -48,15 +48,13 @@ async function showProviderList(req, res) {
     const rows = (Array.isArray(result?.rows) ? result.rows : (Array.isArray(result) ? result : [])).map(row => ({ ...row }));
     const pagination = result?.pagination || paginate(rows, req.query?.page, req.query?.limit).pagination;
 
-    for (const row of rows) {
+    await Promise.all(rows.map(async row => {
       if (row.provider === microsoftMail.GRAPH && req.mailAdmin?.root) {
-        row.certificateStatus = row.mailSettings
-          ? microsoftMail.inspectCertificate(row.orgId, row.mailSettings.certificateId)
-          : microsoftMail.describe(row.orgId);
+        row.certificateStatus = await microsoftMail.inspectCertificate(row.orgId, row.mailSettings?.certificateId || 'legacy');
       }
       delete row.mailSettings;
       delete row.configurationHistory;
-    }
+    }));
     if (isAjax(req)) {
       return res.json({ status: 'success', data: rows, pagination });
     }
@@ -152,6 +150,12 @@ async function pickerEmailProviders(req, res) {
   }
 }
 
+function providerSaveError(res, error, fallback) {
+  const body = { status: 'error', message: error.message || fallback };
+  if (error.conflictingRoutes) body.conflictingRoutes = error.conflictingRoutes;
+  return res.status(error.statusCode || 400).json(body);
+}
+
 async function addProvider(req, res) {
   try {
     if (!req.mailAdmin?.root) admin.forbidden();
@@ -165,7 +169,7 @@ async function addProvider(req, res) {
     return res.redirect('/email-management/providers');
   } catch (error) {
     if (isAjax(req)) {
-      return res.status(error.statusCode || 400).json({ status: 'error', message: error.message || 'Failed to save provider profile.' });
+      return providerSaveError(res, error, 'Failed to save provider profile.');
     }
     return res.status(error.statusCode || 500).render('error', {
       title: 'Error',
@@ -186,7 +190,7 @@ async function editProvider(req, res) {
     return res.redirect('/email-management/providers');
   } catch (error) {
     if (isAjax(req)) {
-      return res.status(error.statusCode || 400).json({ status: 'error', message: error.message || 'Failed to update provider profile.' });
+      return providerSaveError(res, error, 'Failed to update provider profile.');
     }
     return res.status(error.statusCode || 500).render('error', {
       title: 'Error',
@@ -224,16 +228,14 @@ async function testProvider(req, res) {
     const test = req.body?.test;
     if (test === 'certificate' || test === 'connection') {
       if (!req.mailAdmin?.root) admin.forbidden();
-      const { certificateId, tenantId, clientId } = req.body;
-      const info = microsoftMail.inspectCertificate(orgId, certificateId);
+      const { tenantId, clientId } = req.body;
+      const certificateId = microsoftMail.certificateIdForInput(orgId, req.body.certificateId);
+      const info = await microsoftMail.inspectCertificate(orgId, certificateId, test === 'connection' ? { tenantId, clientId } : null);
       if (info.error) throw new Error(info.error);
       if (test === 'certificate') {
         return res.json({ status: 'success', message: 'Certificate and key match. Expires ' +
           info.expiresAt.slice(0, 10) + ' (' + info.days + ' days). SHA-256 ' + info.thumbprint });
       }
-      await microsoftMail.testConnection({ orgId, tenantId, clientId, mailSettings: {
-        tenantId, clientId, certificateId, mailboxes: []
-      } });
       return res.json({ status: 'success', message: 'Microsoft authentication succeeded. Test a saved mailbox to verify delivery.' });
     }
     if (!profile || test !== 'mail') throw new Error('Choose a saved provider profile and test type.');

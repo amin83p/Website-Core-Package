@@ -749,6 +749,29 @@ async function gatewayDownloadRuntimePackage(packageId = '') {
   };
 }
 
+async function gatewayValidateMicrosoftMail({ orgId, certificateId, application }) {
+  const test = application ? 'connection' : 'certificate';
+  let result;
+  try {
+    result = await fetchJson('/internal/file-gateway/microsoft-mail/validate', {
+      method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ orgId, certificateId, test, tenantId: application?.tenantId, clientId: application?.clientId })
+    });
+  } catch (error) {
+    if (error.statusCode === 404) throw new Error('Railway Proxy is active, but the gateway returned HTTP 404 for the Microsoft mail validation route. The certificate folder was not checked. Deploy the updated file gateway to the service configured in RAILWAY_GATEWAY_BASE_URL.');
+    if (error.statusCode === 401) throw new Error('Railway rejected the request. Check the file gateway shared key.');
+    if (error.statusCode === 400 && error.gatewayPayload?.message) throw new Error(error.gatewayPayload.message);
+    throw new Error('Could not validate Microsoft mail through the Railway file gateway. Check the gateway configuration and connection.');
+  }
+  const { days, expiresAt, thumbprint, warningDays } = result?.certificate || {};
+  if (result?.status !== 'success' || result.test !== test || !Number.isInteger(days) || days < 1 ||
+      typeof expiresAt !== 'string' || !Number.isFinite(Date.parse(expiresAt)) ||
+      typeof thumbprint !== 'string' || !/^[A-F0-9]{64}$/i.test(thumbprint)) {
+    throw new Error('Invalid Microsoft mail validation response. Check that the Railway file gateway is up to date.');
+  }
+  return { days, expiresAt, thumbprint, warningDays: Number(warningDays) || 0 };
+}
+
 async function gatewayDownloadOrgBackup({ orgId = '' } = {}) {
   return fetchGatewayResponse('/internal/file-gateway/org-backup/download', {
     method: 'POST',
@@ -776,6 +799,7 @@ async function gatewayRestoreOrgBackup({
 }
 
 module.exports = {
+  gatewayValidateMicrosoftMail,
   readLocalUploadIfPresent,
   gatewayUploadBlob,
   gatewayUploadFile,

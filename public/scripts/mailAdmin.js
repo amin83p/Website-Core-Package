@@ -5,7 +5,8 @@
   const initial = JSON.parse(document.getElementById('mailInitial').textContent);
   const root = form.dataset.root === 'true';
   const container = document.getElementById('mailRows');
-  const status = document.getElementById('mailStatus');
+  const notify = (icon, title, message, buttons) =>
+    window.showMessageModal({ icon, title, message, buttons, html: false });
   const field = name => form.elements.namedItem(name);
   const rows = () => Array.from(container.children);
   const read = row => ({
@@ -95,41 +96,89 @@
       mailSettings: settings
     };
   }
-  // Native validation must reveal the first invalid field before the browser focuses it.
-  form.addEventListener('invalid', event => {
-    if (event.target !== form.querySelector(':invalid')) return;
-    const panel = event.target.closest('[role="tabpanel"]');
+  function reveal(input) {
+    const panel = input.closest('[role="tabpanel"]');
     if (panel && !panel.classList.contains('active')) {
       const tab = document.getElementById(panel.getAttribute('aria-labelledby'));
       window.bootstrap.Tab.getOrCreateInstance(tab).show();
     }
+    input.focus();
+  }
+
+  // Use the shared dialog once per submission, including fields on hidden tabs.
+  form.addEventListener('invalid', async event => {
+    event.preventDefault();
+    const input = event.target;
+    if (input !== form.querySelector(':invalid')) return;
+    const label = input.name === 'defaultMailbox' ? 'Default mailbox' : input.closest('label')?.firstChild?.textContent.trim();
+    await notify('warning', label ? 'Check ' + label : 'Check provider details', input.validationMessage);
+    reveal(input);
   }, true);
 
   let pending = false;
-  async function post(test, mailbox) {
-    if (pending) return;
-    pending = true;
-    status.className = 'alert alert-info';
-    status.textContent = test ? 'Checking…' : 'Saving…';
-    form.querySelectorAll('button').forEach(button => { button.disabled = true; });
+  let connectionRevision = 0;
+  form.addEventListener('input', event => {
+    if (!['certificateId', 'tenantId', 'clientId', 'provider'].includes(event.target.name)) return;
+    connectionRevision++;
+  });
+
+  const tests = { certificate: 'Certificate check', connection: 'Microsoft connection test', mail: 'Test email' };
+  async function request(test, body) {
+    const loading = window.showLoading?.(test ? 'Checking…' : 'Saving…');
     try {
       const result = await fetch(form.action + (test ? '/test' : ''), {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'x-ajax-request': 'true',
           'CSRF-Token': document.querySelector('meta[name="csrf-token"]')?.content || '' },
-        body: JSON.stringify(payload(test, mailbox))
+        body: JSON.stringify(body)
       });
-      const data = await result.json();
+      const data = await result.json().catch(() => null);
+      if (!data) throw new Error('The server returned an unexpected response. Check your session and try again.');
+      if (result.status === 409 && Array.isArray(data.conflictingRoutes)) return data;
       if (!result.ok || data.status !== 'success') throw new Error(data.message || 'Request failed.');
-      status.className = 'alert alert-success text-break';
-      status.textContent = data.message;
+      return data;
+    } finally {
+      if (loading) window.hideLoading(loading);
+    }
+  }
+
+  async function resolveConflicts(data) {
+    const conflicts = routes.filter(select => data.conflictingRoutes.includes(select.dataset.route));
+    if (!conflicts.length || form.dataset.canRoute !== 'true') throw new Error(data.message);
+    const save = 'Keep existing routes and save';
+    const review = 'Review routing';
+    const choice = await notify('warning', 'Delivery categories already assigned',
+      data.message + ' You can save this profile with just those categories set to Unassigned.', [
+        { text: review, class: 'btn-secondary' }, { text: save, class: 'btn-primary' }
+      ]);
+    if (choice === review) reveal(conflicts[0]);
+    if (choice !== save) return false;
+    for (const select of conflicts) select.value = '';
+    return true;
+  }
+
+  async function post(test, mailbox) {
+    if (pending) return;
+    const revision = connectionRevision;
+    const stale = () => (test === 'certificate' || test === 'connection') && revision !== connectionRevision;
+    pending = true;
+    const buttons = form.querySelectorAll('button[type="submit"], button[data-test]');
+    buttons.forEach(button => { button.disabled = true; });
+    try {
+      let data = await request(test, payload(test, mailbox));
+      if (stale()) return;
+      if (!test && data.conflictingRoutes) {
+        if (!await resolveConflicts(data)) return;
+        data = await request(null, payload());
+      }
+      if (data.status !== 'success') throw new Error(data.message);
+      await notify('success', tests[test] || 'Provider saved', data.message);
       if (!test) window.location.assign(form.dataset.return);
     } catch (error) {
-      status.className = 'alert alert-danger text-break';
-      status.textContent = error.message;
+      if (stale()) return;
+      await notify('error', tests[test] || 'Could not save provider', error.message);
     } finally {
-      if (test || status.classList.contains('alert-danger')) status.scrollIntoView({ block: 'nearest' });
       pending = false;
-      form.querySelectorAll('button').forEach(button => { button.disabled = false; });
+      buttons.forEach(button => { button.disabled = false; });
     }
   }
   form.addEventListener('submit', event => { event.preventDefault(); post(); });

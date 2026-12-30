@@ -102,12 +102,12 @@
               <div class="small text-muted mb-1">Active organization</div>
               <div class="fw-semibold mb-3"><%= activeOrgContext.activeOrgLabel %></div>
               <div class="small text-muted mb-1">Service mail</div>
-              <p class="small text-muted">Register a shared address, then choose the default mailbox for password resets, notifications and other automated messages.</p>
+              <p class="small text-muted">Register a shared address and choose a default mailbox. Leave categories unassigned to use the organization default unless another profile already handles them.</p>
               <div class="border rounded p-3 bg-light-subtle">
                 <label class="form-check form-switch mb-2"><input class="form-check-input" name="isActive" type="checkbox" <%= row.isActive ? 'checked' : '' %> <%= root ? '' : 'disabled' %>> Active provider</label>
                 <label class="form-check form-switch mb-2"><input class="form-check-input" name="isDefault" type="checkbox" <%= row.isDefault ? 'checked' : '' %> <%= canChoose ? '' : 'disabled' %>> Default provider for <%= orgId === 'SYSTEM' ? 'global mail' : 'this organization' %></label>
               </div>
-              <% if (root) { %><p class="small text-muted">Leave the profile inactive to save a draft. Setting a new default replaces the previous default for this organization.</p><% } %>
+              <% if (root) { %><p class="small text-muted">Leave the profile inactive to save a draft. Changing the default keeps existing category assignments in place.</p><% } %>
             </div>
           </section>
             </div>
@@ -147,22 +147,32 @@
                   <% for (const [name, label] of Object.entries({applicationName:'Application',staffDomain:'Staff sign-in domain',tenantId:'Tenant ID',clientId:'Client ID'})) { %>
                     <label class="form-label fw-bold d-block flex-grow-1"><%= label %><input name="<%= name %>" class="form-control size-md" value="<%= settings[name] || '' %>"></label>
                   <% } %>
-                  <label class="form-label fw-bold d-block flex-grow-1">Server certificate
-                    <select name="certificateId" class="form-select size-md">
+                  <label class="form-label fw-bold d-block flex-grow-1">Certificate folder path or alias
+                    <input type="text" name="certificateId" list="certificateLocations" class="form-control size-md"
+                      value="<%= settings.certificateInput || '' %>" placeholder="<%= settings.volumeRoot %>/aminapp"
+                      aria-describedby="certificateHelp" autocomplete="off" spellcheck="false" autocapitalize="off">
+                    <datalist id="certificateLocations">
                       <% for (const item of settings.certificates) { %>
-                        <option value="<%= item.id %>" <%= item.id === settings.certificateId ? 'selected' : '' %>><%= item.id %></option>
+                        <% if (item.id.startsWith('volume:')) { %>
+                          <option value="<%= item.folder %>"></option>
+                        <% } else { %>
+                          <option value="<%= item.id %>"><%= [item.id, item.folder].filter(Boolean).join(' — ') %></option>
+                        <% } %>
                       <% } %>
-                      <% if (settings.certificateId && !settings.certificates.some(item => item.id === settings.certificateId)) { %>
-                        <option selected value="<%= settings.certificateId %>"><%= settings.certificateId %> (unavailable)</option>
-                      <% } %>
-                    </select>
+                    </datalist>
                   </label>
                   <div class="d-flex gap-2 align-items-end flex-wrap">
                     <button class="btn btn-outline-secondary" type="button" data-test="certificate">Check certificate</button>
                     <button class="btn btn-outline-primary" type="button" data-test="connection">Test connection</button>
                   </div>
                 </div>
-                <p class="small text-muted">Keys stay on the server. Checking a certificate reads its validity and key match locally. Testing a connection signs in to Microsoft without sending mail.</p>
+                <div class="form-text mb-3" id="certificateHelp">
+                  Enter this provider’s server folder, such as <code><%= settings.volumeRoot %>/aminapp</code> or
+                  <code><%= settings.volumeRoot %>/mail/example.org</code>, or choose a suggested alias.
+                  Each folder needs <code>aminapp.crt</code> and <code>aminapp.key</code>.
+                </div>
+                <p class="small text-muted">Checks run <strong><%= settings.railwayProxy ? 'on the Railway volume through the file gateway' : 'on this server' %></strong>.
+                  Check certificate verifies the files and key match. Test connection signs in to Microsoft without sending mail.</p>
                 <% if (settings.certificate) { %><p class="small text-muted">Certificate at last save expires <%= settings.certificate.expiresAt.slice(0,10) %> UTC.</p><% } %>
             </div>
           </section>
@@ -174,7 +184,7 @@
               <h6 class="fw-bold m-0 text-primary"><i class="bi bi-signpost-split me-2"></i>Delivery by category</h6>
             </div>
             <div class="card-body p-4">
-              <p class="form-text mt-0">A provider selected on a template or rule takes priority. Unassigned categories use the organization default unless another profile handles them.</p>
+              <p class="form-text mt-0">Choose a mailbox only for categories this profile should handle. Each category can have one active provider. A provider selected on a template or rule takes priority.</p>
               <div class="table-responsive" style="max-height: 32rem">
                 <table class="table table-hover align-middle mb-0" aria-label="Delivery by category">
                   <thead class="table-light sticky-top">
@@ -229,10 +239,9 @@
         <% } %>
       </div>
 
-      <div id="mailStatus" role="status" aria-live="polite"></div>
       <div class="button-row mt-4 pt-3 border-top">
         <% if (canChoose || canRoute) { %>
-        <button type="submit" class="btn btn-filled btn-primary btn-md" id="emailProviderSaveBtn">
+        <button type="submit" class="btn btn-filled btn-primary btn-md" id="emailProviderSaveBtn" data-no-wait="true">
           <i class="bi bi-save me-1"></i> <%= editing ? 'Save Changes' : 'Create Profile' %>
         </button>
         <% } %>

@@ -100,7 +100,7 @@ function buildProfileContextForSave(payload = {}, activeOrgId = '') {
   };
 }
 
-function validateProfile(profile) {
+async function validateProfile(profile) {
   if (profile.isDefault && !profile.isActive) throw new Error('The organization default must be active.');
   if (!/^[^\s<>,;@]+@[^\s<>,;@]+\.[^\s<>,;@]+$/.test(profile.defaultFromEmail)) {
     throw new Error('Enter a default service email address.');
@@ -108,7 +108,7 @@ function validateProfile(profile) {
   if (profile.provider === microsoftMail.GRAPH) {
     const resolved = microsoftMail.resolveProfile(profile);
     if (profile.isActive) {
-      const info = microsoftMail.describe(profile.orgId);
+      const info = await microsoftMail.inspectCertificate(profile.orgId, 'legacy');
       if (info.error) throw new Error(info.error);
     }
     profile.verifiedDomains = resolved.verifiedDomains;
@@ -291,7 +291,7 @@ const emailProviderProfileService = {
     const normalized = buildProfileContextForSave(payload, activeOrgId);
     if (!normalized.label) throw new Error('Profile label is required.');
     if (payload.mailSettings) await admin.configure(normalized, payload, requestingUser);
-    else validateProfile(normalized);
+    else await validateProfile(normalized);
     if (normalized.provider === 'resend' && !normalized.apiKey) throw new Error('API key is required.');
 
     const creator = buildCreator(requestingUser, activeOrgId);
@@ -331,7 +331,7 @@ const emailProviderProfileService = {
       normalized.allowPersonal = false;
       delete normalized.apiKey;
     } else {
-      validateProfile(normalized);
+      await validateProfile(normalized);
     }
     if (!normalized.apiKey) delete normalized.apiKey;
 

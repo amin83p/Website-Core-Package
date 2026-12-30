@@ -2,6 +2,10 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 const admin = require('../MVC/services/mailAdministrationService');
 const profiles = require('../MVC/services/emailProviderProfileService');
 const graph = require('../MVC/services/microsoftMailService');
@@ -35,6 +39,203 @@ function response() {
   return { locals: {}, status(code) { this.code = code; return this; },
     json(body) { this.body = body; return body; } };
 }
+
+function mailVolume(t) {
+  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mail-volume-')));
+  const env = { UPLOAD_MODE: 'local', MICROSOFT_MAIL_VOLUME_ROOT: directory, MICROSOFT_MAIL_CONNECTIONS: '[]', MICROSOFT_MAIL_CERTIFICATES: '[]' };
+  for (const [key, value] of Object.entries(env)) {
+    const old = process.env[key];
+    process.env[key] = value;
+    t.after(() => {
+      if (old === undefined) delete process.env[key];
+      else process.env[key] = old;
+    });
+  }
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  return name => {
+    const folder = path.join(directory, name);
+    fs.mkdirSync(folder, { recursive: true });
+    return { certificatePath: path.join(folder, 'aminapp.crt'), privateKeyPath: path.join(folder, 'aminapp.key') };
+  };
+}
+
+test('the folder picker preserves aliases and excludes unrelated and organization-restricted folders', async t => {
+  const makeFolder = mailVolume(t);
+  const first = makeFolder('aminapp');
+  const second = makeFolder('school2');
+  makeFolder('unrelated');
+  fs.writeFileSync(first.certificatePath, 'placeholder');
+  fs.writeFileSync(second.certificatePath, 'placeholder');
+  process.env.MICROSOFT_MAIL_CERTIFICATES = JSON.stringify([{ id: 'school-v1', orgId: 'A', ...first }]);
+  const mailAdmin = { root: true, orgId: 'A', categories: admin.categories, choices: [] };
+  const settings = admin.formOptions(null, mailAdmin);
+  assert.deepEqual(settings.certificates.map(item => item.id), ['default', 'school-v1', 'volume:school2']);
+  const html = await require('ejs').renderFile('MVC/views/emailManagement/providerForm.ejs', {
+    profile: null, mailAdmin, settings, activeOrgContext: { activeOrgLabel: 'School' }, actionStateId: 'test'
+  });
+  assert.match(html, /school-v1 — [^<]+\/aminapp</);
+  assert.match(html, /<input type="text" name="certificateId" list="certificateLocations"/);
+  assert.match(html, /<option value="[^"]+\/school2">/);
+  assert.doesNotMatch(html, /unrelated/);
+  assert.deepEqual(graph.certificateOptions('B').map(item => item.id), ['default', 'volume:school2']);
+  assert.equal(graph.certificateIdForInput('A', path.dirname(first.certificatePath)), 'school-v1');
+  assert.throws(() => graph.certificateIdForInput('B', path.dirname(first.certificatePath)), /unavailable/);
+  const rootDir = process.env.MICROSOFT_MAIL_VOLUME_ROOT;
+  for (const invalid of [rootDir, rootDir + '-other/mail', rootDir + '/other/../aminapp', 'domain/mail', 'volume:mail/../school']) {
+    assert.throws(() => graph.certificateIdForInput('A', invalid), /Enter a certificate folder/);
+  }
+  for (const id of ['school-v1', 'volume:aminapp', 'volume:../aminapp', 'volume:..', first.certificatePath]) {
+    assert.match((await graph.inspectCertificate('B', id)).error, /unavailable|Select a Microsoft/);
+  }
+  assert.match((await graph.inspectCertificate('A', 'volume:school2')).error, /aminapp.key.*not found/);
+  assert.equal(admin.formOptions(null, { ...mailAdmin, root: false }).certificates, undefined);
+});
+
+test('new Microsoft profiles check a selected volume pair before save and reuse it for connection tests and delivery', async t => {
+  try { execFileSync('openssl', ['version']); } catch { return t.skip('Requires OpenSSL'); }
+  const makeFolder = mailVolume(t);
+  const files = makeFolder('aminapp');
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '5',
+    '-keyout', files.privateKeyPath, '-out', files.certificatePath, '-subj', '/CN=mail-volume-test'], { stdio: 'ignore' });
+  const draft = setup(t);
+  graph.inspectCertificate.mock.restore();
+  const mailAdmin = { root: true, orgId: 'A' };
+  const { tenantId, clientId } = draft.mailSettings;
+  const certificateId = 'volume:aminapp';
+  if (!fs.existsSync('/etc/aminapp/aminapp.crt')) assert.equal(draft.mailSettings.certificateId, certificateId);
+  const req = { user: root, mailAdmin, params: {}, body: { test: 'certificate', certificateId, tenantId, clientId } };
+  const checked = await controller.testProvider(req, response());
+  assert.equal(checked.status, 'success', checked.message);
+  assert.match(checked.message, /Certificate and key match/);
+  const auth = t.mock.method(require('@azure/msal-node').ConfidentialClientApplication.prototype,
+    'acquireTokenByClientCredential', async () => ({ accessToken: 'synthetic' }));
+  req.body.test = 'connection';
+  assert.equal((await controller.testProvider(req, response())).status, 'success');
+  draft.isActive = true;
+  draft.mailSettings.certificateId = certificateId;
+  const saved = await profiles.createProfile(draft, root);
+  assert.equal(saved.mailSettings.certificateId, certificateId);
+  assert.ok(checked.message.includes(saved.mailSettings.certificate.thumbprint));
+  assert.equal(JSON.stringify(saved).includes('aminapp.key'), false);
+  assert.equal(admin.formOptions(saved, mailAdmin).certificateId, certificateId);
+  await graph.testConnection(graph.resolveProfile(saved));
+  assert.equal(auth.mock.callCount(), 2);
+  // This second domain has its own pair in a nested directory outside the suggestions.
+  const nested = makeFolder('mail/second.example');
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '5',
+    '-keyout', nested.privateKeyPath, '-out', nested.certificatePath, '-subj', '/CN=second-mail-test'], { stdio: 'ignore' });
+  const folder = path.dirname(nested.certificatePath).replaceAll('\\', '/');
+  const secondId = 'volume:mail/second.example';
+  assert.ok(!graph.certificateOptions('A').some(item => item.id === secondId));
+  const secondReq = { ...req, body: { ...req.body, certificateId: folder + '/', test: 'certificate' } };
+  const secondCheck = await controller.testProvider(secondReq, response());
+  assert.equal(secondCheck.status, 'success', secondCheck.message);
+  secondReq.body.test = 'connection';
+  assert.equal((await controller.testProvider(secondReq, response())).status, 'success');
+  const second = await profiles.createProfile({ ...draft, label: 'Second provider', defaultFromEmail: 'office@second.example',
+    mailSettings: { ...draft.mailSettings, certificateId: folder, staffDomain: 'second.example', domains: ['second.example'],
+      mailboxes: [{ email: 'office@second.example', active: true }], routes: {} } }, root);
+  assert.equal(second.mailSettings.certificateId, secondId);
+  assert.equal(admin.formOptions(second, mailAdmin).certificateInput, folder);
+  assert.notEqual(saved.mailSettings.certificate.thumbprint, second.mailSettings.certificate.thumbprint);
+  assert.ok(secondCheck.message.includes(second.mailSettings.certificate.thumbprint));
+  await graph.testConnection(graph.resolveProfile(second));
+  assert.equal(auth.mock.callCount(), 4);
+  const alias = makeFolder('school');
+  fs.copyFileSync(files.certificatePath, alias.certificatePath);
+  fs.copyFileSync(files.privateKeyPath, alias.privateKeyPath);
+  process.env.MICROSOFT_MAIL_CERTIFICATES = JSON.stringify([{ id: 'school-v1', orgId: 'A', ...alias }]);
+  fs.unlinkSync(files.privateKeyPath);
+  assert.match((await controller.testProvider(req, response())).message, /aminapp.key.*not found/);
+  assert.equal(auth.mock.callCount(), 4);
+  req.body.certificateId = 'school-v1';
+  assert.equal((await controller.testProvider(req, response())).status, 'success');
+  assert.equal(auth.mock.callCount(), 5);
+});
+
+test('Railway proxy checks a remote pair, tests authentication and validates activation through the signed gateway', async t => {
+  try { execFileSync('openssl', ['version']); } catch { return t.skip('Requires OpenSSL'); }
+  const express = require('express');
+  const gateway = require('../MVC/routes/internal/fileGatewayRoutes');
+  const files = mailVolume(t)('aminapp');
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '5',
+    '-keyout', files.privateKeyPath, '-out', files.certificatePath, '-subj', '/CN=gateway-test'], { stdio: 'ignore' });
+  const mount = process.env.MICROSOFT_MAIL_VOLUME_ROOT;
+  const draft = setup(t);
+  graph.inspectCertificate.mock.restore();
+  const auth = t.mock.method(require('@azure/msal-node').ConfidentialClientApplication.prototype,
+    'acquireTokenByClientCredential', async () => ({ accessToken: 'never-return-this-token' }));
+  const requests = [], results = [];
+  const app = express();
+  app.use(express.json());
+  app.use('/internal/file-gateway', (req, res, next) => {
+    // Only the gateway can see the temporary volume.
+    process.env.MICROSOFT_MAIL_VOLUME_ROOT = mount;
+    res.on('finish', () => { process.env.MICROSOFT_MAIL_VOLUME_ROOT = '/data'; });
+    requests.push(req.body);
+    const json = res.json.bind(res);
+    res.json = body => { results.push(body); return json(body); };
+    next();
+  }, gateway);
+  const server = await new Promise(resolve => {
+    const http = app.listen(0, '127.0.0.1', () => resolve(http));
+  });
+  t.after(() => server.close());
+  const base = 'http://127.0.0.1:' + server.address().port;
+  for (const [key, value] of Object.entries({ RAILWAY_GATEWAY_BASE_URL: base, FILE_GATEWAY_SHARED_KEY: 'test-only-secret' })) {
+    const old = process.env[key];
+    process.env[key] = value;
+    t.after(() => {
+      if (old === undefined) delete process.env[key];
+      else process.env[key] = old;
+    });
+  }
+  process.env.UPLOAD_MODE = 'railway_proxy';
+  process.env.MICROSOFT_MAIL_VOLUME_ROOT = '/data';
+  const route = base + '/internal/file-gateway/microsoft-mail/validate';
+  assert.equal((await fetch(route, { method: 'POST' })).status, 401);
+  const mailAdmin = { root: true, orgId: 'A' };
+  assert.equal(admin.formOptions(null, mailAdmin).railwayProxy, true);
+  const { tenantId, clientId } = draft.mailSettings;
+  const req = { user: root, mailAdmin, params: {}, body: { test: 'certificate', certificateId: '/data/aminapp', tenantId, clientId } };
+  const checked = await controller.testProvider(req, response());
+  assert.equal(checked.status, 'success', checked.message);
+  assert.deepEqual(requests.at(-1), { orgId: 'A', certificateId: 'volume:aminapp', test: 'certificate' });
+  assert.equal(auth.mock.callCount(), 0);
+  req.body.test = 'connection';
+  assert.equal((await controller.testProvider(req, response())).status, 'success');
+  assert.equal(auth.mock.callCount(), 1);
+  assert.equal(requests.at(-1).test, 'connection');
+  draft.isActive = true;
+  draft.mailSettings.certificateId = '/data/aminapp';
+  const saved = await profiles.createProfile(draft, root);
+  assert.equal(saved.mailSettings.certificateId, 'volume:aminapp');
+  assert.ok(checked.message.includes(saved.mailSettings.certificate.thumbprint));
+  assert.equal(requests.at(-1).test, 'certificate');
+  assert.doesNotMatch(JSON.stringify(results), /PRIVATE KEY|privateKey|accessToken|never-return-this-token/);
+  assert.match((await graph.inspectCertificate('A', 'volume:../aminapp')).error, /Select a Microsoft/);
+  process.env.RAILWAY_GATEWAY_BASE_URL = base + '/outdated';
+  const outdated = await graph.inspectCertificate('A', 'volume:aminapp');
+  assert.match(outdated.error, /Railway Proxy.*HTTP 404.*folder was not checked.*Deploy the updated file gateway/);
+  process.env.RAILWAY_GATEWAY_BASE_URL = base;
+  // When no environment override is set, use the current App Defaults setting on every request.
+  delete process.env.UPLOAD_MODE;
+  let backend = 'railway_proxy';
+  t.mock.method(require('../MVC/services/settingService'), 'getValue', (section, key) =>
+    section === 'app' && key === 'uploadStorageBackend' ? backend : '');
+  assert.equal((await graph.inspectCertificate('A', 'volume:aminapp')).thumbprint, saved.mailSettings.certificate.thumbprint);
+  const count = requests.length;
+  backend = 'local';
+  process.env.MICROSOFT_MAIL_VOLUME_ROOT = mount;
+  assert.equal((await graph.inspectCertificate('A', 'volume:aminapp')).thumbprint, saved.mailSettings.certificate.thumbprint);
+  backend = 'azure_blob';
+  assert.match((await graph.inspectCertificate('A', 'volume:aminapp')).error, /azure_blob.*cannot check/);
+  assert.equal(requests.length, count);
+  process.env.UPLOAD_MODE = 'railway_proxy';
+  process.env.MICROSOFT_MAIL_VOLUME_ROOT = '/data';
+  fs.unlinkSync(files.privateKeyPath);
+  await assert.rejects(profiles.createProfile(draft, root), /aminapp.key.*not found/);
+});
 
 test('both built-in admins follow the sidebar organization and ignore URL overrides', async t => {
   setup(t);
@@ -100,6 +301,37 @@ test('delegation cannot change credentials, permissions, activation, domains or 
   assert.equal(updated.configurationHistory.length, 2);
   assert.equal(await profiles.getProfileById('P', { ...root, activeOrgId: 'B' }), null);
   await assert.rejects(profiles.deleteProfile('P', local), /SuperAdmins/);
+});
+
+test('activating a default reports every conflicting category and can keep existing assignments on retry', async t => {
+  const draft = setup(t);
+  const saved = await profiles.createProfile(draft, root);
+  graph.inspectCertificate.mock.mockImplementation(() => ({ thumbprint: 'test', expiresAt: '2030-01-01' }));
+  const current = { id: 'old', orgId: 'A', label: 'Existing provider', isDefault: true, isActive: true,
+    mailSettings: { routes: { reset: 'default', accounts: office } } };
+  const unrelated = { orgId: 'B', label: 'Other school', isActive: true, mailSettings: { routes: { reports: 'default' } } };
+  repo.list.mock.mockImplementation(async () => [current, unrelated, { ...unrelated, orgId: 'A', isActive: false },
+    { ...unrelated, orgId: 'A', id: saved.id }]);
+  t.mock.method(data, 'getDataById', async () => saved);
+  const update = t.mock.method(data, 'updateData', async (_, id, row) => row);
+  const req = { headers: { 'x-ajax-request': 'true' }, user: root, params: { id: saved.id },
+    body: { ...draft, isActive: true, isDefault: true, mailSettings: { ...draft.mailSettings,
+      routes: { reset: accounts, accounts: 'default', reports: office } } } };
+  const res = response();
+  const conflict = await controller.editProvider(req, res);
+  assert.equal(res.code, 409);
+  assert.match(conflict.message, /Existing provider.*Password resets.*Account verification/);
+  assert.doesNotMatch(conflict.message, /Other school/);
+  assert.deepEqual(conflict.conflictingRoutes, ['reset', 'accounts']);
+  assert.equal(update.mock.callCount(), 0);
+  for (const key of conflict.conflictingRoutes) req.body.mailSettings.routes[key] = '';
+  assert.equal((await controller.editProvider(req, response())).status, 'success');
+  assert.equal(update.mock.callCount(), 1);
+  const updated = update.mock.calls[0].arguments[2];
+  assert.equal(updated.isDefault, true);
+  assert.equal(updated.isActive, true);
+  assert.deepEqual(updated.mailSettings.routes, { reports: office });
+  assert.deepEqual(current.mailSettings.routes, { reset: 'default', accounts: office });
 });
 
 test('delivery uses category, default and explicit shared profile rules and rejects inactive senders', async t => {
@@ -205,6 +437,7 @@ test('provider tabs follow permissions and keep category rows inside a single fo
       activeOrgContext: { activeOrgLabel: 'School' }, actionStateId: 'test'
     });
     assert.equal((html.match(/<form /g) || []).length, 1);
+    assert.doesNotMatch(html, /id="mailStatus"/);
     assert.equal((html.match(/data-route=/g) || []).length, Object.keys(admin.categories).length);
     assert.equal(html.includes('id="provider-history-tab"'), privileged);
     assert.equal(html.includes('id="provider-access-tab"'), privileged);

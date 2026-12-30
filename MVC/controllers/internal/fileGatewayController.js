@@ -647,6 +647,21 @@ exports.downloadOrgBackup = async (req, res) => {
   }
 };
 
+exports.validateMicrosoftMail = async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const { orgId, certificateId, test, tenantId, clientId } = req.body || {};
+  if (typeof orgId !== 'string' || !orgId.trim() || orgId.length > 120 || !['certificate', 'connection'].includes(test)) {
+    return res.status(400).json({ status: 'error', message: 'Invalid Microsoft mail validation request.' });
+  }
+  try {
+    const application = test === 'connection' ? { tenantId, clientId } : null;
+    const certificate = await require('../../services/microsoftMailService').validateOnServer(orgId, certificateId, application);
+    return res.json({ status: 'success', test, certificate });
+  } catch (error) {
+    return res.status(400).json({ status: 'error', message: error.message });
+  }
+};
+
 exports.restoreOrgBackup = async (req, res) => {
   try {
     const orgId = orgFileBackupService.normalizeOrgId(req.body?.orgId || '');

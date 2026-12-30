@@ -5,23 +5,60 @@ const path = require('node:path');
 const { X509Certificate, createPrivateKey, randomUUID } = require('node:crypto');
 const { ConfidentialClientApplication } = require('@azure/msal-node');
 const { idsEqual } = require('../utils/idAdapter');
+const uploadStorage = require('./uploadStoragePolicyService');
 
 const GRAPH = 'microsoft365';
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 const mailbox = /^[a-z0-9._%+'-]+@[a-z0-9.-]+\.[a-z]{2,}$/i;
 const clients = new Map();
+const volumePrefix = 'volume:';
+const volumeName = /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,252}$/;
+const volumeRoot = () => process.env.MICROSOFT_MAIL_VOLUME_ROOT || '/data';
+const serverDefault = { certificatePath: '/etc/aminapp/aminapp.crt', privateKeyPath: '/etc/aminapp/aminapp.key' };
+const isAlias = id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(id);
+const isVolumeFolder = name => name.length <= 512 && name.split('/').every(part => volumeName.test(part));
+const isCertificateId = id => isAlias(id) || (typeof id === 'string' && id.startsWith(volumePrefix) && isVolumeFolder(id.slice(volumePrefix.length)));
 
-// The portal selects an alias. Only server configuration can supply file paths.
-function certificateLocations(orgId) {
+function relativeFolder(directory) {
+  const name = path.relative(volumeRoot(), directory).split(path.sep).join('/');
+  return isVolumeFolder(name) ? name : '';
+}
+
+function volumeFolder(file) {
+  if (typeof file !== 'string' || !path.isAbsolute(file)) return '';
+  return relativeFolder(path.dirname(file));
+}
+
+function volumeFiles(name) {
+  const directory = path.join(volumeRoot(), name);
+  return { directory, certificatePath: path.join(directory, 'aminapp.crt'), privateKeyPath: path.join(directory, 'aminapp.key') };
+}
+
+// Discover only immediate certificate folders when rendering the picker. Workers
+// resolve a saved folder directly without scanning the volume for each message.
+function volumeNames() {
+  try {
+    return fs.readdirSync(volumeRoot(), { withFileTypes: true })
+      .filter(entry => entry.isDirectory() && volumeName.test(entry.name))
+      .map(entry => entry.name)
+      .filter(name => {
+        const files = volumeFiles(name);
+        return fs.existsSync(files.certificatePath) || fs.existsSync(files.privateKeyPath);
+      }).sort();
+  } catch { return []; }
+}
+
+// Resolve only approved aliases and volume-relative folders. The server owns both filenames.
+function certificateLocations(orgId, requestedId, discover = true) {
   let aliases;
-  try { aliases = JSON.parse(process.env.MICROSOFT_MAIL_CERTIFICATES || '[]'); }
-  catch { throw new Error('Invalid Microsoft mail certificate configuration.'); }
-  const locations = new Map([['default', {
-    certificatePath: '/etc/aminapp/aminapp.crt', privateKeyPath: '/etc/aminapp/aminapp.key'
-  }]]);
+  try {
+    aliases = JSON.parse(process.env.MICROSOFT_MAIL_CERTIFICATES || '[]');
+    if (!Array.isArray(aliases) || !aliases.every(row => row && typeof row === 'object')) throw new Error();
+  } catch { throw new Error('Invalid Microsoft mail certificate configuration.'); }
+  const locations = new Map([['default', serverDefault]]);
   for (const entry of aliases) {
     if (entry.orgId && !idsEqual(entry.orgId, orgId)) continue;
-    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(entry.id) || entry.id === 'legacy') throw new Error('Invalid certificate alias.');
+    if (!isAlias(entry.id) || entry.id === 'legacy') throw new Error('Invalid certificate alias.');
     locations.set(entry.id, { certificatePath: entry.certificatePath, privateKeyPath: entry.privateKeyPath });
   }
   if (process.env.MICROSOFT_MAIL_CONNECTIONS) {
@@ -30,17 +67,105 @@ function certificateLocations(orgId) {
       locations.set('legacy', { certificatePath, privateKeyPath });
     } catch { /* No legacy connection for this organization. */ }
   }
+  if (requestedId && !requestedId.startsWith(volumePrefix)) return locations;
+  // A configured directory must never reappear as an unrestricted folder
+  // when its alias or legacy connection belongs to another organization.
+  let connections;
+  try {
+    connections = JSON.parse(process.env.MICROSOFT_MAIL_CONNECTIONS || '[]');
+    if (!Array.isArray(connections)) return locations;
+  } catch { return locations; }
+  const reserved = new Set([...aliases, ...connections].flatMap(row =>
+    [volumeFolder(row?.certificatePath).toLowerCase(), volumeFolder(row?.privateKeyPath).toLowerCase()]));
+  const names = requestedId ? [requestedId.slice(volumePrefix.length)] : (discover ? volumeNames() : []);
+  for (const name of names) {
+    if (!isVolumeFolder(name) || reserved.has(name.toLowerCase())) continue;
+    locations.set(volumePrefix + name, volumeFiles(name));
+  }
   return locations;
 }
 
 function certificateOptions(orgId) {
-  return Array.from(certificateLocations(orgId).keys(), id => ({ id }));
+  const remote = uploadStorage.isRemoteUploadBackend();
+  return Array.from(certificateLocations(orgId, null, !remote), ([id, files]) => {
+    if (files === serverDefault) return { id, folder: '/etc/aminapp', installed: remote ? undefined : fs.existsSync(files.certificatePath) };
+    const name = volumeFolder(files.certificatePath);
+    if (name && name === volumeFolder(files.privateKeyPath)) {
+      return { id, folder: path.posix.join(volumeRoot().replaceAll('\\', '/'), name), volume: true };
+    }
+    return { id };
+  });
 }
 
-function inspectCertificate(orgId, id) {
+function certificateInput(id) {
+  if (!isCertificateId(id) || !id.startsWith(volumePrefix)) return id;
+  return path.posix.join(volumeRoot().replaceAll('\\', '/'), id.slice(volumePrefix.length));
+}
+
+// A typed path need not be listed. Store the same portable reference as a
+// suggested folder, so workers can mount the volume at a different root.
+function certificateIdForInput(orgId, input) {
+  const value = typeof input === 'string' ? input.trim() : '';
+  if (isCertificateId(value)) return value;
+  const invalid = () => new Error('Enter a certificate folder under ' + volumeRoot() + ' or choose a server alias.');
+  if (!path.isAbsolute(value) || value.split(/[\\/]/).some(part => part === '..' || part === '.')) throw invalid();
+  const name = relativeFolder(value);
+  const id = volumePrefix + name;
+  const locations = certificateLocations(orgId, id);
+  if (name && locations.has(id)) return id;
+
+  // A folder reserved by server configuration can only select an alias that
+  // this organization is already allowed to use.
+  const matches = [...locations].filter(([, files]) => {
+    if (!name && files !== serverDefault) return false;
+    return [files.certificatePath, files.privateKeyPath].every(file =>
+      typeof file === 'string' && path.isAbsolute(file) && path.relative(value, path.dirname(file)) === '');
+  });
+  if (matches.length === 1) return matches[0][0];
+  if (matches.length > 1) throw new Error('Several certificate aliases use this folder. Enter the alias for this provider.');
+  if (!name) throw invalid();
+  throw new Error('This certificate folder is unavailable. Choose an alias approved for this organization.');
+}
+
+function certificateLocation(orgId, id) {
+  if (!isCertificateId(id)) throw new Error('Select a Microsoft mail certificate folder or server alias.');
+  const locations = certificateLocations(orgId, id);
+  // An alias can be defined only on the volume host. Apply its organization
+  // restrictions there for both validation and later delivery.
+  if (id.startsWith(volumePrefix) && !locations.has(id)) {
+    id = certificateIdForInput(orgId, certificateInput(id));
+  }
+  const files = locations.get(id);
+  if (!files) throw new Error('Microsoft mail certificate location unavailable. Select a folder or server alias.');
+  return files;
+}
+
+// Always execute here, even when the gateway itself has railway_proxy enabled.
+// The gateway resolves its own organization aliases and never returns the key or token.
+async function validateOnServer(orgId, id, application) {
+  const pair = certificate(certificateLocation(orgId, id));
+  if (application) {
+    const { tenantId, clientId } = application;
+    if (typeof tenantId !== 'string' || typeof clientId !== 'string' || !uuid.test(tenantId) || !uuid.test(clientId)) {
+      throw new Error('Invalid Microsoft application IDs.');
+    }
+    await requestToken(orgId, application, pair, true);
+  }
+  const { days, expiresAt, thumbprint } = pair;
+  return { days, expiresAt, thumbprint, warningDays: [7, 14, 30, 60].find(n => days <= n) || 0 };
+}
+
+async function inspectCertificate(orgId, id, application) {
   try {
-    const { days, expiresAt, thumbprint } = certificate(certificateLocations(orgId).get(id));
-    return { days, expiresAt, thumbprint, warningDays: [7, 14, 30, 60].find(n => days <= n) || 0 };
+    const backend = uploadStorage.getStorageBackend();
+    if (backend === uploadStorage.STORAGE_BACKEND_RAILWAY_GATEWAY) {
+      uploadStorage.assertRailwayGatewayReady();
+      return await require('./fileGatewayClientService').gatewayValidateMicrosoftMail({ orgId, certificateId: id, application });
+    }
+    if (backend !== uploadStorage.STORAGE_BACKEND_LOCAL && id?.startsWith(volumePrefix)) {
+      throw new Error('The active upload backend (' + backend + ') cannot check a server volume path. Use a configured server alias.');
+    }
+    return await validateOnServer(orgId, id, application);
   } catch (error) { return { error: error.message }; }
 }
 
@@ -48,8 +173,7 @@ function connection(orgId, settings) {
   if (settings) {
     const { tenantId, clientId, staffDomain, certificateId } = settings;
     if (!uuid.test(tenantId) || !uuid.test(clientId)) throw new Error('Invalid Microsoft application IDs.');
-    const location = certificateLocations(orgId).get(certificateId);
-    if (!location) throw new Error('Microsoft mail certificate alias unavailable.');
+    const location = certificateLocation(orgId, certificateId);
     return { tenantId, clientId, staffDomain, ...location, allowPersonal: Boolean(staffDomain),
       serviceMailboxes: settings.mailboxes.filter(row => row.active && mailbox.test(row.email)).map(row => row.email) };
   }
@@ -72,25 +196,53 @@ function connection(orgId, settings) {
   };
 }
 
-function certificate(config) {
-  let cert, key;
-  try {
-    const project = fs.realpathSync(path.resolve(__dirname, '../..'));
-    const externalPath = file => {
-      if (!path.isAbsolute(file)) throw new Error();
-      const real = fs.realpathSync(file);
-      const relative = path.relative(project, real);
-      if (!relative.startsWith('..' + path.sep) && !path.isAbsolute(relative)) throw new Error();
-      return real;
-    };
-    const keyFile = externalPath(config.privateKeyPath);
-    if (process.platform !== 'win32' && (fs.statSync(keyFile).mode & 0o077)) throw new Error();
-    cert = new X509Certificate(fs.readFileSync(externalPath(config.certificatePath)));
-    key = createPrivateKey(fs.readFileSync(keyFile));
-    if (!cert.checkPrivateKey(key) || key.asymmetricKeyType !== 'rsa' || key.asymmetricKeyDetails.modulusLength < 2048) throw new Error();
-  } catch {
-    throw new Error('Check the Microsoft mail certificate, matching RSA key and private file permissions.');
+function readCertificateFile(config, privateKey) {
+  const file = privateKey ? config.privateKeyPath : config.certificatePath;
+  const label = privateKey ? 'private key' : 'certificate';
+  const description = config.directory || config === serverDefault
+    ? label + ' (' + path.basename(file) + ')' : label;
+  if (typeof file !== 'string' || !path.isAbsolute(file)) {
+    throw new Error('Configure an absolute path for the Microsoft mail ' + label + '.');
   }
+  let real, stat;
+  try {
+    real = fs.realpathSync(file);
+    stat = fs.statSync(real);
+  } catch (error) {
+    if (error.code === 'ENOENT') throw new Error('Microsoft mail ' + description + ' not found. Check the selected folder and volume mount.');
+    throw new Error('Cannot access the Microsoft mail ' + description + '. Check server permissions.');
+  }
+  if (!stat.isFile()) throw new Error('The selected Microsoft mail ' + description + ' must be a regular file.');
+  if (config.directory) {
+    const { getConfiguredUploadRoot, isInsideUploadRoot, DEFAULT_UPLOAD_ROOT } = require('../utils/uploadPathUtils');
+    const uploads = getConfiguredUploadRoot() || DEFAULT_UPLOAD_ROOT;
+    if (real !== path.resolve(file) || isInsideUploadRoot(real, uploads)) {
+      throw new Error('Use a private certificate folder outside uploads, without symbolic links.');
+    }
+  }
+  const relative = path.relative(fs.realpathSync(path.resolve(__dirname, '../..')), real);
+  if (!relative.startsWith('..' + path.sep) && !path.isAbsolute(relative)) {
+    throw new Error('Keep the Microsoft mail certificate and key outside the application directory.');
+  }
+  if (privateKey && process.platform !== 'win32' && (stat.mode & 0o077)) {
+    throw new Error('Restrict the Microsoft mail private key to the service account (mode 600 or 400).');
+  }
+  try { return fs.readFileSync(real); }
+  catch { throw new Error('Cannot read the Microsoft mail ' + description + '. Check server permissions.'); }
+}
+
+function certificate(config) {
+  const certFile = readCertificateFile(config, false);
+  const keyFile = readCertificateFile(config, true);
+  let cert, key;
+  try { cert = new X509Certificate(certFile); }
+  catch { throw new Error('Invalid Microsoft mail certificate. Use an X.509 certificate.'); }
+  try { key = createPrivateKey(keyFile); }
+  catch { throw new Error('Invalid Microsoft mail private key. Check the PEM file.'); }
+  if (key.asymmetricKeyType !== 'rsa' || key.asymmetricKeyDetails.modulusLength < 2048) {
+    throw new Error('Use an RSA private key of at least 2048 bits for the Microsoft mail certificate.');
+  }
+  if (!cert.checkPrivateKey(key)) throw new Error('The Microsoft mail certificate and private key do not match.');
   const days = Math.ceil((Date.parse(cert.validTo) - Date.now()) / 86400000);
   if (days <= 0 || Date.parse(cert.validFrom) > Date.now()) throw new Error('Microsoft mail certificate is expired or not yet valid.');
   return { key, thumbprint: cert.fingerprint256.replaceAll(':', ''), expiresAt: new Date(cert.validTo).toISOString(), days };
@@ -101,6 +253,7 @@ function describe(orgId) {
   try {
     const { certificatePath, privateKeyPath, ...publicInfo } = connection(orgId);
     Object.assign(info, publicInfo);
+    if (uploadStorage.isRailwayGatewayBackend()) return info;
     const { days, expiresAt, thumbprint } = certificate({ certificatePath, privateKeyPath });
     Object.assign(info, { days, expiresAt, thumbprint, warningDays: [7, 14, 30, 60].find(n => days <= n) || 0 });
   } catch (error) { info.error = error.message; }
@@ -114,7 +267,7 @@ async function checkCertificates(logger = console) {
   const warn = message => (logger?.warn || console.warn).call(logger || console, message);
   try {
     for (const { orgId } of JSON.parse(process.env.MICROSOFT_MAIL_CONNECTIONS || '[]')) {
-      const info = describe(orgId);
+      const info = await inspectCertificate(orgId, 'legacy');
       if (info.error) warn('Microsoft mail for ' + orgId + ' is unavailable. ' + info.error);
       else if (info.warningDays) warn('Microsoft mail certificate for ' + orgId + ' expires on ' + info.expiresAt + '. Renew within ' + info.days + ' days.');
     }
@@ -127,7 +280,7 @@ async function checkCertificates(logger = console) {
     });
     for (const row of rows) {
       if (!row.mailSettings?.expiryWarnings || row.provider !== GRAPH) continue;
-      const info = inspectCertificate(row.orgId, row.mailSettings.certificateId);
+      const info = await inspectCertificate(row.orgId, row.mailSettings.certificateId);
       if (info.error || info.warningDays) warn('Microsoft mail profile ' + row.id + ' - ' +
         (info.error || 'Renew the certificate before ' + info.expiresAt));
     }
@@ -151,9 +304,12 @@ async function acquireToken(credentials, forceRefresh = false) {
   const config = connection(credentials.connectionOrgId || credentials.orgId, credentials.mailSettings);
   if (config.tenantId !== credentials.tenantId || config.clientId !== credentials.clientId ||
       (!forceRefresh && !config.serviceMailboxes.includes(credentials.fromEmail))) throw new Error('Microsoft mail configuration changed. Reload the profile.');
-  const { key, thumbprint } = certificate(config);
+  return requestToken(credentials.orgId, config, certificate(config), forceRefresh);
+}
+
+async function requestToken(orgId, config, { key, thumbprint }, forceRefresh) {
   const cacheKey = [config.tenantId, config.clientId, thumbprint].join('/');
-  let cached = clients.get(credentials.orgId);
+  let cached = clients.get(orgId);
   try {
     if (cached?.cacheKey !== cacheKey) {
       const client = new ConfidentialClientApplication({ auth: {
@@ -162,7 +318,7 @@ async function acquireToken(credentials, forceRefresh = false) {
         clientCertificate: { thumbprintSha256: thumbprint, privateKey: key.export({ type: 'pkcs8', format: 'pem' }) }
       } });
       cached = { cacheKey, client };
-      clients.set(credentials.orgId, cached);
+      clients.set(orgId, cached);
     }
     const result = await cached.client.acquireTokenByClientCredential({
       scopes: ['https://graph.microsoft.com/.default'], skipCache: forceRefresh
@@ -224,6 +380,17 @@ async function send({ credentials, personal, to, subject, text, html, replyTo, m
   return { ok: true, status: 'accepted', requestId: audit.meta.requestId };
 }
 
-module.exports = { GRAPH, certificateOptions, inspectCertificate, describe, checkCertificates, resolveProfile, send, testConnection: async credentials => {
+async function testConnection(credentials) {
+  if (uploadStorage.isRemoteUploadBackend()) {
+    const info = await inspectCertificate(credentials.connectionOrgId || credentials.orgId,
+      credentials.mailSettings?.certificateId || 'legacy', { tenantId: credentials.tenantId, clientId: credentials.clientId });
+    if (info.error) throw new Error(info.error);
+    return;
+  }
   await acquireToken(credentials, true);
-} };
+}
+
+module.exports = {
+  GRAPH, volumeRoot, certificateInput, certificateIdForInput, certificateOptions,
+  inspectCertificate, validateOnServer, describe, checkCertificates, resolveProfile, send, testConnection
+};
