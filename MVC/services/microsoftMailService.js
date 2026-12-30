@@ -143,11 +143,15 @@ function certificateLocation(orgId, id) {
 // Always execute here, even when the gateway itself has railway_proxy enabled.
 // The gateway resolves its own organization aliases and never returns the key or token.
 async function validateOnServer(orgId, id, application) {
+  const files = certificateLocation(orgId, id);
   debugMailValidateLog('microsoftMailService.js:validateOnServer:start', 'validateOnServer start', {
     certificateId: String(id || '').slice(0, 80),
-    hasApplication: Boolean(application)
+    hasApplication: Boolean(application),
+    volumeRoot: volumeRoot().replaceAll('\\', '/'),
+    certificatePath: files.certificatePath.replaceAll('\\', '/'),
+    privateKeyPath: files.privateKeyPath.replaceAll('\\', '/')
   });
-  const pair = certificate(certificateLocation(orgId, id));
+  const pair = certificate(files);
   if (application) {
     const { tenantId, clientId } = application;
     if (typeof tenantId !== 'string' || typeof clientId !== 'string' || !uuid.test(tenantId) || !uuid.test(clientId)) {
@@ -235,25 +239,72 @@ function readCertificateFile(config, privateKey) {
   catch { throw new Error('Cannot read the Microsoft mail ' + description + '. Check server permissions.'); }
 }
 
-// Volume files may be PEM, DER, or headerless Base64. Normalize before Node parses them.
-function decodeMailFile(bytes, label) {
-  const raw = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
-  if (raw.length && raw[0] === 0x30) return raw;
+function trimLeadingMailFileBytes(raw) {
+  let offset = 0;
+  while (offset < raw.length && [0x00, 0x09, 0x0a, 0x0d, 0x20].includes(raw[offset])) offset += 1;
+  return offset > 0 ? raw.slice(offset) : raw;
+}
+
+function looksUtf16LeNoBom(raw) {
+  if (raw.length < 8 || raw.length % 2 !== 0) return false;
+  let pairs = 0;
+  const sample = Math.min(raw.length, 64);
+  for (let i = 0; i + 1 < sample; i += 2) {
+    if (raw[i + 1] === 0 && raw[i] >= 0x09 && raw[i] <= 0x7e) pairs += 1;
+  }
+  return pairs >= 4;
+}
+
+function bufferToMailText(raw) {
+  if (raw.length >= 2 && raw[0] === 0xFF && raw[1] === 0xFE) {
+    return raw.slice(2).toString('utf16le');
+  }
+  if (raw.length >= 2 && raw[0] === 0xFE && raw[1] === 0xFF) {
+    return raw.slice(2).toString('utf16be');
+  }
+  if (looksUtf16LeNoBom(raw)) return raw.toString('utf16le');
   let text = raw.toString('utf8');
   if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
-  text = text.trim().replace(/\r\n/g, '\n');
+  return text;
+}
+
+function extractPemBlock(text = '') {
+  const match = String(text).match(/-----BEGIN [A-Z0-9 ]+-----[\s\S]*?-----END [A-Z0-9 ]+-----/);
+  return match ? match[0] : '';
+}
+
+// Volume files may be PEM, DER, UTF-16 PEM, or headerless Base64. Normalize before Node parses them.
+function decodeMailFile(bytes, label) {
+  let raw = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
+  raw = trimLeadingMailFileBytes(raw);
+  if (raw.length && raw[0] === 0x30) return raw;
+  let text = bufferToMailText(raw);
+  text = text.replace(/\0/g, '').trim().replace(/\r\n/g, '\n').replace(/\r/g, '\n');
   if (!text) throw new Error('The Microsoft mail ' + label + ' file is empty.');
+  const pemBlock = extractPemBlock(text);
+  if (pemBlock) return Buffer.from(pemBlock, 'utf8');
   if (text.includes('-----BEGIN ')) return Buffer.from(text, 'utf8');
-  const encoded = text.replace(/\s+/g, '');
-  if (/^[A-Za-z0-9+/]+=*$/.test(encoded)) {
-    const decoded = Buffer.from(encoded, 'base64');
+  const encoded = text.replace(/[^A-Za-z0-9+/=]/g, '');
+  if (encoded.length >= 16 && /^[A-Za-z0-9+/]+=*$/.test(encoded)) {
+    const decoded = trimLeadingMailFileBytes(Buffer.from(encoded, 'base64'));
     if (!decoded.length) throw new Error('The Microsoft mail ' + label + ' file is empty.');
     if (decoded[0] === 0x30) return decoded;
-    const inner = decoded.toString('utf8').trim();
+    const inner = bufferToMailText(decoded).replace(/\0/g, '').trim();
+    const innerPem = extractPemBlock(inner);
+    if (innerPem) return Buffer.from(innerPem, 'utf8');
     if (inner.includes('-----BEGIN ')) return Buffer.from(inner, 'utf8');
     return decoded;
   }
-  throw new Error('Unrecognized Microsoft mail ' + label + ' file. Check that the complete PEM, DER or Base64 file was uploaded.');
+  const leadingHex = raw.slice(0, 16).toString('hex');
+  debugMailValidateLog('microsoftMailService.js:decodeMailFile:fail', 'decodeMailFile unrecognized', {
+    label,
+    byteLength: raw.length,
+    leadingHex,
+    hasUtf8Begin: text.includes('-----BEGIN '),
+    encodedLength: encoded.length,
+    utf16LeNoBom: looksUtf16LeNoBom(raw)
+  }, 'mail-cert-decode');
+  throw new Error('Unrecognized Microsoft mail ' + label + ' file (' + raw.length + ' bytes, leading ' + leadingHex + '). Check that the complete PEM, DER or Base64 file was uploaded.');
 }
 
 function parseMailKey(bytes) {
@@ -268,19 +319,23 @@ function parseMailKey(bytes) {
 }
 
 function debugMailValidateLog(location, message, data = {}, hypothesisId = 'mail-cert') {
+  const payload = {
+    sessionId: 'b1f297',
+    location,
+    message,
+    data,
+    timestamp: Date.now(),
+    hypothesisId,
+    runId: 'mail-cert-verify'
+  };
   // #region agent log
+  try {
+    console.error('[debug-b1f297]', JSON.stringify(payload));
+  } catch { /* ignore */ }
   fetch('http://127.0.0.1:7806/ingest/c7fa1798-3774-4efe-9724-2848436aa81e', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Debug-Session-Id': 'b1f297' },
-    body: JSON.stringify({
-      sessionId: 'b1f297',
-      location,
-      message,
-      data,
-      timestamp: Date.now(),
-      hypothesisId,
-      runId: 'mail-cert-verify'
-    })
+    body: JSON.stringify(payload)
   }).catch(() => {});
   // #endregion
 }

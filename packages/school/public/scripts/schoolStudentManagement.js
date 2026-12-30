@@ -1440,12 +1440,11 @@
     analysis: null
   };
 
-  function hubStudentsFinalStatementBandBadgeClass(band) {
-    const key = String(band || '').trim().toLowerCase();
-    if (key === 'morning') return 'fs-band-badge-morning';
-    if (key === 'afternoon') return 'fs-band-badge-afternoon';
-    if (key === 'evening') return 'fs-band-badge-evening';
-    return 'fs-band-badge-unknown';
+  function hubStudentsFinalStatementBandLabel(key, label) {
+    const meta = HUB_FS_BAND_ORDER.find(item => item.key === String(key || '').trim().toLowerCase());
+    return '<span class="fs-band ' + hubStudentsFinalStatementBandColClass(key) + '">'
+      + '<i class="bi bi-' + (meta?.icon || 'clock') + '" aria-hidden="true"></i>'
+      + escapeHtml(label) + '</span>';
   }
 
   function hubStudentsFormatFinalStatementLabel(value) {
@@ -1485,22 +1484,15 @@
     const selectedCount = hubStudentsFinalStatementState.selectedIds.size;
     const totalBadge = document.getElementById('hubStudentsFinalStatementEnrollmentTotal');
     if (totalBadge) {
-      totalBadge.textContent = total ? `${String(total)} listed` : 'None';
+      totalBadge.textContent = String(total);
     }
     const bar = document.getElementById('hubStudentsFinalStatementSelectionBar');
     const text = document.getElementById('hubStudentsFinalStatementSelectionText');
     if (bar && text) {
       const active = selectedCount > 0;
       bar.classList.toggle('fs-selection-bar--active', active);
-      if (!total) {
-        text.textContent = 'No eligible enrollments for this student.';
-      } else if (!selectedCount) {
-        text.textContent = 'Select the class enrollments to include on the final statement.';
-      } else if (selectedCount === 1) {
-        text.innerHTML = '<strong>1</strong> enrollment selected for analysis.';
-      } else {
-        text.innerHTML = '<strong>' + String(selectedCount) + '</strong> enrollments selected for analysis.';
-      }
+      bar.hidden = !total || hubStudentsFinalStatementState.step === 'analyze';
+      text.textContent = selectedCount + ' of ' + total + ' selected';
     }
     const selectAll = document.getElementById('hubStudentsFinalStatementSelectAll');
     if (selectAll) {
@@ -1517,19 +1509,28 @@
     const isAnalyze = hubStudentsFinalStatementState.step === 'analyze';
     const selectPane = document.getElementById('hubStudentsFinalStatementStepSelect');
     const analyzePane = document.getElementById('hubStudentsFinalStatementStepAnalyze');
+    if (selectPane && selectPane.hidden !== isAnalyze) {
+      selectPane.closest('.modal-body').scrollTop = 0;
+    }
     if (selectPane) selectPane.hidden = isAnalyze;
     if (analyzePane) analyzePane.hidden = !isAnalyze;
     const pillSelect = document.getElementById('hubStudentsFinalStatementStepPillSelect');
     const pillAnalyze = document.getElementById('hubStudentsFinalStatementStepPillAnalyze');
-    if (pillSelect) pillSelect.classList.toggle('fs-step-pill--active', !isAnalyze);
-    if (pillAnalyze) pillAnalyze.classList.toggle('fs-step-pill--active', isAnalyze);
+    const active = isAnalyze ? pillAnalyze : pillSelect;
+    const inactive = isAnalyze ? pillSelect : pillAnalyze;
+    active?.setAttribute('aria-current', 'step');
+    inactive?.removeAttribute('aria-current');
+    if (pillSelect) {
+      pillSelect.classList.toggle('fs-complete', isAnalyze);
+      pillSelect.querySelector('span').innerHTML = isAnalyze ? '<i class="bi bi-check-lg"></i>' : '1';
+    }
     const backBtn = document.getElementById('hubStudentsFinalStatementBackBtn');
     const nextBtn = document.getElementById('hubStudentsFinalStatementNextBtn');
     const genBtn = document.getElementById('hubStudentsFinalStatementGenerateBtn');
     if (backBtn) backBtn.hidden = !isAnalyze;
     if (nextBtn) {
       nextBtn.hidden = isAnalyze;
-      nextBtn.disabled = hubStudentsFinalStatementState.selectedIds.size === 0;
+      nextBtn.disabled = !hubStudentsValidateFinalStatementSelection();
     }
     if (genBtn) {
       genBtn.hidden = !isAnalyze;
@@ -1564,27 +1565,27 @@
         '<div class="small">Approve programs under School Settings → Final Statement, then return here.</div>',
         '</td></tr>'
       ].join('');
-      hubStudentsValidateFinalStatementSelection();
       hubStudentsSyncFinalStatementStepUi();
       return;
     }
     body.innerHTML = rows.map(function (row) {
       const id = String(row.enrollmentPeriodId || row.id || '').trim();
       const checked = hubStudentsFinalStatementState.selectedIds.has(id);
-      const dates = [row.startDate, row.endDate].filter(Boolean).join(' – ') || '—';
+      const dates = [row.startDate, row.endDate].filter(Boolean).map(hubStudentsFormatFinalStatementDisplayDate).join(' – ') || '—';
+      const title = row.classTitle || '—';
       return [
         '<tr class="hub-fs-enrollment-row', checked ? ' is-selected' : '', '" data-enrollment-id="', escapeHtml(id), '">',
-        '<td><input type="checkbox" class="form-check-input hub-fs-enrollment-check" data-enrollment-id="', escapeHtml(id), '"', checked ? ' checked' : '', '></td>',
-        '<td><div class="fs-class-title">', escapeHtml(row.classTitle || '—'), '</div></td>',
-        '<td class="text-nowrap small text-secondary">', escapeHtml(dates), '</td>',
-        '<td><span class="badge fs-status-badge ', hubStudentsFinalStatementEnrollmentStatusBadgeClass(row.status), '">',
+        '<td><input type="checkbox" class="form-check-input hub-fs-enrollment-check" aria-label="',
+        escapeHtml('Select ' + title + ', ' + dates), '" data-enrollment-id="', escapeHtml(id), '"', checked ? ' checked' : '', '></td>',
+        '<td><div class="fs-class-title">', escapeHtml(title), '</div>',
+        row.programLabel ? '<div class="fs-class-program">' + escapeHtml(row.programLabel) + '</div>' : '', '</td>',
+        '<td class="fs-dates">', escapeHtml(dates), '</td>',
+        '<td><span class="fs-status-badge ', hubStudentsFinalStatementEnrollmentStatusBadgeClass(row.status), '">',
         escapeHtml(hubStudentsFormatFinalStatementLabel(row.status)), '</span></td>',
-        '<td><span class="badge fs-band-badge ', hubStudentsFinalStatementBandBadgeClass(row.timeBand), '">',
-        escapeHtml(hubStudentsFormatFinalStatementLabel(row.timeBandLabel || row.timeBand)), '</span></td>',
+        '<td>', hubStudentsFinalStatementBandLabel(row.timeBand, hubStudentsFormatFinalStatementLabel(row.timeBandLabel || row.timeBand)), '</td>',
         '</tr>'
       ].join('');
     }).join('');
-    hubStudentsValidateFinalStatementSelection();
     hubStudentsSyncFinalStatementStepUi();
   }
 
@@ -1599,9 +1600,9 @@
   }
 
   const HUB_FS_BAND_ORDER = [
-    { key: 'morning', label: 'Morning', short: 'AM' },
-    { key: 'afternoon', label: 'Afternoon', short: 'PM' },
-    { key: 'evening', label: 'Evening', short: 'EV' }
+    { key: 'morning', label: 'Morning', short: 'AM', icon: 'sunrise' },
+    { key: 'afternoon', label: 'Afternoon', short: 'PM', icon: 'sun' },
+    { key: 'evening', label: 'Evening', short: 'EV', icon: 'moon-stars' }
   ];
 
   const HUB_FS_ATTENDANCE_GROUP_LABELS = {
@@ -1692,7 +1693,7 @@
   function hubStudentsRenderFinalStatementBandSummaryTable(bands) {
     const activeMetas = hubStudentsFinalStatementActiveBandMetas(bands);
     if (!activeMetas.length) {
-      return '<p class="small text-muted mb-0">No Morning, Afternoon, or Evening enrollments in this selection.</p>';
+      return '<p class="fs-empty-note">No morning, afternoon or evening enrollments in this selection.</p>';
     }
     const bodyRows = activeMetas.map(function (meta) {
       const band = hubStudentsFindFinalStatementBand(bands, meta.key);
@@ -1700,11 +1701,7 @@
       const start = hubStudentsFormatFinalStatementDisplayDate(band?.startDate);
       const end = hubStudentsFormatFinalStatementDisplayDate(band?.endDate);
       return [
-        '<tr class="fs-band-summary-row fs-band-summary-row--', escapeHtml(meta.key), '">',
-        '<td class="fs-band-summary-band">',
-        '<span class="fs-band-summary-band-label fw-bold fs-band-text-', escapeHtml(meta.key), '">',
-        escapeHtml(meta.label), '</span>',
-        '</td>',
+        '<tr><th scope="row">', hubStudentsFinalStatementBandLabel(meta.key, meta.label), '</th>',
         '<td class="text-center fw-semibold">', escapeHtml(enrollments), '</td>',
         '<td class="text-nowrap">', escapeHtml(start), '</td>',
         '<td class="text-nowrap">', escapeHtml(end), '</td>',
@@ -1712,9 +1709,8 @@
       ].join('');
     }).join('');
     return [
-      '<div class="fs-review-section-title mb-2">Program overview</div>',
-      '<div class="table-responsive mb-3">',
-      '<table class="table table-sm align-middle fs-band-summary-table mb-0">',
+      '<div class="fs-scroll" tabindex="0" role="region" aria-labelledby="fsOverviewTitle">',
+      '<table class="fs-band-summary-table" aria-labelledby="fsOverviewTitle">',
       '<thead><tr>',
       '<th>Band</th>',
       '<th class="text-center">Enrollments</th>',
@@ -1731,13 +1727,13 @@
     const activeMetas = hubStudentsFinalStatementActiveBandMetas(bands);
     const anchorDates = hubStudentsCollectFinalStatementAnchorDates(analysis, bands);
     if (!anchorDates.length) {
-      return '<p class="small text-muted mb-0">No semi-monthly mark dates in this selection. Check semi-monthly templates in School Settings.</p>';
+      return '<p class="fs-empty-note">No semi-monthly mark dates in this selection. Check semi-monthly templates in School Settings.</p>';
     }
     if (!activeMetas.length) {
-      return '';
+      return '<p class="fs-empty-note">No marks available for these time bands.</p>';
     }
     const headCols = activeMetas.map(function (meta) {
-      return '<th class="' + hubStudentsFinalStatementBandColClass(meta.key) + ' fw-bold">'
+      return '<th scope="col" class="' + hubStudentsFinalStatementBandColClass(meta.key) + '">'
         + escapeHtml(meta.label) + '</th>';
     }).join('');
     const bodyRows = anchorDates.map(function (anchor) {
@@ -1746,22 +1742,20 @@
         const display = band?.semiMonthlyPreview
           ? hubStudentsAverageMarkDisplayForBandAnchor(band.semiMonthlyPreview, anchor)
           : '—';
-        return '<td class="' + hubStudentsFinalStatementBandColClass(meta.key) + ' fs-band-mark-cell"><input type="text" class="form-control form-control-sm fs-mark-readonly" readonly tabindex="-1" aria-label="'
-          + escapeHtml(meta.label + ' average mark') + '" value="' + escapeHtml(display) + '"></td>';
+        return '<td class="fs-band-mark-cell' + (display === '—' ? ' fs-no-mark' : '') + '">' + escapeHtml(display) + '</td>';
       }).join('');
-      return '<tr><td class="text-nowrap fw-semibold">' + escapeHtml(hubStudentsFormatFinalStatementDisplayDate(anchor)) + '</td>' + cells + '</tr>';
+      return '<tr><th scope="row" class="fs-date">' + escapeHtml(hubStudentsFormatFinalStatementDisplayDate(anchor)) + '</th>' + cells + '</tr>';
     }).join('');
     return [
-      '<div class="fs-review-section-title mb-2 mt-3">Semi-monthly average marks</div>',
-      '<div class="table-responsive">',
-      '<table class="table table-sm align-middle fs-band-marks-combined-table fs-semi-monthly-grid mb-0">',
+      '<div class="fs-scroll" tabindex="0" role="region" aria-labelledby="fsMarksTitle">',
+      '<table class="fs-band-marks-combined-table fs-semi-monthly-grid" aria-labelledby="fsMarksTitle">',
       '<thead><tr>',
-      '<th>Report date</th>',
+      '<th scope="col" class="fs-date">Report date</th>',
       headCols,
       '</tr></thead>',
       '<tbody>', bodyRows, '</tbody>',
       '</table></div>',
-      '<p class="fs-semi-monthly-note mb-0">Session dates are grouped to the nearest semi-monthly date (15th or month end). Cells show the weighted average mark across templates for that band.</p>'
+      '<p class="fs-semi-monthly-note">Sessions are grouped by the nearest report date (the 15th or month end). Each mark is a weighted average across templates for that time band.</p>'
     ].join('');
   }
 
@@ -1774,10 +1768,10 @@
       return (preview?.activeBands || []).includes(meta.key);
     });
     if (!months.length) {
-      return '<p class="small text-muted mb-0">No attendance months in this date range.</p>';
+      return '<p class="fs-empty-note">No attendance months in this date range.</p>';
     }
     if (!metrics.length || !activeBandMetas.length) {
-      return '<p class="small text-muted mb-0">Attendance preview is not available for this selection.</p>';
+      return '<p class="fs-empty-note">Attendance preview is not available for this selection.</p>';
     }
 
     const metricsByGroup = new Map();
@@ -1812,10 +1806,10 @@
 
     const bandHeadCells = [];
     metrics.forEach(function () {
-      activeBandMetas.forEach(function (meta) {
+      activeBandMetas.forEach(function (meta, index) {
         bandHeadCells.push(
-          '<th class="fs-att-band-head ' + hubStudentsFinalStatementBandColClass(meta.key) + '">'
-          + escapeHtml(meta.short) + '</th>'
+          '<th scope="col" class="fs-att-band-head ' + (index === 0 ? 'fs-metric-start ' : '') + hubStudentsFinalStatementBandColClass(meta.key) + '">'
+          + '<abbr title="' + meta.label + '">' + meta.short + '</abbr></th>'
         );
       });
     });
@@ -1825,19 +1819,18 @@
       const monthLabel = String(monthRow?.monthLabel || monthKey).trim();
       const metricCells = metrics.map(function (metric) {
         const metricKey = String(metric?.key || '').trim();
-        return activeBandMetas.map(function (meta) {
+        return activeBandMetas.map(function (meta, index) {
           const value = hubStudentsAttendanceCountForBand(cells, monthKey, metricKey, meta.key);
-          return '<td class="fs-att-metric-cell text-center ' + hubStudentsFinalStatementBandColClass(meta.key) + '">'
+          return '<td class="fs-att-metric-cell' + (index === 0 ? ' fs-metric-start' : '') + (value === '0' ? ' fs-att-zero' : '') + '">'
             + escapeHtml(value) + '</td>';
         }).join('');
       }).join('');
-      return '<tr><td class="text-nowrap fw-semibold fs-att-month-col">' + escapeHtml(monthLabel) + '</td>' + metricCells + '</tr>';
+      return '<tr><th scope="row" class="fs-att-month-col">' + escapeHtml(monthLabel) + '</th>' + metricCells + '</tr>';
     }).join('');
 
     return [
-      '<div class="fs-review-section-title mb-2 mt-3">Attendance</div>',
-      '<div class="table-responsive fs-attendance-scroll">',
-      '<table class="table table-sm align-middle table-bordered fs-attendance-table mb-0">',
+      '<div class="fs-scroll" tabindex="0" role="region" aria-labelledby="fsAttendanceTitle">',
+      '<table class="fs-attendance-table" aria-labelledby="fsAttendanceTitle">',
       '<thead>',
       '<tr>', groupHeadCells.join(''), '</tr>',
       '<tr>', metricHeadCells.join(''), '</tr>',
@@ -1850,38 +1843,34 @@
 
   function hubStudentsRenderFinalStatementAnalysis(analysis) {
     const summary = document.getElementById('hubStudentsFinalStatementAnalyzeSummary');
-    const clbBody = document.getElementById('hubStudentsFinalStatementClbBody');
-    const bandsPanel = document.getElementById('hubStudentsFinalStatementBandsPanel');
-    if (!summary || !bandsPanel) return;
-    const warnings = Array.isArray(analysis?.warnings) ? analysis.warnings : [];
-    const bands = Array.isArray(analysis?.bands) ? analysis.bands : [];
+    const warnings = Array.isArray(analysis.warnings) ? analysis.warnings : [];
+    const bands = Array.isArray(analysis.bands) ? analysis.bands : [];
+    const period = hubStudentsFormatFinalStatementBandPeriod(analysis.dateSpan);
     summary.innerHTML = [
-      '<div class="fs-class-title mb-2">', escapeHtml(analysis.programLabel || 'Program'), '</div>',
+      '<div class="fs-program"><h3>', escapeHtml(analysis.programLabel || 'Program'), '</h3>',
+      period === '—' ? '' : '<span>' + escapeHtml(period) + '</span>', '</div>',
       warnings.length
-        ? '<ul class="small text-warning mb-2 ps-3">' + warnings.map(function (w) { return '<li>' + escapeHtml(w) + '</li>'; }).join('') + '</ul>'
-        : '<p class="small text-muted mb-2">No warnings.</p>',
-      hubStudentsRenderFinalStatementBandSummaryTable(bands),
-      hubStudentsRenderFinalStatementCombinedMarksTable(analysis),
-      analysis?.personId ? hubStudentsRenderFinalStatementAttendanceTable(analysis) : ''
+        ? '<ul class="fs-warnings" aria-label="Warnings">' + warnings.map(w => '<li>' + escapeHtml(w) + '</li>').join('') + '</ul>'
+        : ''
     ].join('');
-    if (clbBody) {
-      const clb = analysis.clb || {};
-      if (clb.hasResult) {
-        const resultDate = clb.resultRecordedAt || clb.recordedAt || '';
-        clbBody.innerHTML = [
-          '<tr>',
-          '<td class="text-nowrap">', escapeHtml(hubStudentsFormatFinalStatementDisplayDate(resultDate)), '</td>',
-          '<td>', escapeHtml(clb.listening || '—'), '</td>',
-          '<td>', escapeHtml(clb.speaking || '—'), '</td>',
-          '<td>', escapeHtml(clb.reading || '—'), '</td>',
-          '<td>', escapeHtml(clb.writing || '—'), '</td>',
-          '</tr>'
-        ].join('');
-      } else {
-        clbBody.innerHTML = '<tr><td colspan="5" class="text-muted small py-3 px-3">No CLB result entry found.</td></tr>';
-      }
+    document.getElementById('hubStudentsFinalStatementBandsPanel').innerHTML = hubStudentsRenderFinalStatementBandSummaryTable(bands);
+    document.getElementById('hubStudentsFinalStatementMarks').innerHTML = hubStudentsRenderFinalStatementCombinedMarksTable(analysis);
+    document.getElementById('hubStudentsFinalStatementAttendancePanel').hidden = !analysis.personId;
+    document.getElementById('hubStudentsFinalStatementAttendance').innerHTML = analysis.personId
+      ? hubStudentsRenderFinalStatementAttendanceTable(analysis) : '';
+
+    const clb = analysis.clb || {};
+    const clbBody = document.getElementById('hubStudentsFinalStatementClbBody');
+    if (!clb.hasResult) {
+      clbBody.innerHTML = '<p class="fs-empty-note">No CLB result entry found.</p>';
+      return;
     }
-    if (bandsPanel) bandsPanel.innerHTML = '';
+    const resultDate = hubStudentsFormatFinalStatementDisplayDate(clb.resultRecordedAt || clb.recordedAt);
+    const skills = ['Listening', 'Speaking', 'Reading', 'Writing'].map(function (skill) {
+      return '<div><dt>' + skill + '</dt><dd>' + escapeHtml(clb[skill.toLowerCase()] ?? '—') + '</dd></div>';
+    });
+    clbBody.innerHTML = '<p class="fs-clb-date">Result date · ' + escapeHtml(resultDate) + '</p>'
+      + '<dl class="fs-clb-skills">' + skills.join('') + '</dl>';
   }
 
   async function hubStudentsLoadFinalStatementEnrollments(studentId) {
@@ -1932,7 +1921,7 @@
       hubStudentsSetFinalStatementError(error.message || 'Analysis failed.');
     } finally {
       hubStudentsFinishWaitingModalAfterPaint();
-      if (nextBtn) nextBtn.disabled = hubStudentsFinalStatementState.selectedIds.size === 0;
+      if (nextBtn) nextBtn.disabled = !hubStudentsValidateFinalStatementSelection();
     }
   }
 
@@ -1989,13 +1978,15 @@
     if (!profile) return;
     hubStudentsFinalStatementState.step = 'select';
     hubStudentsFinalStatementState.analysis = null;
+    hubStudentsFinalStatementState.enrollments = [];
+    hubStudentsFinalStatementState.selectedIds.clear();
     hubStudentsSetFinalStatementError('');
     const studentLabel = document.getElementById('hubStudentsFinalStatementStudentLabel');
     if (studentLabel) studentLabel.textContent = String(profile.name || profile.id).trim();
     hubStudentsSyncFinalStatementStepUi();
     const body = document.getElementById('hubStudentsFinalStatementEnrollmentsBody');
     if (body) {
-      body.innerHTML = '<tr><td colspan="5" class="fs-empty-state"><div class="spinner-border spinner-border-sm text-primary mb-2" role="status" aria-hidden="true"></div><div class="small">Loading enrollments…</div></td></tr>';
+      body.innerHTML = '<tr><td colspan="5" class="fs-empty-state"><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Loading enrollments…</td></tr>';
     }
     const totalBadge = document.getElementById('hubStudentsFinalStatementEnrollmentTotal');
     if (totalBadge) totalBadge.textContent = '…';
@@ -2004,6 +1995,8 @@
     try {
       await hubStudentsLoadFinalStatementEnrollments(String(profile.id || '').trim());
     } catch (error) {
+      if (body) body.innerHTML = '<tr><td colspan="5" class="fs-empty-state">Enrollments unavailable</td></tr>';
+      if (totalBadge) totalBadge.textContent = '—';
       hubStudentsSetFinalStatementError(error.message || 'Unable to load enrollments.');
     }
   }
@@ -2020,7 +2013,6 @@
       const input = row?.querySelector('.hub-fs-enrollment-check');
       if (input) input.checked = checked === true;
       if (row) row.classList.toggle('is-selected', checked === true);
-      hubStudentsValidateFinalStatementSelection();
       hubStudentsSyncFinalStatementStepUi();
     }
 

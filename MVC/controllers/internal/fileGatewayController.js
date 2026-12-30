@@ -658,6 +658,11 @@ exports.validateMicrosoftMail = async (req, res) => {
     const certificate = await require('../../services/microsoftMailService').validateOnServer(orgId, certificateId, application);
     return res.json({ status: 'success', test, certificate });
   } catch (error) {
+    logGateway('microsoft-mail-validate-fail', {
+      orgId: String(orgId || '').slice(0, 80),
+      certificateId: String(certificateId || '').slice(0, 120),
+      message: error.message
+    });
     return res.status(400).json({ status: 'error', message: error.message });
   }
 };

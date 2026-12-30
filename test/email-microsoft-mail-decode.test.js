@@ -50,6 +50,16 @@ test('decodeMailFile accepts PEM, headerless Base64 DER, and PEM with BOM', () =
   assert.equal(decoded[0], 0x30);
 });
 
+test('decodeMailFile accepts UTF-16 PEM and PEM embedded after Bag Attributes text', () => {
+  const pem = '-----BEGIN CERTIFICATE-----\nQUJD\n-----END CERTIFICATE-----\n';
+  const utf16 = Buffer.concat([Buffer.from([0xFF, 0xFE]), Buffer.from(pem, 'utf16le')]);
+  assert.match(graph.decodeMailFile(utf16, 'certificate').toString('utf8'), /BEGIN CERTIFICATE/);
+  const utf16NoBom = Buffer.from(pem, 'utf16le');
+  assert.match(graph.decodeMailFile(utf16NoBom, 'certificate').toString('utf8'), /BEGIN CERTIFICATE/);
+  const withJunk = 'Bag Attributes\n    localKeyID: 01\n' + pem;
+  assert.match(graph.decodeMailFile(Buffer.from(withJunk, 'utf8'), 'certificate').toString('utf8'), /BEGIN CERTIFICATE/);
+});
+
 test('validateOnServer accepts volume pair with headerless private key', async (t) => {
   volumePair(t, { headerlessKey: true });
   const info = await graph.validateOnServer('ORG_01', 'volume:aminapp');
