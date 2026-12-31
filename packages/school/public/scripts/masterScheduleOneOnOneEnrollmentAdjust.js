@@ -1305,7 +1305,7 @@
       }
       api.open({
         purpose: 'enrollmentShift',
-        title: 'Adjust start date and sessions',
+        title: 'Adjust the dates and sessions',
         primaryLabel: 'Preview changes',
         contextHtml: escapeHtml([scope.studentLabel, scope.classTitle].filter(Boolean).join(' · ')),
         date: form.startDate,

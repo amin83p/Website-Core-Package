@@ -3,12 +3,14 @@
 
   function installMasterScheduleManageActivities(deps) {
     if (!deps || typeof deps !== 'object') return;
+    installMasterScheduleManageActivities.latestDeps = deps;
 
     const state = {
       activityOptions: [],
       lastPreview: null,
       activityId: '',
-      assigneePaid: true
+      assigneePaid: true,
+      suppressCalendarCloseHandler: false
     };
 
     function clean(value) {
@@ -48,21 +50,67 @@
       return global.bootstrap.Modal.getOrCreateInstance(el);
     }
 
-    function dismissManageActivitiesFlowModals() {
+    function dismissManageActivitiesFlowModals(options = {}) {
+      if (options.suppressCalendarClose !== false) {
+        state.suppressCalendarCloseHandler = true;
+      }
       [
         'sessionEnrollmentCalendarModal',
         'scheduleManageActivitiesPreviewModal',
         'scheduleManageActivitiesAddModal',
         'scheduleManageActivitiesModal'
-      ].forEach((id) => modalInstance(id)?.hide());
+      ].forEach((id) => {
+        const inst = modalInstance(id);
+        if (inst) inst.hide();
+      });
       if (typeof global.SessionEnrollmentStageModal?.hide === 'function') {
         global.SessionEnrollmentStageModal.hide();
       }
+      document.querySelectorAll('#sessionEnrollmentStageModal').forEach((el) => {
+        el.classList.add('d-none');
+        el.classList.remove('show', 'session-enrollment-stage-standalone');
+        el.style.display = 'none';
+        el.setAttribute('aria-hidden', 'true');
+      });
       document.body.classList.remove('schedule-stage-overlay-open');
+      if (!document.querySelector('.modal.show')) {
+        document.body.classList.remove('modal-open');
+        document.body.style.removeProperty('overflow');
+        document.body.style.removeProperty('padding-right');
+        document.querySelectorAll('.modal-backdrop').forEach((el) => el.remove());
+      }
+    }
+
+    function releaseManageActivitiesCalendarCloseSuppression() {
+      window.setTimeout(() => {
+        state.suppressCalendarCloseHandler = false;
+      }, 200);
+    }
+
+    function touchDatesFromManageActivitySavePayload(data = {}) {
+      const dates = [];
+      const planRows = Array.isArray(data?.plan?.rows) ? data.plan.rows : [];
+      planRows.forEach((row) => {
+        if (row?.outcome !== 'created' && row?.outcome !== 'updated') return;
+        const token = clean(row?.date);
+        if (token) dates.push(token);
+      });
+      (Array.isArray(data?.events) ? data.events : []).forEach((ev) => {
+        const token = clean(ev?.date);
+        if (token) dates.push(token);
+      });
+      dates.sort();
+      if (!dates.length) return { extraStartDate: '', extraEndDate: '' };
+      return { extraStartDate: dates[0], extraEndDate: dates[dates.length - 1] };
+    }
+
+    function scheduleDeps() {
+      return installMasterScheduleManageActivities.latestDeps || deps;
     }
 
     function activePerson() {
-      return typeof deps.activeSchedulePerson === 'function' ? deps.activeSchedulePerson() : null;
+      const d = scheduleDeps();
+      return typeof d.activeSchedulePerson === 'function' ? d.activeSchedulePerson() : null;
     }
 
     function buildConflictHtml(conflicts) {
@@ -349,15 +397,17 @@
         anchorDate,
         sessionsToCreate,
         existingEvents: buildExistingEventsForCalendar(preview, activityId, activityTitle),
-        onSave: (payload) => {
+        onSave: async (payload) => {
           const selectedRowKeys = selectedRowKeysFromCalendarPayload(payload);
           if (!selectedRowKeys.length) {
-            void deps.uiAlert?.('Select at least one preview session.', 'Manage Activities', { icon: 'info' });
+            await deps.uiAlert?.('Select at least one preview session.', 'Manage Activities', { icon: 'info' });
             return;
           }
-          void saveDraft(false, selectedRowKeys);
+          state.suppressCalendarCloseHandler = true;
+          await saveDraft(false, selectedRowKeys);
         },
         onClose: () => {
+          if (state.suppressCalendarCloseHandler) return;
           modalInstance('scheduleManageActivitiesAddModal')?.show();
         }
       });
@@ -380,9 +430,10 @@
       }
       const range = typeof deps.getScheduleRange === 'function' ? deps.getScheduleRange() : {};
       const url = apiUrl('manageActivitiesAddAssigneeSaveDraft', '/school/schedules/api/manage-activities/add-assignee/save-draft');
-      const token = typeof deps.showLoading === 'function'
-        ? deps.showLoading({ title: 'Manage Activities', note: 'Saving work sessions…' })
+      let loadingToken = typeof scheduleDeps().showLoading === 'function'
+        ? scheduleDeps().showLoading({ title: 'Manage Activities', note: 'Saving work sessions…' })
         : null;
+      state.suppressCalendarCloseHandler = true;
       try {
         const { res, data } = await fetchJson(url, {
           method: 'POST',
@@ -410,24 +461,30 @@
         if (!res.ok || data.status !== 'success') {
           throw new Error(data.message || 'Unable to save work sessions.');
         }
-        if (typeof deps.hideLoading === 'function') {
-          deps.hideLoading(token);
-          token = null;
+        const d = scheduleDeps();
+        if (typeof d.hideLoading === 'function') {
+          d.hideLoading(loadingToken);
+          loadingToken = null;
+        }
+        const returnedEvents = Array.isArray(data.data?.events) ? data.data.events : [];
+        const touchDates = touchDatesFromManageActivitySavePayload(data.data || {});
+        if (typeof d.refreshScheduleAfterManageActivitySave === 'function') {
+          await d.refreshScheduleAfterManageActivitySave(person, {
+            events: returnedEvents,
+            extraStartDate: touchDates.extraStartDate,
+            extraEndDate: touchDates.extraEndDate
+          });
+        } else if (typeof d.mergeActivityScheduleEvents === 'function') {
+          d.mergeActivityScheduleEvents(person.id, returnedEvents);
+          d.refreshScheduleActiveView?.();
         }
         dismissManageActivitiesFlowModals();
-        if (typeof deps.mergeActivityScheduleEvents === 'function') {
-          deps.mergeActivityScheduleEvents(person.id, data.data?.events);
-        }
-        if (typeof deps.refreshScheduleActiveView === 'function') {
-          deps.refreshScheduleActiveView();
-        } else if (typeof deps.applyScheduleSessionChangesInView === 'function') {
-          deps.applyScheduleSessionChangesInView();
-        }
-        const successMessage = clean(data.message)
-          || 'Activity work sessions were saved and posted to the schedule.';
-        await deps.uiAlert?.(successMessage, 'Manage Activities', { icon: 'success' });
+        releaseManageActivitiesCalendarCloseSuppression();
+      } catch (saveError) {
+        state.suppressCalendarCloseHandler = false;
+        await scheduleDeps().uiAlert?.(saveError?.message || 'Unable to save work sessions.', 'Manage Activities', { icon: 'error' });
       } finally {
-        if (token != null && typeof deps.hideLoading === 'function') deps.hideLoading(token);
+        if (loadingToken != null && typeof scheduleDeps().hideLoading === 'function') scheduleDeps().hideLoading(loadingToken);
       }
     }
 

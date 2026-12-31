@@ -58,6 +58,19 @@ test('client config exposes manage activities API URLs', () => {
   assert.match(configSource, /manageActivitiesAddAssigneeSaveDraft/);
 });
 
+test('manage activities preview uses assignee clock times on calendar rows', () => {
+  const serviceSource = read('MVC/services/school/masterScheduleManageActivitiesService.js');
+  assert.match(serviceSource, /resolveAssigneePreviewTimesForPlanRow/);
+  assert.match(serviceSource, /assigneesToAdd\[0\][\s\S]*startTime/);
+  assert.match(serviceSource, /buildPreviewSessionsFromPlan[\s\S]*resolveAssigneePreviewTimesForPlanRow/);
+});
+
+test('manage activities flow force-hides stage overlay after save', () => {
+  const clientSource = read('public/scripts/masterScheduleManageActivities.js');
+  assert.match(clientSource, /sessionEnrollmentStageModal/);
+  assert.match(clientSource, /schedule-stage-overlay-open/);
+});
+
 test('manage activities save path resolves holidays on the server and aligns skip flag', () => {
   const serviceSource = read('MVC/services/school/masterScheduleManageActivitiesService.js');
   const clientSource = read('public/scripts/masterScheduleManageActivities.js');

@@ -13,6 +13,7 @@ const TIMELINE_MIN_SPAN_HOURS = 2;
 const DEFAULT_STAGED_VIEW_PADDING_WEEKS_BEFORE = 2;
 const DEFAULT_STAGED_VIEW_PADDING_WEEKS_AFTER = 2;
 const MAX_STAGED_VIEW_PADDING_WEEKS = 12;
+const DEFAULT_ADMIN_WEEK_DISPLAY_SPAN = 14;
 
 function isPlainObject(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -102,6 +103,11 @@ function normalizeStagedViewPaddingWeeks(value, fallback) {
   return Math.max(0, Math.min(MAX_STAGED_VIEW_PADDING_WEEKS, Math.floor(parsed)));
 }
 
+function normalizeAdminWeekDisplaySpan(value) {
+  const parsed = Number(value);
+  return parsed === 7 ? 7 : DEFAULT_ADMIN_WEEK_DISPLAY_SPAN;
+}
+
 function emptyPreferences() {
   return {
     startDate: '',
@@ -112,7 +118,8 @@ function emptyPreferences() {
     timelineStartHour: DEFAULT_TIMELINE_START_HOUR,
     timelineEndHour: DEFAULT_TIMELINE_END_HOUR,
     stagedViewPaddingWeeksBefore: DEFAULT_STAGED_VIEW_PADDING_WEEKS_BEFORE,
-    stagedViewPaddingWeeksAfter: DEFAULT_STAGED_VIEW_PADDING_WEEKS_AFTER
+    stagedViewPaddingWeeksAfter: DEFAULT_STAGED_VIEW_PADDING_WEEKS_AFTER,
+    adminWeekDisplaySpan: DEFAULT_ADMIN_WEEK_DISPLAY_SPAN
   };
 }
 
@@ -138,6 +145,7 @@ function extractPreferences(source = {}) {
     source.stagedViewPaddingWeeksAfter,
     DEFAULT_STAGED_VIEW_PADDING_WEEKS_AFTER
   );
+  const adminWeekDisplaySpan = normalizeAdminWeekDisplaySpan(source.adminWeekDisplaySpan);
   return {
     startDate,
     endDate,
@@ -147,7 +155,8 @@ function extractPreferences(source = {}) {
     timelineStartHour: timeline.timelineStartHour,
     timelineEndHour: timeline.timelineEndHour,
     stagedViewPaddingWeeksBefore,
-    stagedViewPaddingWeeksAfter
+    stagedViewPaddingWeeksAfter,
+    adminWeekDisplaySpan
   };
 }
 
@@ -157,6 +166,7 @@ function hasPersistableScheduleViewerExtras(prefs = {}) {
     || normalized.timelineEndHour !== DEFAULT_TIMELINE_END_HOUR
     || normalized.stagedViewPaddingWeeksBefore !== DEFAULT_STAGED_VIEW_PADDING_WEEKS_BEFORE
     || normalized.stagedViewPaddingWeeksAfter !== DEFAULT_STAGED_VIEW_PADDING_WEEKS_AFTER
+    || normalized.adminWeekDisplaySpan !== DEFAULT_ADMIN_WEEK_DISPLAY_SPAN
     || normalized.autoChangeDetector === false;
 }
 
@@ -192,7 +202,8 @@ function sanitizeForAccess(prefs = {}, access = {}) {
       name: lockedPerson?.name || lockedName,
       ...(lockedPerson?.selectedRole ? { selectedRole: lockedPerson.selectedRole } : {})
     }],
-    autoChangeDetector: normalized.autoChangeDetector
+    autoChangeDetector: normalized.autoChangeDetector,
+    adminWeekDisplaySpan: normalized.adminWeekDisplaySpan
   };
 }
 
@@ -253,6 +264,9 @@ function mergePreferences(current = {}, incoming = {}) {
       incoming.stagedViewPaddingWeeksAfter,
       DEFAULT_STAGED_VIEW_PADDING_WEEKS_AFTER
     );
+  }
+  if (Object.prototype.hasOwnProperty.call(incoming, 'adminWeekDisplaySpan')) {
+    next.adminWeekDisplaySpan = normalizeAdminWeekDisplaySpan(incoming.adminWeekDisplaySpan);
   }
   return extractPreferences(next);
 }

@@ -367,12 +367,37 @@ function formatConflictsForClient(conflicts = []) {
   }));
 }
 
+function resolveAssigneePreviewTimesForPlanRow(row, plan) {
+  const fallbackStart = scheduleUtils.normalizeClockTime(row?.timeAfter?.start);
+  const fallbackEnd = scheduleUtils.normalizeClockTime(row?.timeAfter?.end);
+  if (row?.outcome === 'created') {
+    const create = (Array.isArray(plan?.creates) ? plan.creates : [])
+      .find((entry) => entry.slotIndex === row.slotIndex);
+    const assignee = Array.isArray(create?.assignees) ? create.assignees[0] : null;
+    const assigneeStart = scheduleUtils.normalizeClockTime(assignee?.startTime);
+    const assigneeEnd = scheduleUtils.normalizeClockTime(assignee?.endTime);
+    if (assigneeStart && assigneeEnd) {
+      return { start: assigneeStart, end: assigneeEnd };
+    }
+  }
+  if (row?.outcome === 'updated') {
+    const patch = (Array.isArray(plan?.patches) ? plan.patches : [])
+      .find((entry) => entry.entryIndex === row.entryIndex);
+    const assignee = Array.isArray(patch?.assigneesToAdd) ? patch.assigneesToAdd[0] : null;
+    const assigneeStart = scheduleUtils.normalizeClockTime(assignee?.startTime);
+    const assigneeEnd = scheduleUtils.normalizeClockTime(assignee?.endTime);
+    if (assigneeStart && assigneeEnd) {
+      return { start: assigneeStart, end: assigneeEnd };
+    }
+  }
+  return { start: fallbackStart, end: fallbackEnd };
+}
+
 function buildPreviewSessionsFromPlan(plan, { activityId, activityTitle, personName } = {}) {
   const rows = (Array.isArray(plan?.rows) ? plan.rows : [])
     .filter((row) => row.outcome === 'updated' || row.outcome === 'created');
   return rows.map((row) => {
-    const start = scheduleUtils.normalizeClockTime(row.timeAfter?.start);
-    const end = scheduleUtils.normalizeClockTime(row.timeAfter?.end);
+    const { start, end } = resolveAssigneePreviewTimesForPlanRow(row, plan);
     const durationHours = scheduleUtils.calculateDurationHours(start, end);
     return {
       sessionId: `ACT-PREVIEW-${normalizeId(activityId)}-${row.slotIndex}`,
@@ -661,15 +686,15 @@ async function saveAddAssigneeDraft({
   const rangeEnd = normalizeId(endDate);
   let events = [];
   if (targetPersonId && rangeStart && rangeEnd) {
-    events = await activityService.getScheduleEventsForPerson({
-      orgId: orgId || activity.orgId || reqUser?.activeOrgId || '',
-      personId: targetPersonId,
+    const eventsByPerson = await loadScheduleEventsByPerson({
+      personIds: [toPublicId(targetPersonId)].filter(Boolean),
       startDate: rangeStart,
       endDate: rangeEnd,
       reqUser,
       accessContext,
-      includeDraftEntries: true
+      orgId: orgId || activity.orgId || reqUser?.activeOrgId || ''
     });
+    events = eventsByPerson.get(toPublicId(targetPersonId)) || [];
   }
   return {
     activityId: saved?.id || activity.id,

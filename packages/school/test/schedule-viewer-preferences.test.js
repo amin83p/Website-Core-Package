@@ -125,6 +125,13 @@ test('emptyPreferences includes default staged view padding weeks', () => {
   assert.equal(prefs.stagedViewPaddingWeeksAfter, 2);
 });
 
+test('emptyPreferences includes default admin week display span', () => {
+  const prefs = emptyPreferences();
+  assert.equal(prefs.adminWeekDisplaySpan, 14);
+  assert.equal(extractPreferences({ adminWeekDisplaySpan: 7 }).adminWeekDisplaySpan, 7);
+  assert.equal(extractPreferences({ adminWeekDisplaySpan: 99 }).adminWeekDisplaySpan, 14);
+});
+
 test('extractPreferences normalizes staged view padding weeks', () => {
   const prefs = extractPreferences({
     stagedViewPaddingWeeksBefore: 1,

@@ -4681,8 +4681,17 @@
           summary,
           viewRange: state.viewRange ? { ...state.viewRange } : null
         };
-        if (state.onSave) state.onSave(payload);
-        getModal()?.hide();
+        const saveResult = state.onSave ? state.onSave(payload) : null;
+        if (saveResult && typeof saveResult.then === 'function') {
+          Promise.resolve(saveResult)
+            .then(() => { getModal()?.hide(); })
+            .catch((err) => {
+              console.error(err);
+              window.alert?.(err?.message || 'Unable to save work sessions.');
+            });
+        } else {
+          getModal()?.hide();
+        }
         return;
       }
       if (isStagedSessionsReview()) {

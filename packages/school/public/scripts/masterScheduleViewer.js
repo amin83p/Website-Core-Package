@@ -248,8 +248,28 @@
         return { fits, dayWidth, available, gutter, minDay, dayCount };
     }
 
+    function readAdminWeekDisplaySpanFromPrefs(prefs = initialScheduleViewerPrefs) {
+        const parsed = Number(prefs?.adminWeekDisplaySpan);
+        return parsed === 7 ? 7 : 14;
+    }
+
+    function readAdminWeekDisplaySpan() {
+        return scheduleState.adminWeekDisplaySpan === 7 ? 7 : 14;
+    }
+
+    function setAdminWeekDisplaySpan(span) {
+        const next = Number(span) === 7 ? 7 : 14;
+        if (readAdminWeekDisplaySpan() === next) return;
+        scheduleState.adminWeekDisplaySpan = next;
+        scheduleState.responsiveRangeBackup = null;
+        void persistScheduleViewerPreferencesPartial({ adminWeekDisplaySpan: next }, { silent: true });
+        scheduleAdminUi?.syncRange?.();
+        refreshScheduleActiveView();
+    }
+
     function adminFortnightRangeEligibleForMode(mode) {
         if (!canSelectAnyPerson) return false;
+        if (readAdminWeekDisplaySpan() !== 14) return false;
         const viewMode = String(mode || normalizedScheduleViewMode() || '').trim();
         if (viewMode !== 'verticalTimeline' && viewMode !== 'timeline') return false;
         return estimateScheduleWeekCountForRange() >= 2;
@@ -1600,7 +1620,8 @@
         activeClassFilterId: '',
         loadDurationMsByPersonId: {},
         pendingLoadTiming: null,
-        responsiveRangeBackup: null
+        responsiveRangeBackup: null,
+        adminWeekDisplaySpan: readAdminWeekDisplaySpanFromPrefs(initialScheduleViewerPrefs)
     };
 
     // This viewer belongs to one organization for its lifetime. Never share reads between pages.
@@ -2228,6 +2249,8 @@
             return Boolean(enroll && calendar && styles);
         },
         getScheduleRange,
+        getWeekDisplaySpan: readAdminWeekDisplaySpan,
+        setWeekDisplaySpan: setAdminWeekDisplaySpan,
         changeRange(start, end) {
             const previous = getScheduleRange();
             if (previous.startDate === start && previous.endDate === end) return;
@@ -7213,7 +7236,8 @@
             endDate: range.endDate,
             activePersonId: scheduleState.activePersonId || '',
             persons: mapSchedulePersonsForPreferences(),
-            autoChangeDetector: isScheduleAutoChangeDetectorEnabled()
+            autoChangeDetector: isScheduleAutoChangeDetectorEnabled(),
+            adminWeekDisplaySpan: readAdminWeekDisplaySpan()
         };
     }
 
@@ -10193,6 +10217,88 @@
         if (scheduleState.remoteUpdatePending) void promptScheduleRemoteUpdateIfNeeded();
     }
 
+    async function fetchAndReplacePersonScheduleForToolbarRange(person, range) {
+        if (!person?.id || !range?.startDate || !range?.endDate) return false;
+        const role = person.id === scheduleState.activePersonId
+            ? String(selectedScheduleRole() || person.selectedRole || '').trim()
+            : String(person.selectedRole || '').trim();
+        person.selectedRole = role;
+        const params = new URLSearchParams({
+            personId: person.id,
+            startDate: range.startDate,
+            endDate: range.endDate,
+            enrichment: 'minimal'
+        });
+        if (role) params.set('role', role);
+        const res = await fetch(`/school/schedules/api/person-schedule?${params.toString()}`, {
+            cache: 'no-store',
+            headers: { 'X-AJAX-Request': 'true', Accept: 'application/json' },
+            credentials: 'same-origin'
+        });
+        const result = await res.json();
+        if (!res.ok || result.status !== 'success') return false;
+        if (Array.isArray(result.availableRoles)) person.availableRoles = result.availableRoles;
+        if (result.selectedRole) person.selectedRole = result.selectedRole;
+        scheduleState.eventsByPersonId[person.id] = Array.isArray(result.events) ? result.events : [];
+        scheduleState.statusMetaByPersonId[person.id] = Array.isArray(result.statusMeta) ? result.statusMeta : [];
+        scheduleState.activeClassesByPersonId[person.id] = Array.isArray(result.activeClasses) ? result.activeClasses : [];
+        if (person.id === scheduleState.activePersonId) {
+            scheduleState.activeClasses = scheduleState.activeClassesByPersonId[person.id];
+            resetScheduleActiveClassFilter();
+        }
+        delete scheduleState.errorByPersonId[person.id];
+        scheduleState.loadedPersonIds.add(person.id);
+        scheduleState.lastLoadedAtByPersonId[person.id] = new Date().toISOString();
+        const fingerprint = String(result.fingerprint || '').trim();
+        if (fingerprint) scheduleState.scheduleFingerprintByPersonId[person.id] = fingerprint;
+        else delete scheduleState.scheduleFingerprintByPersonId[person.id];
+        scheduleState.sessionManagementLoadedByPersonId.delete(person.id);
+        if (person.id === scheduleState.activePersonId && isScheduleOnScreenManageEnabled()) {
+            await fetchSessionManagementFlagsForPerson(person, { silent: true, fromFullLoad: true });
+        } else if (person.id === scheduleState.activePersonId) {
+            refreshScheduleActiveView();
+        }
+        if (person.id === scheduleState.activePersonId) clearRemoteUpdatePending();
+        return true;
+    }
+
+    async function refreshScheduleAfterManageActivitySave(person, { events = [], extraStartDate = '', extraEndDate = '' } = {}) {
+        if (!person?.id) return { ok: false, merged: 0, fetched: false, eventCount: 0 };
+        const resolved = scheduleState.persons.find((row) => row.id === person.id) || person;
+        cancelScheduleReads(resolved.id, null);
+        let range = getScheduleRange();
+        const union = unionIsoDateRange(
+            range,
+            normalizeBulkSelectIsoDate(extraStartDate),
+            normalizeBulkSelectIsoDate(extraEndDate)
+        );
+        if (union.changed && union.startDate && union.endDate) {
+            setDateRangeFromIso(union.startDate, union.endDate);
+            setActiveRangeChip('');
+            queueScheduleWorkspaceAutoPersist();
+            await syncScheduleHolidayDates();
+            range = { startDate: union.startDate, endDate: union.endDate };
+        }
+        const merged = mergePersonScheduleEventsIntoState(
+            resolved.id,
+            Array.isArray(events) ? events : []
+        );
+        let fetched = false;
+        if (range.startDate && range.endDate) {
+            fetched = await fetchAndReplacePersonScheduleForToolbarRange(resolved, range) === true;
+        }
+        if (!fetched) {
+            refreshScheduleActiveView();
+        }
+        await acknowledgeLocalScheduleMutation(resolved);
+        const scrollDate = normalizeBulkSelectIsoDate(extraStartDate);
+        if (scrollDate && resolved.id === scheduleState.activePersonId) {
+            focusScheduleTimelineOnFirstStagedSession(scrollDate);
+        }
+        const eventCount = getScheduleEventsForPerson(resolved.id).length;
+        return { ok: true, merged, fetched, eventCount };
+    }
+
     async function reloadActiveScheduleForViewRange(options = {}) {
         const person = activeSchedulePerson();
         if (!person?.id) return false;
@@ -11596,6 +11702,8 @@ if (canLoadAllSchedules) {
             activeSchedulePerson,
             getScheduleRange,
             refreshScheduleActiveView,
+            refreshScheduleAfterManageActivitySave,
+            acknowledgeLocalScheduleMutation,
             applyScheduleSessionChangesInView,
             mergeActivityScheduleEvents: mergePersonScheduleEventsIntoState,
             showLoading: (options) => {

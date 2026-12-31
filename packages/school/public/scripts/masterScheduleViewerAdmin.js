@@ -60,9 +60,11 @@
       const { startDate, endDate } = deps.getScheduleRange();
       const valid = startDate && endDate && startDate <= endDate;
       const days = valid ? core.daysBetweenInclusive(startDate, endDate) : 0;
-      const preset = valid && core.mondayOfWeek(startDate) === startDate && [7,14].includes(days);
+      const preset = valid && core.mondayOfWeek(startDate) === startDate && [7, 14].includes(days);
+      const displaySpan = typeof deps.getWeekDisplaySpan === 'function' ? Number(deps.getWeekDisplaySpan()) : 14;
+      const spanPressed = displaySpan === 7 ? 7 : 14;
       for (const btn of tools.querySelectorAll('[data-span]')) {
-        btn.setAttribute('aria-pressed', String(!!preset && Number(btn.dataset.span) === days));
+        btn.setAttribute('aria-pressed', String(Number(btn.dataset.span) === spanPressed));
       }
       if (!valid) { label.textContent = 'Choose dates'; return; }
       const range = formatter.formatRange(new Date(startDate), new Date(endDate));
@@ -80,6 +82,11 @@
       let start, length;
       if (span) {
         if (btn.getAttribute('aria-pressed') === 'true') return;
+        if (typeof deps.setWeekDisplaySpan === 'function') {
+          deps.setWeekDisplaySpan(span);
+          syncRange();
+          return;
+        }
         const date = valid && anchor >= startDate && anchor <= endDate ? anchor : startDate;
         start = core.mondayOfWeek(date || today());
         length = span;
