@@ -9,7 +9,7 @@
           <p class="small text-muted mb-0 schedule-one-on-one-adjust-subtitle" id="msscModalSubtitle">Plan sessions for rolling group classes.</p>
         </div>
         <ol class="mssc-steps" aria-label="Session Creator progress" aria-live="polite">
-          <% ['Schedule', 'Programs', 'Classes', 'Review'].forEach((label, index) => { %>
+          <% ['Schedule', 'Targets', 'Classes', 'Review'].forEach((label, index) => { %>
             <li<% if (index === 0) { %> aria-current="step"<% } %>>
               <span class="mssc-step-number" aria-hidden="true"><%= index + 1 %></span><%= label %>
             </li>
@@ -26,6 +26,10 @@
         <div id="msscPeriodSummary" class="schedule-one-on-one-adjust-hero mssc-summary mb-3 d-none"></div>
 
         <div id="msscStepSetup" class="schedule-one-on-one-adjust-panel mssc-step-panel">
+          <div id="msscKnownClassBanner" class="alert alert-info py-2 small mb-3 d-none" role="status">
+            <i class="bi bi-easel-fill me-1" aria-hidden="true"></i>
+            Creating sessions for <strong id="msscKnownClassBannerLabel"></strong>
+          </div>
           <div class="schedule-one-on-one-adjust-section-head mb-3">
             <h6 class="schedule-one-on-one-adjust-section-title mb-1">Schedule window</h6>
             <p class="small text-muted mb-0">Choose a date range and the days classes meet. You can review the sessions before creating them.</p>
@@ -54,28 +58,66 @@
           </div>
         </div>
 
-        <div id="msscStepPrograms" class="schedule-one-on-one-adjust-panel mssc-step-panel d-none">
-          <div class="mssc-section-head">
-            <div>
-              <h6 class="schedule-one-on-one-adjust-section-title mb-1">Selected programs <span class="mssc-count" id="msscProgramCount" aria-live="polite"></span></h6>
-              <p class="small text-muted mb-0">Choose at least one program. Classes can match any program you select.</p>
-            </div>
-            <button type="button" class="btn btn-outline-primary btn-sm" id="msscPickProgramsBtn">
-              <i class="bi bi-journal-bookmark me-1" aria-hidden="true"></i>Add programs
-            </button>
+        <div id="msscStepTargets" class="schedule-one-on-one-adjust-panel mssc-step-panel d-none">
+          <div class="schedule-one-on-one-adjust-section-head mb-3">
+            <h6 class="schedule-one-on-one-adjust-section-title mb-1">Find classes</h6>
+            <p class="small text-muted mb-0">Choose whether to match classes by program or pick specific rolling group classes.</p>
           </div>
-          <div class="mssc-table-wrap mssc-program-table-wrap">
-            <table class="mssc-table" aria-label="Selected programs">
-              <thead>
-                <tr>
-                  <th scope="col">Program</th>
-                  <th scope="col" class="text-end mssc-col-actions">Action</th>
-                </tr>
-              </thead>
-              <tbody id="msscProgramTableBody">
-                <tr><td colspan="2" class="text-muted small text-center py-4">No programs selected yet.</td></tr>
-              </tbody>
-            </table>
+          <div class="btn-group btn-group-sm mb-3 mssc-target-mode-group" role="group" aria-label="How to choose classes">
+            <input type="radio" class="btn-check" name="msscTargetMode" id="msscTargetModePrograms" value="programs" autocomplete="off" checked>
+            <label class="btn btn-outline-primary" for="msscTargetModePrograms">By program</label>
+            <input type="radio" class="btn-check" name="msscTargetMode" id="msscTargetModeClasses" value="classes" autocomplete="off">
+            <label class="btn btn-outline-primary" for="msscTargetModeClasses">By class</label>
+          </div>
+
+          <div id="msscTargetsProgramsPanel">
+            <div class="mssc-section-head">
+              <div>
+                <h6 class="schedule-one-on-one-adjust-section-title mb-1">Selected programs <span class="mssc-count" id="msscProgramCount" aria-live="polite"></span></h6>
+                <p class="small text-muted mb-0">Choose at least one program. Classes can match any program you select.</p>
+              </div>
+              <button type="button" class="btn btn-outline-primary btn-sm" id="msscPickProgramsBtn">
+                <i class="bi bi-journal-bookmark me-1" aria-hidden="true"></i>Add programs
+              </button>
+            </div>
+            <div class="mssc-table-wrap mssc-program-table-wrap">
+              <table class="mssc-table" aria-label="Selected programs">
+                <thead>
+                  <tr>
+                    <th scope="col">Program</th>
+                    <th scope="col" class="text-end mssc-col-actions">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="msscProgramTableBody">
+                  <tr><td colspan="2" class="text-muted small text-center py-4">No programs selected yet.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="msscTargetsClassesPanel" class="d-none">
+            <div class="mssc-section-head">
+              <div>
+                <h6 class="schedule-one-on-one-adjust-section-title mb-1">Selected classes <span class="mssc-count" id="msscSelectedClassCount" aria-live="polite"></span></h6>
+                <p class="small text-muted mb-0">Choose one or more eligible rolling group classes. Enrollment in your date range is checked on the next step.</p>
+              </div>
+              <button type="button" class="btn btn-outline-primary btn-sm" id="msscPickClassesBtn">
+                <i class="bi bi-easel me-1" aria-hidden="true"></i>Add classes
+              </button>
+            </div>
+            <div class="mssc-table-wrap mssc-program-table-wrap">
+              <table class="mssc-table" aria-label="Selected classes">
+                <thead>
+                  <tr>
+                    <th scope="col">Class</th>
+                    <th scope="col" class="text-end mssc-col-actions">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="msscSelectedClassTableBody">
+                  <tr><td colspan="2" class="text-muted small text-center py-4">No classes selected yet.</td></tr>
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
 

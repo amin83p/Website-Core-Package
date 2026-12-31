@@ -3400,6 +3400,22 @@ async function resolveScheduleViewerAccessContext(req) {
     return { scheduleCapabilities, viewerScheduleAccess };
 }
 
+async function requireMasterScheduleCreateClassFromTemplate(req, res, next) {
+    try {
+        const { viewerScheduleAccess } = await resolveScheduleViewerAccessContext(req);
+        const allowed = await resolveScheduleClassCreateFromTemplateForViewer(req, viewerScheduleAccess);
+        if (!allowed) {
+            return res.status(403).json({
+                status: 'access_required',
+                message: 'You do not have permission to create classes from the Master Schedule.'
+            });
+        }
+        return next();
+    } catch (error) {
+        return res.status(500).json({ status: 'error', message: error.message || 'Access check failed.' });
+    }
+}
+
 async function resolveScheduleClassCreateFromTemplateForViewer(req, viewerScheduleAccess = {}) {
     if (await canCreateOrgScopedItem(req.user, { scopeLabel: 'classes' })) {
         return true;
@@ -5526,10 +5542,15 @@ async function getMasterScheduleSessionCreatorBootstrap(req, res) {
         }
         const programs = await schoolDataService.fetchAllData('programs', {}, req.user);
         const programChoices = buildHubProgramChoicesFromPrograms(programs, activeOrgId);
+        const { classChoices } = await masterScheduleSessionCreatorService.listEligibleClassChoicesForSessionCreator({
+            activeOrgId,
+            reqUser: req.user
+        });
         return res.json({
             status: 'success',
             orgId: activeOrgId,
-            programChoices
+            programChoices,
+            classChoices: Array.isArray(classChoices) ? classChoices : []
         });
     } catch (error) {
         return res.status(Number(error?.statusCode) || 400).json({
@@ -5547,22 +5568,33 @@ async function postMasterScheduleSessionCreatorClasses(req, res) {
         }
         const body = req.body && typeof req.body === 'object' ? req.body : {};
         const programMeta = Array.isArray(body.programs) ? body.programs : [];
-        const result = await masterScheduleSessionCreatorService.listEligibleClassesForPrograms({
-            activeOrgId,
-            reqUser: req.user,
-            startDate: body.startDate,
-            endDate: body.endDate,
-            programIds: body.programIds,
-            programLabelById: new Map(
-                programMeta
-                    .map((row) => {
-                        const programId = toPublicId(row?.programId || row?.id);
-                        const label = String(row?.label || row?.name || '').trim();
-                        return programId ? [programId, label || programId] : null;
-                    })
-                    .filter(Boolean)
-            )
-        });
+        const requestedClassIds = (Array.isArray(body.classIds) ? body.classIds : [])
+            .map((id) => toPublicId(id))
+            .filter(Boolean);
+        const result = requestedClassIds.length
+            ? await masterScheduleSessionCreatorService.listEligibleClassesForClassIds({
+                activeOrgId,
+                reqUser: req.user,
+                startDate: body.startDate,
+                endDate: body.endDate,
+                classIds: requestedClassIds
+            })
+            : await masterScheduleSessionCreatorService.listEligibleClassesForPrograms({
+                activeOrgId,
+                reqUser: req.user,
+                startDate: body.startDate,
+                endDate: body.endDate,
+                programIds: body.programIds,
+                programLabelById: new Map(
+                    programMeta
+                        .map((row) => {
+                            const programId = toPublicId(row?.programId || row?.id);
+                            const label = String(row?.label || row?.name || '').trim();
+                            return programId ? [programId, label || programId] : null;
+                        })
+                        .filter(Boolean)
+                )
+            });
         return res.json({ status: 'success', ...result });
     } catch (error) {
         return res.status(Number(error?.statusCode) || 400).json({
@@ -5790,6 +5822,7 @@ async function postTeacherProgramSlotAvailability(req, res) {
 
 module.exports = {
     showSchedulePage,
+    requireMasterScheduleCreateClassFromTemplate,
     getScheduleViewerPreferences,
     saveScheduleViewerPreferences,
     getPersonScheduleNote,

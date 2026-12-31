@@ -21,10 +21,15 @@
     }
 
     function resolveTeacherPersonIdForOpen() {
-      const role = clean(typeof deps.selectedScheduleRole === 'function' ? deps.selectedScheduleRole() : '');
-      if (role.toLowerCase() !== 'teacher') return '';
       const person = typeof deps.activeSchedulePerson === 'function' ? deps.activeSchedulePerson() : null;
-      return clean(person?.id);
+      const personId = clean(person?.id);
+      if (!personId) return '';
+      const role = clean(typeof deps.selectedScheduleRole === 'function' ? deps.selectedScheduleRole() : '').toLowerCase();
+      if (role === 'teacher') return personId;
+      const availableRoles = Array.isArray(person?.availableRoles) ? person.availableRoles : [];
+      const hasTeacherRole = availableRoles.some((row) => clean(row?.key || row).toLowerCase() === 'teacher');
+      if (hasTeacherRole && role !== 'student') return personId;
+      return '';
     }
 
     async function openCreateClassFromTemplateModal() {
@@ -43,8 +48,17 @@
       }
       void modalApi.open({
         teacherPersonId: resolveTeacherPersonIdForOpen(),
+        useMasterScheduleClassTemplateApi: true,
         redirectOnSuccess: false,
-        pickProgramFirst: true
+        pickProgramFirst: true,
+        showSessionGenerationUi: true,
+        onSuccess: async (result, context) => {
+          if (typeof deps.offerGroupClassSessionGeneration === 'function') {
+            await deps.offerGroupClassSessionGeneration(result, context);
+            return;
+          }
+          await deps.uiAlert?.(result?.message || 'Class created.', 'Success', { icon: 'success' });
+        }
       });
     }
 

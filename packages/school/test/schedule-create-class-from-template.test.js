@@ -36,6 +36,7 @@ test('create class from template rail is wired on master schedule', () => {
   ].join('\n');
   assert.match(adminBundle, /showCreateClassFromTemplateModal/);
   assert.match(adminBundle, /classCreateFromTemplateModal/);
+  assert.match(adminBundle, /masterScheduleGroupClassSessionGeneration\.js/);
   assert.match(adminBundle, /masterScheduleCreateClassFromTemplate\.js/);
 
   assert.match(controller, /resolveScheduleClassCreateFromTemplateForViewer/);
@@ -68,6 +69,29 @@ test('create class from template rail is wired on master schedule', () => {
   assert.match(modalScript, /programId/);
 
   assert.match(script, /pickProgramFirst:\s*true/);
+  assert.match(script, /useMasterScheduleClassTemplateApi:\s*true/);
+  assert.match(modalScript, /createFromTemplateApiUrls/);
+  assert.match(modalScript, /createFromTemplatePreview/);
+  const scheduleRoutes = read('MVC/routes/scheduleRoutes.js');
+  assert.match(scheduleRoutes, /\/api\/create-from-template\/preview-title/);
+  assert.match(scheduleRoutes, /requireMasterScheduleCreateClassFromTemplate/);
+  assert.match(script, /offerGroupClassSessionGeneration/);
+  assert.match(script, /showSessionGenerationUi:\s*true/);
+
+  const groupSessionGen = read('public/scripts/masterScheduleGroupClassSessionGeneration.js');
+  assert.match(groupSessionGen, /openMasterScheduleSessionCreatorModal/);
+  assert.match(groupSessionGen, /knownClass:/);
+  assert.match(groupSessionGen, /setupDefaults:/);
+
+  const staging = read('public/scripts/masterScheduleViewerStaging.js');
+  assert.match(staging, /commitOnApprove/);
+  assert.match(staging, /handleGroupClassCreateApproveCommit/);
+  assert.match(staging, /viewPreset:\s*isGroupClassCreateCommit \? 'week'/);
+
+  const calendarModal = read('public/scripts/sessionEnrollmentCalendarModal.js');
+  assert.match(calendarModal, /commitOnApprove/);
+  assert.match(calendarModal, /onApproveCommit/);
+  assert.match(calendarModal, /Approve saves sessions to the class/);
 
   const classController = read('MVC/controllers/school/classController.js');
   assert.match(classController, /req\.query\?\.programId/);
@@ -79,4 +103,21 @@ test('create class from template rail is wired on master schedule', () => {
   assert.match(modalPartial, /class-create-from-template-dialog/);
   assert.match(modalPartial, /overflow-y:\s*auto/);
   assert.match(modalPartial, /overflow-x:\s*auto/);
+  assert.match(modalPartial, /cft_sessionGenerationWrap/);
+  assert.match(modalPartial, /cft_promptSessionGeneration/);
+  assert.match(modalScript, /syncSessionGenerationSectionVisibility/);
+  assert.match(modalScript, /collectOnSuccessContext/);
+  assert.match(modalScript, /promptSessionGeneration/);
+
+  assert.match(classController, /_createFromTemplateAjaxMeta/);
+  assert.match(classController, /isGroupClass/);
 });
+
+/*
+Manual checklist (Master Schedule, group class session generation):
+- On-screen manage enabled; teacher schedule loaded.
+- Create group class from template (e.g. student count 8); session generation block visible; prompt checkbox on.
+- After create: "Create sessions" opens Session Creator on Schedule step (known class); Preview sessions goes to Review; "Not now" leaves schedule unchanged.
+- Preview opens in week view; Approve saves sessions (reload shows saved sessions, no draft badges).
+- Create 1-student class: no session-generation prompt.
+*/

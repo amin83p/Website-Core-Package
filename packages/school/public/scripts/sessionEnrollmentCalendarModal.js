@@ -542,7 +542,9 @@
                 : 'Saved class sessions across the class cycle. Staged drafts and empty grid staging still work when enabled.'))
             : (partial
               ? (isStagedSessionsReview()
-                ? 'Preview staged sessions only. Approve to return to the schedule and manage drafts on the main timeline.'
+                ? (state.commitOnApprove === true
+                  ? 'Week view preview. Approve saves sessions to the class.'
+                  : 'Preview staged sessions only. Approve to return to the schedule and manage drafts on the main timeline.')
                 : 'Click empty grid space to stage sessions; adjust staged sessions, then click Apply to schedule.')
               : 'Click empty grid space to stage sessions; click sessions to include or exclude.')));
     }
@@ -4684,6 +4686,68 @@
         return;
       }
       if (isStagedSessionsReview()) {
+        if (state.commitOnApprove === true && typeof state.onApproveCommit === 'function') {
+          const saveBtn = qs('btn_sessionEnrollmentCalendarSave');
+          const summary = core.summarizeSelectionFromEvents(allEvents, state.selectedSet);
+          let sessionsToCreate = Array.isArray(state.sessionsToCreate) ? state.sessionsToCreate.slice() : [];
+          const priorById = new Map(
+            sessionsToCreate
+              .map((row) => [String(row?.sessionId || '').trim(), row])
+              .filter(([id]) => id)
+          );
+          const defaults = state.scheduleDefaults && typeof state.scheduleDefaults === 'object' ? state.scheduleDefaults : {};
+          const stagedFromEvents = allEvents
+            .filter((ev) => ev?.isStaged === true)
+            .map((ev) => {
+              const sessionId = String(ev?.sessionId || '').trim();
+              const prior = priorById.get(sessionId) || {};
+              const eventTeacherName = String(ev?.teacherName || '').trim();
+              const usableEventName = eventTeacherName && eventTeacherName !== 'Teacher' && eventTeacherName !== 'Session'
+                ? eventTeacherName
+                : '';
+              const teacherId = String(
+                prior?.delivery?.deliveredBy || prior?.teacherId || defaults.teacherId || ''
+              ).trim();
+              const teacherName = String(
+                prior?.delivery?.deliveredByName || prior?.teacherName || usableEventName || defaults.teacherName || ''
+              ).trim();
+              return {
+                sessionId,
+                date: core.normalizeDateOnly(ev?.date),
+                startTime: String(ev?.start || ev?.startTime || '').trim(),
+                endTime: String(ev?.end || ev?.endTime || '').trim(),
+                durationHours: Number(ev?.durationHours || 0),
+                stagingAttemptId: String(ev?.stagingAttemptId || prior?.stagingAttemptId || '').trim(),
+                teacherId,
+                teacherName,
+                delivery: {
+                  deliveredBy: teacherId,
+                  deliveredByName: teacherName
+                },
+                isStaged: true
+              };
+            })
+            .filter((row) => row.sessionId && row.date);
+          if (stagedFromEvents.length) sessionsToCreate = stagedFromEvents;
+          const payload = {
+            selectedSessionIds: Array.from(state.selectedSet),
+            sessionsToCreate,
+            stagingAttempts: Array.isArray(state.stagingAttempts) ? state.stagingAttempts.slice() : [],
+            summary,
+            viewRange: state.viewRange ? { ...state.viewRange } : null
+          };
+          if (saveBtn) saveBtn.disabled = true;
+          Promise.resolve(state.onApproveCommit(payload))
+            .then(() => { getModal()?.hide(); })
+            .catch((err) => {
+              console.error(err);
+              window.alert?.(err?.message || 'Unable to save sessions.');
+            })
+            .finally(() => {
+              if (saveBtn) saveBtn.disabled = false;
+            });
+          return;
+        }
         getModal()?.hide();
         return;
       }
@@ -5011,9 +5075,11 @@
 
     const viewPreset = (mode === 'manageEnrollmentSessions' || mode === 'enrollmentOnHoldPreview')
       ? 'wholeCycle'
-      : (reviewKind
-        ? 'custom'
-        : String(options.viewPreset || 'wholeCycle').trim());
+      : (options.viewPreset
+        ? String(options.viewPreset).trim()
+        : (reviewKind
+          ? 'custom'
+          : String(options.viewPreset || 'wholeCycle').trim()));
     const anchorDate = mode === 'manageEnrollmentSessions'
       ? core.parseAnchorDate('')
       : core.clampAnchorDate(
@@ -5060,6 +5126,8 @@
       onSave: options.onSave,
       onSelectionChange: options.onSelectionChange,
       onStagedSessionsChange: options.onStagedSessionsChange,
+      commitOnApprove: options.commitOnApprove === true,
+      onApproveCommit: options.onApproveCommit,
       onClose: options.onClose,
       onMarksChanged: options.onMarksChanged,
       requestJson: options.requestJson,

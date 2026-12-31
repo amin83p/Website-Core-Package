@@ -645,6 +645,7 @@
     margin-bottom: .85rem;
 }
 #masterScheduleSessionCreatorModal .mssc-section-head .btn { flex-shrink: 0; }
+#masterScheduleSessionCreatorModal .mssc-target-mode-group { flex-wrap: wrap; }
 #masterScheduleSessionCreatorModal .mssc-dates {
     display: grid;
     grid-template-columns: 1fr 1fr minmax(15rem, .9fr);

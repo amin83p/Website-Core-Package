@@ -2,14 +2,21 @@
 (function (global) {
   'use strict';
 
-  const STEP_ORDER = ['setup', 'programs', 'classes', 'preflight'];
+  const STEP_ORDER = ['setup', 'targets', 'classes', 'preflight'];
+
+  const SESSION_CREATOR_DEFAULT_SUBTITLE = 'Plan sessions for rolling group classes.';
 
   const state = {
     wired: false,
     modal: null,
     step: 'setup',
+    launchMode: 'standard',
+    knownClassLaunch: null,
+    targetMode: 'programs',
     programChoices: [],
+    classChoices: [],
     selectedPrograms: [],
+    selectedClasses: [],
     classes: [],
     preflight: null,
     hooks: null,
@@ -102,8 +109,186 @@
     if (generateBtn) generateBtn.classList.toggle('d-none', step !== 'classes');
     if (confirmBtn) confirmBtn.classList.toggle('d-none', step !== 'preflight');
 
-    qs('msscNextLabel').textContent = step === 'programs' ? 'Choose classes' : 'Choose programs';
-    qs('msscBackDestination').textContent = { programs: 'Schedule', classes: 'Programs', preflight: 'Classes' }[step] || '';
+    const nextLabelEl = qs('msscNextLabel');
+    if (nextLabelEl) {
+      if (step === 'setup') {
+        nextLabelEl.textContent = isKnownClassLaunch() ? 'Preview sessions' : 'Choose targets';
+      } else if (step === 'targets') {
+        nextLabelEl.textContent = state.targetMode === 'classes' ? 'Load classes' : 'Choose classes';
+      }
+    }
+    const backDestinations = isKnownClassLaunch()
+      ? { targets: 'Schedule', classes: 'Targets', preflight: 'Schedule' }
+      : { targets: 'Schedule', classes: 'Targets', preflight: 'Classes' };
+    qs('msscBackDestination').textContent = backDestinations[step] || '';
+  }
+
+  function isKnownClassLaunch() {
+    return state.launchMode === 'knownClass' && Boolean(String(state.knownClassLaunch?.classId || '').trim());
+  }
+
+  function setSessionCreatorSubtitle(text) {
+    const el = qs('msscModalSubtitle');
+    if (el) el.textContent = String(text || '').trim() || SESSION_CREATOR_DEFAULT_SUBTITLE;
+  }
+
+  function addOneHourToTime24(time24) {
+    const token = String(time24 || '').trim();
+    const match = token.match(/^(\d{1,2}):(\d{2})/);
+    if (!match) return '';
+    let hours = Number.parseInt(match[1], 10);
+    const minutes = Number.parseInt(match[2], 10);
+    if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return '';
+    hours = (hours + 1) % 24;
+    return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+  }
+
+  function applySetupDefaults(setupDefaults = {}) {
+    const startDate = String(setupDefaults.startDate || '').trim();
+    const endDate = String(setupDefaults.endDate || '').trim();
+    if (startDate && qs('msscStartDate')) qs('msscStartDate').value = startDate;
+    if (endDate && qs('msscEndDate')) qs('msscEndDate').value = endDate;
+    const weekdays = Array.isArray(setupDefaults.weekdays) ? setupDefaults.weekdays : null;
+    if (weekdays) {
+      document.querySelectorAll('#msscWeekdayToggles input[name="msscWeekday"]').forEach((input) => {
+        const day = Number.parseInt(input.value, 10);
+        input.checked = weekdays.includes(day);
+      });
+    }
+    if (typeof setupDefaults.skipHolidays === 'boolean' && qs('msscSkipHolidays')) {
+      qs('msscSkipHolidays').checked = setupDefaults.skipHolidays;
+    }
+  }
+
+  function applyKnownClassLaunchToUi(launch = {}) {
+    const known = launch.knownClass && typeof launch.knownClass === 'object' ? launch.knownClass : {};
+    const classId = String(known.classId || '').trim();
+    const label = String(known.label || known.title || classId).trim();
+    if (!classId) return false;
+    state.launchMode = 'knownClass';
+    state.knownClassLaunch = {
+      classId,
+      label,
+      startTime24: String(known.startTime24 || '').trim(),
+      endTime24: String(known.endTime24 || '').trim()
+    };
+    state.targetMode = 'classes';
+    state.selectedPrograms = [];
+    state.selectedClasses = [{ classId, label }];
+    const programsRadio = qs('msscTargetModePrograms');
+    const classesRadio = qs('msscTargetModeClasses');
+    if (programsRadio) programsRadio.checked = false;
+    if (classesRadio) classesRadio.checked = true;
+    syncTargetsStepUi();
+    renderSelectedClassTable();
+    applySetupDefaults(launch.setupDefaults);
+    const banner = qs('msscKnownClassBanner');
+    const bannerLabel = qs('msscKnownClassBannerLabel');
+    if (banner) banner.classList.remove('d-none');
+    if (bannerLabel) bannerLabel.textContent = label || classId;
+    setSessionCreatorSubtitle(label ? `Set the schedule window for ${label}, then review and create sessions.` : SESSION_CREATOR_DEFAULT_SUBTITLE);
+    return true;
+  }
+
+  function applyKnownClassTimeOverrides() {
+    const launch = state.knownClassLaunch;
+    if (!launch) return;
+    const classId = normalizeSelectedClassIdForApi(launch.classId) || launch.classId;
+    const start = String(launch.startTime24 || '').trim();
+    if (!start) return;
+    const end = String(launch.endTime24 || '').trim() || addOneHourToTime24(start);
+    const startEl = document.querySelector(`#msscClassTableBody input[data-mssc-start="${CSS.escape(classId)}"]`);
+    const endEl = document.querySelector(`#msscClassTableBody input[data-mssc-end="${CSS.escape(classId)}"]`);
+    if (startEl) startEl.value = toTimeInputValue(start);
+    if (endEl && end) endEl.value = toTimeInputValue(end);
+  }
+
+  async function runKnownClassPreflightFromSetup() {
+    if (!validateSetupStep()) return false;
+    state.targetMode = 'classes';
+    const loaded = await loadClassesForTargets();
+    if (!loaded) return false;
+    applyKnownClassTimeOverrides();
+    const payload = collectWorkflowPayload();
+    if (!payload || !payload.classIds.length) {
+      showFormAlert('This class could not be prepared for session creation. Check the date range and try again.');
+      return false;
+    }
+    resolveApiUrls();
+    setLoading(true, 'Running preflight…');
+    try {
+      const data = await fetchJson(state.api.preflight, {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+      renderPreflight(data);
+      setLoading(false);
+      setStep('preflight');
+      showFormAlert('');
+      return true;
+    } catch (error) {
+      setLoading(false);
+      showFormAlert(error.message || 'Preflight failed.');
+      return false;
+    }
+  }
+
+  function getModalRoot() {
+    return state.modal || qs('masterScheduleSessionCreatorModal');
+  }
+
+  function readTargetModeFromUi() {
+    const root = getModalRoot();
+    const checked = root
+      ? root.querySelector('input[name="msscTargetMode"]:checked')
+      : document.querySelector('input[name="msscTargetMode"]:checked');
+    const value = String(checked?.value || 'programs').trim();
+    return value === 'classes' ? 'classes' : 'programs';
+  }
+
+  /** UI mode, or class path when only classes are selected (avoids stale program mode). */
+  function effectiveTargetMode() {
+    const uiMode = readTargetModeFromUi();
+    const hasClasses = state.selectedClasses.length > 0;
+    const hasPrograms = state.selectedPrograms.length > 0;
+    if (uiMode === 'classes') return 'classes';
+    if (hasClasses && !hasPrograms) return 'classes';
+    return 'programs';
+  }
+
+  function syncTargetsStepUi() {
+    state.targetMode = readTargetModeFromUi();
+    const programsPanel = qs('msscTargetsProgramsPanel');
+    const classesPanel = qs('msscTargetsClassesPanel');
+    programsPanel?.classList.toggle('d-none', state.targetMode === 'classes');
+    classesPanel?.classList.toggle('d-none', state.targetMode !== 'classes');
+    if (state.step === 'targets') {
+      qs('msscNextLabel').textContent = state.targetMode === 'classes' ? 'Load classes' : 'Choose classes';
+    }
+  }
+
+  function setTargetMode(mode, options = {}) {
+    const next = mode === 'classes' ? 'classes' : 'programs';
+    const clearOther = options.clearOtherSelections !== false;
+    if (next === state.targetMode) {
+      syncTargetsStepUi();
+      return;
+    }
+    state.targetMode = next;
+    const programsRadio = qs('msscTargetModePrograms');
+    const classesRadio = qs('msscTargetModeClasses');
+    if (programsRadio) programsRadio.checked = next === 'programs';
+    if (classesRadio) classesRadio.checked = next === 'classes';
+    if (clearOther) {
+      if (next === 'programs') {
+        state.selectedClasses = [];
+        renderSelectedClassTable();
+      } else {
+        state.selectedPrograms = [];
+        renderProgramTable();
+      }
+    }
+    syncTargetsStepUi();
   }
 
   function setStep(step) {
@@ -120,8 +305,19 @@
       const panel = qs(`msscStep${name.charAt(0).toUpperCase()}${name.slice(1)}`);
       if (panel) panel.classList.toggle('d-none', step !== name);
     });
+    if (step === 'targets') syncTargetsStepUi();
     updateFooterForStep(step);
     showFormAlert('');
+  }
+
+  function refreshStepPanelVisibility() {
+    const step = state.step;
+    const stepPanelId = `msscStep${step.charAt(0).toUpperCase()}${step.slice(1)}`;
+    const root = getModalRoot();
+    (root || document).querySelectorAll('.mssc-step-panel').forEach((panel) => {
+      if (!panel) return;
+      panel.classList.toggle('d-none', panel.id !== stepPanelId);
+    });
   }
 
   function setLoading(active, label) {
@@ -129,13 +325,19 @@
     const labelEl = qs('msscLoadingLabel');
     if (labelEl && label) labelEl.textContent = label;
     if (loading) loading.classList.toggle('d-none', !active);
-    state.modal.querySelector('.schedule-one-on-one-adjust-footer').classList.toggle('d-none', active);
-    if (active) qs('msscPeriodSummary').classList.add('d-none');
-    document.querySelectorAll('.mssc-step-panel').forEach((panel) => {
-      if (!panel) return;
-      panel.classList.toggle('d-none', active || panel.id !== `msscStep${state.step.charAt(0).toUpperCase()}${state.step.slice(1)}`);
-    });
-    if (!active) setStep(state.step);
+    getModalRoot()?.querySelector('.schedule-one-on-one-adjust-footer')?.classList.toggle('d-none', active);
+    const periodSummary = qs('msscPeriodSummary');
+    if (active) periodSummary?.classList.add('d-none');
+    else if (state.step !== 'setup') periodSummary?.classList.remove('d-none');
+    if (active) {
+      const stepPanelId = `msscStep${state.step.charAt(0).toUpperCase()}${state.step.slice(1)}`;
+      (getModalRoot() || document).querySelectorAll('.mssc-step-panel').forEach((panel) => {
+        if (!panel) return;
+        panel.classList.toggle('d-none', panel.id !== stepPanelId);
+      });
+    } else {
+      refreshStepPanelVisibility();
+    }
   }
 
   function showFormAlert(message) {
@@ -226,13 +428,51 @@
     return { startDate, endDate, daysOfWeek, skipHolidays: skipHolidaysEnabled() };
   }
 
-  function validateProgramsStep() {
-    if (!state.selectedPrograms.length) {
+  function validateTargetsStep() {
+    syncTargetsStepUi();
+    const mode = effectiveTargetMode();
+    state.targetMode = mode;
+    if (mode === 'classes') {
+      if (!state.selectedClasses.length) {
+        showFormAlert('Add at least one class.');
+        return false;
+      }
+    } else if (!state.selectedPrograms.length) {
       showFormAlert('Add at least one program.');
       return false;
     }
     showFormAlert('');
     return true;
+  }
+
+  function selectedClassIds() {
+    return state.selectedClasses
+      .map((row) => normalizeSelectedClassIdForApi(row.classId))
+      .filter(Boolean);
+  }
+
+  function renderSelectedClassTable() {
+    const body = qs('msscSelectedClassTableBody');
+    const summary = qs('msscPeriodSummary');
+    if (summary) summary.innerHTML = formatPeriodSummary();
+    if (!body) return;
+    const rows = state.selectedClasses;
+    const countEl = qs('msscSelectedClassCount');
+    if (countEl) countEl.textContent = String(rows.length);
+    if (!rows.length) {
+      body.innerHTML = '<tr><td colspan="2" class="mssc-empty"><i class="bi bi-easel" aria-hidden="true"></i>No classes selected yet.</td></tr>';
+      return;
+    }
+    body.innerHTML = rows.map((row) => {
+      const id = escapeHtml(row.classId);
+      const label = escapeHtml(row.label || row.classId);
+      return `<tr data-class-id="${id}">
+        <td class="fw-semibold">${label}</td>
+        <td class="text-end mssc-col-actions">
+          <button type="button" class="btn btn-sm btn-outline-danger mssc-remove-class" data-class-id="${id}" aria-label="Remove ${label}"><i class="bi bi-trash me-1" aria-hidden="true"></i>Remove</button>
+        </td>
+      </tr>`;
+    }).join('');
   }
 
   function summaryItem(label, value) {
@@ -371,6 +611,106 @@
     raiseNestedProgramPickerModal();
   }
 
+  function resolvePickerClassMaxCapacity(item) {
+    const raw = item?.enrollment?.maxCapacity ?? item?.maxCapacity ?? item?.lifecycle?.maxCapacity ?? item?.capacity;
+    const max = Number(raw);
+    return Number.isFinite(max) ? max : 0;
+  }
+
+  function isSessionCreatorGroupClassItem(item) {
+    const mode = String(item?.registrationMode || item?.lifecycle?.registrationMode || '').trim().toLowerCase();
+    if (mode && mode !== 'rolling') return false;
+    const max = resolvePickerClassMaxCapacity(item);
+    if (max === 1) return false;
+    if (max > 1) return true;
+    const choiceIds = sessionCreatorEligibleClassIds();
+    const classId = String(item?.id || '').trim();
+    return classId && choiceIds.has(classId);
+  }
+
+  function sessionCreatorEligibleClassIds() {
+    return new Set(
+      (Array.isArray(state.classChoices) ? state.classChoices : [])
+        .map((row) => String(row.classId || '').trim())
+        .filter(Boolean)
+    );
+  }
+
+  function sessionCreatorEligibleClassFilter(item) {
+    const classId = String(item?.id || '').trim();
+    if (!classId) return false;
+    return isSessionCreatorGroupClassItem(item);
+  }
+
+  function normalizeSelectedClassIdForApi(classId) {
+    const raw = String(classId || '').trim();
+    if (!raw) return '';
+    const choices = Array.isArray(state.classChoices) ? state.classChoices : [];
+    const match = choices.find((row) => {
+      const choiceId = String(row.classId || '').trim();
+      return choiceId === raw || choiceId.endsWith(raw) || raw.endsWith(choiceId);
+    });
+    return String(match?.classId || raw).trim();
+  }
+
+  function prepareGenericPickerForSessionCreator() {
+    const pickerEl = qs('genericPickerModal');
+    const stack = global.SchoolModalStack;
+    if (pickerEl && stack?.mountModalToBody) stack.mountModalToBody(pickerEl);
+  }
+
+  function applyClassesFromGenericPicker(items) {
+    const rows = (Array.isArray(items) ? items : [])
+      .map((item) => {
+        const classId = String(item?.id || '').trim();
+        const label = String(item?.title || item?.displayName || item?.name || classId).trim();
+        return classId ? { classId, label } : null;
+      })
+      .filter(Boolean);
+    state.selectedClasses = rows.sort((a, b) => String(a.label).localeCompare(String(b.label), undefined, { sensitivity: 'base' }));
+    setTargetMode('classes', { clearOtherSelections: false });
+    renderSelectedClassTable();
+  }
+
+  async function openClassPicker() {
+    if (!global.GenericPicker?.open || !global.GenericPickerPresets?.class) {
+      showFormAlert('Class picker is not available. Reload the page and try again.');
+      return;
+    }
+    if (!state.classChoices.length) {
+      showFormAlert('No eligible classes are available to pick.');
+      return;
+    }
+    prepareGenericPickerForSessionCreator();
+    const pickerContext = global.GenericPickerContexts?.activeOrganizationScope
+      ? global.GenericPickerContexts.activeOrganizationScope({ label: 'Active Organization' })
+      : undefined;
+    const selectedItems = state.selectedClasses.map((row) => ({
+      id: row.classId,
+      title: row.label || row.classId
+    }));
+    global.GenericPicker.open(global.GenericPickerPresets.class({
+      title: 'Add classes',
+      icon: 'bi-easel-fill',
+      placeholder: 'Search classes...',
+      searchFields: 'id,title,status,registrationMode,deliveryDepartmentName',
+      multiselect: true,
+      selectedItems,
+      context: pickerContext,
+      itemFilter: sessionCreatorEligibleClassFilter,
+      onSelect: (items) => {
+        applyClassesFromGenericPicker(items);
+        showFormAlert('');
+      }
+    }));
+    const pickerEl = qs('genericPickerModal');
+    if (pickerEl && global.SchoolModalStack?.raiseAboveOpenModals) {
+      pickerEl.addEventListener('shown.bs.modal', () => {
+        global.SchoolModalStack.raiseAboveOpenModals(pickerEl);
+      }, { once: true });
+    }
+  }
+
   function renderClassTable() {
     const body = qs('msscClassTableBody');
     if (!body) return;
@@ -388,11 +728,15 @@
       const classId = escapeHtml(row.classId);
       const startVal = toTimeInputValue(row.startTime);
       const endVal = toTimeInputValue(row.endTime);
-      const hint = escapeHtml(timeSourceHint(row));
+      const hintText = selectable
+        ? (row.enrollmentWarning || timeSourceHint(row))
+        : (row.ineligibleReason || 'Not eligible for this date range.');
+      const hint = escapeHtml(hintText);
       const checked = selectable ? ' checked' : '';
+      const disabled = selectable ? '' : ' disabled';
       const rowClass = selectable ? 'mssc-class-row' : 'mssc-class-row mssc-class-row--disabled';
       return `<tr class="${rowClass}" data-class-id="${classId}">
-        <td class="mssc-col-check"><input type="checkbox" class="form-check-input" data-class-id="${classId}"${checked} aria-label="Select ${title}"></td>
+        <td class="mssc-col-check"><input type="checkbox" class="form-check-input" data-class-id="${classId}"${checked}${disabled} aria-label="Select ${title}"></td>
         <td class="mssc-col-class">
           <div class="mssc-class-title">${title}</div>
           <div class="small text-muted mssc-time-hint">${hint}</div>
@@ -441,8 +785,9 @@
       endDate: setup.endDate,
       daysOfWeek: setup.daysOfWeek,
       skipHolidays: setup.skipHolidays,
-      programIds: programIds(),
-      programs: state.selectedPrograms.slice(),
+      programIds: state.targetMode === 'programs' ? programIds() : [],
+      programs: state.targetMode === 'programs' ? state.selectedPrograms.slice() : [],
+      selectionMode: state.targetMode,
       classIds,
       classTimes
     };
@@ -471,29 +816,53 @@
     resolveApiUrls();
     const data = await fetchJson(state.api.bootstrap, { method: 'GET' });
     state.programChoices = Array.isArray(data.programChoices) ? data.programChoices : [];
+    state.classChoices = Array.isArray(data.classChoices) ? data.classChoices : [];
     const picker = global.ProgramRegistrationProgramPicker;
     if (picker && typeof picker.configure === 'function') {
       picker.configure({ programChoices: state.programChoices });
     }
   }
 
-  async function loadClassesForPrograms() {
+  async function loadClassesForTargets() {
+    syncTargetsStepUi();
+    const targetMode = effectiveTargetMode();
     const setup = validateSetupStep();
-    if (!setup || !validateProgramsStep()) return false;
+    if (!setup) {
+      showFormAlert('Start date and end date are required. Go back to Schedule and set the window.');
+      return false;
+    }
+    if (!validateTargetsStep()) return false;
     resolveApiUrls();
-    setLoading(true, 'Loading matching classes…');
+    const classIds = targetMode === 'classes' ? selectedClassIds() : [];
+    setLoading(true, 'Loading classes…');
     try {
+      const body = {
+        startDate: setup.startDate,
+        endDate: setup.endDate
+      };
+      if (targetMode === 'classes') {
+        if (!classIds.length) {
+          setLoading(false);
+          showFormAlert('Add at least one class.');
+          return false;
+        }
+        body.classIds = classIds;
+      } else {
+        body.programIds = programIds();
+        body.programs = state.selectedPrograms;
+      }
       const data = await fetchJson(state.api.classes, {
         method: 'POST',
-        body: JSON.stringify({
-          startDate: setup.startDate,
-          endDate: setup.endDate,
-          programIds: programIds(),
-          programs: state.selectedPrograms
-        })
+        body: JSON.stringify(body)
       });
       state.classes = Array.isArray(data.classes) ? data.classes : [];
+      if (targetMode === 'classes' && !state.classes.length) {
+        setLoading(false);
+        showFormAlert('No classes could be loaded for your selection.');
+        return false;
+      }
       renderClassTable();
+      state.targetMode = targetMode;
       setLoading(false);
       return true;
     } catch (error) {
@@ -697,28 +1066,36 @@
 
   async function onNext() {
     if (state.step === 'setup') {
+      if (isKnownClassLaunch()) {
+        await runKnownClassPreflightFromSetup();
+        return;
+      }
       if (!validateSetupStep()) return;
       renderProgramTable();
-      setStep('programs');
+      renderSelectedClassTable();
+      setStep('targets');
       return;
     }
-    if (state.step === 'programs') {
-      if (!validateProgramsStep()) return;
-      const ok = await loadClassesForPrograms();
-      if (ok) setStep('classes');
+    if (state.step === 'targets') {
+      if (!validateTargetsStep()) return;
+      const ok = await loadClassesForTargets();
+      if (ok) {
+        setStep('classes');
+        showFormAlert('');
+      }
     }
   }
 
   function onBack() {
     if (state.step === 'preflight') {
-      setStep('classes');
+      setStep(isKnownClassLaunch() ? 'setup' : 'classes');
       return;
     }
     if (state.step === 'classes') {
-      setStep('programs');
+      setStep('targets');
       return;
     }
-    if (state.step === 'programs') {
+    if (state.step === 'targets') {
       setStep('setup');
     }
   }
@@ -727,10 +1104,22 @@
     state.preflight = null;
     state.classes = [];
     state.selectedPrograms = [];
+    state.selectedClasses = [];
+    state.targetMode = 'programs';
+    state.launchMode = 'standard';
+    state.knownClassLaunch = null;
+    qs('msscKnownClassBanner')?.classList.add('d-none');
+    setSessionCreatorSubtitle('');
     setStep('setup');
     setLoading(false);
     if (qs('msscSkipHolidays')) qs('msscSkipHolidays').checked = true;
+    const programsRadio = qs('msscTargetModePrograms');
+    const classesRadio = qs('msscTargetModeClasses');
+    if (programsRadio) programsRadio.checked = true;
+    if (classesRadio) classesRadio.checked = false;
+    syncTargetsStepUi();
     renderProgramTable();
+    renderSelectedClassTable();
     const body = qs('msscClassTableBody');
     if (body) {
       body.innerHTML = '<tr><td colspan="6" class="text-muted small text-center py-4 mssc-class-empty">Continue from the previous step to load classes.</td></tr>';
@@ -748,6 +1137,22 @@
     qs('msscGenerateBtn')?.addEventListener('click', () => { void onGenerate(); });
     qs('msscConfirmBtn')?.addEventListener('click', () => { void onConfirm(); });
     qs('msscPickProgramsBtn')?.addEventListener('click', () => { void openProgramPicker(); });
+    qs('msscPickClassesBtn')?.addEventListener('click', () => {
+      setTargetMode('classes', { clearOtherSelections: false });
+      void openClassPicker();
+    });
+    modalEl?.querySelectorAll('input[name="msscTargetMode"]').forEach((input) => {
+      input.addEventListener('change', () => {
+        setTargetMode(readTargetModeFromUi());
+      });
+    });
+    qs('msscSelectedClassTableBody')?.addEventListener('click', (event) => {
+      const btn = event.target.closest('.mssc-remove-class');
+      if (!btn) return;
+      const classId = String(btn.dataset.classId || '').trim();
+      state.selectedClasses = state.selectedClasses.filter((row) => row.classId !== classId);
+      renderSelectedClassTable();
+    });
     qs('msscProgramTableBody')?.addEventListener('click', (event) => {
       const btn = event.target.closest('.mssc-remove-program');
       if (!btn) return;
@@ -779,16 +1184,22 @@
     wireModal();
   }
 
-  async function openMasterScheduleSessionCreatorModal() {
+  async function openMasterScheduleSessionCreatorModal(options) {
     wireModal();
     resolveApiUrls();
     resetModalState();
+    const launchOpts = options && typeof options === 'object' ? options : null;
+    const knownApplied = launchOpts ? applyKnownClassLaunchToUi(launchOpts) : false;
     showModal(state.modal);
     try {
-      setLoading(true, 'Loading programs…');
+      setLoading(true, knownApplied ? 'Loading class…' : 'Loading programs…');
       await loadBootstrap();
       setLoading(false);
       setStep('setup');
+      if (knownApplied) {
+        renderSelectedClassTable();
+        updateFooterForStep('setup');
+      }
     } catch (error) {
       setLoading(false);
       showFormAlert(error.message || 'Unable to load programs.');

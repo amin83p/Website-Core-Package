@@ -33,6 +33,7 @@ test('class routes expose create-from-template endpoints', () => {
   assert.match(routeSource, /create-from-template\/bootstrap/);
   assert.match(routeSource, /create-from-template/);
   assert.match(routeSource, /preview-template-title/);
+  assert.match(routeSource, /preview-template-title[\s\S]*trackActionState/);
 });
 
 test('class template routes expose copy template api', () => {

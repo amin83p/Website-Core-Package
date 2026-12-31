@@ -261,14 +261,35 @@
       }
     }
 
+    function normalizeExplicitPendingStagedSessions(rows, person) {
+      const pid = clean(person?.id);
+      return (Array.isArray(rows) ? rows : []).map((row) => ({
+        sessionId: clean(row?.sessionId || row?.id),
+        date: clean(row?.date),
+        startTime: clean(row?.startTime || row?.start),
+        endTime: clean(row?.endTime || row?.end),
+        delivery: row?.delivery && typeof row.delivery === 'object'
+          ? row.delivery
+          : {
+            deliveredBy: pid,
+            deliveredByName: person?.name || pid
+          }
+      })).filter((row) => row.sessionId && row.date && row.startTime && row.endTime);
+    }
+
     async function commitSessionsForClass({
       person,
       classId,
       classLabel,
       sessionIds,
-      extendCycleEndDate
+      pendingStagedSessions: explicitPending,
+      extendCycleEndDate,
+      startDate: explicitStartDate,
+      endDate: explicitEndDate
     }) {
-      const pendingStagedSessions = draftEventsToStagedSessions(classId, sessionIds, person);
+      const pendingStagedSessions = Array.isArray(explicitPending) && explicitPending.length
+        ? normalizeExplicitPendingStagedSessions(explicitPending, person)
+        : draftEventsToStagedSessions(classId, sessionIds, person);
       if (!pendingStagedSessions.length) return { createdCount: 0 };
       const range = typeof deps.getScheduleRange === 'function' ? deps.getScheduleRange() : {};
       const commitRole = typeof deps.selectedScheduleRole === 'function'
@@ -279,8 +300,8 @@
         personId: person.id,
         pendingStagedSessions,
         extendCycleEndDate: extendCycleEndDate === true,
-        startDate: range.startDate,
-        endDate: range.endDate,
+        startDate: clean(explicitStartDate) || range.startDate,
+        endDate: clean(explicitEndDate) || range.endDate,
         role: commitRole
       };
       const result = await postJson(deps.SCHEDULE_COMMIT_STAGED_API, payload);

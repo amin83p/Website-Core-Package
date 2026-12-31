@@ -1728,6 +1728,88 @@
 
         let reviewClassScheduleOpenOptions = { filterNoEnrollmentOnly: false };
 
+        function mapReviewPayloadToPendingStagedSessions(sessionsToCreate, person) {
+            const pid = String(person?.id || '').trim();
+            return (Array.isArray(sessionsToCreate) ? sessionsToCreate : []).map((row) => ({
+                sessionId: String(row?.sessionId || row?.id || '').trim(),
+                date: String(row?.date || '').trim(),
+                startTime: String(row?.startTime || row?.start || '').trim(),
+                endTime: String(row?.endTime || row?.end || '').trim(),
+                delivery: row?.delivery && typeof row.delivery === 'object'
+                    ? row.delivery
+                    : {
+                        deliveredBy: String(row?.teacherId || row?.delivery?.deliveredBy || pid).trim(),
+                        deliveredByName: String(row?.teacherName || row?.delivery?.deliveredByName || person?.name || pid).trim()
+                    }
+            })).filter((row) => row.sessionId && row.date && row.startTime && row.endTime);
+        }
+
+        async function postCommitStagedPrecheck(classId, person, pendingStagedSessions) {
+            const url = String(deps.SCHEDULE_COMMIT_STAGED_PRECHECK_API || '').trim();
+            if (!url || !pendingStagedSessions.length) return;
+            const res = await deps.fetchWithScheduleTimeout(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                body: JSON.stringify({
+                    classId: String(classId || '').trim(),
+                    personId: String(person?.id || '').trim(),
+                    pendingStagedSessions
+                })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                throw new Error(data?.message || data?.error || 'Unable to verify staged sessions.');
+            }
+        }
+
+        async function handleGroupClassCreateApproveCommit(payload) {
+            const classId = scheduleStageClassContext?.classId;
+            const person = resolveStagingActivePerson();
+            if (!classId || !person?.id) {
+                throw new Error('Load the teacher schedule before saving sessions.');
+            }
+            const sessionsToCreate = Array.isArray(payload?.sessionsToCreate) ? payload.sessionsToCreate : [];
+            const pendingStagedSessions = mapReviewPayloadToPendingStagedSessions(sessionsToCreate, person);
+            if (!pendingStagedSessions.length) {
+                throw new Error('No sessions to save.');
+            }
+            const viewRange = payload?.viewRange && typeof payload.viewRange === 'object' ? payload.viewRange : {};
+            await postCommitStagedPrecheck(classId, person, pendingStagedSessions);
+            const commitFn = deps.commitStagedSessionsForClass;
+            if (typeof commitFn !== 'function') {
+                throw new Error('Unable to save sessions on this page.');
+            }
+            const classLabel = String(scheduleStageClassContext?.classLabel || classId).trim();
+            const commitResult = await commitFn({
+                person,
+                classId,
+                classLabel,
+                pendingStagedSessions,
+                extendCycleEndDate: true,
+                startDate: String(viewRange.startDate || '').trim(),
+                endDate: String(viewRange.endDate || '').trim()
+            });
+            const createdCount = Number(commitResult?.createdCount || 0);
+            if (typeof deps.setScheduleActiveClassFilter === 'function') {
+                deps.setScheduleActiveClassFilter(classId);
+            }
+            if (typeof deps.syncScheduleActiveClassChipAfterStaging === 'function') {
+                deps.syncScheduleActiveClassChipAfterStaging(person.id, {
+                    classId,
+                    classLabel,
+                    title: classLabel
+                });
+            }
+            deps.refreshScheduleActiveView?.();
+            if (typeof deps.uiAlert === 'function') {
+                const message = createdCount > 0
+                    ? `${createdCount} session${createdCount === 1 ? '' : 's'} saved to ${classLabel}.`
+                    : (commitResult?.data?.message || 'Sessions saved.');
+                deps.uiAlert(message, 'Sessions saved', { icon: 'success' });
+            }
+            return commitResult;
+        }
+
         async function openPartialStagedSessionsReviewModal({
             sessionsToCreate,
             stagingAttempts,
@@ -1737,7 +1819,10 @@
             applyToTimelineFirst,
             partialClassScheduleReview,
             filterNoEnrollmentOnly,
-            onReviewClose
+            onReviewClose,
+            commitOnApprove,
+            viewPreset,
+            onApproveCommit
         } = {}) {
             const classId = scheduleStageClassContext?.classId;
             if (!classId) return false;
@@ -1754,13 +1839,18 @@
             const stagedPaddingOptions = typeof deps.getStagedViewPaddingRangeOptions === 'function'
                 ? deps.getStagedViewPaddingRangeOptions()
                 : {};
-            if (applyToTimelineFirst) {
+            const directCommitReview = commitOnApprove === true;
+            if (applyToTimelineFirst !== false && !directCommitReview) {
                 applyDraftStagedSessionsToSchedule({
                     sessionsToCreate: sessions,
                     stagingAttempts: attempts,
                     viewRange
                 });
             }
+            const firstStagedDate = sessions
+                .map((row) => String(row?.date || '').trim())
+                .filter(Boolean)
+                .sort()[0] || String(startDate || '').trim();
             const allClassesReview = isScheduleReviewAllClassesId(classId);
             const resolveExistingEvents = () => collectSavedClassReviewEvents(person?.id || '', {
                 classId, allClassesReview, filterNoEnrollmentOnly
@@ -1791,13 +1881,21 @@
                 startDate,
                 endDate,
                 cycleEndDate: String(scheduleStageClassContext.cycleEndDate || '').trim(),
+                viewPreset: directCommitReview ? String(viewPreset || 'week').trim() : undefined,
+                anchorDate: directCommitReview ? firstStagedDate : undefined,
+                commitOnApprove: directCommitReview,
+                onApproveCommit: directCommitReview
+                    ? (typeof onApproveCommit === 'function' ? onApproveCommit : handleGroupClassCreateApproveCommit)
+                    : undefined,
                 ...stagedPaddingOptions,
                 sessionsToCreate: sessions,
                 stagingAttempts: attempts,
                 existingEvents: resolveExistingEvents(),
                 conflictScheduleEvents,
-                onSave: (payload) => applyDraftStagedSessionsToSchedule(payload),
-                onStagedSessionsChange: syncTimelineFromPartialModalDrafts,
+                onSave: directCommitReview
+                    ? null
+                    : (payload) => applyDraftStagedSessionsToSchedule(payload),
+                onStagedSessionsChange: directCommitReview ? null : syncTimelineFromPartialModalDrafts,
                 onClose,
                 partialAllClassesReview: allClassesReview,
                 filterNoEnrollmentOnly: filterNoEnrollmentOnly === true,
@@ -2611,13 +2709,16 @@
                 })];
                 scheduleStageEditAttemptId = '';
                 hideScheduleStageModal();
-                openPartialStagedSessionsReviewModal({
+                const isGroupClassCreateCommit = scheduleStageContext?.sessionGenerationFlow === 'groupClassCreateCommit';
+                await openPartialStagedSessionsReviewModal({
                     sessionsToCreate: sessionsWithAttempt,
                     stagingAttempts,
                     startDate,
                     endDate,
                     viewRange: paddedRange,
-                    applyToTimelineFirst: true
+                    applyToTimelineFirst: !isGroupClassCreateCommit,
+                    commitOnApprove: isGroupClassCreateCommit,
+                    viewPreset: isGroupClassCreateCommit ? 'week' : undefined
                 });
             } finally {
                 if (createBtn) {

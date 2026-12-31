@@ -81,6 +81,14 @@
               <label class="form-label" for="cft_startDate">Start date *</label>
               <input type="date" class="form-control" id="cft_startDate" name="startDate">
             </div>
+            <div class="mb-0 mt-3 d-none border rounded p-3 bg-light" id="cft_sessionGenerationWrap">
+              <div class="fw-semibold mb-1"><i class="bi bi-calendar2-week me-1 text-primary"></i>Session generation</div>
+              <p class="small text-muted mb-2 mb-0">After create, Session Creator opens so you can set dates and meeting days, then review and create sessions for the next <strong>6 months</strong>.</p>
+              <div class="form-check mt-2">
+                <input class="form-check-input" type="checkbox" id="cft_promptSessionGeneration" name="promptSessionGeneration" value="1" checked>
+                <label class="form-check-label small" for="cft_promptSessionGeneration">Prompt to generate sessions after create</label>
+              </div>
+            </div>
           </div>
         </div>
         <div class="modal-footer flex-wrap gap-2">

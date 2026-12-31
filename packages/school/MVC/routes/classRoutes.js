@@ -171,6 +171,7 @@ router.post('/api/create-from-template',
 
 router.post('/api/preview-template-title',
   requireAccess(SECTIONS.SCHOOL_CLASSES, OPERATIONS.CREATE),
+  trackActionState(SECTIONS.SCHOOL_CLASSES, OPERATIONS.CREATE, { requireToken: false, keepActive: true }),
   classCtrl.previewClassTemplateTitle);
 
 router.get('/new-wizard',

@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const ctrl = require('../controllers/school/scheduleController');
+const classCtrl = require('../controllers/school/classController');
 const {
   requireAuth,
   requireAccess,
@@ -94,6 +95,22 @@ router.post('/api/session-creator/classes',
   requireAccess(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL),
   trackActionState(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL, { requireToken: false, keepActive: true }),
   ctrl.postMasterScheduleSessionCreatorClasses);
+
+router.get('/api/create-from-template/bootstrap',
+  requireAccess(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL),
+  ctrl.requireMasterScheduleCreateClassFromTemplate,
+  trackActionState(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL, { requireToken: false, keepActive: true }),
+  classCtrl.bootstrapCreateClassFromTemplate);
+router.post('/api/create-from-template/preview-title',
+  requireAccess(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL),
+  ctrl.requireMasterScheduleCreateClassFromTemplate,
+  trackActionState(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL, { requireToken: false, keepActive: true }),
+  classCtrl.previewClassTemplateTitle);
+router.post('/api/create-from-template',
+  requireAccess(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL),
+  ctrl.requireMasterScheduleCreateClassFromTemplate,
+  trackActionState(SECTIONS.SCHOOL_CLASSES, OPERATIONS.CREATE, { requireToken: true, keepActive: true }),
+  classCtrl.createClassFromTemplate);
 router.post('/api/session-creator/preflight',
   requireAccess(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL),
   trackActionState(SECTIONS.SCHOOL_SCHEDULES, OPERATIONS.READ_ALL, { requireToken: false, keepActive: true }),

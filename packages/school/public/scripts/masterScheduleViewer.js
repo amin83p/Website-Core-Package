@@ -2112,7 +2112,12 @@
         ensureSessionEnrollmentCalendarApi,
         escapeHtml, scheduleState, uiAlert, uiConfirm, scheduleCalendarCore,
         setDateRangeFromIso, setActiveRangeChip, schedulePersistDraftBackup,
-        fetchWithScheduleTimeout, SCHEDULE_COMMIT_STAGED_API, countAllPendingDraftSessions,
+        fetchWithScheduleTimeout, SCHEDULE_COMMIT_STAGED_API, SCHEDULE_COMMIT_STAGED_PRECHECK_API,
+        commitStagedSessionsForClass: (...args) => (
+          typeof commitStagedSessionsForClass === 'function' ? commitStagedSessionsForClass(...args) : Promise.resolve({ createdCount: 0 })
+        ),
+        setScheduleActiveClassFilter,
+        countAllPendingDraftSessions,
         clearScheduleDraftBackup, getScheduleEventsForPerson, focusScheduleTimelineOnFirstStagedSession,
         promptNavigateToPartialModalWeek,
         canCreateClassFromTemplate,
@@ -11730,6 +11735,18 @@ if (canLoadAllSchedules) {
         });
     }
     if (canSelectAnyPerson && typeof global.installMasterScheduleCreateClassFromTemplate === 'function') {
+        if (typeof global.installMasterScheduleGroupClassSessionGeneration === 'function') {
+            global.installMasterScheduleGroupClassSessionGeneration({
+                uiAlert,
+                uiConfirm,
+                activeSchedulePerson,
+                canDragCreateSessions,
+                openScheduleStageModalForClass,
+                setScheduleActiveClassFilter,
+                syncScheduleActiveClassChipAfterStaging,
+                scheduleCalendarCore
+            });
+        }
         global.installMasterScheduleCreateClassFromTemplate({
             ensurePickerStyles: () => loadAdminStyles(adminAssets?.pickerCss),
             uiAlert,
@@ -11742,7 +11759,8 @@ if (canLoadAllSchedules) {
             canDragCreateSessions,
             openScheduleClassPickerForEnroll,
             setScheduleActiveClassFilter,
-            syncScheduleActiveClassChipAfterStaging
+            syncScheduleActiveClassChipAfterStaging,
+            offerGroupClassSessionGeneration: global.offerGroupClassSessionGeneration
         });
     }
     if (canSelectAnyPerson && typeof global.installMasterSchedulePersonNote === 'function') {

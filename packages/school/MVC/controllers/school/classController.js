@@ -3822,7 +3822,23 @@ async function addClass(req, res) {
     await schoolDataService.saveClassSessions(createdClass.id, sessions, req.user);
     await indexService.rebuildIndexesForClass(createdClass.id);
 
-    const payloadOut = { status: 'success', message: 'Class created successfully.' };
+    let payloadOut = { status: 'success', message: 'Class created successfully.' };
+    const templateMeta = req._createFromTemplateAjaxMeta;
+    if (templateMeta && typeof templateMeta === 'object' && isAjax(req)) {
+      const classPublicId = toPublicId(createdClass?.id);
+      payloadOut = {
+        ...payloadOut,
+        classId: classPublicId,
+        id: classPublicId,
+        title: String(item.title || templateMeta.title || ''),
+        registrationMode: String(item.registrationMode || templateMeta.registrationMode || 'term_based'),
+        cycleStartDate: String(item.cycleStartDate || ''),
+        cycleEndDate: String(item.cycleEndDate || ''),
+        studentCount: templateMeta.studentCount,
+        isGroupClass: templateMeta.isGroupClass === true,
+        teacherPersonId: String(templateMeta.teacherPersonId || '')
+      };
+    }
     idempotencyGuardService.completeGuard(guardKey, payloadOut);
     if (isAjax(req)) return res.json(payloadOut);
     res.redirect('/school/classes');
@@ -8144,6 +8160,7 @@ async function listTeachersForCreateFromTemplate(reqUser, activeOrgId) {
     const lastName = picker.lastName || String(teacher?.lastName || '').trim();
     const displayName = picker.displayName || personId;
     items.push({
+      id: personId,
       personId,
       firstName,
       lastName,
@@ -8289,6 +8306,13 @@ async function createClassFromTemplate(req, res) {
     mergedBody.actionStateId = priorBody?.actionStateId || req.actionStateId || '';
 
     req.body = mergedBody;
+    req._createFromTemplateAjaxMeta = {
+      title,
+      studentCount,
+      teacherPersonId,
+      registrationMode,
+      isGroupClass: studentCount >= 2
+    };
     await addClass(req, res);
   } catch (error) {
     req.body = priorBody;

@@ -367,6 +367,157 @@ function validateProgramIds(programIds = []) {
   return ids;
 }
 
+function validateClassIds(classIds = []) {
+  const ids = (Array.isArray(classIds) ? classIds : []).map((id) => toPublicId(id)).filter(Boolean);
+  if (!ids.length) throw new Error('Add at least one class.');
+  return ids;
+}
+
+function classProgramLabelsFromTerms(classData = {}) {
+  const terms = Array.isArray(classData?.allowedProgramTerms) ? classData.allowedProgramTerms : [];
+  const labels = terms
+    .map((row) => cleanText(row?.programName || row?.programId))
+    .filter(Boolean);
+  if (labels.length) return labels;
+  return collectClassProgramIds(classData);
+}
+
+async function loadSessionCreatorOrgContext({ activeOrgId, reqUser } = {}) {
+  const orgId = toPublicId(activeOrgId);
+  if (!orgId) throw new Error('Active organization is required.');
+  const [allClasses, teachers] = await Promise.all([
+    schoolDataService.fetchAllData('classes', {}, reqUser),
+    schoolDataService.fetchAllData('teachers', {}, reqUser)
+  ]);
+  const activeTeacherPersonIds = buildTeacherPersonIdSet(teachers, orgId);
+  return {
+    orgId,
+    allClasses: Array.isArray(allClasses) ? allClasses : [],
+    activeTeacherPersonIds
+  };
+}
+
+function rollingGroupTeacherStateOrReason(classData = {}, orgId = '', activeTeacherPersonIds = new Set()) {
+  if (!rowBelongsToActiveOrg(classData, orgId)) {
+    return { ok: false, reason: 'Class is not in the active organization.' };
+  }
+  if (!isRollingGroupClass(classData)) {
+    return { ok: false, reason: 'Class is not an eligible rolling group class.' };
+  }
+  const teacherState = resolveDeliveryTeacherActiveOnClass(classData, activeTeacherPersonIds);
+  if (!teacherState.active) {
+    return { ok: false, reason: teacherState.reason || 'Instructor is not active.', teacherState };
+  }
+  return { ok: true, teacherState };
+}
+
+async function buildSessionCreatorClassTableRow({
+  classData,
+  orgId,
+  reqUser,
+  normalizedStart,
+  normalizedEnd,
+  activeTeacherPersonIds,
+  programLabels = [],
+  includeWhenIneligible = false,
+  allowZeroEnrollment = false
+} = {}) {
+  const classId = toPublicId(classData?.id);
+  if (!classId) return null;
+  const title = cleanText(classData?.title || classData?.name || classId);
+  const eligibility = rollingGroupTeacherStateOrReason(classData, orgId, activeTeacherPersonIds);
+  if (!eligibility.ok && !includeWhenIneligible) return null;
+
+  const enrollmentSnapshot = await classEnrollmentReadService.listActiveStudentIdsForClass({
+    classId,
+    classItem: classData,
+    reqUser,
+    activeOrgId: orgId,
+    startDate: normalizedStart,
+    endDate: normalizedEnd
+  });
+  const enrollmentCount = enrollmentSnapshot?.studentIds instanceof Set
+    ? enrollmentSnapshot.studentIds.size
+    : 0;
+
+  if (!eligibility.ok) {
+    return {
+      classId,
+      title,
+      teacherId: eligibility.teacherState?.teacherId || '',
+      teacherName: eligibility.teacherState?.teacherName || '',
+      enrollmentCount,
+      programLabels: Array.isArray(programLabels) ? programLabels : [],
+      usualTimeLabel: '',
+      startTime: '',
+      endTime: '',
+      timeSource: 'none',
+      sessionTimeSampleCount: 0,
+      dayNames: [],
+      selectable: false,
+      ineligibleReason: eligibility.reason || 'Class is not eligible.'
+    };
+  }
+
+  const existingSessions = await schoolDataService.getClassSessions(classData.id, reqUser);
+  const timeInfo = resolveUsualSessionTimes(classData, existingSessions);
+  const defaults = rollingEnrollmentSessionAlignmentService.extractScheduleDefaults(classData);
+
+  if (enrollmentCount < 1) {
+    if (!includeWhenIneligible) return null;
+    if (allowZeroEnrollment) {
+      return {
+        classId,
+        title,
+        teacherId: eligibility.teacherState.teacherId,
+        teacherName: eligibility.teacherState.teacherName,
+        enrollmentCount: 0,
+        programLabels: Array.isArray(programLabels) ? programLabels : [],
+        usualTimeLabel: formatTimeRange(timeInfo.startTime, timeInfo.endTime),
+        startTime: timeInfo.startTime,
+        endTime: timeInfo.endTime,
+        timeSource: timeInfo.timeSource,
+        sessionTimeSampleCount: Number(timeInfo.sessionTimeSampleCount) || 0,
+        dayNames: defaults.dayNames,
+        selectable: true,
+        enrollmentWarning: 'No active enrollment in the selected date range. Sessions can still be created.'
+      };
+    }
+    return {
+      classId,
+      title,
+      teacherId: eligibility.teacherState.teacherId,
+      teacherName: eligibility.teacherState.teacherName,
+      enrollmentCount: 0,
+      programLabels: Array.isArray(programLabels) ? programLabels : [],
+      usualTimeLabel: formatTimeRange(timeInfo.startTime, timeInfo.endTime),
+      startTime: timeInfo.startTime,
+      endTime: timeInfo.endTime,
+      timeSource: timeInfo.timeSource,
+      sessionTimeSampleCount: Number(timeInfo.sessionTimeSampleCount) || 0,
+      dayNames: defaults.dayNames,
+      selectable: false,
+      ineligibleReason: 'No active enrollment overlaps the selected date range.'
+    };
+  }
+
+  return {
+    classId,
+    title,
+    teacherId: eligibility.teacherState.teacherId,
+    teacherName: eligibility.teacherState.teacherName,
+    enrollmentCount,
+    programLabels: Array.isArray(programLabels) ? programLabels : [],
+    usualTimeLabel: formatTimeRange(timeInfo.startTime, timeInfo.endTime),
+    startTime: timeInfo.startTime,
+    endTime: timeInfo.endTime,
+    timeSource: timeInfo.timeSource,
+    sessionTimeSampleCount: Number(timeInfo.sessionTimeSampleCount) || 0,
+    dayNames: defaults.dayNames,
+    selectable: true
+  };
+}
+
 async function loadClassMapForOrg({ activeOrgId, reqUser, classIds = [] } = {}) {
   const allClasses = await schoolDataService.fetchAllData('classes', {}, reqUser);
   const idSet = classIds.length ? new Set(classIds.map((id) => toPublicId(id))) : null;
@@ -417,57 +568,26 @@ async function listEligibleClassesForPrograms({
         .filter(Boolean)
     );
 
-  const [allClasses, teachers] = await Promise.all([
-    schoolDataService.fetchAllData('classes', {}, reqUser),
-    schoolDataService.fetchAllData('teachers', {}, reqUser)
-  ]);
-  const activeTeacherPersonIds = buildTeacherPersonIdSet(teachers, orgId);
-  const candidates = (Array.isArray(allClasses) ? allClasses : []).filter((classData) => {
-    if (!rowBelongsToActiveOrg(classData, orgId)) return false;
-    if (!isRollingGroupClass(classData)) return false;
+  const { allClasses, activeTeacherPersonIds } = await loadSessionCreatorOrgContext({ activeOrgId: orgId, reqUser });
+  const candidates = allClasses.filter((classData) => {
     if (!classMatchesProgramFilter(classData, normalizedProgramIds)) return false;
-    const teacherState = resolveDeliveryTeacherActiveOnClass(classData, activeTeacherPersonIds);
-    return teacherState.active;
+    return rollingGroupTeacherStateOrReason(classData, orgId, activeTeacherPersonIds).ok;
   });
 
   const classes = [];
   await Promise.all(candidates.map(async (classData) => {
-    const classId = toPublicId(classData?.id);
-    if (!classId) return;
-    const enrollmentSnapshot = await classEnrollmentReadService.listActiveStudentIdsForClass({
-      classId,
-      classItem: classData,
-      reqUser,
-      activeOrgId: orgId,
-      startDate: normalizedStart,
-      endDate: normalizedEnd
-    });
-    const enrollmentCount = enrollmentSnapshot?.studentIds instanceof Set
-      ? enrollmentSnapshot.studentIds.size
-      : 0;
-    if (enrollmentCount < 1) return;
-
-    const teacherState = resolveDeliveryTeacherActiveOnClass(classData, activeTeacherPersonIds);
-    const existingSessions = await schoolDataService.getClassSessions(classData.id, reqUser);
-    const timeInfo = resolveUsualSessionTimes(classData, existingSessions);
-    const defaults = rollingEnrollmentSessionAlignmentService.extractScheduleDefaults(classData);
     const programLabels = matchedProgramLabels(classData, normalizedProgramIds, labelMap);
-
-    classes.push({
-      classId,
-      title: cleanText(classData?.title || classData?.name || classId),
-      teacherId: teacherState.teacherId,
-      teacherName: teacherState.teacherName,
-      enrollmentCount,
+    const row = await buildSessionCreatorClassTableRow({
+      classData,
+      orgId,
+      reqUser,
+      normalizedStart,
+      normalizedEnd,
+      activeTeacherPersonIds,
       programLabels,
-      usualTimeLabel: formatTimeRange(timeInfo.startTime, timeInfo.endTime),
-      startTime: timeInfo.startTime,
-      endTime: timeInfo.endTime,
-      timeSource: timeInfo.timeSource,
-      sessionTimeSampleCount: Number(timeInfo.sessionTimeSampleCount) || 0,
-      dayNames: defaults.dayNames,
-      selectable: true
+      includeWhenIneligible: false
     });
+    if (row) classes.push(row);
   }));
 
   classes.sort((a, b) => String(a.title).localeCompare(String(b.title), undefined, { sensitivity: 'base' }));
@@ -475,6 +595,107 @@ async function listEligibleClassesForPrograms({
     startDate: normalizedStart,
     endDate: normalizedEnd,
     programIds: normalizedProgramIds,
+    classes
+  };
+}
+
+async function listEligibleClassChoicesForSessionCreator({
+  activeOrgId,
+  reqUser
+} = {}) {
+  const { orgId, allClasses, activeTeacherPersonIds } = await loadSessionCreatorOrgContext({ activeOrgId, reqUser });
+  const classChoices = [];
+  allClasses.forEach((classData) => {
+    const eligibility = rollingGroupTeacherStateOrReason(classData, orgId, activeTeacherPersonIds);
+    if (!eligibility.ok) return;
+    const classId = toPublicId(classData?.id);
+    if (!classId) return;
+    const title = cleanText(classData?.title || classData?.name || classId);
+    const teacherName = cleanText(eligibility.teacherState?.teacherName);
+    const programLabels = classProgramLabelsFromTerms(classData);
+    const searchText = [title, teacherName, classId, programLabels.join(' ')]
+      .map((part) => cleanText(part))
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    classChoices.push({
+      classId,
+      title,
+      teacherName,
+      programLabels,
+      searchText
+    });
+  });
+  classChoices.sort((a, b) => String(a.title).localeCompare(String(b.title), undefined, { sensitivity: 'base' }));
+  return { classChoices };
+}
+
+async function listEligibleClassesForClassIds({
+  activeOrgId,
+  reqUser,
+  startDate = '',
+  endDate = '',
+  classIds = []
+} = {}) {
+  const orgId = toPublicId(activeOrgId);
+  if (!orgId) throw new Error('Active organization is required.');
+  const normalizedStart = normalizeDateOnly(startDate);
+  const normalizedEnd = normalizeDateOnly(endDate);
+  if (!normalizedStart || !normalizedEnd) {
+    throw new Error('Start date and end date are required.');
+  }
+  if (normalizedStart > normalizedEnd) {
+    throw new Error('Start date must be on or before end date.');
+  }
+  const normalizedClassIds = validateClassIds(classIds);
+  const { allClasses, activeTeacherPersonIds } = await loadSessionCreatorOrgContext({ activeOrgId: orgId, reqUser });
+  const classById = new Map();
+  allClasses.forEach((row) => {
+    const id = toPublicId(row?.id);
+    if (id) classById.set(id, row);
+  });
+
+  const classes = [];
+  await Promise.all(normalizedClassIds.map(async (classId) => {
+    const classData = classById.get(classId);
+    if (!classData) {
+      classes.push({
+        classId,
+        title: classId,
+        teacherId: '',
+        teacherName: '',
+        enrollmentCount: 0,
+        programLabels: [],
+        usualTimeLabel: '',
+        startTime: '',
+        endTime: '',
+        timeSource: 'none',
+        sessionTimeSampleCount: 0,
+        dayNames: [],
+        selectable: false,
+        ineligibleReason: 'Class is not available for session creation.'
+      });
+      return;
+    }
+    const row = await buildSessionCreatorClassTableRow({
+      classData,
+      orgId,
+      reqUser,
+      normalizedStart,
+      normalizedEnd,
+      activeTeacherPersonIds,
+      programLabels: classProgramLabelsFromTerms(classData),
+      includeWhenIneligible: true,
+      allowZeroEnrollment: true
+    });
+    if (row) classes.push(row);
+  }));
+
+  classes.sort((a, b) => String(a.title).localeCompare(String(b.title), undefined, { sensitivity: 'base' }));
+  return {
+    startDate: normalizedStart,
+    endDate: normalizedEnd,
+    classIds: normalizedClassIds,
     classes
   };
 }
@@ -929,6 +1150,8 @@ async function executeBulk({
 
 module.exports = {
   listEligibleClassesForPrograms,
+  listEligibleClassChoicesForSessionCreator,
+  listEligibleClassesForClassIds,
   preflightBulk,
   executeBulk,
   buildBatchSpecForClass,

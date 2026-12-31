@@ -119,12 +119,66 @@
     });
   }
 
+  function readMasterScheduleViewerApi() {
+    const el = document.getElementById('masterScheduleViewerConfig');
+    if (!el) return null;
+    try {
+      const cfg = JSON.parse(el.textContent || '{}');
+      return cfg.api && typeof cfg.api === 'object' ? cfg.api : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function createFromTemplateApiUrls() {
+    const useScheduleApi = openOptions.useMasterScheduleClassTemplateApi === true;
+    const viewerApi = useScheduleApi ? readMasterScheduleViewerApi() : null;
+    if (viewerApi?.createFromTemplateBootstrap) {
+      return {
+        bootstrap: String(viewerApi.createFromTemplateBootstrap),
+        preview: String(viewerApi.createFromTemplatePreview || '/school/schedules/api/create-from-template/preview-title'),
+        create: String(viewerApi.createFromTemplate || '/school/schedules/api/create-from-template')
+      };
+    }
+    return {
+      bootstrap: '/school/classes/api/create-from-template/bootstrap',
+      preview: '/school/classes/api/preview-template-title',
+      create: '/school/classes/api/create-from-template'
+    };
+  }
+
+  function applyTeacherSelection(selectEl, requestedTeacherId, teachers) {
+    const requested = String(requestedTeacherId || '').trim();
+    if (!requested || !selectEl) return;
+    const optionValues = Array.from(selectEl.options).map((opt) => String(opt.value || '').trim()).filter(Boolean);
+    const exact = optionValues.find((value) => value === requested);
+    if (exact) {
+      selectEl.value = exact;
+      return;
+    }
+    const loose = optionValues.find((value) => value.endsWith(requested) || requested.endsWith(value));
+    if (loose) {
+      selectEl.value = loose;
+      return;
+    }
+    const teacherRows = Array.isArray(teachers) ? teachers : [];
+    const row = teacherRows.find((teacher) => {
+      const personId = String(teacher?.personId || teacher?.id || '').trim();
+      return personId && (personId === requested || personId.endsWith(requested) || requested.endsWith(personId));
+    });
+    if (row) {
+      const personId = String(row.personId || row.id || '').trim();
+      if (optionValues.includes(personId)) selectEl.value = personId;
+    }
+  }
+
   async function fetchBootstrapData(programId) {
     const params = new URLSearchParams();
     const scopedProgramId = String(programId || '').trim();
     if (scopedProgramId) params.set('programId', scopedProgramId);
     const query = params.toString();
-    const url = `/school/classes/api/create-from-template/bootstrap${query ? `?${query}` : ''}`;
+    const { bootstrap } = createFromTemplateApiUrls();
+    const url = `${bootstrap}${query ? `?${query}` : ''}`;
     const response = await fetch(url, {
       headers: { 'X-AJAX-Request': 'true', Accept: 'application/json' },
       credentials: 'same-origin'
@@ -273,14 +327,18 @@
     }
     try {
       const body = new URLSearchParams(payload);
-      const response = await fetch('/school/classes/api/preview-template-title', {
+      const actionStateId = String(document.getElementById('cft_actionStateId')?.value || '').trim();
+      if (actionStateId) body.set('actionStateId', actionStateId);
+      const { preview } = createFromTemplateApiUrls();
+      const response = await fetch(preview, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-AJAX-Request': 'true' },
         credentials: 'same-origin',
         body: body.toString()
       });
-      const result = await response.json();
-      if (titleInput && !titleTouched && result?.status === 'success') {
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result?.status !== 'success') return;
+      if (titleInput && !titleTouched) {
         titleInput.value = String(result.title || '');
       }
     } catch (_) {
@@ -293,6 +351,33 @@
     previewTimer = setTimeout(refreshTitlePreview, 200);
   }
 
+  function readStudentCountValue() {
+    const raw = String(document.getElementById('cft_studentCount')?.value || '').trim();
+    const parsed = Number.parseInt(raw, 10);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+
+  function syncSessionGenerationSectionVisibility() {
+    const wrap = document.getElementById('cft_sessionGenerationWrap');
+    const promptCheckbox = document.getElementById('cft_promptSessionGeneration');
+    if (!wrap) return;
+    const show = readStudentCountValue() >= 2 && openOptions.showSessionGenerationUi !== false;
+    wrap.classList.toggle('d-none', !show);
+    if (show && promptCheckbox && openOptions.defaultPromptSessionGeneration === false) {
+      promptCheckbox.checked = false;
+    }
+  }
+
+  function collectOnSuccessContext() {
+    const promptEl = document.getElementById('cft_promptSessionGeneration');
+    return {
+      studentCount: readStudentCountValue(),
+      period: String(document.getElementById('cft_period')?.value || '').trim(),
+      startDate: String(document.getElementById('cft_startDate')?.value || '').trim(),
+      promptSessionGeneration: promptEl ? promptEl.checked : true
+    };
+  }
+
   function bindFormOnce() {
     const form = document.getElementById('classCreateFromTemplateForm');
     if (!form || form.dataset.bound === 'true') return;
@@ -303,6 +388,7 @@
     ['cft_templateId', 'cft_teacherPersonId', 'cft_period', 'cft_studentCount', 'cft_startDate'].forEach((id) => {
       document.getElementById(id)?.addEventListener('change', () => {
         if (id === 'cft_templateId') syncStartDateVisibility();
+        if (id === 'cft_studentCount') syncSessionGenerationSectionVisibility();
         schedulePreview();
       });
     });
@@ -325,7 +411,8 @@
       }
       try {
         const body = new URLSearchParams(new FormData(form));
-        const response = await fetch('/school/classes/api/create-from-template', {
+        const { create } = createFromTemplateApiUrls();
+        const response = await fetch(create, {
           method: 'POST',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-AJAX-Request': 'true' },
           credentials: 'same-origin',
@@ -337,7 +424,7 @@
         }
         modalInstance?.hide();
         if (typeof openOptions.onSuccess === 'function') {
-          await openOptions.onSuccess(result);
+          await openOptions.onSuccess(result, collectOnSuccessContext());
         } else if (openOptions.redirectOnSuccess !== false) {
           global.location.href = openOptions.redirectUrl || '/school/classes';
         } else {
@@ -420,18 +507,14 @@
 
       const requestedTeacherId = String(openOptions.teacherPersonId || '').trim();
       const teacherSelect = document.getElementById('cft_teacherPersonId');
-      if (requestedTeacherId && teacherSelect) {
-        const hasOption = Array.from(teacherSelect.options).some(
-          (opt) => String(opt.value || '').trim() === requestedTeacherId
-        );
-        if (hasOption) teacherSelect.value = requestedTeacherId;
-      }
+      applyTeacherSelection(teacherSelect, requestedTeacherId, data.teachers);
 
       setLoadingState(false);
       fieldsEl?.classList.remove('d-none');
       if (submitBtn) submitBtn.disabled = false;
 
       syncStartDateVisibility();
+      syncSessionGenerationSectionVisibility();
       schedulePreview();
     } catch (error) {
       setLoadingState(false);

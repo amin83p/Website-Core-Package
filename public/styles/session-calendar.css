@@ -3,9 +3,9 @@
 #sessionEnrollmentCalendarModal .modal-dialog.session-enrollment-calendar-dialog {
   width: min(96vw, 1680px);
   max-width: min(96vw, 1680px);
-  height: calc(100vh - 2rem);
+  height: min(calc(100vh - 2rem), 920px);
   max-height: calc(100vh - 2rem);
-  margin: 1rem auto;
+  margin: 0.75rem auto;
 }
 
 #sessionEnrollmentCalendarModal .modal-content {
@@ -1730,18 +1730,41 @@ body.session-enrollment-calendar-modal-open #scheduleBulkSessionDeleteModal.show
   color: var(--bs-secondary-color, #6c757d);
 }
 
-#sessionEnrollmentStageThroughDateSection {
+#sessionEnrollmentStageThroughDateSection,
+#sessionEnrollmentStageWeeksSection {
   display: none;
 }
 
 #sessionEnrollmentStageModal.is-stage-limit-through-date #sessionEnrollmentStageCountSection,
-.session-stage-section:has(#sessionEnrollmentStageLimitModeThroughDate:checked) #sessionEnrollmentStageCountSection {
+#sessionEnrollmentStageModal.is-stage-limit-weeks #sessionEnrollmentStageCountSection,
+.session-stage-section:has(#sessionEnrollmentStageLimitModeThroughDate:checked) #sessionEnrollmentStageCountSection,
+.session-stage-section:has(#sessionEnrollmentStageLimitModeWeeks:checked) #sessionEnrollmentStageCountSection {
+  display: none !important;
+}
+
+#sessionEnrollmentStageModal.is-stage-limit-through-date #sessionEnrollmentStageWeeksSection,
+.session-stage-section:has(#sessionEnrollmentStageLimitModeThroughDate:checked) #sessionEnrollmentStageWeeksSection {
+  display: none !important;
+}
+
+#sessionEnrollmentStageModal.is-stage-limit-weeks #sessionEnrollmentStageThroughDateSection,
+.session-stage-section:has(#sessionEnrollmentStageLimitModeWeeks:checked) #sessionEnrollmentStageThroughDateSection {
   display: none !important;
 }
 
 #sessionEnrollmentStageModal.is-stage-limit-through-date #sessionEnrollmentStageThroughDateSection,
 .session-stage-section:has(#sessionEnrollmentStageLimitModeThroughDate:checked) #sessionEnrollmentStageThroughDateSection {
   display: block !important;
+}
+
+#sessionEnrollmentStageModal.is-stage-limit-weeks #sessionEnrollmentStageWeeksSection,
+.session-stage-section:has(#sessionEnrollmentStageLimitModeWeeks:checked) #sessionEnrollmentStageWeeksSection {
+  display: block !important;
+}
+
+#sessionEnrollmentStageModal.is-stage-limit-weeks #sessionEnrollmentStageWeeksSection.d-none,
+#sessionEnrollmentStageModal.is-stage-limit-through-date #sessionEnrollmentStageWeeksSection.d-none {
+  display: none !important;
 }
 
 /* Shared schedule dialog styles for Adjust Enrollment and Session Creator. */
@@ -2270,6 +2293,29 @@ body.session-enrollment-calendar-modal-open #scheduleBulkSessionDeleteModal.show
 .schedule-one-on-one-shift-apply-progress {
   max-width: 16rem;
   height: 0.65rem;
+}
+
+.schedule-manage-activities-preview-week-host {
+  min-height: 280px;
+  max-height: min(52vh, 520px);
+  overflow: auto;
+}
+
+.schedule-manage-activities-preview-week-host .session-cal-vertical-scroll {
+  min-height: 260px;
+}
+
+.schedule-activity-preview-conflict .session-block-status {
+  color: var(--bs-danger);
+  font-weight: 600;
+}
+
+/* Activity draft work sessions on Master Schedule */
+.vertical-event-block.is-schedule-draft[data-event-type="school_activity_draft"],
+.event-block.is-schedule-draft[data-event-type="school_activity_draft"],
+[data-event-type="school_activity_draft"].is-schedule-draft {
+  border-style: dashed !important;
+  opacity: 0.92;
 }
 
 /* Master Schedule Viewer — week grid host */
