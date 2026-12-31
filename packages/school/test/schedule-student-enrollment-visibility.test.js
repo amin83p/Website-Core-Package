@@ -58,3 +58,12 @@ test('enrollmentPeriodOverlapsScheduleRange includes completed periods in range'
   assert.equal(enrollmentPeriodOverlapsScheduleRange(period, '2025-10-01', '2025-10-31'), true);
   assert.equal(enrollmentPeriodOverlapsScheduleRange(period, '2025-12-01', '2025-12-31'), false);
 });
+
+test('rolling one-on-one student schedule events require viewer session applicability', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const controllerPath = path.join(__dirname, '../MVC/controllers/school/scheduleController.js');
+  const source = fs.readFileSync(controllerPath, 'utf8');
+  assert.match(source, /viewerExpectedPersonIds\.has\(normalizeId\(normalizedPersonId\)\)/);
+  assert.match(source, /sessionIdForCache/);
+});

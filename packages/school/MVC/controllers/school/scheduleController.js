@@ -2313,15 +2313,27 @@ async function buildEventsForPersonAndRange({
     }
 
     const studentActiveCache = new Map();
-    const isStudentActiveOnDate = async ({ classId = '', classRow = null, sessions = [], sessionDate = '' } = {}) => {
+    const isStudentActiveOnDate = async ({
+        classId = '',
+        classRow = null,
+        sessions = [],
+        sessionDate = '',
+        session = null
+    } = {}) => {
         const normalizedClassId = normalizeId(classId);
         const normalizedDate = normalizeDateOnly(sessionDate);
         if (!normalizedClassId || !normalizedDate) return false;
 
-        const cacheKey = `${normalizedClassId}::${normalizedDate}`;
+        const sessionRef = session && normalizeDateOnly(session?.date) === normalizedDate
+            ? session
+            : null;
+        const sessionIdForCache = normalizeId(sessionRef?.sessionId || sessionRef?.id);
+        const cacheKey = sessionIdForCache
+            ? `${normalizedClassId}::${normalizedDate}::${sessionIdForCache}`
+            : `${normalizedClassId}::${normalizedDate}`;
         if (studentActiveCache.has(cacheKey)) return studentActiveCache.get(cacheKey);
 
-        const sessionOnDate = (Array.isArray(sessions) ? sessions : []).find(
+        const sessionOnDate = sessionRef || (Array.isArray(sessions) ? sessions : []).find(
             (row) => normalizeDateOnly(row?.date) === normalizedDate
         );
         const classDef = classRow || classMap.get(normalizedClassId) || null;
@@ -2810,20 +2822,35 @@ async function buildEventsForPersonAndRange({
                 viewerIsPreviousTeacher
             });
             const isInstructorEvent = schedulePolicy.teacherVisible;
-            const isStudentEvent = schedulePolicy.studentVisible && (await isStudentActiveOnDate({
+            const sessionId = normalizeId(session?.sessionId || session?.id);
+            let isStudentEvent = schedulePolicy.studentVisible && (await isStudentActiveOnDate({
                 classId,
                 classRow: classDef,
                 sessions,
-                sessionDate
+                sessionDate,
+                session
             }));
+            if (isStudentEvent
+                && classSessionCapacityService.getClassRegistrationModeKey(classDef) === 'rolling'
+                && classSessionCapacityService.resolveClassMaxCapacity(classDef) === 1
+                && rollingApplicability) {
+                const viewerExpectedPersonIds = classSessionCapacityService.resolveSessionEnrollmentPersonIds({
+                    classData: classDef,
+                    session,
+                    studentToPersonMap: scheduleStudentToPersonMap,
+                    statusMap: effectiveStatusMap,
+                    rollingApplicability
+                });
+                if (!viewerExpectedPersonIds.has(normalizeId(normalizedPersonId))) {
+                    isStudentEvent = false;
+                }
+            }
             if (!isInstructorEvent && !isStudentEvent) continue;
 
             const roles = [];
             if (isInstructorEvent) roles.push(instructorRoleLabel);
             if (isStudentEvent) roles.push('Student');
             if (!roles.length) roles.push('Participant');
-
-            const sessionId = normalizeId(session?.sessionId || session?.id);
             const eventId = sessionId || `${classId}-${sessionDate}-${normalizeTime(session?.startTime) || '00:00'}`;
             if (versionOnly) {
                 classEvents.push({
