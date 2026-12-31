@@ -159,12 +159,17 @@ function assertCanViewWorkSession(activity, entry, reqUser, accessContext = {}, 
   }
   const entryStatus = normalizeStatus(entry.status, 'posted');
   const updateCaps = accessBundle.update || {};
-  const canViewCancelledSession = (
+  const deleteCaps = accessBundle.delete || {};
+  const canManageNonPostedEntry = (
     updateCaps.canEditSessionMetadataFull
     || updateCaps.canEditSessionMetadataPartial
     || updateCaps.canEditAnyAssigneeRow
-  ) && entryStatus === 'cancelled';
-  if (entryStatus !== 'posted' && !canViewCancelledSession) {
+    || updateCaps.canManageAssigneeRoster
+    || deleteCaps.canRemoveAssignees
+  );
+  const canViewCancelledSession = canManageNonPostedEntry && entryStatus === 'cancelled';
+  const canViewDraftSession = canManageNonPostedEntry && entryStatus === 'draft';
+  if (entryStatus !== 'posted' && !canViewCancelledSession && !canViewDraftSession) {
     throw new Error('This work session is not posted.');
   }
   workSessionAccessService.assertCanReadWorkSession({

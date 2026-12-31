@@ -3,9 +3,9 @@
 #sessionEnrollmentCalendarModal .modal-dialog.session-enrollment-calendar-dialog {
   width: min(96vw, 1680px);
   max-width: min(96vw, 1680px);
-  height: calc(100vh - 2rem);
+  height: min(calc(100vh - 2rem), 920px);
   max-height: calc(100vh - 2rem);
-  margin: 1rem auto;
+  margin: 0.75rem auto;
 }
 
 #sessionEnrollmentCalendarModal .modal-content {

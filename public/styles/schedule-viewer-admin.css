@@ -49,6 +49,17 @@
     box-shadow: 0 0 0 2px var(--schedule-person-tab-text), 0 0.35rem 0.9rem rgba(15, 23, 42, 0.16);
 }
 
+/* Global message modal — wide layout for schedule conflict tables (Save staged work, etc.) */
+#messageModal .modal-dialog.modal-xl {
+    max-width: min(96vw, 1140px);
+}
+#messageModal .schedule-save-conflict-table {
+    font-size: 0.875rem;
+}
+#messageModal .schedule-save-conflict-table th {
+    white-space: nowrap;
+}
+
 /* Save staged work modal */
 .schedule-save-draft-work-modal .modal-content {
     border: 0;

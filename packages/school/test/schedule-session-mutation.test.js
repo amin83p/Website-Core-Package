@@ -67,6 +67,20 @@ test('scheduleSessionMutationService exposes work session assignee schedule muta
   assert.match(source, /removeWorkSessionAssigneeFromSchedule/);
   assert.match(source, /bulkUpdateWorkSessionAssigneeTimingFromSchedule/);
   assert.match(source, /applyPlanToEntries/);
+  assert.match(source, /resolveWorkSessionAccessBundle/);
+  assert.match(source, /context\.accessBundle \|\| context\.access/);
+  assert.match(source, /applyEntryAfterLastAssigneeRemoval/);
+  assert.match(source, /sourceEntryRemoved/);
+  assert.match(source, /removedEntryIds/);
+  assert.match(source, /scheduleDateSpan/);
+});
+
+test('master schedule viewer handles work session relocate and delete state', () => {
+  const viewerSource = read('public/scripts/masterScheduleViewer.js');
+  assert.match(viewerSource, /removeScheduleEventsBySelectionKey/);
+  assert.match(viewerSource, /removeWorkSessionEventsForEntryIds/);
+  assert.match(viewerSource, /work::\$\{activityId\}::\$\{entryId\}::\$\{personId\}::\$\{date\}/);
+  assert.match(viewerSource, /deferViewRefresh/);
 });
 
 test('master schedule work sessions use assignee selection keys and relocate API', () => {

@@ -108,6 +108,8 @@ window.showMessageModal = function({ title = "", icon = null, message = "", html
     dialog.className = "modal-dialog modal-dialog-centered";
     if (size === "sm") dialog.classList.add("modal-sm");
     if (size === "lg") dialog.classList.add("modal-lg");
+    if (size === "xl") dialog.classList.add("modal-xl");
+    if (size === "lg" || size === "xl") dialog.classList.add("modal-dialog-scrollable");
     
     iconEl.className = "bi me-2 fs-4";
     headerEl.className = "modal-header d-flex align-items-center border-bottom-0 pb-0";

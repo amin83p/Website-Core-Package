@@ -796,6 +796,7 @@ async function preflightRollingEnrollmentExecute({
     blockers.push({
       code: 'session_conflict',
       message: String(error?.message || error || 'Session scheduling conflicts blocked enrollment.'),
+      conflicts: Array.isArray(error?.conflicts) ? error.conflicts : [],
       conflictStudentIds: Array.isArray(error?.conflictStudentIds) ? error.conflictStudentIds : [],
       rosterConflictStudentIds: Array.isArray(error?.rosterConflictStudentIds) ? error.rosterConflictStudentIds : [],
       enrollingConflictStudentIds: Array.isArray(error?.enrollingConflictStudentIds) ? error.enrollingConflictStudentIds : []

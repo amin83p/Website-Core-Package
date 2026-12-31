@@ -649,6 +649,30 @@
         return '';
     }
 
+    function resolveScheduleWorkSessionDepartmentName(event) {
+        const name = normalizeScheduleTooltipValue(event?.departmentName || event?.deliveryDepartmentName);
+        if (name) return name;
+        const code = resolveScheduleEventDepartmentLabel(event);
+        return code || '';
+    }
+
+    function resolveScheduleWorkSessionAssigneeClockRange(event) {
+        const assigneeStart = normalizeScheduleTooltipValue(event?.assigneeStartTime || event?.assigneeStart);
+        const assigneeEnd = normalizeScheduleTooltipValue(event?.assigneeEndTime || event?.assigneeEnd);
+        if (assigneeStart || assigneeEnd) {
+            return formatScheduleClockRange(assigneeStart, assigneeEnd);
+        }
+        const entryStart = normalizeScheduleTooltipValue(event?.entryStartTime || event?.sessionStartTime);
+        const entryEnd = normalizeScheduleTooltipValue(event?.entryEndTime || event?.sessionEndTime);
+        const blockStart = normalizeScheduleTooltipValue(event?.start || event?.startTime);
+        const blockEnd = normalizeScheduleTooltipValue(event?.end || event?.endTime);
+        if (entryStart && entryEnd && blockStart && blockEnd
+            && (entryStart !== blockStart || entryEnd !== blockEnd)) {
+            return formatScheduleClockRange(blockStart, blockEnd);
+        }
+        return formatScheduleClockRange(blockStart, blockEnd);
+    }
+
     function resolveScheduleSoloStudentDisplayName(event) {
         if (event?.isDraft === true && stagedSessionHasPendingEnrollment(event)) return '';
         const rawName = normalizeScheduleTooltipValue(event?.soloStudentName || event?.singleStudentName);
@@ -928,6 +952,9 @@
     }
 
     function buildScheduleSessionTooltipSessionLabel(event) {
+        if (isWorkSessionScheduleEvent(event)) {
+            return resolveScheduleWorkSessionDepartmentName(event) || 'Activity';
+        }
         if (!isClassSessionScheduleEvent(event) && event?.isDraft !== true) return getEventTitle(event);
         const classLabel = String(event?.className || event?.title || '').trim();
         const dept = resolveScheduleEventDepartmentLabel(event);
@@ -941,7 +968,9 @@
             if (cleaned) detailParts.push(`${label}: ${cleaned}`);
         };
         const role = isLeaveEvent(event) ? 'Approved Leave' : (event?.roleLabel || event?.role || event?.roles?.[0] || '');
-        const time = formatScheduleClockRange(event?.start, event?.end);
+        const time = isWorkSessionScheduleEvent(event)
+            ? resolveScheduleWorkSessionAssigneeClockRange(event)
+            : formatScheduleClockRange(event?.start, event?.end);
         const caseSummary = event?.caseSummary && typeof event.caseSummary === 'object'
             ? [
                 event.caseSummary.hasCases === true ? 'Has cases' : '',
@@ -958,6 +987,9 @@
             addDetail('Report', getScheduleReportTitle(event));
             const classLabel = getScheduleReportClassLabel(event);
             if (classLabel) addDetail('Class', classLabel);
+        } else if (isWorkSessionScheduleEvent(event)) {
+            const deptHeadline = resolveScheduleWorkSessionDepartmentName(event) || 'Activity';
+            if (deptHeadline) detailParts.push(deptHeadline);
         } else {
             addDetail('Session', buildScheduleSessionTooltipSessionLabel(event));
             const embeddedReports = getEmbeddedReportTooltipLine(event);
@@ -2097,6 +2129,7 @@
         isScheduleEventMutableUnderClassFocus, selectedScheduleRole, syncScheduleActiveClassChipAfterStaging,
         getScheduleRange, appendSavedClassSessionsToState, patchSavedClassSessionEventInState,
         applySavedSessionScheduleUpdate, applyWorkSessionAssigneeScheduleUpdate,
+        removeWorkSessionAssigneeFromSchedule,
         isScheduledWorkSessionScheduleEditable, isWorkSessionScheduleEvent,
         resolveStagingPassSessionIds, getSelectedDraftEvents,
         updateScheduleDraftSelectedControls, selectDraftSessionsInStagingPass,
@@ -2491,14 +2524,6 @@
     function buildScheduleSessionContextDataAttrs(event) {
         const selectionKey = escapeHtml(scheduleSessionSelectionKey(event));
         const keyAttr = selectionKey ? `data-schedule-session-key="${selectionKey}"` : '';
-        if (event?.isDraft === true) {
-            const classId = escapeHtml(String(event.classId || '').trim());
-            const sessionId = escapeHtml(String(event.sessionId || event.id || '').trim());
-            const sessionDate = escapeHtml(String(event.date || '').trim());
-            const attemptId = escapeHtml(String(event.stagingAttemptId || '').trim());
-            const attemptAttr = attemptId ? ` data-staging-attempt-id="${attemptId}"` : '';
-            return `${keyAttr} data-class-id="${classId}" data-session-id="${sessionId}" data-session-date="${sessionDate}" data-event-type="schedule_draft"${attemptAttr}`;
-        }
         if (isWorkSessionScheduleEvent(event)) {
             const activityId = escapeHtml(String(event.activityId || '').trim());
             const entryId = escapeHtml(String(event.activityEntryId || '').trim());
@@ -2507,6 +2532,14 @@
                 : 'school_activity';
             const draftAttr = event?.isDraft === true ? ' data-activity-draft="1"' : '';
             return `${keyAttr} data-event-type="${eventType}" data-activity-id="${activityId}" data-activity-entry-id="${entryId}"${draftAttr}`;
+        }
+        if (event?.isDraft === true) {
+            const classId = escapeHtml(String(event.classId || '').trim());
+            const sessionId = escapeHtml(String(event.sessionId || event.id || '').trim());
+            const sessionDate = escapeHtml(String(event.date || '').trim());
+            const attemptId = escapeHtml(String(event.stagingAttemptId || '').trim());
+            const attemptAttr = attemptId ? ` data-staging-attempt-id="${attemptId}"` : '';
+            return `${keyAttr} data-class-id="${classId}" data-session-id="${sessionId}" data-session-date="${sessionDate}" data-event-type="schedule_draft"${attemptAttr}`;
         }
         if (!isClassSessionScheduleEvent(event)) return keyAttr;
         const classId = escapeHtml(String(event.classId || '').trim());
@@ -3145,13 +3178,35 @@
             return buildSavedClassSessionStateKey(event?.classId, event?.sessionId, event?.date);
         }
         if (isWorkSessionScheduleEvent(event)) {
-            const entryId = String(event?.activityEntryId || '').trim();
             const activityId = String(event?.activityId || '').trim();
-            if (entryId) return `work::${entryId}::${activityId}`;
+            const entryId = String(event?.activityEntryId || '').trim();
+            const personId = String(event?.personId || '').trim();
+            const date = normalizeBulkSelectIsoDate(event?.date);
+            if (activityId && entryId && personId && date) {
+                return `work::${activityId}::${entryId}::${personId}::${date}`;
+            }
         }
         const id = String(event?.id || event?.sessionId || '').trim();
         const date = normalizeBulkSelectIsoDate(event?.date);
         return `ev::${id}::${date}`;
+    }
+
+    function removeScheduleEventsBySelectionKey(personId, selectionKey) {
+        const pid = String(personId || '').trim();
+        const key = String(selectionKey || '').trim();
+        if (!pid || !key) return;
+        scheduleState.eventsByPersonId[pid] = getScheduleEventsForPerson(pid)
+            .filter((row) => scheduleSessionSelectionKey(row) !== key);
+    }
+
+    function removeWorkSessionEventsForEntryIds(personId, entryIds = []) {
+        const pid = String(personId || '').trim();
+        const removed = new Set((Array.isArray(entryIds) ? entryIds : []).map((id) => String(id || '').trim()).filter(Boolean));
+        if (!pid || !removed.size) return;
+        scheduleState.eventsByPersonId[pid] = getScheduleEventsForPerson(pid).filter((row) => {
+            if (!isWorkSessionScheduleEvent(row)) return true;
+            return !removed.has(String(row?.activityEntryId || '').trim());
+        });
     }
 
     function mergePersonScheduleEventsIntoState(personId, events = []) {
@@ -3513,6 +3568,8 @@
         if (!canManageWorkSessionsFromSchedule || !event) return false;
         const person = activeSchedulePerson();
         const personId = String(event.personId || person?.id || '').trim();
+        const previousKey = scheduleSessionSelectionKey(event);
+        const sourceDate = String(event?.date || '').trim();
         const resolvedEnd = endTime || (scheduleCalendarCore?.addDurationToTime
             ? scheduleCalendarCore.addDurationToTime(startTime, durationHours || event.duration || 1)
             : startTime);
@@ -3590,15 +3647,24 @@
             const serverEvents = Array.isArray(result.data?.events) ? result.data.events : [];
             const persistedStart = String(result.data?.startTime || startTime || '').trim();
             const persistedEnd = String(result.data?.endTime || resolvedEnd || '').trim();
-            if (person?.id && serverEvents.length) {
-                mergePersonScheduleEventsIntoState(person.id, serverEvents);
-            } else {
-                patchScheduleEventInState(event, {
-                    date,
-                    start: persistedStart,
-                    end: persistedEnd,
-                    duration: durationHours || event.duration
-                });
+            const removedEntryIds = Array.isArray(result.data?.removedEntryIds)
+                ? result.data.removedEntryIds
+                : (result.data?.sourceEntryRemoved && result.data?.sourceEntryId ? [result.data.sourceEntryId] : []);
+            if (person?.id) {
+                if (String(date || '').trim() !== sourceDate || removedEntryIds.length) {
+                    removeScheduleEventsBySelectionKey(person.id, previousKey);
+                }
+                removeWorkSessionEventsForEntryIds(person.id, removedEntryIds);
+                if (serverEvents.length) {
+                    mergePersonScheduleEventsIntoState(person.id, serverEvents);
+                } else {
+                    patchScheduleEventInState(event, {
+                        date,
+                        start: persistedStart,
+                        end: persistedEnd,
+                        duration: durationHours || event.duration
+                    });
+                }
             }
             if (!deferPostUpdate) hideScheduleDraftEditOverlay?.();
             hideScheduleSessionContextMenu();
@@ -3631,7 +3697,13 @@
         }
     }
 
-    async function removeWorkSessionAssigneeFromSchedule(event, { skipLoading = false, manageLoadingToken = false } = {}) {
+    async function removeWorkSessionAssigneeFromSchedule(event, {
+        skipLoading = false,
+        manageLoadingToken = false,
+        deferViewRefresh = false,
+        deferSuccessModal = false,
+        deferFingerprintSync = false
+    } = {}) {
         if (!canManageWorkSessionsFromSchedule || !event) return false;
         const person = activeSchedulePerson();
         const personId = String(event.personId || person?.id || '').trim();
@@ -3664,13 +3736,17 @@
             }
             const personIdKey = String(person?.id || '').trim();
             if (personIdKey) {
-                const events = getScheduleEventsForPerson(personIdKey).filter((row) => scheduleSessionSelectionKey(row) !== previousKey);
-                scheduleState.eventsByPersonId[personIdKey] = events;
+                removeScheduleEventsBySelectionKey(personIdKey, previousKey);
+                removeWorkSessionEventsForEntryIds(
+                    personIdKey,
+                    Array.isArray(result.data?.removedEntryIds) ? result.data.removedEntryIds
+                        : (result.data?.entryRemoved ? [event.activityEntryId] : [])
+                );
             }
             hideScheduleSessionContextMenu();
-            refreshScheduleActiveView();
-            if (person?.id) await acknowledgeLocalScheduleMutation(person);
-            if (!skipLoading && !manageLoadingToken) {
+            if (!deferViewRefresh) refreshScheduleActiveView();
+            if (person?.id && !deferFingerprintSync) await acknowledgeLocalScheduleMutation(person);
+            if (!skipLoading && !manageLoadingToken && !deferSuccessModal) {
                 await showScheduleOperationResultModal(
                     result.message || 'Work session assignee removed.',
                     'Work session',
@@ -4358,7 +4434,11 @@
         if (draftEvent) {
             uiEvent.preventDefault?.();
             uiEvent.stopPropagation?.();
-            showScheduleDraftSessionContextMenu(draftEvent, uiEvent, 'timeline');
+            if (isWorkSessionScheduleEvent(draftEvent)) {
+                showScheduleSessionContextMenu(draftEvent, uiEvent);
+            } else {
+                showScheduleDraftSessionContextMenu(draftEvent, uiEvent, 'timeline');
+            }
             return true;
         }
         const event = resolveScheduleContextEventFromTarget(target);
@@ -4587,10 +4667,25 @@
                     );
                     try {
                         for (const row of workEvents) {
-                            await removeWorkSessionAssigneeFromSchedule(row, { skipLoading: true, manageLoadingToken: true });
+                            await removeWorkSessionAssigneeFromSchedule(row, {
+                                skipLoading: true,
+                                manageLoadingToken: true,
+                                deferViewRefresh: true,
+                                deferSuccessModal: true,
+                                deferFingerprintSync: true
+                            });
                         }
                         clearAllScheduleSelections();
                         refreshScheduleActiveView();
+                        const bulkPerson = activeSchedulePerson();
+                        if (bulkPerson?.id) await acknowledgeLocalScheduleMutation(bulkPerson);
+                        await showScheduleOperationResultModal(
+                            `Removed ${workEvents.length} work session assignees.`,
+                            'Work session',
+                            { icon: 'success' },
+                            bulkLoadingToken
+                        );
+                        bulkLoadingToken = null;
                     } finally {
                         hideScheduleOperationWaitingModal(bulkLoadingToken);
                     }
@@ -4848,7 +4943,7 @@
 
     function canSelectWorkScheduleSession(event) {
         if (!canManageWorkSessionsFromSchedule) return false;
-        if (event?.isDraft === true) return false;
+        if (event?.isDraft === true && !isWorkSessionScheduleEvent(event)) return false;
         if (countActiveDraftSelectedSessions() > 0) return false;
         if (!isWorkSessionScheduleEvent(event)) return false;
         const key = scheduleSessionSelectionKey(event);

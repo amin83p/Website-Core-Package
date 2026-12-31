@@ -75,7 +75,8 @@ async function listContracts(req, res) {
       print: true,
       pagination,
       filters: req.query,
-      user: req.user
+      user: req.user,
+      actionStateId: req.actionStateId || ''
     });
   } catch (error) {
     if (req.headers['x-ajax-request']) return res.status(500).json({ status: 'error', message: error.message });
@@ -92,7 +93,8 @@ async function showAddForm(req, res) {
       contract: prefillOrgId ? { orgId: prefillOrgId } : null,
       orgName: prefillOrgName,
       includeModal: true, // For GenericPicker
-      user: req.user
+      user: req.user,
+      actionStateId: req.actionStateId || ''
     });
   } catch (error) {
     res.status(500).render('error', { title: 'Error', message: error.message, user: req.user });
@@ -131,7 +133,8 @@ async function showEditForm(req, res) {
       contract,
       orgName,
       includeModal: true,
-      user: req.user
+      user: req.user,
+      actionStateId: req.actionStateId || ''
     });
   } catch (error) {
     res.status(500).render('error', { title: 'Error', message: error.message, user: req.user });

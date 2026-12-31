@@ -4360,12 +4360,17 @@ async function postValidatePendingEnrollmentsCommit(req, res) {
                 pendingStagedSessions
             });
             if (!preflightResult.ok) {
+                const preflightIssues = preflightResult.issues || [];
+                const sessionConflictOnly = preflightIssues.length > 0
+                    && preflightIssues.every((row) => String(row?.code || '').trim() === 'session_conflict');
                 return res.status(400).json({
                     status: 'error',
                     step: 'preflight',
                     message: 'Enrollment preflight failed for one or more students.',
-                    remediation: 'Fix program registration, cycle dates, and enrollment rules before saving sessions.',
-                    issues: preflightResult.issues || [],
+                    remediation: sessionConflictOnly
+                        ? 'Resolve the schedule overlaps listed for each student, then retry Save staged work.'
+                        : 'Fix program registration, cycle dates, and enrollment rules before saving sessions.',
+                    issues: preflightIssues,
                     warnings: preflightResult.warnings || []
                 });
             }
@@ -5421,7 +5426,7 @@ async function postManageActivitiesAddAssigneeSaveDraft(req, res) {
         });
         return res.json({
             status: 'success',
-            message: 'Activity work sessions saved as draft.',
+            message: 'Activity work sessions saved and posted to the schedule.',
             data: result
         });
     } catch (error) {

@@ -1180,6 +1180,10 @@ async function getScheduleEventsForPerson({
             ? (completionScan.isComplete ? 'completed' : 'pending_completion')
             : (isRecordedAttendanceStatus(attendeeStatus) ? attendeeStatus : 'pending_attendance');
           const timing = activityAssigneeTimingService.resolveAssigneeTiming({ assignee: attendee, entry });
+          const entryStartTime = activityAssigneeTimingService.normalizeClockTime(entry.startTime);
+          const entryEndTime = activityAssigneeTimingService.normalizeClockTime(entry.endTime);
+          const assigneeStartTime = activityAssigneeTimingService.normalizeClockTime(timing.startTime);
+          const assigneeEndTime = activityAssigneeTimingService.normalizeClockTime(timing.endTime);
           const entryIsDraft = normalizeStatus(entry.status) === 'draft';
           const draftEvent = includeDraftEntries === true && entryIsDraft;
           return {
@@ -1189,8 +1193,12 @@ async function getScheduleEventsForPerson({
             targetType: 'activity',
             personId: targetPersonId,
             date: entry.date,
-            start: timing.startTime || entry.startTime,
-            end: timing.endTime || entry.endTime,
+            start: assigneeStartTime || entryStartTime,
+            end: assigneeEndTime || entryEndTime,
+            assigneeStartTime,
+            assigneeEndTime,
+            entryStartTime,
+            entryEndTime,
             title: entryTitle,
             className: entryTitle,
             categoryName: activity.categoryName,

@@ -176,6 +176,14 @@ test('staged save orchestration is wired for admin master schedule', () => {
   assert.match(draftWork, /openSaveDraftWorkModal/);
   assert.match(orchestrator, /runSelectedDraftSave/);
   assert.match(orchestrator, /resolveClassWorkLabel/);
+  assert.match(orchestrator, /formatStudentScheduleConflictTableHtml/);
+  assert.match(orchestrator, /resolvePipelineErrorModalSize/);
+  assert.match(
+    fs.readFileSync(path.join(repoRoot, 'MVC/views/partials/modal.ejs'), 'utf8'),
+    /size === "xl"/
+  );
+  assert.match(orchestrator, /<p class="mb-2"><strong>\$\{escapeHtml\(stepLabel\)\}<\/strong>/);
+  assert.match(read('MVC/services/school/scheduleEnrollStudentsService.js'), /const conflicts = Array\.isArray\(row\?\.conflicts\)/);
   assert.match(orchestrator, /global\.location\.reload/);
   assert.match(modal, /btn_scheduleSaveDraftWorkApply/);
   assert.match(modal, /schedule-save-draft-work-modal/);

@@ -88,7 +88,8 @@ test('buildEnrollmentPreflightConflictError distinguishes roster vs enrolling st
     allConflicts: [conflictRow]
   }, { enrollingStudentId: 'STU21916' });
   assert.match(rosterOnly.message, /already on this class roster \(Existing Roster Student\)/);
-  assert.match(rosterOnly.message, /Existing Roster Student: 2027-01-06/);
+  assert.equal(rosterOnly.conflicts.length, 1);
+  assert.equal(rosterOnly.conflicts[0].date, '2027-01-06');
   assert.deepEqual(rosterOnly.rosterConflictStudentIds, ['STU21430']);
   assert.deepEqual(rosterOnly.enrollingConflictStudentIds, []);
 

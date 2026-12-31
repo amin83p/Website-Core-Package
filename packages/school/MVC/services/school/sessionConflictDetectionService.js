@@ -891,12 +891,16 @@ async function detectStudentScheduleConflicts({
         if (eventClassId && excludedClassIds.some((excludedId) => idsEqual(eventClassId, excludedId))) return;
 
         const label = String(event?.title || event?.className || event?.classTitle || 'Class session').trim();
+        const conflictTeacherName = String(event?.mainTeacherName || event?.teacherName || '').trim();
         const conflictRow = {
           sessionIndex,
           date,
           proposedTime: `${startTime} - ${endTime}`,
           teacherName: entry.name || entry.personId,
+          studentDisplayName: String(entry.name || entry.personId || '').trim(),
           conflictClass: label,
+          conflictClassId: eventClassId,
+          conflictTeacherName,
           existTime: `${eventStart} - ${eventEnd}`,
           conflictType: 'student_schedule',
           personId: entry.personId,
@@ -1131,11 +1135,8 @@ function buildEnrollmentPreflightConflictError(conflictResult = {}, { enrollingS
     intro = 'Scheduling conflicts detected. Resolve the overlaps before saving.';
   }
 
-  const lines = all.slice(0, 5).map((row) => formatScheduleConflictSummaryLine(row));
-  const suffix = all.length > 5 ? ` (+${all.length - 5} more)` : '';
-  const message = `${intro} ${lines.join(' | ')}${suffix}`.trim();
-
-  const err = new Error(message);
+  const err = new Error(intro);
+  err.conflicts = all;
   err.rosterConflictStudentIds = rosterOnlyIds;
   err.enrollingConflictStudentIds = enrollingConflictIds;
   err.conflictStudentIds = uniqueConflictStudentIds(
@@ -1239,7 +1240,17 @@ function buildEnrollmentGapConflictReview({
           studentDisplayName: conflictStudentLabel,
           conflictDetail: matched
             ? `${conflictStudentLabel} — ${matched.conflictClass || 'Conflict'} (${matched.existTime || ''})`.trim()
-            : ''
+            : '',
+          conflict: matched
+            ? {
+              proposedTime: String(matched.proposedTime || `${startTime} - ${endTime}`).trim(),
+              conflictClass: String(matched.conflictClass || '').trim(),
+              existTime: String(matched.existTime || '').trim(),
+              conflictTeacherName: String(matched.conflictTeacherName || '').trim(),
+              conflictType: String(matched.conflictType || '').trim(),
+              studentDisplayName: conflictStudentLabel
+            }
+            : null
         };
       })
       .filter(Boolean);

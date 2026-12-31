@@ -78,6 +78,50 @@
       return token || '—';
     }
 
+    function normalizeStudentScheduleConflictRow(row) {
+      if (!row || typeof row !== 'object') return null;
+      const conflict = row.conflict && typeof row.conflict === 'object' ? row.conflict : null;
+      return {
+        date: clean(row.date || conflict?.date),
+        proposedTime: clean(
+          row.proposedTime
+          || conflict?.proposedTime
+          || [row.startTime, row.endTime].filter(Boolean).join(' - ')
+        ),
+        conflictClass: clean(row.conflictClass || conflict?.conflictClass || 'Another session'),
+        conflictTeacherName: clean(row.conflictTeacherName || conflict?.conflictTeacherName),
+        existTime: clean(row.existTime || conflict?.existTime)
+      };
+    }
+
+    function formatStudentScheduleConflictTableHtml(conflicts, options = {}) {
+      const list = (Array.isArray(conflicts) ? conflicts : [])
+        .map(normalizeStudentScheduleConflictRow)
+        .filter((row) => row && (row.date || row.conflictClass || row.proposedTime));
+      if (!list.length) return '';
+      const maxRows = Number.isFinite(Number(options.maxRows)) ? Number(options.maxRows) : list.length;
+      const slice = list.slice(0, Math.max(1, maxRows));
+      const body = slice.map((row) => (
+        `<tr class="table-danger">`
+        + `<td class="align-middle text-nowrap fw-semibold">${escapeHtml(row.date || '—')}</td>`
+        + `<td class="align-middle text-nowrap"><span class="badge text-bg-primary border">${escapeHtml(row.proposedTime || '—')}</span></td>`
+        + `<td class="align-middle"><div class="fw-semibold">${escapeHtml(row.conflictClass || '—')}</div></td>`
+        + `<td class="align-middle text-nowrap small">${escapeHtml(row.conflictTeacherName || '—')}</td>`
+        + `<td class="align-middle text-nowrap small text-muted">${escapeHtml(row.existTime || '—')}</td>`
+        + `</tr>`
+      )).join('');
+      const more = list.length > slice.length
+        ? `<tr><td colspan="5" class="small text-muted text-center py-2">+${list.length - slice.length} more conflict(s)</td></tr>`
+        : '';
+      return (
+        `<div class="table-responsive border rounded mt-2">`
+        + `<table class="table table-sm align-middle mb-0 schedule-save-conflict-table">`
+        + `<thead class="table-light"><tr>`
+        + `<th>Date</th><th>New session</th><th>Existing class</th><th>Teacher</th><th>Existing time</th>`
+        + `</tr></thead><tbody>${body}${more}</tbody></table></div>`
+      );
+    }
+
     function formatEnrollmentIssueDetailsHtml(issue) {
       const details = issue?.details && typeof issue.details === 'object' ? issue.details : null;
       if (!details) return '';
@@ -102,11 +146,24 @@
         + `<div class="fw-semibold mb-1">Current status</div>${rowHtml}${actionsHtml}</div>`;
     }
 
+    function resolvePipelineErrorModalSize(error) {
+      const issues = Array.isArray(error?.issues) ? error.issues : [];
+      const hasConflictTable = issues.some((issue) => (
+        String(issue?.code || '').trim() === 'session_conflict'
+        || (Array.isArray(issue?.conflicts) && issue.conflicts.length > 0)
+      ));
+      if (hasConflictTable) return 'xl';
+      if (issues.length > 1) return 'lg';
+      return 'md';
+    }
+
     function formatPipelineError(error) {
       const stepLabel = STEP_TITLES[error?.step] || 'Save staged work';
-      const lines = [`<strong>${stepLabel}</strong>`, escapeHtml(error?.message || 'The operation failed.')];
+      const lines = [
+        `<p class="mb-2"><strong>${escapeHtml(stepLabel)}</strong> ${escapeHtml(error?.message || 'The operation failed.')}</p>`
+      ];
       if (error?.remediation) {
-        lines.push(`<span class="text-muted d-block mt-2">${escapeHtml(error.remediation)}</span>`);
+        lines.push(`<p class="text-muted mb-2">${escapeHtml(error.remediation)}</p>`);
       }
       const issues = Array.isArray(error?.issues) ? error.issues : [];
       const warnings = Array.isArray(error?.warnings) ? error.warnings : [];
@@ -118,8 +175,13 @@
           const header = student
             ? `<div class="fw-semibold">${escapeHtml(student)}</div>`
             : '';
+          const conflicts = Array.isArray(issue?.conflicts) ? issue.conflicts : [];
+          const conflictTable = (issue?.code === 'session_conflict' || conflicts.length)
+            ? formatStudentScheduleConflictTableHtml(conflicts, { maxRows: 15 })
+            : '';
           lines.push(`<div class="schedule-save-issue-card border rounded p-2">${header}`
             + `<div>${escapeHtml(issue?.message || '')}</div>`
+            + `${conflictTable}`
             + `${formatEnrollmentIssueDetailsHtml(issue)}`
             + `</div>`);
         });
@@ -135,7 +197,7 @@
         });
         lines.push('</ul>');
       }
-      return lines.join('');
+      return lines.join('\n');
     }
 
     function escapeHtml(value) {
@@ -434,7 +496,11 @@
         }
       } catch (error) {
         hideLoading();
-        await deps.uiAlert?.(formatPipelineError(error), 'Save staged work failed', { icon: 'error', html: true });
+        await deps.uiAlert?.(formatPipelineError(error), 'Save staged work failed', {
+          icon: 'error',
+          html: true,
+          size: resolvePipelineErrorModalSize(error)
+        });
       }
     }
 

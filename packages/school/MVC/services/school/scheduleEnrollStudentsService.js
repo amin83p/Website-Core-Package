@@ -1471,13 +1471,17 @@ async function validatePendingEnrollmentsRollingPreflight({
           const rosterBlocksPendingStudent = code === 'session_conflict'
             && rosterOnly.length > 0
             && !enrollingConflictIds.some((id) => idsEqual(id, studentId));
+          const conflicts = Array.isArray(row?.conflicts) ? row.conflicts : [];
           issues.push({
             studentId,
             studentLabel,
             code,
             message: String(row?.message || 'Enrollment preflight failed.').trim(),
-            remediation: rosterBlocksPendingStudent
-              ? 'Another student already enrolled in this class has classes that overlap the new session times. Fix that student’s schedule, change session times, or adjust roster enrollment, then retry saving.'
+            conflicts,
+            remediation: code === 'session_conflict' && conflicts.length
+              ? (rosterBlocksPendingStudent
+                ? 'Another student already enrolled in this class has classes that overlap the new session times. Fix that student’s schedule, change session times, or adjust roster enrollment, then retry saving.'
+                : 'The staged session times overlap this student’s existing schedule. Change session times or resolve conflicts on the master schedule, then retry Save staged work.')
               : 'Fix the reported issue in Enroll Students or program registration, update the draft, then retry saving.'
           });
         });
@@ -1496,8 +1500,9 @@ async function validatePendingEnrollmentsRollingPreflight({
       issues.push({
         studentId,
         studentLabel,
-        code: 'preflight',
+        code: String(error?.code || 'preflight').trim() || 'preflight',
         message: error.message || `Enrollment preflight failed for ${studentLabel}.`,
+        conflicts: Array.isArray(error?.conflicts) ? error.conflicts : [],
         remediation: 'Review enrollment dates, program registration, and class rules, then retry saving.'
       });
     }

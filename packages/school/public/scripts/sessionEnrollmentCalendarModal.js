@@ -527,7 +527,7 @@
       } else if (isEnrollmentShiftPreview()) {
         hintEl.textContent = 'Saved enrollment sessions stay as-is; highlighted sessions are new or moved to a new date or time.';
       } else if (isActivityWorkSessionDraftPreview()) {
-        hintEl.textContent = 'Highlighted work sessions are proposed draft adds. Click sessions to include or exclude, then save as draft.';
+        hintEl.textContent = 'Highlighted work sessions are proposed adds. Click sessions to include or exclude, then save to the schedule.';
       } else if (teacherAvailabilityReview) {
         hintEl.textContent = 'Class sessions, work sessions, and approved leave for the master schedule date range. Read-only.';
       } else hintEl.textContent = onHoldPreview
@@ -548,7 +548,7 @@
     }
     if (saveBtn) {
       saveBtn.textContent = isActivityWorkSessionDraftPreview()
-        ? 'Save as draft'
+        ? 'Save sessions'
         : (isStagedSessionsReview()
           ? 'Approve'
           : (partial ? 'Apply to schedule' : 'Save selection'));

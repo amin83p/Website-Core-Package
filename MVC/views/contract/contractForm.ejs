@@ -18,7 +18,9 @@
 
   <div class="form-container wide" style="max-width: 1400px;">
     <form id="contractForm" action="<%= isEdit ? '/contracts/edit/'+c.id : '/contracts/new' %>" method="POST">
-      
+      <input type="hidden" name="actionStateId" value="<%= typeof actionStateId !== 'undefined' ? actionStateId : '' %>">
+      <span id="actionStateIdRef" data-id="<%= typeof actionStateId !== 'undefined' ? actionStateId : '' %>" hidden></span>
+
       <input type="hidden" name="renewal" id="hid_renewal" value='<%- initRenewal %>'>
       <input type="hidden" name="financials" id="hid_financials" value='<%- initFinancials %>'>
       <input type="hidden" name="scope" id="hid_scope" value='<%- initScope %>'>
@@ -226,13 +228,20 @@ document.addEventListener('DOMContentLoaded', () => {
             // D. Prepare Payload
             const formData = new FormData(form);
             const data = new URLSearchParams(formData);
+            const actionStateToken = String(
+                form.querySelector('input[name="actionStateId"]')?.value
+                || document.getElementById('actionStateIdRef')?.dataset?.id
+                || ''
+            ).trim();
+            if (actionStateToken) data.set('actionStateId', actionStateToken);
 
             // E. Perform Fetch
             const response = await fetch(form.action, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/x-www-form-urlencoded',
-                    'X-AJAX-Request': 'true'
+                    'X-AJAX-Request': 'true',
+                    ...(actionStateToken ? { 'X-Action-State-Id': actionStateToken } : {})
                 },
                 body: data.toString()
             });

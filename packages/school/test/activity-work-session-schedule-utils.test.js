@@ -159,7 +159,7 @@ test('listTargetDatesFromStageSchedule weeks mode spans calendar weeks from star
   assert.deepEqual(dateTokens, ['2026-06-02', '2026-06-09']);
 });
 
-test('planPersonAssigneeToActivitySchedule skips when person already assigned on date', () => {
+test('planPersonAssigneeToActivitySchedule creates a second session when person is already on another entry that day', () => {
   const entries = [
     baseEntry({
       assignees: [{ personId: 'TEACHER/A', personName: 'Teacher A' }]
@@ -167,6 +167,7 @@ test('planPersonAssigneeToActivitySchedule skips when person already assigned on
   ];
   const plan = utils.planPersonAssigneeToActivitySchedule(entries, {
     personId: 'TEACHER/A',
+    personName: 'Teacher A',
     startDate: '2026-06-02',
     count: 1,
     limitMode: 'count',
@@ -175,11 +176,36 @@ test('planPersonAssigneeToActivitySchedule skips when person already assigned on
     durationHours: 1,
     reqStartTime: '09:00',
     reqEndTime: '10:00',
-    allowedStatuses: new Set(['posted'])
+    allowedStatuses: new Set(['posted', 'draft'])
   });
-  assert.equal(plan.summary.created, 0);
+  assert.equal(plan.summary.created, 1);
   assert.equal(plan.summary.updated, 0);
-  assert.equal(plan.summary.skipped, 1);
+  assert.equal(plan.creates[0].date, '2026-06-02');
+});
+
+test('planPersonAssigneeToActivitySchedule reuses empty posted entry and extends session times', () => {
+  const entries = [
+    baseEntry({
+      entryId: 'ENT/OPEN',
+      startTime: '10:00',
+      endTime: '11:00',
+      assignees: []
+    })
+  ];
+  const plan = utils.planPersonAssigneeToActivitySchedule(entries, {
+    personId: 'TEACHER/B',
+    personName: 'Teacher B',
+    targetDates: [{ date: '2026-06-02', startTime: '09:00', endTime: '12:00' }],
+    reqStartTime: '09:00',
+    reqEndTime: '12:00',
+    allowedStatuses: new Set(['posted', 'draft']),
+    isEntryLocked: () => false,
+    canAssignPerson: () => true
+  });
+  assert.equal(plan.summary.updated, 1);
+  assert.equal(plan.patches[0].entryId, 'ENT/OPEN');
+  assert.equal(plan.patches[0].startTime, '09:00');
+  assert.equal(plan.patches[0].endTime, '12:00');
 });
 
 test('new assignees use their own requested hours inside a longer session', () => {

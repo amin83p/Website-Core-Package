@@ -5,6 +5,7 @@ const activityService = require('./activityService');
 const activityEntryIdService = require('./activityEntryIdService');
 const workSessionScheduleConflictService = require('./workSessionScheduleConflictService');
 const schoolDependencyService = require('./schoolDependencyService');
+const schoolDataService = require('./schoolDataService');
 const schoolPersonAccessService = require('./schoolPersonAccessService');
 const { buildSchoolListScope } = require('./schoolDataScopeBuilder');
 const { requireCoreModule } = require('./schoolCoreContracts');
@@ -23,6 +24,49 @@ function normalizeStatus(value, fallback = '') {
 
 function parseForceConflicts(value) {
   return workSessionScheduleConflictService.parseForceConflicts(value);
+}
+
+function normalizeHolidayDate(value) {
+  const date = normalizeId(value);
+  if (!date) return '';
+  return date.slice(0, 10);
+}
+
+function resolveHolidayRangeEnd(parsed = {}) {
+  const startDate = normalizeHolidayDate(parsed.startDate);
+  if (!startDate) return '';
+  if (parsed.limitMode === 'throughDate') {
+    return normalizeHolidayDate(parsed.throughDate) || startDate;
+  }
+  if (parsed.limitMode === 'weeks') {
+    return scheduleUtils.resolveStageRangeEndFromOptions(parsed, startDate) || startDate;
+  }
+  const targetDates = scheduleUtils.listTargetDatesFromStageSchedule({
+    ...parsed,
+    skipHolidays: false,
+    holidays: new Set(),
+    count: Math.max(1, Math.min(72, Math.round(Number(parsed.count || 4))))
+  });
+  if (targetDates.length) {
+    return normalizeHolidayDate(targetDates[targetDates.length - 1]?.date);
+  }
+  return scheduleUtils.resolveStageRangeEndFromOptions(parsed, startDate) || startDate;
+}
+
+async function attachHolidayBlockedDates(scheduleInput = {}, reqUser) {
+  const parsed = parseStageScheduleInput(scheduleInput);
+  if (!parsed.skipHolidays) return scheduleInput;
+  if (parsed.holidays.size > 0) {
+    return { ...scheduleInput, blockedDates: [...parsed.holidays] };
+  }
+  const startDate = normalizeHolidayDate(parsed.startDate);
+  const endDate = resolveHolidayRangeEnd(parsed);
+  if (!startDate || !endDate) return scheduleInput;
+  const rows = await schoolDataService.fetchAllData('holidays', {}, reqUser);
+  const blockedDates = (Array.isArray(rows) ? rows : [])
+    .map((row) => normalizeHolidayDate(row?.date || row?.holidayDate || row?.startDate))
+    .filter((date) => date && date >= startDate && date <= endDate);
+  return { ...scheduleInput, blockedDates: [...new Set(blockedDates)] };
 }
 
 function parseStageScheduleInput(input = {}) {
@@ -86,7 +130,7 @@ function buildPlanForActivity(activity, options = {}) {
     assigneePaid: options.assigneePaid !== false,
     allowedStatuses: new Set(['posted', 'draft']),
     defaultEntryTitle: activity.title || 'Work session',
-    newEntryStatus: 'draft',
+    newEntryStatus: 'posted',
     isEntryLocked: entryIsTimesheetLocked,
     canAssignPerson: (entry, _entryIndex, targetPersonId) => (
       canAssignPersonToEntry(activity, entry, targetPersonId)
@@ -424,7 +468,7 @@ function applyPlanToEntries(activityId, entries, plan) {
       startTime: create.startTime,
       endTime: create.endTime,
       durationHours: create.durationHours,
-      status: create.status || 'draft',
+      status: create.status || 'posted',
       assignees: Array.isArray(create.assignees) ? create.assignees : [],
       location: '',
       notes: ''
@@ -506,11 +550,12 @@ async function previewAddAssignee({
   orgId = ''
 } = {}) {
   const activity = await resolveActivityForManage(activityId, reqUser, accessContext);
+  const scheduleWithHolidays = await attachHolidayBlockedDates(schedule, reqUser);
   const plan = buildPlanForActivity(activity, {
     personId,
     personName,
     assigneePaid,
-    schedule
+    schedule: scheduleWithHolidays
   });
   const priorEntries = activityService.getActivityEntries(activity);
   const activeOrgId = orgId || activity.orgId || reqUser?.activeOrgId || '';
@@ -586,11 +631,12 @@ async function saveAddAssigneeDraft({
   endDate = ''
 } = {}) {
   const activity = await resolveActivityForManage(activityId, reqUser, accessContext);
+  const scheduleWithHolidays = await attachHolidayBlockedDates(schedule, reqUser);
   const fullPlan = buildPlanForActivity(activity, {
     personId,
     personName,
     assigneePaid,
-    schedule
+    schedule: scheduleWithHolidays
   });
   const plan = filterPlanByRowKeys(fullPlan, selectedRowKeys);
   if (!plan.summary.included) throw new Error('Select at least one work session to save.');
@@ -655,6 +701,7 @@ module.exports = {
   buildPlanForActivity,
   resolvePersonDisplayName,
   parseStageScheduleInput,
+  attachHolidayBlockedDates,
   applyPlanToEntries,
   assertPlanConflicts,
   entryIsTimesheetLocked

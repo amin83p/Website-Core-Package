@@ -481,6 +481,10 @@ async function loadMutableWorkSessionContext(activityId, entryId, req, { mutatio
   return { accessContext, context };
 }
 
+function resolveWorkSessionAccessBundle(context = {}) {
+  return context.accessBundle || context.access || {};
+}
+
 async function persistWorkSessionContextEntries(context, entries, reqUser) {
   const { activity, snapshot } = context;
   const savedActivity = await activityService.saveActivity({
@@ -534,6 +538,33 @@ async function fetchWorkSessionEventsForPerson({
   });
 }
 
+function applyEntryAfterLastAssigneeRemoval(entries, entryIndex, entry, nextAssignees) {
+  const next = entries.slice();
+  if (!nextAssignees.length && !entryIsTimesheetLocked(entry)) {
+    next.splice(entryIndex, 1);
+    return { entries: next, entryRemoved: true };
+  }
+  next[entryIndex] = { ...entry, assignees: nextAssignees };
+  return { entries: next, entryRemoved: false };
+}
+
+function resolveTargetEntryIdForPerson(entries, targetDate, personId) {
+  const dateToken = normalizeDateOnly(targetDate);
+  const row = (Array.isArray(entries) ? entries : []).find((entry) => (
+    normalizeDateOnly(entry?.date) === dateToken
+    && (Array.isArray(entry.assignees) ? entry.assignees : []).some((assignee) => idsEqual(assignee.personId, personId))
+  ));
+  return row ? toPublicId(row.entryId) : '';
+}
+
+function scheduleDateSpan(startA, startB) {
+  const a = normalizeDateOnly(startA);
+  const b = normalizeDateOnly(startB);
+  if (!a) return { startDate: b, endDate: b };
+  if (!b) return { startDate: a, endDate: a };
+  return a <= b ? { startDate: a, endDate: b } : { startDate: b, endDate: a };
+}
+
 async function relocateOrUpdateWorkSessionAssigneeFromSchedule(input = {}, req = {}) {
   await assertWorkSessionScheduleMutationAccess(req);
   const activityId = toPublicId(input.activityId);
@@ -549,7 +580,8 @@ async function relocateOrUpdateWorkSessionAssigneeFromSchedule(input = {}, req =
   }
   const forceConflicts = workSessionScheduleConflictService.parseForceConflicts(input.forceConflicts);
   const { accessContext, context } = await loadMutableWorkSessionContext(activityId, entryId, req);
-  const { activity, entry: sourceEntry, accessBundle } = context;
+  const { activity, entry: sourceEntry } = context;
+  const accessBundle = resolveWorkSessionAccessBundle(context);
   const priorEntries = activityService.getActivityEntries(activity);
   const sourceIndex = priorEntries.findIndex((row) => idsEqual(row?.entryId, sourceEntry.entryId));
   if (sourceIndex < 0) throw new Error('Work session entry not found.');
@@ -558,7 +590,10 @@ async function relocateOrUpdateWorkSessionAssigneeFromSchedule(input = {}, req =
   if (!assigneeRow) throw new Error('Assignee not found on this work session.');
 
   const sourceDate = normalizeDateOnly(sourceEntry.date);
+  const sourceEntryId = toPublicId(sourceEntry.entryId);
   const orgId = activity.orgId || req.user?.activeOrgId || '';
+  let targetEntryId = sourceEntryId;
+  let sourceEntryRemoved = false;
 
   if (sourceDate === targetDate) {
     const entryStart = scheduleUtils.normalizeClockTime(sourceEntry.startTime) || normalizeClockTime(sourceEntry.startTime);
@@ -608,10 +643,14 @@ async function relocateOrUpdateWorkSessionAssigneeFromSchedule(input = {}, req =
       createCapabilities: accessBundle.create,
       deleteCapabilities: accessBundle.delete
     });
-    workingEntries[sourceIndex] = {
-      ...sourceEntry,
-      assignees: sourceAssigneesAfterRemove
-    };
+    const sourcePruned = applyEntryAfterLastAssigneeRemoval(
+      workingEntries,
+      sourceIndex,
+      sourceEntry,
+      sourceAssigneesAfterRemove
+    );
+    workingEntries = sourcePruned.entries;
+    sourceEntryRemoved = sourcePruned.entryRemoved;
     const plan = scheduleUtils.planPersonAssigneeToActivitySchedule(workingEntries, {
       personId,
       personName,
@@ -638,23 +677,30 @@ async function relocateOrUpdateWorkSessionAssigneeFromSchedule(input = {}, req =
     });
     const nextEntries = applyPlanToEntries(activity.id, workingEntries, plan);
     await persistWorkSessionContextEntries(context, nextEntries, req.user);
+    targetEntryId = resolveTargetEntryIdForPerson(nextEntries, targetDate, personId) || targetEntryId;
   }
 
+  const { startDate: eventStart, endDate: eventEnd } = scheduleDateSpan(sourceDate, targetDate);
   const events = await fetchWorkSessionEventsForPerson({
     orgId,
     personId,
-    startDate: targetDate,
-    endDate: targetDate,
+    startDate: eventStart,
+    endDate: eventEnd,
     reqUser: req.user,
     accessContext
   });
   return {
     activityId,
-    entryId,
+    entryId: targetEntryId || entryId,
     personId,
     date: targetDate,
     startTime,
     endTime,
+    sourceDate,
+    sourceEntryId,
+    targetEntryId: targetEntryId || entryId,
+    sourceEntryRemoved,
+    removedEntryIds: sourceEntryRemoved ? [sourceEntryId] : [],
     events
   };
 }
@@ -668,7 +714,8 @@ async function removeWorkSessionAssigneeFromSchedule(input = {}, req = {}) {
     throw new Error('activityId, entryId, and personId are required.');
   }
   const { context } = await loadMutableWorkSessionContext(activityId, entryId, req);
-  const { activity, entry, accessBundle } = context;
+  const { activity, entry } = context;
+  const accessBundle = resolveWorkSessionAccessBundle(context);
   const priorEntries = activityService.getActivityEntries(activity);
   const entryIndex = priorEntries.findIndex((row) => idsEqual(row?.entryId, entry.entryId));
   if (entryIndex < 0) throw new Error('Work session entry not found.');
@@ -682,10 +729,16 @@ async function removeWorkSessionAssigneeFromSchedule(input = {}, req = {}) {
     createCapabilities: accessBundle.create,
     deleteCapabilities: accessBundle.delete
   });
-  const nextEntries = priorEntries.slice();
-  nextEntries[entryIndex] = { ...entry, assignees: nextAssignees };
-  await persistWorkSessionContextEntries(context, nextEntries, req.user);
-  return { activityId, entryId, personId, removed: true };
+  const pruned = applyEntryAfterLastAssigneeRemoval(priorEntries, entryIndex, entry, nextAssignees);
+  await persistWorkSessionContextEntries(context, pruned.entries, req.user);
+  return {
+    activityId,
+    entryId,
+    personId,
+    removed: true,
+    entryRemoved: pruned.entryRemoved,
+    removedEntryIds: pruned.entryRemoved ? [entryId] : []
+  };
 }
 
 async function bulkUpdateWorkSessionAssigneeTimingFromSchedule(input = {}, req = {}) {

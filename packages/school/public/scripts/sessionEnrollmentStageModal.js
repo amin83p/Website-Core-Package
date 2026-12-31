@@ -165,6 +165,21 @@
     return normalized;
   }
 
+  function ensureAnchorWeekdaySelected(modalEl) {
+    const el = modalEl || getEl();
+    const startDate = readStartDate(el);
+    if (!startDate) return;
+    const activeWeekdays = el?.querySelectorAll('[data-stage-weekday].active');
+    if (activeWeekdays && activeWeekdays.length > 0) return;
+    const parseFn = core().parseLocalDateToken;
+    const date = typeof parseFn === 'function' ? parseFn(startDate) : null;
+    if (!date || !Number.isFinite(date.getDay())) return;
+    const dow = date.getDay();
+    el?.querySelectorAll('[data-stage-weekday]').forEach((btn) => {
+      if (Number(btn.getAttribute('data-stage-weekday')) === dow) btn.classList.add('active');
+    });
+  }
+
   function syncStartDateInput(value, modalEl) {
     const el = modalEl || getEl();
     const startInput = el?.querySelector('#sessionEnrollmentStageStartDate');
@@ -172,6 +187,7 @@
     const normalized = normalizeDateOnly(value || contextFallback?.date || '');
     if (normalized) startInput.value = normalized;
     if (contextFallback && normalized) contextFallback.date = normalized;
+    ensureAnchorWeekdaySelected(el);
     syncThroughDateStartMin(el);
   }
 

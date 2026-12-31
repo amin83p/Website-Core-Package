@@ -279,7 +279,7 @@
     const weekdays = normalizeWeekdays(options.weekdays);
     const blocked = options.holidays instanceof Set ? options.holidays : new Set();
     const exceptions = options.exceptions instanceof Set ? options.exceptions : new Set();
-    const skipHolidays = options.skipHolidays === true;
+    const skipHolidays = options.skipHolidays !== false;
     const startTime = normalizeClockTime(options.startTime);
     const durationHours = Number(options.durationHours || 0);
     if (!anchorDate || !weekdays.length || !startTime || !(durationHours > 0)) return [];
@@ -328,18 +328,18 @@
     return 9;
   }
 
-  function pickEligibleEntryOnDate(entries, dateToken, options) {
-    const list = (Array.isArray(entries) ? entries : [])
+  function listEligibleEntriesOnDate(entries, dateToken, options) {
+    const personId = String(options.personId || '').trim();
+  const allowedStatuses = options.allowedStatuses instanceof Set
+      ? options.allowedStatuses
+      : new Set(['posted', 'draft']);
+    return (Array.isArray(entries) ? entries : [])
       .map((entry, entryIndex) => ({ entry, entryIndex }))
       .filter(({ entry }) => String(entry?.date || '').trim() === dateToken)
       .filter(({ entry, entryIndex }) => {
         const status = String(entry?.status || 'posted').trim().toLowerCase();
-        const allowed = options.allowedStatuses instanceof Set
-          ? options.allowedStatuses
-          : new Set(['posted', 'draft']);
-        if (!allowed.has(status)) return false;
+        if (!allowedStatuses.has(status)) return false;
         if (typeof options.isEntryLocked === 'function' && options.isEntryLocked(entry)) return false;
-        const personId = String(options.personId || '').trim();
         if (personAlreadyOnEntry(entry, personId)) return false;
         if (typeof options.canAssignPerson === 'function'
           && !options.canAssignPerson(entry, entryIndex, personId)) {
@@ -354,7 +354,22 @@
         const idB = String(b.entry?.entryId || '').trim();
         return idA.localeCompare(idB);
       });
-    return list[0] || null;
+  }
+
+  function pickEligibleEntryOnDate(entries, dateToken, options) {
+    return listEligibleEntriesOnDate(entries, dateToken, options)[0] || null;
+  }
+
+  function pickBestEntryForAssigneeOnDate(entries, dateToken, slotStart, slotEnd, options) {
+    const reqStart = normalizeClockTime(slotStart);
+    const reqEnd = normalizeClockTime(slotEnd);
+    const candidates = listEligibleEntriesOnDate(entries, dateToken, options);
+    for (const candidate of candidates) {
+      const { entry } = candidate;
+      const extended = extendEntryTimes(entry?.startTime, entry?.endTime, reqStart, reqEnd);
+      if (extended.valid) return { ...candidate, extended };
+    }
+    return null;
   }
 
   function planPersonAssigneeToActivitySchedule(entries, options) {
@@ -416,12 +431,13 @@
         return;
       }
 
-      const picked = pickEligibleEntryOnDate(list, dateToken, {
+      const pickOptions = {
         personId,
         allowedStatuses,
         isEntryLocked: options.isEntryLocked,
         canAssignPerson: options.canAssignPerson
-      });
+      };
+      const pickedWithExtend = pickBestEntryForAssigneeOnDate(list, dateToken, slotStart, slotEnd, pickOptions);
 
       const assigneeRow = {
         ...assigneeTemplate,
@@ -434,21 +450,8 @@
           : calculateDurationHours(slotStart, slotEnd)
       };
 
-      const entriesOnDate = list.filter((entry) => String(entry?.date || '').trim() === dateToken);
-      if (!picked && entriesOnDate.some((entry) => personAlreadyOnEntry(entry, personId))) {
-        baseRow.skipReason = 'Already assigned on this date';
-        rows.push(baseRow);
-        return;
-      }
-
-      if (picked) {
-        const { entry, entryIndex } = picked;
-        const extended = extendEntryTimes(entry?.startTime, entry?.endTime, slotStart, slotEnd);
-        if (!extended.valid) {
-          baseRow.skipReason = 'Invalid time range after extension';
-          rows.push(baseRow);
-          return;
-        }
+      if (pickedWithExtend) {
+        const { entry, entryIndex, extended } = pickedWithExtend;
         baseRow.entryIndex = entryIndex;
         baseRow.entryId = String(entry?.entryId || '').trim();
         baseRow.title = String(entry?.title || baseRow.title).trim() || baseRow.title;
@@ -554,7 +557,9 @@
     addDurationToTime,
     applyAssigneePlan,
     applyAssigneePatches,
-    personAlreadyOnEntry
+    personAlreadyOnEntry,
+    listEligibleEntriesOnDate,
+    pickBestEntryForAssigneeOnDate
   };
 
   if (typeof module === 'object' && module.exports) {

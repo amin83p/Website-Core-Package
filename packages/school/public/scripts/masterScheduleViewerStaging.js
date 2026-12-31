@@ -1330,6 +1330,14 @@
             const person = deps.activeSchedulePerson();
             if (!person?.id || !sessionId) return;
             const id = String(sessionId).trim();
+            const workDraftEvent = resolveActivityWorkDraftEventForDelete(id);
+            if (workDraftEvent && typeof deps.removeWorkSessionAssigneeFromSchedule === 'function') {
+                void deps.removeWorkSessionAssigneeFromSchedule(workDraftEvent, {
+                    skipLoading: suppressRefresh,
+                    deferViewRefresh: suppressRefresh
+                });
+                return;
+            }
             const drafts = Array.isArray(deps.scheduleState.draftEventsByPersonId?.[person.id]) ? deps.scheduleState.draftEventsByPersonId[person.id] : [];
             const removed = drafts.find((ev) => String(ev?.sessionId || '') === id);
             deps.scheduleState.draftEventsByPersonId[person.id] = drafts.filter((ev) => String(ev?.sessionId || '') !== id);
@@ -2902,7 +2910,18 @@
             if (!person?.id) return null;
             const sessionId = String(block.getAttribute('data-session-id') || '').trim();
             const events = deps.getScheduleEventsForPerson(person.id);
-            return events.find((row) => row?.isDraft === true && String(row?.sessionId || row?.id || '').trim() === sessionId) || null;
+            return events.find((row) => row?.isDraft === true
+                && !deps.isWorkSessionScheduleEvent?.(row)
+                && String(row?.sessionId || row?.id || '').trim() === sessionId) || null;
+        }
+
+        function resolveActivityWorkDraftEventForDelete(sessionId) {
+            const person = deps.activeSchedulePerson();
+            const id = String(sessionId || '').trim();
+            if (!person?.id || !id) return null;
+            const events = deps.getScheduleEventsForPerson(person.id);
+            return events.find((row) => deps.isWorkSessionScheduleEvent?.(row)
+                && String(row?.sessionId || row?.id || '').trim() === id) || null;
         }
     
         function openScheduleDraftEditFromTarget(target, source = 'timeline') {

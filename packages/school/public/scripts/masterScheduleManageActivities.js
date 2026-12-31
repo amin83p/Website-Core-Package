@@ -48,6 +48,19 @@
       return global.bootstrap.Modal.getOrCreateInstance(el);
     }
 
+    function dismissManageActivitiesFlowModals() {
+      [
+        'sessionEnrollmentCalendarModal',
+        'scheduleManageActivitiesPreviewModal',
+        'scheduleManageActivitiesAddModal',
+        'scheduleManageActivitiesModal'
+      ].forEach((id) => modalInstance(id)?.hide());
+      if (typeof global.SessionEnrollmentStageModal?.hide === 'function') {
+        global.SessionEnrollmentStageModal.hide();
+      }
+      document.body.classList.remove('schedule-stage-overlay-open');
+    }
+
     function activePerson() {
       return typeof deps.activeSchedulePerson === 'function' ? deps.activeSchedulePerson() : null;
     }
@@ -123,8 +136,8 @@
       const selectedIds = new Set((Array.isArray(payload?.selectedSessionIds) ? payload.selectedSessionIds : []).map(clean));
       return (Array.isArray(payload?.sessionsToCreate) ? payload.sessionsToCreate : [])
         .filter((row) => selectedIds.has(clean(row?.sessionId)))
-        .map((row) => clean(row?.previewSlotIndex))
-        .filter(Boolean);
+        .map((row) => row?.previewSlotIndex)
+        .filter((slotIndex) => slotIndex !== undefined && slotIndex !== null && slotIndex !== '');
     }
 
     async function loadPersonSummary() {
@@ -228,6 +241,15 @@
       };
     }
 
+    async function enrichScheduleWithHolidays(schedule) {
+      const payload = buildSchedulePayload(schedule);
+      if (payload.skipHolidays) {
+        const end = resolveHolidayRangeEnd(payload);
+        payload.blockedDates = await collectHolidayDates(payload.startDate, end);
+      }
+      return payload;
+    }
+
     async function collectHolidayDates(startDate, endDate) {
       if (typeof deps.collectHolidayDatesForRange === 'function') {
         return deps.collectHolidayDatesForRange(startDate, endDate);
@@ -245,11 +267,7 @@
         await deps.uiAlert?.('Choose a person and activity first.', 'Manage Activities', { icon: 'info' });
         return;
       }
-      const schedule = buildSchedulePayload(stageForm);
-      if (schedule.skipHolidays) {
-        const end = resolveHolidayRangeEnd(schedule);
-        schedule.blockedDates = await collectHolidayDates(schedule.startDate, end);
-      }
+      const schedule = await enrichScheduleWithHolidays(stageForm);
       const url = apiUrl('manageActivitiesAddAssigneePreview', '/school/schedules/api/manage-activities/add-assignee/preview');
       let loadingToken = typeof deps.showLoading === 'function'
         ? deps.showLoading({ title: 'Manage Activities', note: 'Building preview…' })
@@ -350,8 +368,12 @@
       const activityId = clean(state.activityId);
       const stageModal = global.SessionEnrollmentStageModal;
       const stageForm = stageModal?.readForm ? stageModal.readForm() : {};
-      const schedule = buildSchedulePayload(stageForm);
-      const rowKeys = Array.isArray(selectedRowKeys) ? selectedRowKeys.map(clean).filter(Boolean) : [];
+      const schedule = await enrichScheduleWithHolidays(stageForm);
+      const rowKeys = Array.isArray(selectedRowKeys)
+        ? selectedRowKeys
+          .map((key) => (key === undefined || key === null || key === '' ? '' : String(key).trim()))
+          .filter((key) => key !== '')
+        : [];
       if (!person?.id || !activityId || !rowKeys.length) {
         await deps.uiAlert?.('Select at least one preview session.', 'Manage Activities', { icon: 'info' });
         return;
@@ -359,7 +381,7 @@
       const range = typeof deps.getScheduleRange === 'function' ? deps.getScheduleRange() : {};
       const url = apiUrl('manageActivitiesAddAssigneeSaveDraft', '/school/schedules/api/manage-activities/add-assignee/save-draft');
       const token = typeof deps.showLoading === 'function'
-        ? deps.showLoading({ title: 'Manage Activities', note: 'Saving draft work sessions…' })
+        ? deps.showLoading({ title: 'Manage Activities', note: 'Saving work sessions…' })
         : null;
       try {
         const { res, data } = await fetchJson(url, {
@@ -386,10 +408,13 @@
           return;
         }
         if (!res.ok || data.status !== 'success') {
-          throw new Error(data.message || 'Unable to save draft sessions.');
+          throw new Error(data.message || 'Unable to save work sessions.');
         }
-        modalInstance('sessionEnrollmentCalendarModal')?.hide();
-        modalInstance('scheduleManageActivitiesModal')?.hide();
+        if (typeof deps.hideLoading === 'function') {
+          deps.hideLoading(token);
+          token = null;
+        }
+        dismissManageActivitiesFlowModals();
         if (typeof deps.mergeActivityScheduleEvents === 'function') {
           deps.mergeActivityScheduleEvents(person.id, data.data?.events);
         }
@@ -398,11 +423,11 @@
         } else if (typeof deps.applyScheduleSessionChangesInView === 'function') {
           deps.applyScheduleSessionChangesInView();
         }
-        await deps.uiAlert?.('Activity work sessions were saved as draft and added to the schedule.', 'Manage Activities', { icon: 'success' });
-        await loadPersonSummary();
-        modalInstance('scheduleManageActivitiesModal')?.show();
+        const successMessage = clean(data.message)
+          || 'Activity work sessions were saved and posted to the schedule.';
+        await deps.uiAlert?.(successMessage, 'Manage Activities', { icon: 'success' });
       } finally {
-        if (typeof deps.hideLoading === 'function') deps.hideLoading(token);
+        if (token != null && typeof deps.hideLoading === 'function') deps.hideLoading(token);
       }
     }
 
@@ -427,11 +452,14 @@
         return;
       }
       modalInstance('scheduleManageActivitiesAddModal')?.hide();
+      const range = typeof deps.getScheduleRange === 'function' ? deps.getScheduleRange() : {};
       stage.open({
         title: 'Add activity assignee',
         primaryLabel: 'Preview',
         skipClassMetadata: true,
         limitMode: 'throughDate',
+        startDate: clean(range.startDate),
+        weekdays: [1, 2, 3, 4, 5],
         contextHtml: `<span class="small text-muted">${escapeHtml(option?.title || activityId)} · ${escapeHtml(person?.name || '')}</span>`,
         onPrimary: async (form) => {
           await runPreview(form);
