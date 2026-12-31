@@ -9,6 +9,7 @@ const schoolAdminAccessService = require('./schoolAdminAccessService');
 const { idsEqual, toPublicId } = requireCoreModule('MVC/utils/idAdapter');
 const { getActiveOrgIdOrThrow, assertOrgAccess } = requireCoreModule('MVC/utils/orgContextUtils');
 const publicRegistrationService = requireCoreModule('MVC/services/person/publicRegistrationService');
+const { normalizePhones, normalizePersonAddresses } = require('./schoolPersonContactNormalize');
 const authContextInvalidationService = requireCoreModule('MVC/services/cache/authContextInvalidationService');
 
 const PERSON_LOAD_OPTIONS = Object.freeze({
@@ -238,6 +239,11 @@ async function updateLinkedPersonProfile({ reqUser, personId, linkType, linkId =
     organizations: body.organizations || JSON.stringify(Array.isArray(existing.organizations) ? existing.organizations : [])
   };
   const updates = buildPersonFromBody(bodyWithOrganizations, reqUserId, existing);
+  if (updates.contact && typeof updates.contact === 'object') {
+    updates.contact.phones = normalizePhones(updates.contact.phones || []);
+  }
+  updates.addresses = normalizePersonAddresses(updates.addresses || []);
+  updates.address = updates.addresses[0] || {};
   updates.organizations = Array.isArray(existing.organizations) ? existing.organizations : [];
   updates.manualTags = Array.isArray(existing.manualTags) ? existing.manualTags : [];
   updates.tags = Array.isArray(existing.tags) ? existing.tags : (Array.isArray(existing.manualTags) ? existing.manualTags : []);

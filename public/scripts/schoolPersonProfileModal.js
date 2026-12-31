@@ -138,66 +138,53 @@
 
   function renderPhones() {
     const list = document.getElementById('schoolPersonProfilePhonesList');
-    if (!list) return;
-    list.innerHTML = '';
-    phones.forEach((row, index) => {
-      const card = document.createElement('div');
-      card.className = 'border rounded p-2 mb-2 bg-white';
-      card.innerHTML = (
-        '<div class="row g-2 align-items-center">' +
-          '<div class="col-md-4"><select class="form-select form-select-sm phone-type"><option value="mobile">Mobile</option><option value="home">Home</option><option value="work">Work</option><option value="other">Other</option></select></div>' +
-          '<div class="col-md-7"><input type="text" class="form-control form-control-sm phone-value" placeholder="Phone number"></div>' +
-          '<div class="col-md-1 text-end"><button type="button" class="btn btn-sm btn-outline-danger btn-remove-phone"><i class="bi bi-trash"></i></button></div>' +
-        '</div>'
-      );
-      const typeEl = card.querySelector('.phone-type');
-      const valueEl = card.querySelector('.phone-value');
-      typeEl.value = row.type || 'mobile';
-      valueEl.value = row.number || '';
-      typeEl.addEventListener('change', () => { phones[index].type = typeEl.value; syncHiddenState(); });
-      valueEl.addEventListener('input', () => { phones[index].number = valueEl.value; syncHiddenState(); });
-      card.querySelector('.btn-remove-phone').addEventListener('click', () => {
-        phones.splice(index, 1);
-        renderPhones();
-        syncHiddenState();
-      });
-      list.appendChild(card);
+    const phoneApi = global.SchoolPersonPhoneFields;
+    if (!list || !phoneApi) return;
+    phoneApi.renderPhoneList({
+      container: list,
+      phones,
+      onPhonesChange: () => syncHiddenState()
     });
     syncHiddenState();
   }
 
   function renderAddresses() {
     const list = document.getElementById('schoolPersonProfileAddressesList');
-    if (!list) return;
+    const addressApi = global.CanadianAddressFields;
+    if (!list || !addressApi) return;
     list.innerHTML = '';
     addresses.forEach((row, index) => {
       const card = document.createElement('div');
       card.className = 'border rounded p-3 mb-2 bg-white';
+      const prefix = `spm-addr-${index}`;
       card.innerHTML = (
-        '<div class="row g-2">' +
+        '<div class="row g-2" data-canadian-address>' +
           '<div class="col-md-3"><label class="form-label small">Type</label><select class="form-select form-select-sm addr-type"><option value="home">Home</option><option value="mailing">Mailing</option><option value="work">Work</option><option value="other">Other</option></select></div>' +
-          '<div class="col-md-9"><label class="form-label small">Line 1</label><input type="text" class="form-control form-control-sm addr-line1"></div>' +
-          '<div class="col-md-4"><label class="form-label small">City</label><input type="text" class="form-control form-control-sm addr-city"></div>' +
-          '<div class="col-md-4"><label class="form-label small">Province</label><input type="text" class="form-control form-control-sm addr-province"></div>' +
+          '<div class="col-md-9"><label class="form-label small">Line 1</label><input type="text" class="form-control form-control-sm addr-line1" autocomplete="off"></div>' +
+          addressApi.provinceCityMarkup({ idPrefix: prefix, savedProvince: row.province || '', savedCity: row.city || '' }) +
           '<div class="col-md-3"><label class="form-label small">Postal Code</label><input type="text" class="form-control form-control-sm addr-postal"></div>' +
           '<div class="col-md-1 d-flex align-items-end"><button type="button" class="btn btn-sm btn-outline-danger btn-remove-address"><i class="bi bi-trash"></i></button></div>' +
         '</div>'
       );
+      const block = card.querySelector('[data-canadian-address]');
       const typeEl = card.querySelector('.addr-type');
       const line1El = card.querySelector('.addr-line1');
-      const cityEl = card.querySelector('.addr-city');
-      const provEl = card.querySelector('.addr-province');
       const postEl = card.querySelector('.addr-postal');
       typeEl.value = row.type || 'home';
       line1El.value = row.line1 || '';
-      cityEl.value = row.city || '';
-      provEl.value = row.province || '';
       postEl.value = row.postalCode || '';
       typeEl.addEventListener('change', () => { addresses[index].type = typeEl.value; syncHiddenState(); });
       line1El.addEventListener('input', () => { addresses[index].line1 = line1El.value; syncHiddenState(); });
-      cityEl.addEventListener('input', () => { addresses[index].city = cityEl.value; syncHiddenState(); });
-      provEl.addEventListener('input', () => { addresses[index].province = provEl.value; syncHiddenState(); });
       postEl.addEventListener('input', () => { addresses[index].postalCode = postEl.value; syncHiddenState(); });
+      addressApi.initCanadianAddressBlock(block, {
+        savedProvince: row.province || '',
+        savedCity: row.city || '',
+        onChange: (state) => {
+          if (state.province) addresses[index].province = state.province;
+          if (state.city) addresses[index].city = state.city;
+          syncHiddenState();
+        }
+      });
       card.querySelector('.btn-remove-address').addEventListener('click', () => {
         addresses.splice(index, 1);
         renderAddresses();
@@ -439,6 +426,9 @@
     if (!String(body.lastName || '').trim()) throw new Error('Last name is required.');
     if (!String(body.gender || '').trim()) throw new Error('Gender is required.');
     if (!String(body.dateOfBirth || '').trim()) throw new Error('Date of birth is required.');
+    if (global.SchoolPersonPhoneFields) {
+      global.SchoolPersonPhoneFields.assertPhonesUniquePerPerson(phones);
+    }
   }
 
   function buildProfileUrl(personId) {
@@ -680,6 +670,15 @@
             postalCode: String(address?.postalCode || '').trim()
           });
           renderAddresses();
+          const list = document.getElementById('schoolPersonProfileAddressesList');
+          const lastCard = list?.lastElementChild;
+          const block = lastCard?.querySelector('[data-canadian-address]');
+          if (block && global.CanadianAddressFields) {
+            global.CanadianAddressFields.setCanadianAddressProvinceCity(block, {
+              province: String(address?.province || '').trim(),
+              city: String(address?.city || '').trim()
+            });
+          }
         }
       });
     }

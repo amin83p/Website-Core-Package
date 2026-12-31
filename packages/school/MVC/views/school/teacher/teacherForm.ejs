@@ -778,99 +778,22 @@
   }
 
   function renderNewPersonPhones() {
-    if (!newPersonPhonesList) return;
-    newPersonPhonesList.innerHTML = '';
-
-    newPersonPhones.forEach((row, index) => {
-      const wrap = document.createElement('div');
-      wrap.className = 'input-group mb-2';
-      wrap.innerHTML =
-        '<select class="form-select size-md bg-light border-end-0" style="max-width: 130px;">' +
-          '<option value="mobile">Mobile</option>' +
-          '<option value="work">Work</option>' +
-          '<option value="home">Home</option>' +
-        '</select>' +
-        '<input type="text" class="form-control size-md" placeholder="(555) 123-4567">' +
-        '<button type="button" class="btn btn-outline-danger"><i class="bi bi-x-lg"></i></button>';
-
-      const typeSelect = wrap.querySelector('select');
-      const numberInput = wrap.querySelector('input');
-      const removeBtn = wrap.querySelector('button');
-
-      typeSelect.value = String(row.type || 'mobile');
-      numberInput.value = String(row.number || '');
-
-      typeSelect.addEventListener('change', () => {
-        newPersonPhones[index].type = typeSelect.value;
-        syncNewPersonHiddenState();
-      });
-      numberInput.addEventListener('input', () => {
-        newPersonPhones[index].number = numberInput.value;
-        syncNewPersonHiddenState();
-      });
-      removeBtn.addEventListener('click', () => {
-        newPersonPhones.splice(index, 1);
-        renderNewPersonPhones();
-      });
-
-      newPersonPhonesList.appendChild(wrap);
+    if (!window.SchoolPersonNewPersonContact) return;
+    window.SchoolPersonNewPersonContact.renderNewPersonPhones({
+      container: newPersonPhonesList,
+      phones: newPersonPhones,
+      onSync: syncNewPersonHiddenState
     });
-
-    syncNewPersonHiddenState();
   }
 
   function renderNewPersonAddresses() {
-    if (!newPersonAddressesList) return;
-    newPersonAddressesList.innerHTML = '';
-
-    newPersonAddresses.forEach((row, index) => {
-      const card = document.createElement('div');
-      card.className = 'card mb-3 border shadow-sm';
-      card.innerHTML =
-        '<div class="card-body p-3 bg-white rounded">' +
-          '<div class="d-flex justify-content-between mb-2">' +
-            '<select class="form-select form-select-sm border-0 bg-light fw-bold text-uppercase px-2 addr-type" style="width:auto;">' +
-              '<option value="home">HOME</option>' +
-              '<option value="work">WORK</option>' +
-              '<option value="other">OTHER</option>' +
-            '</select>' +
-            '<button class="btn btn-sm text-danger addr-remove" type="button"><i class="bi bi-trash"></i></button>' +
-          '</div>' +
-          '<input class="form-control size-md mb-2 addr-line1" placeholder="Street Address">' +
-          '<div class="row g-2">' +
-            '<div class="col-6"><input class="form-control size-md addr-city" placeholder="City"></div>' +
-            '<div class="col-3"><input class="form-control size-md addr-prov" placeholder="Prov"></div>' +
-            '<div class="col-3"><input class="form-control size-md addr-post" placeholder="Postal"></div>' +
-          '</div>' +
-        '</div>';
-
-      const typeEl = card.querySelector('.addr-type');
-      const line1El = card.querySelector('.addr-line1');
-      const cityEl = card.querySelector('.addr-city');
-      const provEl = card.querySelector('.addr-prov');
-      const postEl = card.querySelector('.addr-post');
-
-      typeEl.value = String(row.type || 'home');
-      line1El.value = String(row.line1 || '');
-      cityEl.value = String(row.city || '');
-      provEl.value = String(row.province || '');
-      postEl.value = String(row.postalCode || '');
-
-      typeEl.addEventListener('change', () => { newPersonAddresses[index].type = typeEl.value; syncNewPersonHiddenState(); });
-      line1El.addEventListener('input', () => { newPersonAddresses[index].line1 = line1El.value; syncNewPersonHiddenState(); });
-      cityEl.addEventListener('input', () => { newPersonAddresses[index].city = cityEl.value; syncNewPersonHiddenState(); });
-      provEl.addEventListener('input', () => { newPersonAddresses[index].province = provEl.value; syncNewPersonHiddenState(); });
-      postEl.addEventListener('input', () => { newPersonAddresses[index].postalCode = postEl.value; syncNewPersonHiddenState(); });
-
-      card.querySelector('.addr-remove').addEventListener('click', () => {
-        newPersonAddresses.splice(index, 1);
-        renderNewPersonAddresses();
-      });
-
-      newPersonAddressesList.appendChild(card);
+    if (!window.SchoolPersonNewPersonContact) return;
+    window.SchoolPersonNewPersonContact.renderNewPersonAddresses({
+      container: newPersonAddressesList,
+      addresses: newPersonAddresses,
+      onSync: syncNewPersonHiddenState,
+      idPrefix: 'teacher-np-addr'
     });
-
-    syncNewPersonHiddenState();
   }
 
   document.addEventListener('DOMContentLoaded', function () {
@@ -1026,6 +949,9 @@
           }
           if (!emails.length) {
             throw new Error('At least one email is required for the new person.');
+          }
+          if (window.SchoolPersonNewPersonContact) {
+            window.SchoolPersonNewPersonContact.assertNewPersonPhonesValid(newPersonPhones);
           }
           const nameMatches = await fetchExactNameMatches(firstName, lastName);
           if (nameMatches.length) {

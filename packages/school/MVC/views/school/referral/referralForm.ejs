@@ -303,52 +303,23 @@
 
   function renderNewPersonPhones() {
     const list = document.getElementById('newPersonPhonesList');
-    if (!list) return;
-    list.innerHTML = '';
-    newPersonPhones.forEach((row, index) => {
-      const wrap = document.createElement('div');
-      wrap.className = 'input-group mb-2';
-      wrap.innerHTML = `
-        <select class="form-select size-md phone-type"><option value="mobile">Mobile</option><option value="work">Work</option><option value="home">Home</option></select>
-        <input type="text" class="form-control size-md phone-value" placeholder="Phone number">
-        <button type="button" class="btn btn-outline-danger remove-phone"><i class="bi bi-trash"></i></button>`;
-      wrap.querySelector('.phone-type').value = String(row.type || 'mobile');
-      wrap.querySelector('.phone-value').value = String(row.number || '');
-      wrap.querySelector('.phone-type').addEventListener('change', (e) => { newPersonPhones[index].type = e.target.value; syncNewPersonHiddenState(); });
-      wrap.querySelector('.phone-value').addEventListener('input', (e) => { newPersonPhones[index].number = e.target.value; syncNewPersonHiddenState(); });
-      wrap.querySelector('.remove-phone').addEventListener('click', () => { newPersonPhones.splice(index, 1); renderNewPersonPhones(); });
-      list.appendChild(wrap);
+    if (!window.SchoolPersonNewPersonContact) return;
+    window.SchoolPersonNewPersonContact.renderNewPersonPhones({
+      container: list,
+      phones: newPersonPhones,
+      onSync: syncNewPersonHiddenState
     });
-    syncNewPersonHiddenState();
   }
 
   function renderNewPersonAddresses() {
     const list = document.getElementById('newPersonAddressesList');
-    if (!list) return;
-    list.innerHTML = '';
-    newPersonAddresses.forEach((row, index) => {
-      const wrap = document.createElement('div');
-      wrap.className = 'border rounded p-2 mb-2 bg-white';
-      wrap.innerHTML = `
-        <div class="row g-2">
-          <div class="col-12"><input class="form-control size-md addr-line1" placeholder="Street"></div>
-          <div class="col-4"><input class="form-control size-md addr-city" placeholder="City"></div>
-          <div class="col-4"><input class="form-control size-md addr-prov" placeholder="Province"></div>
-          <div class="col-4"><input class="form-control size-md addr-post" placeholder="Postal"></div>
-          <div class="col-12 text-end"><button type="button" class="btn btn-sm btn-outline-danger remove-addr"><i class="bi bi-trash"></i></button></div>
-        </div>`;
-      wrap.querySelector('.addr-line1').value = row.line1 || '';
-      wrap.querySelector('.addr-city').value = row.city || '';
-      wrap.querySelector('.addr-prov').value = row.province || '';
-      wrap.querySelector('.addr-post').value = row.postalCode || '';
-      ['line1', 'city', 'province', 'postalCode'].forEach((key) => {
-        const el = wrap.querySelector(key === 'line1' ? '.addr-line1' : key === 'city' ? '.addr-city' : key === 'province' ? '.addr-prov' : '.addr-post');
-        el.addEventListener('input', () => { newPersonAddresses[index][key] = el.value; syncNewPersonHiddenState(); });
-      });
-      wrap.querySelector('.remove-addr').addEventListener('click', () => { newPersonAddresses.splice(index, 1); renderNewPersonAddresses(); });
-      list.appendChild(wrap);
+    if (!window.SchoolPersonNewPersonContact) return;
+    window.SchoolPersonNewPersonContact.renderNewPersonAddresses({
+      container: list,
+      addresses: newPersonAddresses,
+      onSync: syncNewPersonHiddenState,
+      idPrefix: 'referral-np-addr'
     });
-    syncNewPersonHiddenState();
   }
 
   const referralWizardTabTargets = ['#tab-referral-person', '#tab-referral-details'];

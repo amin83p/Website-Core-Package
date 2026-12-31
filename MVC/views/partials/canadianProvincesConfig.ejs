@@ -1,0 +1,10 @@
+<%
+  const provincesMap = (typeof canadianProvinces !== 'undefined' && canadianProvinces)
+    ? canadianProvinces
+    : {};
+  const asset = typeof staticAssetUrl === 'function' ? staticAssetUrl : (path) => path;
+%>
+<script>
+  window.canadianProvinces = <%- JSON.stringify(provincesMap) %>;
+  window.canadianProvincesAsset = <%- JSON.stringify(asset('/scripts/canadianCities')) %>;
+</script>

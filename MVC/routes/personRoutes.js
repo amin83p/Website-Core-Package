@@ -12,6 +12,12 @@ const { SECTIONS, OPERATIONS } = require('../../config/accessConstants');
 const adminApproval = require('../middleware/adminApproval');
 const upload = require('../middleware/upload');
 const generalExportCtrl = require('../controllers/generalExportController');
+const canadianProvinces = require('../../packages/school/config/canadianProvinces');
+
+router.use((req, res, next) => {
+  res.locals.canadianProvinces = canadianProvinces;
+  next();
+});
 
 // Public registration
 router.get('/register', ctrl.showRegisterForm);

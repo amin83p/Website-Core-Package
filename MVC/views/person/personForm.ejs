@@ -365,6 +365,10 @@
 
 <%- include('../partials/modal_GenericPicker') %>
 
+<%- include('../partials/canadianProvincesConfig') %>
+<script src="/scripts/canadianAddressFields.js"></script>
+<script src="/scripts/schoolPersonPhoneFields.js"></script>
+<script src="/scripts/schoolPersonNewPersonContact.js"></script>
 <script src="/scripts/canadianAddressAutocomplete.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
@@ -496,38 +500,12 @@ document.addEventListener('DOMContentLoaded', () => {
   const addPhoneBtn = document.getElementById('addPhoneBtn');
 
   function renderPhones() {
-    if (!phonesList) return;
-    phonesList.innerHTML = '';
-    phones.forEach((p, i) => {
-        const row = document.createElement('div');
-        row.className = 'input-group mb-2';
-        
-        const typeSel = document.createElement('select'); 
-        typeSel.className = 'form-select size-md bg-light border-end-0'; 
-        typeSel.style.maxWidth = '120px';
-        ['mobile','work','home'].forEach(t => {
-            const opt = document.createElement('option'); opt.value = t; opt.textContent = t.charAt(0).toUpperCase() + t.slice(1);
-            if (p.type === t) opt.selected = true; typeSel.appendChild(opt);
-        });
-
-        const numInput = document.createElement('input'); 
-        numInput.className = 'form-control size-md'; 
-        numInput.placeholder = '(555) 123-4567';
-        numInput.value = p.number || '';
-        
-        const removeBtn = document.createElement('button'); 
-        removeBtn.type = 'button'; 
-        removeBtn.className = 'btn btn-outline-danger'; 
-        removeBtn.innerHTML = '<i class="bi bi-x-lg"></i>';
-
-        typeSel.addEventListener('change', () => { phones[i].type = typeSel.value; syncHidden(); });
-        numInput.addEventListener('input', () => { phones[i].number = numInput.value; syncHidden(); });
-        removeBtn.addEventListener('click', () => { phones.splice(i,1); renderPhones(); syncHidden(); });
-        
-        row.append(typeSel, numInput, removeBtn);
-        phonesList.appendChild(row);
+    if (!phonesList || !window.SchoolPersonPhoneFields) return;
+    window.SchoolPersonPhoneFields.renderPhoneList({
+      container: phonesList,
+      phones,
+      onPhonesChange: syncHidden
     });
-    syncHidden();
   }
   if(addPhoneBtn) addPhoneBtn.addEventListener('click', () => { phones.push({ type:'mobile', number:'' }); renderPhones(); });
 
@@ -539,51 +517,13 @@ document.addEventListener('DOMContentLoaded', () => {
   let debounceTimer;
 
   function renderAddresses() {
-      if (!addressesList) return;
-      addressesList.innerHTML = '';
-      addresses.forEach((a, i) => {
-          const card = document.createElement('div'); 
-          card.className = 'card mb-3 border shadow-sm';
-          
-          card.innerHTML = `
-            <div class="card-body p-3 bg-white rounded">
-                <div class="d-flex justify-content-between mb-2">
-                    <select class="form-select form-select-sm border-0 bg-light fw-bold text-uppercase px-2 addr-type" style="width:auto;">
-                        <option value="home">HOME</option>
-                        <option value="work">WORK</option>
-                        <option value="other">OTHER</option>
-                    </select>
-                    <button class="btn btn-sm text-danger addr-remove" type="button"><i class="bi bi-trash"></i></button>
-                </div>
-                
-                <input class="form-control size-md mb-2 addr-line1" value="${a.line1 || ''}" placeholder="Street Address">
-                
-                <div class="row g-2">
-                    <div class="col-6"><input class="form-control size-md addr-city" value="${a.city || ''}" placeholder="City"></div>
-                    <div class="col-3"><input class="form-control size-md addr-prov" value="${a.province || ''}" placeholder="Prov"></div>
-                    <div class="col-3"><input class="form-control size-md addr-post" value="${a.postalCode || ''}" placeholder="Postal"></div>
-                </div>
-            </div>
-          `;
-
-          const typeSel = card.querySelector('.addr-type');
-          if(a.type) typeSel.value = a.type;
-
-          typeSel.addEventListener('change', e => { addresses[i].type = e.target.value; syncHidden(); });
-          
-          const bindInput = (cls, key) => {
-              card.querySelector(cls).addEventListener('input', e => { addresses[i][key] = e.target.value; syncHidden(); });
-          };
-          bindInput('.addr-line1', 'line1');
-          bindInput('.addr-city', 'city');
-          bindInput('.addr-prov', 'province');
-          bindInput('.addr-post', 'postalCode');
-
-          card.querySelector('.addr-remove').addEventListener('click', () => { addresses.splice(i, 1); renderAddresses(); syncHidden(); });
-          
-          addressesList.appendChild(card);
-      });
-      syncHidden();
+    if (!addressesList || !window.SchoolPersonNewPersonContact) return;
+    window.SchoolPersonNewPersonContact.renderNewPersonAddresses({
+      container: addressesList,
+      addresses,
+      onSync: syncHidden,
+      idPrefix: 'person-addr'
+    });
   }
 
   if(addAddressManualBtn) {
@@ -598,14 +538,14 @@ document.addEventListener('DOMContentLoaded', () => {
           inputEl: addressSearchInput,
           suggestionsEl: addressSuggestions,
           onSelect: (address) => {
-              addresses.push({
-                  type: 'home',
-                  line1: String(address?.line1 || '').trim(),
-                  city: String(address?.city || '').trim(),
-                  province: String(address?.province || '').trim(),
-                  postalCode: String(address?.postalCode || '').trim()
+              if (!window.SchoolPersonNewPersonContact) return;
+              window.SchoolPersonNewPersonContact.pushNewPersonAddressFromAutocomplete({
+                container: addressesList,
+                addresses,
+                address,
+                onSync: syncHidden,
+                idPrefix: 'person-addr'
               });
-              renderAddresses();
           }
       });
   }
@@ -951,10 +891,18 @@ document.addEventListener('DOMContentLoaded', () => {
           const btns = buttons && buttons.length ? buttons : [{ text: 'OK', class: 'btn-primary' }];
           return await window.showMessageModal({ title: title || 'Message', message: message || '', icon, buttons: btns });
         }
-        // Fallback only if modal helper is unavailable
         alert((title ? title + ': ' : '') + (message || ''));
         return 'OK';
       };
+
+      try {
+        if (window.SchoolPersonPhoneFields) {
+          window.SchoolPersonPhoneFields.assertPhonesUniquePerPerson(phones);
+        }
+      } catch (phoneError) {
+        await notify({ title: 'Phone numbers', icon: 'error', message: phoneError.message || 'Invalid phone numbers.' });
+        return;
+      }
       
       const fd = new FormData(form);
       const activeCheck = document.getElementById('activeCheck');

@@ -1,5 +1,7 @@
 'use strict';
 
+const { normalizePhones, normalizePersonAddresses } = require('./schoolPersonContactNormalize');
+
 function toBoolean(v) {
   return v === true || v === 'true' || v === 'on' || v === 1 || v === '1';
 }
@@ -50,26 +52,8 @@ function buildSchoolInlinePersonPayload(body, reqUser, options = {}) {
   }
   if (emails.length && !emails.some((e) => e.isPrimary)) emails[0].isPrimary = true;
 
-  const phones = Array.isArray(phonesRaw)
-    ? phonesRaw
-      .map((p) => ({ type: String(p?.type || 'mobile').trim().toLowerCase(), number: String(p?.number || '').trim() }))
-      .filter((p) => !!p.number)
-    : [];
-
-  const fallbackPhone = String(body.newPersonPhone || '').trim();
-  if (!phones.length && fallbackPhone) phones.push({ type: 'mobile', number: fallbackPhone });
-
-  const addresses = Array.isArray(addressesRaw)
-    ? addressesRaw
-      .map((a) => ({
-        type: String(a?.type || 'home').trim().toLowerCase(),
-        line1: String(a?.line1 || '').trim(),
-        city: String(a?.city || '').trim(),
-        province: String(a?.province || '').trim(),
-        postalCode: String(a?.postalCode || '').trim()
-      }))
-      .filter((a) => !!(a.line1 || a.city || a.province || a.postalCode))
-    : [];
+  const phones = normalizePhones(phonesRaw, { fallbackNumber: body.newPersonPhone });
+  const addresses = normalizePersonAddresses(addressesRaw);
 
   if (!firstName || !lastName || !gender || !dateOfBirth) {
     throw new Error('New Person fields are incomplete. Please provide first name, last name, gender, and date of birth.');

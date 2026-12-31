@@ -295,6 +295,8 @@ async function validatePersonInput(body, {
   });
 }
 
+const { normalizePhones, normalizePersonAddresses } = require('./personContactNormalize');
+
 function buildPersonFromBody(body, reqUserId, existing = null) {
   const now = new Date().toISOString();
   let emails = parseJsonSafe(body.emails);
@@ -306,6 +308,9 @@ function buildPersonFromBody(body, reqUserId, existing = null) {
   if (!emails.length && body.email) {
     emails = [{ type: 'primary', email: body.email.trim(), isPrimary: true }];
   }
+
+  phones = normalizePhones(phones);
+  addresses = normalizePersonAddresses(addresses);
 
   const manualTags = deriveManualTagsFromOrganizations(organizations);
   const personProfileType = String(body.personProfileType || existing?.personProfileType || 'individual').trim().toLowerCase() === 'organization'
