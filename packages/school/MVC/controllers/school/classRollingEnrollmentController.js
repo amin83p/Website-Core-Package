@@ -1023,6 +1023,12 @@ function normalizeDateOnlyValue(value) {
     return parsed.toISOString().slice(0, 10);
 }
 
+function resolveValidEnrollmentReferenceDate(req) {
+    const orgToday = resolveOrgTodayFromRequest(req);
+    const asOf = normalizeDateOnlyValue(req.query?.validAsOf);
+    return asOf || orgToday;
+}
+
 function isActivePeriodOnDate(row, referenceDate = '', orgToday = '') {
     const day = normalizeDateOnlyValue(referenceDate) || normalizeDateOnlyValue(orgToday) || resolveOrgTodayFromContext({ orgToday });
     const start = normalizeDateOnlyValue(row?.startDate);
@@ -1568,7 +1574,7 @@ async function showRollingEnrollmentPage(req, res) {
     periodRows = await attachSessionProgressToEnrollmentPeriodRows(periodRows, classData, req.user, students);
     periodRows = rollingEnrollmentPeriodFilterService.markValidEnrollmentOnPeriodRows(
       periodRows,
-      resolveOrgTodayFromRequest(req)
+      resolveValidEnrollmentReferenceDate(req)
     );
 
     const orgIdForPolicies = String(classData?.orgId || req.user?.activeOrgId || '').trim();
@@ -1724,7 +1730,7 @@ async function buildRollingEnrollmentExportRows(req) {
   periodRows = await attachSessionProgressToEnrollmentPeriodRows(periodRows, classData, req.user, students);
   periodRows = rollingEnrollmentPeriodFilterService.markValidEnrollmentOnPeriodRows(
     periodRows,
-    resolveOrgTodayFromRequest(req)
+    resolveValidEnrollmentReferenceDate(req)
   );
 
   return { classData, periodRows, students };

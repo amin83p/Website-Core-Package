@@ -128,3 +128,10 @@ test('rolling enrollment view exposes sortable headers and filter panel markup',
   assert.match(viewSource, /data-sort-value=/);
   assert.match(viewSource, /function reapplyActiveTableSort/);
 });
+
+test('rolling enrollment valid enrollment control supports date picker split button', () => {
+  assert.match(viewSource, /btn_validEnrollmentDateToggle/);
+  assert.match(viewSource, /inp_validEnrollmentAsOf/);
+  assert.match(viewSource, /refreshValidEnrollmentMarksForAsOfDate/);
+  assert.match(viewSource, /validAsOf/);
+});

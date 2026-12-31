@@ -1190,7 +1190,21 @@
   ];
   const rollingOptionalToolbarSecondRow = [
     `<button type="button" id="btn_openClassMoveWizard" class="btn btn-outline-primary btn-md me-2 mb-2"${isRolling && (typeof canManageEnrollmentOffice !== 'undefined' && canManageEnrollmentOffice) ? '' : ' disabled'}><i class="bi bi-arrow-left-right me-1"></i>Move Class</button>`,
-    `<button type="button" id="btn_toggleValidEnrollment" class="btn btn-outline-primary btn-md me-2 mb-2" aria-pressed="false"${isRolling ? '' : ' disabled'}><i class="bi bi-person-check me-1"></i>Valid Enrollment</button>`,
+    `<div class="btn-group me-2 mb-2" role="group" aria-label="Valid enrollment filter">` +
+      `<button type="button" id="btn_toggleValidEnrollment" class="btn btn-outline-primary btn-md" aria-pressed="false"${isRolling ? '' : ' disabled'}>` +
+        `<i class="bi bi-person-check me-1"></i>Valid Enrollment<span class="small ms-1" id="validEnrollmentDateHint"></span>` +
+      `</button>` +
+      `<button type="button" id="btn_validEnrollmentDateToggle" class="btn btn-outline-primary btn-md dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown" aria-expanded="false"${isRolling ? '' : ' disabled'}>` +
+        `<span class="visually-hidden">Pick date for valid enrollment</span>` +
+      `</button>` +
+      `<ul class="dropdown-menu dropdown-menu-end p-3 shadow" style="min-width: 15rem;">` +
+        `<li class="mb-2">` +
+          `<label class="form-label small mb-1" for="inp_validEnrollmentAsOf">Valid as of</label>` +
+          `<input type="date" class="form-control form-control-sm" id="inp_validEnrollmentAsOf">` +
+        `</li>` +
+        `<li><button type="button" class="btn btn-sm btn-primary w-100" id="btn_applyValidEnrollmentDate">Apply date</button></li>` +
+      `</ul>` +
+    `</div>`,
     `<button type="button" id="btn_openPlanningEnrollment" class="btn btn-outline-warning btn-md me-2 mb-2"${isRolling && !isClosedForNewEnrollment ? '' : ' disabled'}><i class="bi bi-calendar2-range me-1"></i>Planning</button>`
   ];
 %>
@@ -3141,6 +3155,11 @@
     if (ORG_TODAY) return ORG_TODAY;
     return (window.AppOrgDateTime && window.AppOrgDateTime.today) ? String(window.AppOrgDateTime.today) : '';
   }
+  function normalizeDateOnlyInput(value) {
+    const token = String(value || '').trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(token)) return token;
+    return '';
+  }
   function addDaysToIsoDate(dateStr, days) {
     const token = String(dateStr || '').trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(token)) return '';
@@ -3245,6 +3264,7 @@
   const studentMap = new Map((Array.isArray(studentOptions) ? studentOptions : []).map((row) => [String(row.id || ''), row]));
   let periodRows = <%- initialRowsJson %>;
   let showValidEnrollmentOnly = false;
+  let validEnrollmentAsOfDate = orgTodayFallback();
 
   function periodRowHasValidEnrollment(row) {
     return row?.hasValidEnrollment === true;
@@ -3256,12 +3276,48 @@
     return all.filter(periodRowHasValidEnrollment);
   }
 
+  function formatValidEnrollmentHintDate(isoDate) {
+    const token = String(isoDate || '').trim();
+    if (!token || token === orgTodayFallback()) return '';
+    try {
+      const formatted = new Date(`${token}T12:00:00`).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+      return `(${formatted})`;
+    } catch (_) {
+      return `(${token})`;
+    }
+  }
+
   function syncValidEnrollmentButtonState() {
     const btn = qs('btn_toggleValidEnrollment');
-    if (!btn) return;
-    btn.classList.toggle('btn-primary', showValidEnrollmentOnly);
-    btn.classList.toggle('btn-outline-primary', !showValidEnrollmentOnly);
-    btn.setAttribute('aria-pressed', showValidEnrollmentOnly ? 'true' : 'false');
+    const split = qs('btn_validEnrollmentDateToggle');
+    [btn, split].forEach((el) => {
+      if (!el) return;
+      el.classList.toggle('btn-primary', showValidEnrollmentOnly);
+      el.classList.toggle('btn-outline-primary', !showValidEnrollmentOnly);
+    });
+    if (btn) btn.setAttribute('aria-pressed', showValidEnrollmentOnly ? 'true' : 'false');
+    const hint = qs('validEnrollmentDateHint');
+    if (hint) hint.textContent = formatValidEnrollmentHintDate(validEnrollmentAsOfDate);
+    const dateInput = qs('inp_validEnrollmentAsOf');
+    if (dateInput && document.activeElement !== dateInput) {
+      dateInput.value = validEnrollmentAsOfDate || orgTodayFallback();
+    }
+  }
+
+  async function refreshValidEnrollmentMarksForAsOfDate(asOfDate) {
+    const date = normalizeDateOnlyInput(String(asOfDate || '').trim() || orgTodayFallback());
+    if (!date) return;
+    validEnrollmentAsOfDate = date;
+    const params = new URLSearchParams(window.location.search || '');
+    params.set('validAsOf', date);
+    const result = await requestJson(`/school/classes/api/${encodeURIComponent(classId)}/enrollment-periods?${params.toString()}`);
+    if (!result || !Array.isArray(result.items)) return;
+    const flagsById = new Map(result.items.map((row) => [String(row.id || ''), row.hasValidEnrollment === true]));
+    periodRows = (Array.isArray(periodRows) ? periodRows : []).map((row) => ({
+      ...row,
+      hasValidEnrollment: flagsById.get(String(row.id || '')) === true
+    }));
+    syncValidEnrollmentButtonState();
   }
 
   function resolveFunderSelectionFromSelect(selectId) {
@@ -11422,7 +11478,10 @@
     const rows = getDisplayPeriodRows();
     if (periodCount) {
       if (showValidEnrollmentOnly) {
-        periodCount.textContent = `${rows.length} of ${allRows.length} row${allRows.length === 1 ? '' : 's'} (valid enrollment)`;
+        const asOfLabel = validEnrollmentAsOfDate === orgTodayFallback()
+          ? 'today'
+          : (validEnrollmentAsOfDate || 'selected date');
+        periodCount.textContent = `${rows.length} of ${allRows.length} row${allRows.length === 1 ? '' : 's'} (valid enrollment as of ${asOfLabel})`;
       } else {
         periodCount.textContent = `${allRows.length} row${allRows.length === 1 ? '' : 's'}`;
       }
@@ -11722,7 +11781,9 @@
     const search = (typeof window !== 'undefined' && window.location && window.location.search)
       ? window.location.search
       : '';
-    const result = await requestJson(`/school/classes/api/${encodeURIComponent(classId)}/enrollment-periods${search}`);
+    const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+    params.set('validAsOf', validEnrollmentAsOfDate || orgTodayFallback());
+    const result = await requestJson(`/school/classes/api/${encodeURIComponent(classId)}/enrollment-periods?${params.toString()}`);
     if (!result) return;
     periodRows = Array.isArray(result.items) ? result.items : [];
     renderRows();
@@ -15159,9 +15220,30 @@
   });
   qs('btn_openGroupEnrollmentModal')?.addEventListener('click', openGroupEnrollmentModal);
   qs('btn_openClassMoveWizard')?.addEventListener('click', openClassMoveWizard);
-  qs('btn_toggleValidEnrollment')?.addEventListener('click', () => {
-    showValidEnrollmentOnly = !showValidEnrollmentOnly;
+  qs('btn_toggleValidEnrollment')?.addEventListener('click', async () => {
+    const turningOn = !showValidEnrollmentOnly;
+    if (turningOn) {
+      try {
+        await refreshValidEnrollmentMarksForAsOfDate(validEnrollmentAsOfDate || orgTodayFallback());
+      } catch (error) {
+        console.error(error);
+        await showMsg('Unable to load valid enrollment for the selected date.', 'error');
+        return;
+      }
+    }
+    showValidEnrollmentOnly = turningOn;
     renderRows();
+  });
+  qs('btn_applyValidEnrollmentDate')?.addEventListener('click', async () => {
+    const picked = qs('inp_validEnrollmentAsOf')?.value || orgTodayFallback();
+    try {
+      await refreshValidEnrollmentMarksForAsOfDate(picked);
+      if (showValidEnrollmentOnly) renderRows();
+      qs('btn_validEnrollmentDateToggle')?.focus();
+    } catch (error) {
+      console.error(error);
+      await showMsg('Unable to apply that date for valid enrollment.', 'error');
+    }
   });
   qs('btn_classMoveNext')?.addEventListener('click', () => { classMoveWizardNext().catch((error) => console.error(error)); });
   qs('btn_classMoveBack')?.addEventListener('click', classMoveWizardBack);
