@@ -70,6 +70,8 @@ test('class template form exposes copy from template control', () => {
   assert.match(formView, /Copy from Template/);
   assert.match(formView, /class-templates\/api\/template/);
   assert.match(formView, /classDefinitionTemplateRecordId = <%- JSON\.stringify/);
+  assert.match(formView, /isTemplate \? '\/school\/class-templates' : '\/school\/classes'/);
+  assert.match(formView, /id="btnCancelAction"/);
 });
 
 test('GenericPickerPresets exposes classDefinitionTemplate factory', () => {

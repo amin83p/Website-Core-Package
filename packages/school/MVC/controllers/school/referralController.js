@@ -24,6 +24,7 @@ const {
   formatSchoolReferringOrganizationLabels
 } = require('../../../config/schoolReferringOrganizations');
 const paginate = requireCoreModule('MVC/utils/paginationHelper');
+const { applySort } = requireCoreModule('MVC/utils/queryEngine');
 const settingService = requireCoreModule('MVC/services/settingService');
 const { isAjax, buildDataServiceQuery, inferSearchableFields } = requireCoreModule('MVC/utils/generalTools');
 const {
@@ -95,6 +96,25 @@ function sendGuardedResponse(req, res, guardResult, duplicateMessage, duplicateS
     return true;
   }
   return false;
+}
+
+function referralListDisplayName(row) {
+  return `${String(row?.lastName || '').trim()} ${String(row?.firstName || '').trim()}`.trim();
+}
+
+function orderReferralsForList(rows, query = {}) {
+  const list = Array.isArray(rows) ? [...rows] : [];
+  const hasExplicitSort = Boolean(String(query.sort || query.sortBy || '').trim());
+  if (hasExplicitSort) return applySort(list, query);
+  return list.sort((a, b) => {
+    const byName = referralListDisplayName(a).localeCompare(
+      referralListDisplayName(b),
+      undefined,
+      { sensitivity: 'base', numeric: true }
+    );
+    if (byName !== 0) return byName;
+    return String(a?.id || '').localeCompare(String(b?.id || ''), undefined, { numeric: true });
+  });
 }
 
 function buildReferralSearchHaystack(row) {
@@ -202,13 +222,15 @@ exports.listReferrals = async (req, res) => {
     delete fetchQuery.searchFields;
     delete fetchQuery.page;
     delete fetchQuery.limit;
+    // Enrichment search must scan the full referral set, then paginate in memory.
     const canCreateReferrals = await canCreateOrgScopedItem(req.user, { scopeLabel: 'referrals' });
     if (String(query.status || '').trim().toLowerCase() === 'archived') {
       delete query.status;
-      delete fetchQuery.status;
     }
+    // Status is applied after enrichment; DB-level status filters hide rows with missing/non-matching status.
+    delete fetchQuery.status;
 
-    const allRows = await dataService.fetchData('referrals', fetchQuery, req.user, routeAccess(req));
+    const allRows = await dataService.fetchAllData('referrals', fetchQuery, req.user, routeAccess(req));
     const personById = await schoolPersonAccessService.buildPersonByIdMap({
       reqUser: req.user,
       personIds: (Array.isArray(allRows) ? allRows : []).map((row) => row.personId)
@@ -226,10 +248,18 @@ exports.listReferrals = async (req, res) => {
       };
     });
 
-    const visible = enriched.filter((row) => String(row?.status || '').trim().toLowerCase() !== 'archived');
+    let visible = enriched.filter((row) => String(row?.status || '').trim().toLowerCase() !== 'archived');
+    const statusFilter = String(query.status || '').trim().toLowerCase();
+    if (statusFilter && statusFilter !== 'archived') {
+      visible = visible.filter((row) => {
+        const rowStatus = String(row?.status || 'Active').trim().toLowerCase();
+        return rowStatus === statusFilter;
+      });
+    }
     const searched = !searchTerm ? visible : visible.filter((row) => buildReferralSearchHaystack(row).includes(searchTerm));
-    const searchableFields = await inferSearchableFields(searched, { exclude: ['audit'] });
-    const { data, pagination } = paginate(searched, query);
+    const ordered = orderReferralsForList(searched, query);
+    const searchableFields = await inferSearchableFields(ordered, { exclude: ['audit'] });
+    const { data, pagination } = paginate(ordered, query);
 
     if (isAjax(req)) return res.json({ status: 'success', results: data, pagination });
 
@@ -269,7 +299,7 @@ exports.listArchivedReferrals = async (req, res) => {
     delete archivedQuery.page;
     delete archivedQuery.limit;
 
-    const allRows = await dataService.fetchData('referrals', archivedQuery, req.user, routeAccess(req));
+    const allRows = await dataService.fetchAllData('referrals', archivedQuery, req.user, routeAccess(req));
     const personById = await schoolPersonAccessService.buildPersonByIdMap({
       reqUser: req.user,
       personIds: (Array.isArray(allRows) ? allRows : []).map((row) => row.personId)
@@ -289,8 +319,9 @@ exports.listArchivedReferrals = async (req, res) => {
 
     const archived = enriched.filter((row) => String(row?.status || '').trim().toLowerCase() === 'archived');
     const searched = !searchTerm ? archived : archived.filter((row) => buildReferralSearchHaystack(row).includes(searchTerm));
-    const searchableFields = await inferSearchableFields(searched, { exclude: ['audit'] });
-    const { data, pagination } = paginate(searched, query);
+    const ordered = orderReferralsForList(searched, query);
+    const searchableFields = await inferSearchableFields(ordered, { exclude: ['audit'] });
+    const { data, pagination } = paginate(ordered, query);
 
     if (isAjax(req)) return res.json({ status: 'success', results: data, pagination });
 
@@ -723,4 +754,9 @@ exports.recoverReferral = async (req, res) => {
     if (isAjax(req)) return res.status(400).json({ status: 'error', error, message: error.message });
     res.status(400).render('error', { title: 'Error', error, message: error.message, user: req.user });
   }
+};
+
+exports._test = {
+  orderReferralsForList,
+  referralListDisplayName
 };

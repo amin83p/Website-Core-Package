@@ -550,7 +550,7 @@ exports.listTeachers = async (req, res) => {
       delete fetchQuery.status;
     }
 
-    const allTeachers = await dataService.fetchData('teachers', fetchQuery, req.user, routeAccess(req));
+    const allTeachers = await dataService.fetchAllData('teachers', fetchQuery, req.user, routeAccess(req));
     const personById = await schoolPersonAccessService.buildPersonByIdMap({
       reqUser: req.user,
       personIds: (Array.isArray(allTeachers) ? allTeachers : []).map((teacher) => teacher.personId)
@@ -618,7 +618,7 @@ exports.listArchivedTeachers = async (req, res) => {
     // Enrichment search must scan the full archived set, then paginate in memory.
     delete archivedQuery.page;
     delete archivedQuery.limit;
-    const allTeachers = await dataService.fetchData('teachers', archivedQuery, req.user, routeAccess(req));
+    const allTeachers = await dataService.fetchAllData('teachers', archivedQuery, req.user, routeAccess(req));
     const personById = await schoolPersonAccessService.buildPersonByIdMap({
       reqUser: req.user,
       personIds: (Array.isArray(allTeachers) ? allTeachers : []).map((teacher) => teacher.personId)

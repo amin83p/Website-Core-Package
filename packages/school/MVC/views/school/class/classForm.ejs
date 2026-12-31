@@ -862,7 +862,7 @@
 
       <div class="button-row mt-4 pt-3 border-top">
         <button type="submit" class="btn btn-filled btn-primary btn-md"><%= isTemplate ? 'Save Template' : 'Save Class & Ledger' %></button>
-        <a href="/school/classes" class="btn btn-filled btn-secondary btn-md" id="btnCancelAction" data-return-url="/school/classes">Cancel</a>
+        <a href="<%= isTemplate ? '/school/class-templates' : '/school/classes' %>" class="btn btn-filled btn-secondary btn-md" id="btnCancelAction" data-return-url="<%= isTemplate ? '/school/class-templates' : '/school/classes' %>">Cancel</a>
       </div>
     </form>
   </div>

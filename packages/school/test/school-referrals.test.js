@@ -58,6 +58,17 @@ test('REFERRAL_STATUSES contains Active and Archived only', () => {
   assert.deepEqual(new Set(REFERRAL_STATUSES), new Set(['Active', 'Archived']));
 });
 
+test('orderReferralsForList sorts contacts by last name then first name', () => {
+  const { _test } = require('../MVC/controllers/school/referralController');
+  const rows = [
+    { id: 'REF99999', firstName: 'Jackie', lastName: 'Steel' },
+    { id: 'REF00001', firstName: 'Aaron', lastName: 'Alpha' },
+    { id: 'REF88888', firstName: 'Jessica', lastName: 'Berg' }
+  ];
+  const ordered = _test.orderReferralsForList(rows, {});
+  assert.deepEqual(ordered.map((row) => row.id), ['REF00001', 'REF88888', 'REF99999']);
+});
+
 test('duplicate guard and role index wire referrals entity type', () => {
   const duplicateGuardSource = fs.readFileSync(duplicateGuardPath, 'utf8');
   assert.match(duplicateGuardSource, /referrals:\s*\{/);

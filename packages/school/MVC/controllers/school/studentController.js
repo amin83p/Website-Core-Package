@@ -544,7 +544,7 @@ exports.listArchivedStudents = async (req, res) => {
         delete archivedQuery.searchFields;
         delete archivedQuery.page;
         delete archivedQuery.limit;
-        const allStudents = await dataService.fetchData('students', archivedQuery, req.user, dataService.buildRouteAccessContext(req));
+        const allStudents = await dataService.fetchAllData('students', archivedQuery, req.user, dataService.buildRouteAccessContext(req));
         const personById = await schoolPersonAccessService.buildPersonByIdMap({
             reqUser: req.user,
             personIds: (Array.isArray(allStudents) ? allStudents : []).map((student) => student.personId)
